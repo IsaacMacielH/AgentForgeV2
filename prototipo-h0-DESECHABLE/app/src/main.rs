@@ -65,6 +65,8 @@ fn main() {
             let window = WindowBuilder::new(app, "main")
                 .title("AgentForge H0")
                 .inner_size(1280.0, 800.0)
+                // Esta pantalla tiene 816 px lógicos útiles: arriba, para que quepa entera.
+                .position(8.0, 8.0)
                 .decorations(false)
                 .transparent(true)
                 .shadow(true)

@@ -116,6 +116,19 @@ if (ramA <= 1000 && ramAws > 1000) {
   w(`> **Aviso sobre la métrica de RAM.** El criterio pasa con el espacio privado (${n0(ramA)} MB), pero no con la suma del espacio de trabajo completo (${n0(ramAws)} MB). Esa suma cuenta varias veces las DLL que comparten los procesos de WebView2, así que exagera el consumo real, pero Q21 no fija la métrica. **Decide el dueño cuál vale.**`);
   w();
 }
+w("## Aprobación visual");
+w();
+w("Capturas de la pantalla real, a 1280 × 800 lógicos. Las del diseño son de 1440 × 900, que no cabe en esta pantalla, así que el contenido se recoloca. Los datos son de ejemplo.");
+w();
+w("| Diseño aprobado | Prototipo |");
+w("|---|---|");
+w("| ![Inicio en el diseño](../design/capturas/Main.png) | ![Inicio en el prototipo](h0-capturas/inicio.png) |");
+w("| ![Conversación en el diseño](../design/capturas/Conversacion.png) | ![Conversación en el prototipo](h0-capturas/conversacion.png) |");
+w("| ![Lienzo en el diseño](../design/capturas/Lienzo.png) | ![Lienzo en el prototipo](h0-capturas/lienzo.png) |");
+w("| ![Componentes en el diseño](../design/capturas/Componentes.png) | ![Menú de modos en el prototipo](h0-capturas/menu-modos.png) |");
+w();
+w("También en [h0-capturas/](h0-capturas/): menú de agente, Lienzo durante el streaming, transcript y ventana maximizada.");
+w();
 w("## RAM");
 w();
 w("Pico durante toda la ejecución, y el peor de las repeticiones. Definiciones en [h0.md](h0.md#definiciones-de-medida).");
