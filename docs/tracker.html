@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracker de AgentForge V2</title>
+<style>
+  :root {
+    --lienzo: #17181A; --superficie: #1E2023; --elevada: #26282C; --borde: #2E3135;
+    --texto: #ECEDEE; --secundario: #B4B8BD; --tenue: #8E9399;
+    --atencion: #E8A33D; --exito: #4CC38A; --peligro: #F2726F;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--lienzo); color: var(--texto); font: 14px/1.5 Inter, "Segoe UI", sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 16px; }
+  h1 { margin: 0; font-size: 24px; font-weight: 500; }
+  h2 { margin: 0; font-size: 15px; font-weight: 500; }
+  .meta { margin: 4px 0 24px; color: var(--tenue); font-size: 12px; }
+  .estado-actual { margin: 0 0 24px; padding: 12px 16px; background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; color: var(--secundario); }
+  .filtros { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 24px; }
+  button { font: inherit; color: var(--secundario); background: transparent; border: 1px solid var(--borde); border-radius: 8px; padding: 4px 12px; cursor: pointer; }
+  button:hover { background: var(--elevada); }
+  button:focus-visible { outline: 2px solid var(--secundario); outline-offset: 2px; }
+  button[aria-pressed="true"] { background: var(--elevada); color: var(--texto); }
+  section { margin-bottom: 16px; background: var(--superficie); border: 1px solid var(--borde); border-radius: 12px; overflow: hidden; }
+  .hito { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 12px 16px; }
+  .hito h2 { flex: 1 1 240px; }
+  .cuenta { color: var(--tenue); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .nota-hito { margin: 0; padding: 0 16px 12px; color: var(--secundario); font-size: 13px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: 64px 1fr auto; gap: 2px 12px; align-items: baseline; padding: 8px 16px; border-top: 1px solid var(--borde); }
+  .id { color: var(--tenue); font: 12.5px "JetBrains Mono", Consolas, monospace; }
+  .nota { grid-column: 2 / -1; color: var(--tenue); font-size: 12px; overflow-wrap: anywhere; }
+  .estado { font-size: 12px; white-space: nowrap; }
+  .estado::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; vertical-align: 1px; background: currentColor; }
+  .pendiente { color: var(--tenue); }
+  .pendiente::before { background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+  .en_curso { color: var(--secundario); }
+  .bloqueada { color: var(--peligro); }
+  .revision { color: var(--atencion); }
+  .hecha { color: var(--exito); }
+  .vacio { padding: 16px; color: var(--tenue); }
+  @media (max-width: 480px) {
+    li { grid-template-columns: 1fr auto; }
+    .id { grid-column: 1 / -1; }
+    .nota { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>AgentForge V2</h1>
+  <p class="meta" id="meta"></p>
+  <p class="estado-actual" id="estado-actual"></p>
+  <div class="filtros" id="filtros" role="group" aria-label="Filtrar por estado"></div>
+  <div id="lista"></div>
+</main>
+
+<!-- Datos: edita solo este bloque. Estados: pendiente, en_curso, bloqueada, revision, hecha. -->
+<script type="application/json" id="datos">
+{
+  "actualizado": "2026-10-31",
+  "estado_actual": "El repositorio y las fichas de H0 están listos. Implementar H0 espera la aprobación del dueño (H0-APR).",
+  "hitos": [
+    {
+      "id": "H0",
+      "titulo": "Prueba técnica (desechable, Go/No-Go)",
+      "ficha": "roadmap/h0.md",
+      "tareas": [
+        { "id": "H0-00", "titulo": "Repositorio, documentos y fichas", "estado": "hecha", "fecha": "2026-10-31", "nota": "Commits en main. Sin remoto: el push es del dueño." },
+        { "id": "H0-APR", "titulo": "El dueño revisa las fichas y aprueba empezar", "estado": "revision", "nota": "Nada de H0-01 en adelante empieza sin esta aprobación." },
+        { "id": "H0-01", "titulo": "Esqueleto de Tauri con dos WebViews", "estado": "pendiente" },
+        { "id": "H0-02", "titulo": "Núcleo simulado, IPC y generador de 300 mensajes", "estado": "pendiente" },
+        { "id": "H0-03", "titulo": "Pantallas del diseño", "estado": "pendiente" },
+        { "id": "H0-04", "titulo": "Transcript virtualizado en streaming", "estado": "pendiente" },
+        { "id": "H0-05", "titulo": "Terminal con xterm.js sobre ConPTY", "estado": "pendiente" },
+        { "id": "H0-06", "titulo": "Panel de navegador como WebView2 hermana", "estado": "pendiente" },
+        { "id": "H0-07", "titulo": "Mica y barra de título con Snap Layouts", "estado": "pendiente" },
+        { "id": "H0-08", "titulo": "Playwright por CDP y sondeo de CallDevToolsProtocolMethod", "estado": "pendiente" },
+        { "id": "H0-09", "titulo": "Medición de RAM y CPU", "estado": "pendiente" },
+        { "id": "H0-10", "titulo": "Medición de fps, latencia y apertura", "estado": "pendiente" },
+        { "id": "H0-11", "titulo": "Claude en manual con tarjetas (WSL)", "estado": "pendiente" },
+        { "id": "H0-12", "titulo": "Claude con --add-dir y --resume (WSL)", "estado": "pendiente" },
+        { "id": "H0-13", "titulo": "Informe, capturas y decisión Go/No-Go", "estado": "pendiente" }
+      ]
+    },
+    { "id": "H1", "titulo": "Fundaciones", "nota": "El repositorio y el tracker ya existen. Quedan CI, contratos, núcleo y ventana. Sus fichas se escriben tras el Go de H0.", "tareas": [] },
+    { "id": "H2", "titulo": "Una conversación real", "tareas": [] },
+    { "id": "H3", "titulo": "Permisos", "tareas": [] },
+    { "id": "H4", "titulo": "Varias raíces y rutas sin registro", "tareas": [] },
+    { "id": "H5", "titulo": "Los cuatro proveedores", "tareas": [] },
+    { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [] },
+    { "id": "H7", "titulo": "Inbox y atención", "tareas": [] },
+    { "id": "H8", "titulo": "Orquestar", "tareas": [] },
+    { "id": "H9", "titulo": "Navegador", "tareas": [] },
+    { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
+  ]
+}
+</script>
+
+<script>
+  const ETIQUETAS = { pendiente: "Pendiente", en_curso: "En curso", bloqueada: "Bloqueada", revision: "Espera al dueño", hecha: "Hecha" };
+  const datos = JSON.parse(document.getElementById("datos").textContent);
+  const tareas = datos.hitos.flatMap(h => h.tareas);
+  let filtro = "todas";
+
+  function crear(etiqueta, clase, texto) {
+    const el = document.createElement(etiqueta);
+    if (clase) el.className = clase;
+    if (texto !== undefined) el.textContent = texto;
+    return el;
+  }
+
+  function pintarFiltros() {
+    const caja = document.getElementById("filtros");
+    caja.replaceChildren();
+    const opciones = [["todas", "Todas", tareas.length]];
+    for (const [clave, etiqueta] of Object.entries(ETIQUETAS)) {
+      opciones.push([clave, etiqueta, tareas.filter(t => t.estado === clave).length]);
+    }
+    for (const [clave, etiqueta, n] of opciones) {
+      const b = crear("button", "", `${etiqueta} · ${n}`);
+      b.setAttribute("aria-pressed", String(filtro === clave));
+      b.addEventListener("click", () => { filtro = clave; pintar(); });
+      caja.append(b);
+    }
+  }
+
+  function pintarLista() {
+    const lista = document.getElementById("lista");
+    lista.replaceChildren();
+    for (const hito of datos.hitos) {
+      const visibles = hito.tareas.filter(t => filtro === "todas" || t.estado === filtro);
+      if (filtro !== "todas" && visibles.length === 0) continue;
+
+      const seccion = crear("section");
+      const cabecera = crear("div", "hito");
+      cabecera.append(crear("h2", "", `${hito.id}. ${hito.titulo}`));
+      if (hito.tareas.length) {
+        const hechas = hito.tareas.filter(t => t.estado === "hecha").length;
+        cabecera.append(crear("span", "cuenta", `${hechas} de ${hito.tareas.length} hechas`));
+      } else {
+        cabecera.append(crear("span", "cuenta", "Sin fichas todavía"));
+      }
+      seccion.append(cabecera);
+      if (hito.nota) seccion.append(crear("p", "nota-hito", hito.nota));
+      if (hito.ficha) {
+        const p = crear("p", "nota-hito");
+        const a = crear("a", "", `Fichas: ${hito.ficha}`);
+        a.href = hito.ficha;
+        a.style.color = "inherit";
+        p.append(a);
+        seccion.append(p);
+      }
+
+      if (visibles.length) {
+        const ul = crear("ul");
+        for (const t of visibles) {
+          const li = crear("li");
+          li.append(crear("span", "id", t.id), crear("span", "", t.titulo));
+          li.append(crear("span", `estado ${t.estado}`, ETIQUETAS[t.estado] ?? t.estado));
+          const extras = [t.nota, t.rama, t.fecha].filter(Boolean).join(" · ");
+          if (extras) li.append(crear("span", "nota", extras));
+          ul.append(li);
+        }
+        seccion.append(ul);
+      }
+      lista.append(seccion);
+    }
+    if (!lista.children.length) lista.append(crear("p", "vacio", "No hay tareas con este estado."));
+  }
+
+  function pintar() { pintarFiltros(); pintarLista(); }
+
+  document.getElementById("meta").textContent = `Actualizado el ${datos.actualizado}`;
+  document.getElementById("estado-actual").textContent = datos.estado_actual;
+  pintar();
+</script>
+</body>
+</html>
