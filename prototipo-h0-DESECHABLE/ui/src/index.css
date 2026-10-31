@@ -1,6 +1,27 @@
 @import "tailwindcss";
 @import "./tokens.css";
 
+@theme inline {
+  --color-sidebar: var(--sidebar);
+  --color-canvas: var(--canvas);
+  --color-band: var(--band);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-hover: var(--hover);
+  --color-line: var(--border);
+  --color-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-secondary: var(--text-secondary);
+  --color-faint: var(--text-faint);
+  --color-attention: var(--attention);
+  --color-attention-line: var(--attention-border);
+  --color-success: var(--success);
+  --color-danger: var(--danger);
+  --font-code: var(--font-mono-stack);
+  --radius-card: var(--radius-card);
+  --radius-composer: var(--radius-composer);
+}
+
 html,
 body,
 #root {
@@ -11,6 +32,49 @@ body,
 body {
   background: var(--canvas);
   color: var(--text);
-  font: 400 14px/1.5 var(--font-ui);
+  font: 400 14px/1.55 var(--font-ui);
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
+}
+
+.sidebar {
+  background: var(--sidebar);
+}
+
+.control {
+  transition: background-color var(--motion-fast);
+}
+.control:hover,
+.icon-btn:hover,
+.win-btn:hover {
+  background: var(--hover);
+}
+
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  transition: background-color var(--motion-fast);
+}
+
+.win-btn {
+  display: flex;
+  width: 44px;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text-secondary);
+  outline-offset: 1px;
+}
+textarea:focus-visible,
+input:focus-visible {
+  outline: none;
 }

@@ -17,7 +17,7 @@
   --danger: #F2726F;
 
   --font-ui: "Inter Variable", Inter, "Segoe UI", sans-serif;
-  --font-code: "JetBrains Mono", Consolas, monospace;
+  --font-mono-stack: "JetBrains Mono", Consolas, monospace;
 
   --radius-control: 8px;
   --radius-card: 12px;

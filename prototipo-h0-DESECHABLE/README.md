@@ -15,4 +15,9 @@ El binario queda en `$env:CARGO_TARGET_DIR\release\h0-app.exe`. La feature `cust
 
 ## Notas
 
+- **Sin token ni ACL propia en el pipe:** el §1 del plan los exige en producción, no en esta prueba.
+- **Generador:** con seed=421 y count=300 da 408 691 bytes. A 64 caracteres y 30 Hz la tanda dura unos 3,5 minutos, algo menos de los 4 a 6 que estimaba la ficha.
+- **Pantallas:** comparadas a 1440 × 900 con las capturas del diseño, en Edge sin ventana. Coinciden salvo diferencias de 1 o 2 px. La tarjeta de permisos también se ve en el Lienzo, aunque su captura no la muestra, porque D6 la coloca sobre el compositor.
+- **Barra lateral:** 272 px y 240 px en el Lienzo, como en los .dc.html; el README del diseño dice «unos 280».
+
 - **WebView2 medida:** 156.0.4314.50. El esqueleto abre 12 procesos `msedgewebview2.exe` con dos `--user-data-dir`.
