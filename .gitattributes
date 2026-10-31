@@ -1,0 +1,8 @@
+* text=auto
+
+# Se ejecutan dentro de WSL: un CRLF los rompería.
+*.sh text eol=lf
+prototipo-h0-DESECHABLE/claude/*.mjs text eol=lf
+
+# El diseño aprobado se conserva byte a byte.
+docs/design/** -text

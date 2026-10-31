@@ -1,0 +1,9 @@
+target/
+node_modules/
+dist/
+test-results/
+playwright-report/
+*.log
+
+# Salida en bruto de las mediciones. Lo que se conserva va a docs/roadmap/h0-datos/.
+prototipo-h0-DESECHABLE/**/out/
