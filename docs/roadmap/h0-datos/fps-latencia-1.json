@@ -1,0 +1,46 @@
+{
+  "repeticion": 1,
+  "fecha": "2026-10-31T14:08:19.456Z",
+  "url": "https://github.com/tauri-apps/tauri",
+  "mensajes": 300,
+  "renderizador_terminal": "webgl",
+  "invalida": false,
+  "stream": {
+    "segundos": 264.5423,
+    "frames": 14192,
+    "fps_medio": 53.647375107875,
+    "fps_p1_por_segundo": 44.62,
+    "frame_ms_p95": 29.39999999999418,
+    "tareas_largas": 0,
+    "tarea_larga_max_ms": 0,
+    "visibilidad": "visible"
+  },
+  "scroll_durante_stream": {
+    "segundos": 10.190800000000003,
+    "frames": 513,
+    "fps_medio": 50.339521921733315,
+    "fps_p1_por_segundo": 43.27,
+    "frame_ms_p95": 32.640000000002324,
+    "tareas_largas": 0,
+    "tarea_larga_max_ms": 0,
+    "visibilidad": "visible"
+  },
+  "latencia_composer_durante_stream": {
+    "n": 199,
+    "p50_ms": 11.5,
+    "p95_ms": 37.24999990463256,
+    "max_ms": 60.09999990463257
+  },
+  "latencia_composer_reposo": {
+    "n": 199,
+    "p50_ms": 3.200000047683716,
+    "p95_ms": 9.849999952316281,
+    "max_ms": 22.200000047683716
+  },
+  "latencia_terminal": {
+    "n": 96,
+    "p50_ms": 2.6000001430511475,
+    "p95_ms": 15.95000010728836,
+    "max_ms": 63.39999985694885
+  }
+}

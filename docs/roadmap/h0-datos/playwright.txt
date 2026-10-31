@@ -2,28 +2,30 @@
 Running 5 tests using 1 worker
 
 
-  ok 1 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.0s)
+  ok 1 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.6s)
 
-  ok 2 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.5s)
+  ok 2 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.6s)
 
-  ok 3 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.6s)
+  ok 3 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.9s)
 
-  ok 4 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.3s)
+  ok 4 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.9s)
 
-  ok 5 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (6.3s)
+  ok 5 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.7s)
 
-  5 passed (31.3s)
+  5 passed (27.0s)
 
-Running 5 tests using 1 worker
+Running 6 tests using 1 worker
 
+  -  1 capturas.spec.ts:20:1 › capturas para la aprobación visual
 
-  ok 1 lienzo.spec.ts:33:1 › terminal y navegador en la misma ventana, también al redimensionar (15.1s)
+  ok 2 lienzo.spec.ts:33:1 › terminal y navegador en la misma ventana, también al redimensionar (13.9s)
 
-  ok 2 lienzo.spec.ts:63:1 › CallDevToolsProtocolMethod desde Tauri, y el panel sin acceso al IPC (10.9s)
+  ok 3 lienzo.spec.ts:63:1 › CallDevToolsProtocolMethod desde Tauri, y el panel sin acceso al IPC (9.8s)
 
-  ok 3 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (6.0s)
+  ok 4 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (4.6s)
 
-  ok 4 smoke.spec.ts:19:1 › los mensajes llegan del núcleo por el pipe hasta la lista virtual (9.6s)
-  ok 5 smoke.spec.ts:34:1 › sin H0_CDP el puerto de depuración está cerrado (7.9s)
+  ok 5 smoke.spec.ts:19:1 › los mensajes llegan del núcleo por el pipe hasta la lista virtual (9.8s)
+  ok 6 smoke.spec.ts:34:1 › sin H0_CDP el puerto de depuración está cerrado (7.9s)
 
-  5 passed (50.5s)
+  1 skipped
+  5 passed (46.9s)

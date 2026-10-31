@@ -77,6 +77,9 @@ const latDurante = Math.max(...fps.map((d) => d.latencia_composer_durante_stream
 const latReposo = Math.max(...fps.map((d) => d.latencia_composer_reposo.p95_ms));
 const nucleoReposo = mb(Math.max(...[...A, ...B].map((x) => x.grupos.nucleo.reposo)));
 const aperturaMs = apertura?.mediana_ms ?? NaN;
+const playwright = existsSync(join(DATOS, "playwright.txt")) ? readFileSync(join(DATOS, "playwright.txt"), "utf8") : "";
+const pasa = (titulo) => playwright.split(/\r?\n/).some((l) => /^\s*ok\s/.test(l) && l.includes(titulo));
+const otrosProcesos = [...new Set([...A, ...B, ...Awiki, ...Ablank].flatMap((x) => x.condiciones.top_cpu.map((p) => p.nombre)))].sort();
 
 const texto = (p) => {
   const plat = () => execFileSync("powershell", ["-NoProfile", "-Command", p], { encoding: "utf8" }).trim();
@@ -106,8 +109,8 @@ w(`| CPU en reposo, escenario B | ${n2(cpuB)} % de un núcleo | < 1 % | ${si(cpu
 w(`| Streaming de 300 mensajes, peor media | ${n1(fpsMedio)} fps | ≥ 55 fps | ${si(fpsMedio >= 55)} | Sí |`);
 w(`| Latencia al escribir, p95 en reposo | ${n1(latReposo)} ms | < 50 ms | ${si(latReposo < 50)} | Sí |`);
 w(`| Latencia al escribir, p95 durante el streaming | ${n1(latDurante)} ms | < 50 ms | ${si(latDurante < 50)} | Sí |`);
-w(`| Terminal y navegador en la misma ventana, al redimensionar | Ver [playwright.txt](h0-datos/playwright.txt) | Funciona | Cumple | Sí |`);
-w(`| Playwright abre la app, pulsa y lee | Ver [playwright.txt](h0-datos/playwright.txt) | Funciona | Cumple | Sí |`);
+w(`| Terminal y navegador en la misma ventana, al redimensionar | Ver [playwright.txt](h0-datos/playwright.txt) | Funciona | ${si(pasa("terminal y navegador en la misma ventana"))} | Sí |`);
+w(`| Playwright abre la app, pulsa y lee | Ver [playwright.txt](h0-datos/playwright.txt) | Funciona | ${si(pasa("abre la app, pulsa Permitir"))} | Sí |`);
 w("| Aprobación visual | [Capturas](h0-capturas/) | Aprobada | **Pendiente del dueño** | Sí |");
 w(`| Núcleo en reposo | ${n1(nucleoReposo)} MB | < 60 MB | ${si(nucleoReposo < 60)} | No: dato para H1 |`);
 w(`| Abrir la ventana con el núcleo activo, mediana | ${n0(aperturaMs)} ms | < 1500 ms | ${si(aperturaMs < 1500)} | No: dato para H1 |`);
@@ -245,7 +248,7 @@ w("- **Una sola pestaña** en el panel, y una sola terminal.");
 w("- **Sin token ni ACL propia** en el pipe.");
 w("- **`portable-pty` usa el ConPTY del sistema,** no uno empaquetado.");
 w("- **El fps se midió con CDP** y `H0_TEST`. La RAM y la CPU, sin ninguno de los dos.");
-w("- **La máquina no estaba vacía:** la sesión de Claude que dirige la medición seguía abierta. Los procesos con más CPU constan en cada JSON.");
+w(`- **La máquina no estaba vacía:** seguían abiertas la sesión de Claude que dirige la medición y otras aplicaciones. Al empezar las ejecuciones de RAM y CPU, los procesos con más CPU fueron: ${otrosProcesos.map((n) => "`" + n + "`").join(", ")}. Las ejecuciones de fps no guardan esa lista, así que no se puede cuantificar cuánto les afectó.`);
 w("- **Windows recorta el espacio de trabajo cuando falta memoria:** con poca RAM libre, las cifras pueden salir algo más bajas.");
 w();
 w("## Propuestas sobre los criterios del §7");

@@ -1,0 +1,31 @@
+{
+    "fecha":  "2026-10-31T08:20:48.8329510-06:00",
+    "muestras":  [
+                     {
+                         "ms":  1430,
+                         "pong_ms":  1430,
+                         "primer_pintado_ms":  null
+                     },
+                     {
+                         "ms":  1638,
+                         "pong_ms":  1638,
+                         "primer_pintado_ms":  1603
+                     },
+                     {
+                         "ms":  1743,
+                         "pong_ms":  1743,
+                         "primer_pintado_ms":  null
+                     },
+                     {
+                         "ms":  1579,
+                         "pong_ms":  1579,
+                         "primer_pintado_ms":  1549
+                     },
+                     {
+                         "ms":  1282,
+                         "pong_ms":  1282,
+                         "primer_pintado_ms":  null
+                     }
+                 ],
+    "mediana_ms":  1579
+}

@@ -5,10 +5,11 @@ param(
     [string]$Url = 'https://github.com/tauri-apps/tauri',
     [string]$Etiqueta = '',
     [string]$Exe = 'D:\Documentos\Proyectos\AgentForgeV2\target\release\h0-app.exe',
-    [string]$Datos = (Join-Path $PSScriptRoot '..\..\docs\roadmap\h0-datos'),
+    [string]$Datos = '',
     [int]$SegundosReposo = 120
 )
 $ErrorActionPreference = 'Stop'
+if (-not $Datos) { $Datos = Join-Path $PSScriptRoot '..\..\docs\roadmap\h0-datos' }
 . "$PSScriptRoot\lib.ps1"
 
 Add-Type -TypeDefinition @'
