@@ -1,5 +1,7 @@
 # Fase 1: Herdr
 
+> **Rutas de V1.** Este análisis se escribió en el repositorio de V1. Los enlaces a `plan`, `adr`, `providers` y `perf.md` apuntan a la carpeta hermana `D:\Documentos\Proyectos\AgentForge` (V1, de solo lectura), y funcionan si ambas carpetas están juntas. Las rutas sin enlace como `crates/agentforge-*` o `docs/...` también son de V1.
+
 Análisis del 2026-10-30. Solo lectura: no ejecuté `herdr.exe` ni instalé nada. No usé `/reverse-engineer-anything`, porque el código y la documentación son públicos; del binario local solo leí sus metadatos y cadenas de texto.
 
 **Etiquetas.** [OBSERVADO] lleva archivo o evidencia. [INFERIDO] es una interpretación mía.
@@ -121,7 +123,7 @@ Es lo más relevante para la Fase 5 [OBSERVADO en `Cargo.toml` y `AGENTS.md` de 
 - **Arquitectura:** núcleo pequeño con el modelo, los comandos y las API, y **el resto como mods de JavaScript**. Las `.d.ts` generadas son la referencia, y un `AGENTS.md` enseña la app a los agentes del usuario.
 - **Coste a tener en cuenta:** su `[patch]` sobrescribe 11 crates, entre ellas `gpui-pre`, `gpui-pre-windows` y `taffy`, y vendoriza `gpui-kit` [OBSERVADO]. Sugiere que usar GPUI hoy exige asumir mantenimiento propio [INFERIDO].
 
-V1 descartó GPUI en [plan 06 §20.1](../plan/06-gui-testing-tooling-repo.md) por falta de verificación con agentes y de estabilidad de API. `herdr-app` demuestra que **hay una app GPUI distribuida para Windows**, pero no es prueba de su calidad: no la he ejecutado.
+V1 descartó GPUI en [plan 06 §20.1](../../../AgentForge/docs/plan/06-gui-testing-tooling-repo.md) por falta de verificación con agentes y de estabilidad de API. `herdr-app` demuestra que **hay una app GPUI distribuida para Windows**, pero no es prueba de su calidad: no la he ejecutado.
 
 ## 6. Qué adoptar y qué no
 
