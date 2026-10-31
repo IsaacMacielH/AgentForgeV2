@@ -1,0 +1,489 @@
+//! Modelo de datos del plan (`docs/v2/04-plan.md` §1 y §3).
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+macro_rules! id {
+    ($(#[$doc:meta] $name:ident),+ $(,)?) => {$(
+        #[$doc]
+        #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+        #[serde(transparent)]
+        #[ts(export)]
+        pub struct $name(pub String);
+    )+};
+}
+
+id!(
+    /// Identificador de un espacio.
+    EspacioId,
+    /// Identificador de una conversación.
+    ConversacionId,
+    /// Identificador de una raíz.
+    RaizId,
+    /// Identificador de un mensaje.
+    MensajeId,
+    /// Identificador de una tarea.
+    TareaId,
+    /// Identificador de una concesión.
+    ConcesionId,
+    /// Identificador de una sesión de agente.
+    SessionId,
+);
+
+/// Lugar de trabajo. Sin confianza ni autorización.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Espacio {
+    /// Identificador.
+    pub id: EspacioId,
+    /// Nombre visible.
+    pub nombre: String,
+    /// Carpeta que le da identidad, si la hay.
+    pub carpeta_identidad: Option<String>,
+    /// Diseño de paneles, en JSON.
+    pub diseno_paneles: Option<String>,
+}
+
+/// Permisos de la conversación (Q7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ModoPermisos {
+    /// Solo lectura.
+    SoloLectura,
+    /// Preguntar. Es el predeterminado.
+    #[default]
+    Preguntar,
+    /// Aceptar ediciones.
+    AceptarEdiciones,
+    /// Automático, si la CLI lo tiene.
+    Automatico,
+    /// Acceso total: exige confirmación y nunca se guarda como predeterminado.
+    AccesoTotal,
+}
+
+/// Forma de trabajo de la conversación (Q7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum FormaTrabajo {
+    /// Directo.
+    #[default]
+    Directo,
+    /// Orquestar.
+    Orquestar,
+}
+
+/// Una conversación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Conversacion {
+    /// Identificador.
+    pub id: ConversacionId,
+    /// Espacio al que pertenece.
+    pub espacio: EspacioId,
+    /// Título.
+    pub titulo: String,
+    /// Raíces. La primera es el directorio de trabajo.
+    pub raices: Vec<Raiz>,
+    /// Forma de trabajo.
+    pub forma_trabajo: FormaTrabajo,
+    /// Modo de permisos.
+    pub modo_permisos: ModoPermisos,
+    /// Agente.
+    pub agente: String,
+}
+
+/// Acceso a una ruta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Acceso {
+    /// Lectura.
+    Lectura,
+    /// Lectura y escritura.
+    LecturaEscritura,
+}
+
+/// De dónde salió una raíz.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OrigenRaiz {
+    /// Del mensaje del usuario.
+    Mensaje,
+    /// De un diálogo.
+    Dialogo,
+    /// De una concesión.
+    Concesion,
+}
+
+/// Estado de la configuración ejecutable de una raíz (Q23).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoConfig {
+    /// No tiene configuración ejecutable.
+    SinConfiguracion,
+    /// La tiene y no se ha cargado.
+    SinCargar,
+    /// La tiene y el usuario aceptó cargarla.
+    Cargada,
+}
+
+/// Una carpeta de una conversación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Raiz {
+    /// Identificador.
+    pub id: RaizId,
+    /// Ruta canónica.
+    pub ruta: String,
+    /// Si es un repositorio Git.
+    pub es_git: bool,
+    /// Acceso.
+    pub acceso: Acceso,
+    /// Origen.
+    pub origen: OrigenRaiz,
+    /// Estado de su configuración.
+    pub estado_config: EstadoConfig,
+}
+
+/// Quién escribió un mensaje.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Autor {
+    /// El usuario.
+    Usuario,
+    /// Un agente.
+    Agente {
+        /// Proveedor.
+        proveedor: String,
+        /// Modelo.
+        modelo: String,
+    },
+}
+
+/// Un mensaje. Con `parent_id`, la conversación es un árbol (Q19).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Mensaje {
+    /// Identificador.
+    pub id: MensajeId,
+    /// Mensaje padre.
+    pub parent_id: Option<MensajeId>,
+    /// Autor.
+    pub autor: Autor,
+    /// Partes.
+    pub partes: Vec<Parte>,
+}
+
+/// Estado de la aprobación de una herramienta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Aprobacion {
+    /// No hizo falta.
+    NoRequerida,
+    /// Espera una decisión.
+    Pendiente,
+    /// Permitida.
+    Permitida,
+    /// Rechazada.
+    Rechazada,
+}
+
+/// Una parte tipada de un mensaje.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Parte {
+    /// Texto.
+    Text {
+        /// El texto.
+        texto: String,
+    },
+    /// Razonamiento.
+    Thinking {
+        /// El texto.
+        texto: String,
+    },
+    /// Llamada a una herramienta.
+    ToolCall {
+        /// Nombre de la herramienta.
+        herramienta: String,
+        /// Entrada, en JSON.
+        entrada: String,
+        /// Salida, si ya la hay.
+        salida: Option<String>,
+        /// Su aprobación.
+        aprobacion: Aprobacion,
+    },
+    /// Un archivo cambiado.
+    FileChange {
+        /// Raíz.
+        raiz: RaizId,
+        /// Ruta relativa a la raíz.
+        ruta: String,
+    },
+    /// Una tarea delegada.
+    Delegation {
+        /// La tarea.
+        tarea: TareaId,
+    },
+    /// Una pregunta al usuario.
+    Question {
+        /// El texto.
+        texto: String,
+    },
+    /// Un aviso, como «Carpeta añadida».
+    Notice {
+        /// El texto.
+        texto: String,
+    },
+    /// Un error.
+    Error {
+        /// El texto.
+        texto: String,
+    },
+}
+
+/// Estado de una tarea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoTarea {
+    /// En cola.
+    EnCola,
+    /// En marcha.
+    EnCurso,
+    /// Terminada.
+    Terminada,
+    /// Falló.
+    Fallida,
+    /// Cancelada.
+    Cancelada,
+}
+
+/// Una tarea delegada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Tarea {
+    /// Identificador.
+    pub id: TareaId,
+    /// Conversación.
+    pub conversacion: ConversacionId,
+    /// Tarea padre.
+    pub padre: Option<TareaId>,
+    /// Profundidad en el árbol.
+    pub profundidad: u32,
+    /// Agente.
+    pub agente: String,
+    /// Raíces a las que accede.
+    pub raices: Vec<RaizId>,
+    /// Estado.
+    pub estado: EstadoTarea,
+    /// Encargo.
+    pub encargo: String,
+    /// Resultado, al terminar.
+    pub resultado: Option<Resultado>,
+}
+
+/// Resultado de una tarea: lo verificado, separado de lo que dice el agente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Resultado {
+    /// Lo que verificó el motor.
+    pub hechos: Vec<String>,
+    /// Lo que dice el agente.
+    pub declarado: String,
+}
+
+/// Efecto de una concesión. Evaluación: `deny` → `ask` → `allow` → valor del modo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Efecto {
+    /// Permitir.
+    Allow,
+    /// Preguntar.
+    Ask,
+    /// Rechazar. Siempre gana.
+    Deny,
+}
+
+/// A qué se aplica una concesión.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Sujeto {
+    /// Una herramienta, como `Edit` o `mcp:servidor:*`.
+    Herramienta {
+        /// Nombre o patrón.
+        patron: String,
+    },
+    /// Un comando.
+    Comando {
+        /// Comando exacto o prefijo.
+        patron: String,
+    },
+    /// Una ruta.
+    Ruta {
+        /// Ruta canónica.
+        ruta: String,
+        /// Acceso.
+        acceso: Acceso,
+    },
+}
+
+/// Cuánto dura una concesión.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Alcance {
+    /// Una vez.
+    UnaVez,
+    /// Esta conversación.
+    Conversacion,
+    /// Siempre.
+    Siempre,
+}
+
+/// A qué CLIs se aplica una concesión.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum Ambito {
+    /// Todas.
+    Todas,
+    /// Una en concreto.
+    Cli {
+        /// Identificador del proveedor.
+        proveedor: String,
+    },
+}
+
+/// El único concepto de permiso (§3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Concesion {
+    /// Identificador.
+    pub id: ConcesionId,
+    /// Efecto.
+    pub efecto: Efecto,
+    /// Sujeto.
+    pub sujeto: Sujeto,
+    /// Alcance.
+    pub alcance: Alcance,
+    /// Ámbito.
+    pub ambito: Ambito,
+    /// Huella de un MCP: si el servidor cambia, se vuelve a preguntar.
+    pub huella_mcp: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ida_y_vuelta<T>(valor: &T) -> serde_json::Value
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_string(valor).unwrap();
+        assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), valor);
+        serde_json::from_str(&json).unwrap()
+    }
+
+    #[test]
+    fn a_message_tree_round_trips_with_all_its_parts() {
+        let mensaje = Mensaje {
+            id: MensajeId("m2".into()),
+            parent_id: Some(MensajeId("m1".into())),
+            autor: Autor::Agente {
+                proveedor: "claude".into(),
+                modelo: "haiku".into(),
+            },
+            partes: vec![
+                Parte::Text { texto: "a".into() },
+                Parte::Thinking { texto: "b".into() },
+                Parte::ToolCall {
+                    herramienta: "Edit".into(),
+                    entrada: "{}".into(),
+                    salida: None,
+                    aprobacion: Aprobacion::Pendiente,
+                },
+                Parte::FileChange {
+                    raiz: RaizId("r".into()),
+                    ruta: "a.rs".into(),
+                },
+                Parte::Delegation {
+                    tarea: TareaId("t".into()),
+                },
+                Parte::Question { texto: "c".into() },
+                Parte::Notice { texto: "d".into() },
+                Parte::Error { texto: "e".into() },
+            ],
+        };
+        let json = ida_y_vuelta(&mensaje);
+        assert_eq!(json["parent_id"], "m1");
+        assert_eq!(json["partes"][2]["tipo"], "tool_call");
+    }
+
+    #[test]
+    fn a_conversation_defaults_to_ask_and_direct() {
+        assert_eq!(ModoPermisos::default(), ModoPermisos::Preguntar);
+        assert_eq!(FormaTrabajo::default(), FormaTrabajo::Directo);
+        let conversacion = Conversacion {
+            id: ConversacionId("c".into()),
+            espacio: EspacioId("e".into()),
+            titulo: "t".into(),
+            raices: vec![Raiz {
+                id: RaizId("r".into()),
+                ruta: "D:\\Apps".into(),
+                es_git: false,
+                acceso: Acceso::LecturaEscritura,
+                origen: OrigenRaiz::Mensaje,
+                estado_config: EstadoConfig::SinConfiguracion,
+            }],
+            forma_trabajo: FormaTrabajo::default(),
+            modo_permisos: ModoPermisos::default(),
+            agente: "claude".into(),
+        };
+        assert_eq!(ida_y_vuelta(&conversacion)["modo_permisos"], "preguntar");
+    }
+
+    #[test]
+    fn a_grant_and_a_task_round_trip() {
+        let concesion = Concesion {
+            id: ConcesionId("g".into()),
+            efecto: Efecto::Deny,
+            sujeto: Sujeto::Ruta {
+                ruta: "D:\\Apps".into(),
+                acceso: Acceso::Lectura,
+            },
+            alcance: Alcance::Conversacion,
+            ambito: Ambito::Cli {
+                proveedor: "codex".into(),
+            },
+            huella_mcp: None,
+        };
+        assert_eq!(ida_y_vuelta(&concesion)["sujeto"]["tipo"], "ruta");
+
+        let tarea = Tarea {
+            id: TareaId("t".into()),
+            conversacion: ConversacionId("c".into()),
+            padre: None,
+            profundidad: 0,
+            agente: "claude".into(),
+            raices: vec![],
+            estado: EstadoTarea::Terminada,
+            encargo: "x".into(),
+            resultado: Some(Resultado {
+                hechos: vec!["1 archivo cambiado".into()],
+                declarado: "listo".into(),
+            }),
+        };
+        assert_eq!(ida_y_vuelta(&tarea)["resultado"]["declarado"], "listo");
+    }
+}

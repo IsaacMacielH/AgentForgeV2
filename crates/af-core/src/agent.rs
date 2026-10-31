@@ -1,0 +1,69 @@
+//! El formato normalizado que escribe `fake-agent`, una línea JSON por evento.
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Por qué terminó un turno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum StopReason {
+    /// El agente terminó por su cuenta.
+    EndTurn,
+    /// Se canceló.
+    Cancelled,
+}
+
+/// Un evento del agente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum AgentEvent {
+    /// La sesión empezó.
+    SessionStarted {
+        /// Identificador que da el agente.
+        session_id: String,
+    },
+    /// Un trozo de texto.
+    TextDelta {
+        /// El texto.
+        text: String,
+    },
+    /// Un mensaje completo.
+    Message {
+        /// El texto.
+        text: String,
+    },
+    /// El turno terminó.
+    TurnCompleted {
+        /// El texto final, si lo hay.
+        final_text: Option<String>,
+        /// Por qué terminó.
+        stop: StopReason,
+    },
+    /// Un error del agente.
+    Error {
+        /// La descripción.
+        message: String,
+    },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_is_tagged_by_type() {
+        let event = AgentEvent::TextDelta {
+            text: "Hola".into(),
+        };
+        let json = serde_json::to_string(&event).unwrap();
+        assert_eq!(json, r#"{"type":"text_delta","text":"Hola"}"#);
+        assert_eq!(serde_json::from_str::<AgentEvent>(&json).unwrap(), event);
+    }
+
+    #[test]
+    fn an_unknown_type_is_rejected() {
+        assert!(serde_json::from_str::<AgentEvent>(r#"{"type":"futuro"}"#).is_err());
+    }
+}
