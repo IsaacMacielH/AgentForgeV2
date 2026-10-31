@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { connect, send as sendCore, subscribe } from "./core";
+import { loadConfig, runScenario } from "./escenario";
 import { transcript } from "./transcript/store";
 import { Sidebar, type SidebarVariant } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
@@ -17,19 +18,32 @@ export function startSim(count: number) {
 }
 
 export function App() {
-  useSyncExternalStore(transcript.subscribe, transcript.getVersion);
-  useEffect(() => {
-    const quitar = subscribe(transcript.ingest);
-    connect().catch((e) => console.error("núcleo:", e));
-    return quitar;
-  }, []);
-
   const [screen, setScreen] = useState<"home" | "conversation">("home");
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [permission, setPermission] = useState<PermissionResult>(null);
   const [sent, setSent] = useState<string[]>([]);
+  const [browserUrl, setBrowserUrl] = useState<string | undefined>(undefined);
+  useSyncExternalStore(transcript.subscribe, transcript.getVersion);
+  useEffect(() => {
+    const quitar = subscribe(transcript.ingest);
+    connect()
+      .then(loadConfig)
+      .then((cfg) => {
+        if (cfg.url) setBrowserUrl(cfg.url);
+        if (cfg.escenario) {
+          void runScenario(cfg, {
+            conversation: () => setScreen("conversation"),
+            terminal: () => setTerminalOpen(true),
+            browser: () => setBrowserOpen(true),
+          });
+        }
+      })
+      .catch((e) => console.error("núcleo:", e));
+    return quitar;
+  }, []);
+
 
   const panels = terminalOpen || browserOpen;
   const variant: SidebarVariant = screen === "home" ? "home" : panels ? "canvas" : "conversation";
@@ -85,7 +99,7 @@ export function App() {
             {panels ? (
               <Canvas
                 chat={conversation(true)}
-                browser={browserOpen ? <BrowserPanel onClose={() => setBrowserOpen(false)} /> : null}
+                browser={browserOpen ? <BrowserPanel url={browserUrl} onClose={() => setBrowserOpen(false)} /> : null}
                 terminal={terminalOpen ? <TerminalChrome slot={<TerminalView />} /> : null}
               />
             ) : (

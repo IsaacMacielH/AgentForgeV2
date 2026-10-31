@@ -19,6 +19,8 @@ fn main() {
         "test_set_window_size",
         "test_backdrop_type",
         "test_cdp_eval",
+        "h0_config",
+        "h0_event",
     ]);
     tauri_build::try_build(Attributes::new().app_manifest(manifest)).expect("error en tauri-build");
 }

@@ -31,6 +31,8 @@
     "core:window:allow-internal-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-start-dragging",
-    "allow-test-cdp-eval"
+    "allow-test-cdp-eval",
+    "allow-h0-config",
+    "allow-h0-event"
   ]
 }

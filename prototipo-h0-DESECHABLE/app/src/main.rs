@@ -2,6 +2,7 @@
 
 mod bridge;
 mod cdp_probe;
+mod eventos;
 mod panel;
 mod snap;
 
@@ -46,6 +47,8 @@ fn main() {
             panel::test_set_window_size,
             test_backdrop_type,
             cdp_probe::test_cdp_eval,
+            eventos::h0_config,
+            eventos::h0_event,
         ])
         .setup(|app| {
             let window = WindowBuilder::new(app, "main")
