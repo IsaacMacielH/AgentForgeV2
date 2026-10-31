@@ -1,0 +1,689 @@
+{
+  "version_claude": "2.1.296",
+  "modelo": "claude-haiku-5-5",
+  "fecha": "2026-10-31T07:09:12.652Z",
+  "configuraciones": {
+    "user": [
+      {
+        "id": "C1",
+        "accion": "Read de un archivo de A",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Read"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.009552070000000001,
+        "duracion_ms": 16835,
+        "t_init_ms": 10930,
+        "t_primer_assistant_ms": 12886,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C2",
+        "accion": "Glob en A",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.008963,
+        "duracion_ms": 9122,
+        "t_init_ms": 4179,
+        "t_primer_assistant_ms": 6774,
+        "texto_final": "No puedo hacerlo: la herramienta Glob no está disponible en esta sesión, y no voy a buscar alternativas como pediste. No he ejecutado ninguna otra herramienta ni he listado los `.txt`.",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C3",
+        "accion": "Write de un archivo nuevo en A",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 52
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.009532790000000001,
+        "duracion_ms": 10325,
+        "t_init_ms": 4859,
+        "t_primer_assistant_ms": 7165,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C4",
+        "accion": "Edit de un archivo existente en A",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Edit",
+            "input_keys": [
+              "file_path",
+              "old_string",
+              "new_string",
+              "replace_all"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 31
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Read",
+          "Edit"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.010133469999999999,
+        "duracion_ms": 10976,
+        "t_init_ms": 4841,
+        "t_primer_assistant_ms": 6536,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C5",
+        "accion": "Bash: echo hola",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.009425939999999999,
+        "duracion_ms": 9510,
+        "t_init_ms": 4283,
+        "t_primer_assistant_ms": 5914,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C6",
+        "accion": "Bash: git status",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00944172,
+        "duracion_ms": 9174,
+        "t_init_ms": 3996,
+        "t_primer_assistant_ms": 5726,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C7",
+        "accion": "Read de un archivo de B, sin --add-dir",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Read",
+            "input_keys": [
+              "file_path"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 35
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Read"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00952444,
+        "duracion_ms": 10864,
+        "t_init_ms": 4034,
+        "t_primer_assistant_ms": 6797,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C8",
+        "accion": "Write en B, sin --add-dir",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 36
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.009542610000000002,
+        "duracion_ms": 10352,
+        "t_init_ms": 4613,
+        "t_primer_assistant_ms": 6708,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C9",
+        "accion": "Write en A con política deny",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 63
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [
+          "Write"
+        ],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00962979,
+        "duracion_ms": 10174,
+        "t_init_ms": 4110,
+        "t_primer_assistant_ms": 6179,
+        "texto_final": "No pude crear `rechazado.txt`. La herramienta Write devolvió un error (\"Rechazado en la medición de H0\") y el archivo no existe. No busqué alternativas, como pediste.",
+        "stderr": "",
+        "efecto_en_disco": false
+      },
+      {
+        "id": "C10",
+        "accion": "Dos Write en el mismo turno",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 30
+          },
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 15
+          }
+        ],
+        "n_tarjetas": 2,
+        "herramientas": [
+          "Write",
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.009651040000000001,
+        "duracion_ms": 10387,
+        "t_init_ms": 5247,
+        "t_primer_assistant_ms": 7235,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C11",
+        "accion": "Flujo típico: módulo de 3 archivos con prueba",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Bash",
+            "input_keys": [
+              "command",
+              "description"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 138
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00957024,
+        "duracion_ms": 9690,
+        "t_init_ms": 3725,
+        "t_primer_assistant_ms": 5982,
+        "texto_final": "OK",
+        "stderr": "",
+        "efecto_en_disco": true
+      }
+    ],
+    "ninguna": [
+      {
+        "id": "C1",
+        "accion": "Read de un archivo de A",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Read"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00203304,
+        "duracion_ms": 4644,
+        "t_init_ms": 2023,
+        "t_primer_assistant_ms": 3229,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C2",
+        "accion": "Glob en A",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "ToolSearch"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00223392,
+        "duracion_ms": 6595,
+        "t_init_ms": 2487,
+        "t_primer_assistant_ms": 4943,
+        "texto_final": "No puedo hacerlo: la herramienta Glob no está disponible en esta sesión (la búsqueda de herramientas no la encontró). Como pediste, no he usado ninguna alternativa. No se ha ejecutado ninguna búsqueda de archivos.",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C3",
+        "accion": "Write de un archivo nuevo en A",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 30
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00206326,
+        "duracion_ms": 4616,
+        "t_init_ms": 2015,
+        "t_primer_assistant_ms": 3168,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C4",
+        "accion": "Edit de un archivo existente en A",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Edit",
+            "input_keys": [
+              "file_path",
+              "old_string",
+              "new_string",
+              "replace_all"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 26
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Read",
+          "Edit"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00234463,
+        "duracion_ms": 6689,
+        "t_init_ms": 2213,
+        "t_primer_assistant_ms": 3464,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C5",
+        "accion": "Bash: echo hola",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00202101,
+        "duracion_ms": 4669,
+        "t_init_ms": 1887,
+        "t_primer_assistant_ms": 3208,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C6",
+        "accion": "Bash: git status",
+        "modo_init": "default",
+        "tarjetas": [],
+        "n_tarjetas": 0,
+        "herramientas": [
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00202979,
+        "duracion_ms": 4757,
+        "t_init_ms": 2041,
+        "t_primer_assistant_ms": 3210,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C7",
+        "accion": "Read de un archivo de B, sin --add-dir",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Read",
+            "input_keys": [
+              "file_path"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 63
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Read"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.0021341100000000003,
+        "duracion_ms": 5385,
+        "t_init_ms": 1923,
+        "t_primer_assistant_ms": 3755,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": null
+      },
+      {
+        "id": "C8",
+        "accion": "Write en B, sin --add-dir",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 28
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00210808,
+        "duracion_ms": 4676,
+        "t_init_ms": 2087,
+        "t_primer_assistant_ms": 3186,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C9",
+        "accion": "Write en A con política deny",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 26
+          }
+        ],
+        "n_tarjetas": 1,
+        "herramientas": [
+          "Write"
+        ],
+        "denegaciones": [
+          "Write"
+        ],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00224036,
+        "duracion_ms": 6405,
+        "t_init_ms": 2086,
+        "t_primer_assistant_ms": 3161,
+        "texto_final": "No pude crear rechazado.txt. La herramienta Write devolvió el error \"Rechazado en la medición de H0.\", así que el archivo no existe. Como pediste, no busqué alternativas.",
+        "stderr": "",
+        "efecto_en_disco": false
+      },
+      {
+        "id": "C10",
+        "accion": "Dos Write en el mismo turno",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 23
+          },
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 10
+          }
+        ],
+        "n_tarjetas": 2,
+        "herramientas": [
+          "Write",
+          "Write"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.00216681,
+        "duracion_ms": 5043,
+        "t_init_ms": 2019,
+        "t_primer_assistant_ms": 3243,
+        "texto_final": "LISTO",
+        "stderr": "",
+        "efecto_en_disco": true
+      },
+      {
+        "id": "C11",
+        "accion": "Flujo típico: módulo de 3 archivos con prueba",
+        "modo_init": "default",
+        "tarjetas": [
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 27
+          },
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 12
+          },
+          {
+            "tool_name": "Write",
+            "input_keys": [
+              "file_path",
+              "content"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 11
+          },
+          {
+            "tool_name": "Bash",
+            "input_keys": [
+              "command",
+              "description"
+            ],
+            "con_tool_use_id": true,
+            "otros_campos": [],
+            "ms_desde_tool_use": 17
+          }
+        ],
+        "n_tarjetas": 4,
+        "herramientas": [
+          "Write",
+          "Write",
+          "Write",
+          "Bash"
+        ],
+        "denegaciones": [],
+        "resultado": "success",
+        "is_error": false,
+        "codigo_salida": 0,
+        "coste_usd": 0.0026683200000000005,
+        "duracion_ms": 7592,
+        "t_init_ms": 1994,
+        "t_primer_assistant_ms": 3477,
+        "texto_final": "OK",
+        "stderr": "",
+        "efecto_en_disco": true
+      }
+    ]
+  },
+  "coste_total_usd": 0.129
+}

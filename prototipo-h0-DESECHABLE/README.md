@@ -32,3 +32,5 @@ El binario queda en `$env:CARGO_TARGET_DIR\release\h0-app.exe`. La feature `cust
 - **Playwright por CDP:** funciona contra la WebView2 de Tauri (e2e/). El puerto solo se abre con H0_CDP y solo en la WebView de la interfaz.
 - **CallDevToolsProtocolMethod:** accesible desde Tauri con with_webview y webview2-com, sin puerto abierto. Lee el título del panel.
 - **Panel e IPC:** window.__TAURI_INTERNALS__ existe en la página del panel, porque Tauri lo inyecta en todas las WebViews; la ficha H0-06 esperaba undefined. La barrera real es el ACL: invocar core_send desde la página devuelve «not allowed by ACL». Dato para H9.
+- **Claude en WSL:** sin terminal, el PATH de WSL da antes la CLI de Windows (/mnt/c/...), que no tiene sesión; claude/lib.mjs usa siempre ~/.local/bin/claude. Dato para el descubrimiento de H2.
+- **Claude manual:** system/init informa permissionMode "default" aunque se pida manual; las tarjetas llegan igual. La ficha H0-11 esperaba "manual". C2 no mide nada: esta versión no ofrece Glob.
