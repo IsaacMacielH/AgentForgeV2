@@ -1,0 +1,17 @@
+[package]
+name = "fake-agent"
+description = "Agente falso para tests: escribe eventos normalizados según un escenario. Solo desarrollo y tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+af-core = { path = "../af-core" }
+ctrlc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+terminal_size = { workspace = true }

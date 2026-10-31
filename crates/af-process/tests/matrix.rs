@@ -110,16 +110,6 @@ fn workdir(row: &str) -> PathBuf {
     dir
 }
 
-/// Un archivo de `fixtures/scenarios`.
-fn yaml_scenario(name: &str) -> String {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../fixtures/scenarios")
-        .join(name)
-        .to_str()
-        .expect("the repository path is UTF-8")
-        .to_owned()
-}
-
 // ---------------------------------------------------------------------------------------------
 // Leer lo que escribe `fake-agent`
 // ---------------------------------------------------------------------------------------------
@@ -303,7 +293,7 @@ enum Drive {
 struct Case {
     /// El nombre de la fila (y del directorio de trabajo).
     row: &'static str,
-    /// El escenario de `fake-agent`: uno integrado o la ruta de un `.yaml`.
+    /// El escenario de `fake-agent`.
     scenario: String,
     env: EnvSpec,
     limits: ProcessLimits,
@@ -384,7 +374,6 @@ impl Case {
 
 /// Lo que dejó una fila al ejecutarse.
 struct Outcome {
-    workdir: PathBuf,
     events: Vec<ProcessEvent>,
     exit: ExitInfo,
     /// Desde el lanzamiento hasta el `Exited`.
@@ -452,7 +441,6 @@ async fn execute(case: &Case) -> Outcome {
     let row = case.row;
     let supervisor = Supervisor::new();
     let spec = case.spec();
-    let workdir = spec.cwd.clone();
     let max_line_bytes = spec.limits.max_line_bytes;
     let env_names = spec
         .env
@@ -635,7 +623,6 @@ async fn execute(case: &Case) -> Outcome {
     supervisor.shutdown_all(Duration::from_secs(1)).await;
 
     Outcome {
-        workdir,
         events: seen,
         exit,
         elapsed,
@@ -1026,20 +1013,15 @@ mod rows {
             })
     }
 
-    pub fn write_files() -> Case {
-        Case::new("write-files", "write-files").check(|o| {
-            assert!(o.exit.success(), "{:?}", o.exit);
-            let kinds = o.kinds();
-            assert_eq!(
-                kinds.iter().filter(|k| *k == "file_touched").count(),
-                2,
-                "{kinds:?}"
-            );
-            // Los archivos están en el directorio de trabajo del proceso.
-            let read = |path: &str| fs::read_to_string(o.workdir.join(path)).expect(path);
-            assert_eq!(read("hello.txt"), "hola\n");
-            assert_eq!(read("fake-agent-output/nested/deep.txt"), "deep\n");
-        })
+    pub fn ticker() -> Case {
+        Case::new("ticker", "ticker")
+            .drive(Drive::Converse(&["uno"]))
+            .check(|o| {
+                assert!(o.exit.success(), "{:?}", o.exit);
+                let texts = o.texts("message");
+                assert!(texts.iter().any(|t| t == "tick 1"), "{texts:?}");
+                assert!(texts.iter().any(|t| t == "echo: uno"), "{texts:?}");
+            })
     }
 
     pub fn multi_turn_stdin() -> Case {
@@ -1054,35 +1036,6 @@ mod rows {
                     3
                 );
             })
-    }
-
-    pub fn yaml_basic() -> Case {
-        Case::new("yaml-basic", &yaml_scenario("yaml-basic.yaml")).check(|o| {
-            assert!(o.exit.success(), "{:?}", o.exit);
-            let mut kinds = vec!["session_started"];
-            kinds.extend(["text_delta"; 3]);
-            kinds.extend(["message", "usage", "turn_completed"]);
-            assert_eq!(o.kinds(), kinds);
-            assert_eq!(o.texts("text_delta").concat(), "Planning the work...");
-        })
-    }
-
-    pub fn yaml_sleep_and_exit() -> Case {
-        Case::new(
-            "yaml-sleep-and-exit",
-            &yaml_scenario("yaml-sleep-and-exit.yaml"),
-        )
-        .check(|o| {
-            assert_eq!(o.exit.code, Some(4), "{:?}", o.exit);
-            assert_eq!(o.exit.reason, ExitReason::Normal);
-            assert_eq!(o.kinds(), ["session_started", "provider_error"]);
-            // El `sleep_ms: 300` del escenario es parte de la vida del proceso.
-            assert!(
-                o.exit.duration >= Duration::from_millis(250),
-                "{:?}",
-                o.exit
-            );
-        })
     }
 }
 
@@ -1123,10 +1076,8 @@ matrix! {
     spawn_grandchild_cancel,
     spawn_grandchild_kill,
     env_dump,
-    write_files,
+    ticker,
     multi_turn_stdin,
-    yaml_basic,
-    yaml_sleep_and_exit,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1134,7 +1085,7 @@ matrix! {
 // ---------------------------------------------------------------------------------------------
 
 /// Los escenarios integrados de `fake-agent`: los que dice su propio mensaje de error ante uno desconocido
-/// («unknown scenario `x`: the built-in ones are a, b, c; or pass the path of a .yaml file»).
+/// («unknown scenario `x`: the built-in ones are a, b, c»).
 fn builtin_scenarios() -> BTreeSet<String> {
     let output = Command::new(fake_agent())
         .args(["--scenario", "no-such-scenario"])
@@ -1150,10 +1101,7 @@ fn builtin_scenarios() -> BTreeSet<String> {
     let (_, rest) = stderr
         .split_once("the built-in ones are ")
         .unwrap_or_else(|| panic!("fake-agent no longer lists its scenarios: {stderr}"));
-    let (list, _) = rest
-        .split_once(';')
-        .unwrap_or_else(|| panic!("fake-agent no longer lists its scenarios: {stderr}"));
-    list.split(',').map(|name| name.trim().to_owned()).collect()
+    rest.split(',').map(|name| name.trim().to_owned()).collect()
 }
 
 #[test]

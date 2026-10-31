@@ -34,6 +34,38 @@ pub enum AgentEvent {
         /// El texto.
         text: String,
     },
+    /// Una herramienta empezó.
+    ToolStarted {
+        /// Identificador de la llamada.
+        call_id: String,
+        /// Título.
+        title: String,
+    },
+    /// Salida de una herramienta.
+    ToolOutput {
+        /// Identificador de la llamada.
+        call_id: String,
+        /// El trozo de salida.
+        chunk: String,
+    },
+    /// Una herramienta terminó.
+    ToolFinished {
+        /// Identificador de la llamada.
+        call_id: String,
+        /// Si fue bien.
+        ok: bool,
+        /// Código de salida.
+        exit_code: Option<i32>,
+    },
+    /// Consumo del turno.
+    Usage {
+        /// Tokens de entrada.
+        #[ts(type = "number | null")]
+        input_tokens: Option<u64>,
+        /// Tokens de salida.
+        #[ts(type = "number | null")]
+        output_tokens: Option<u64>,
+    },
     /// El turno terminó.
     TurnCompleted {
         /// El texto final, si lo hay.

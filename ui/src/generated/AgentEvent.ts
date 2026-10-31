@@ -16,7 +16,43 @@ text: string, } | { "type": "message",
 /**
  * El texto.
  */
-text: string, } | { "type": "turn_completed", 
+text: string, } | { "type": "tool_started", 
+/**
+ * Identificador de la llamada.
+ */
+call_id: string, 
+/**
+ * Título.
+ */
+title: string, } | { "type": "tool_output", 
+/**
+ * Identificador de la llamada.
+ */
+call_id: string, 
+/**
+ * El trozo de salida.
+ */
+chunk: string, } | { "type": "tool_finished", 
+/**
+ * Identificador de la llamada.
+ */
+call_id: string, 
+/**
+ * Si fue bien.
+ */
+ok: boolean, 
+/**
+ * Código de salida.
+ */
+exit_code: number | null, } | { "type": "usage", 
+/**
+ * Tokens de entrada.
+ */
+input_tokens: number | null, 
+/**
+ * Tokens de salida.
+ */
+output_tokens: number | null, } | { "type": "turn_completed", 
 /**
  * El texto final, si lo hay.
  */
