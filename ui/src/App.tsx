@@ -100,6 +100,17 @@ export function App() {
     }
   }, [onEvent, refresh]);
 
+  const current: ViewSession | undefined =
+    state.sessions.find((s) => s.info.id === selected) ?? state.sessions[0];
+  // Sigue el final de la salida, salvo que el usuario haya subido.
+  const output = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const shownLines = current?.lines;
+  useEffect(() => {
+    const element = output.current;
+    if (element && following.current) element.scrollTop = element.scrollHeight;
+  }, [shownLines]);
+
   const started = useRef(false);
   useEffect(() => {
     // StrictMode ejecuta los efectos dos veces en desarrollo: solo debe haber una conexión.
@@ -119,8 +130,6 @@ export function App() {
   };
 
   const connected = state.connection.status === "connected";
-  const current: ViewSession | undefined =
-    state.sessions.find((s) => s.info.id === selected) ?? state.sessions[0];
   const running = current?.info.state.state === "running";
 
   return (
@@ -215,7 +224,7 @@ export function App() {
             <div>
               <p className="font-medium text-danger">El núcleo se cerró</p>
               <p className="text-[13px] text-ink-soft">
-                Las sesiones activas se detuvieron con él. {state.connection.reason}.
+                Las sesiones activas se detuvieron con él. Motivo: {state.connection.reason}.
               </p>
             </div>
             <button type="button" className={button} data-testid="restart-core" onClick={() => void start()}>
@@ -251,6 +260,11 @@ export function App() {
             </header>
             <div
               data-testid="output"
+              ref={output}
+              onScroll={(event) => {
+                const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+                following.current = scrollHeight - scrollTop - clientHeight < 24;
+              }}
               className="min-h-0 flex-1 overflow-y-auto p-4 font-mono text-[12.5px] whitespace-pre-wrap break-words"
             >
               {current.lines.map((line) => (

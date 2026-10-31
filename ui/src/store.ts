@@ -72,7 +72,16 @@ export function reducer(state: State, action: Action): State {
     case "connected":
       return { ...state, connection: { status: "connected", corePid: action.corePid } };
     case "lost":
-      return { ...state, connection: { status: "lost", reason: action.reason } };
+      // Con el núcleo muerto, su Job Object ya mató las sesiones. Es lo que dirá al volver a arrancar.
+      return {
+        ...state,
+        connection: { status: "lost", reason: action.reason },
+        sessions: state.sessions.map((s) =>
+          s.info.state.state === "running"
+            ? { ...s, info: { ...s.info, state: { state: "interrupted" }, pid: null } }
+            : s,
+        ),
+      };
     case "snapshot":
       return {
         ...state,

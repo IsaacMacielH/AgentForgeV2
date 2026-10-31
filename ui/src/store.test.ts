@@ -96,6 +96,13 @@ describe("núcleo perdido", () => {
     expect(state.sessions[0].lines).toHaveLength(1);
   });
 
+  it("una sesión activa deja de constar como activa", () => {
+    const state = reducer(withSnapshot(5), { type: "lost", reason: "se cortó" });
+    expect(state.sessions[0].info.state).toEqual({ state: "interrupted" });
+    expect(state.sessions[0].info.pid).toBeNull();
+    expect(hasActiveSessions(state)).toBe(false);
+  });
+
   it("al reconectar se vuelve a conectado", () => {
     const lost = reducer(initialState, { type: "lost", reason: "x" });
     const state = reducer(reducer(lost, { type: "connecting" }), { type: "connected", corePid: 7 });

@@ -1,0 +1,24 @@
+=== repetición 1
+[1/6] tests\aceptacion.spec.js:41:1 › cerrar y reabrir conserva la sesión, sin huérfanos
+[2/6] tests\aceptacion.spec.js:77:1 › el diálogo puede detenerlo todo y cancelar no cierra
+[3/6] tests\aceptacion.spec.js:94:1 › recordar la elección: la segunda vez no pregunta
+[4/6] tests\aceptacion.spec.js:117:1 › matar la ventana no afecta al núcleo
+[5/6] tests\aceptacion.spec.js:136:1 › matar el núcleo se detecta con un error claro y se puede volver a arrancar
+[6/6] tests\aceptacion.spec.js:162:1 › un binario sin la feature e2e no abre el puerto de CDP
+  6 passed (34.4s)
+=== repetición 2
+[1/6] tests\aceptacion.spec.js:41:1 › cerrar y reabrir conserva la sesión, sin huérfanos
+[2/6] tests\aceptacion.spec.js:77:1 › el diálogo puede detenerlo todo y cancelar no cierra
+[3/6] tests\aceptacion.spec.js:94:1 › recordar la elección: la segunda vez no pregunta
+[4/6] tests\aceptacion.spec.js:117:1 › matar la ventana no afecta al núcleo
+[5/6] tests\aceptacion.spec.js:136:1 › matar el núcleo se detecta con un error claro y se puede volver a arrancar
+[6/6] tests\aceptacion.spec.js:162:1 › un binario sin la feature e2e no abre el puerto de CDP
+  6 passed (32.2s)
+=== repetición 3
+[1/6] tests\aceptacion.spec.js:41:1 › cerrar y reabrir conserva la sesión, sin huérfanos
+[2/6] tests\aceptacion.spec.js:77:1 › el diálogo puede detenerlo todo y cancelar no cierra
+[3/6] tests\aceptacion.spec.js:94:1 › recordar la elección: la segunda vez no pregunta
+[4/6] tests\aceptacion.spec.js:117:1 › matar la ventana no afecta al núcleo
+[5/6] tests\aceptacion.spec.js:136:1 › matar el núcleo se detecta con un error claro y se puede volver a arrancar
+[6/6] tests\aceptacion.spec.js:162:1 › un binario sin la feature e2e no abre el puerto de CDP
+  6 passed (32.9s)

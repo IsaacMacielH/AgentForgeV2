@@ -1,0 +1,20 @@
+{
+  "fecha": "2026-10-31T19:32:22.767Z",
+  "perfil": "release",
+  "nota": "Compilado con la feature e2e. La apertura incluye el CDP conectado después de arrancar.",
+  "nucleo_reposo_sin_sesiones_mb": 1.6,
+  "apertura_ms": [
+    1018,
+    637,
+    627,
+    622,
+    648
+  ],
+  "apertura_mediana_ms": 637,
+  "ram_privada_mb_con_ventana_y_una_sesion": {
+    "nucleo": 2.1,
+    "ventana": 8.3,
+    "webview": 131.3,
+    "fake_agent_no_cuenta": 0.4
+  }
+}
