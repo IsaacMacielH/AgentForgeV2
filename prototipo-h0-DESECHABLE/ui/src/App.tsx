@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { connect, send as sendCore, subscribe } from "./core";
-import { loadConfig, runScenario } from "./escenario";
+import { loadConfig, reportOpening, runScenario } from "./escenario";
+import { instalarInstrumentos } from "./instrumentos";
 import { transcript } from "./transcript/store";
 import { Sidebar, type SidebarVariant } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
@@ -31,6 +32,8 @@ export function App() {
     connect()
       .then(loadConfig)
       .then((cfg) => {
+        if (cfg.test) instalarInstrumentos();
+        if (cfg.t0) void reportOpening(cfg.t0);
         if (cfg.url) setBrowserUrl(cfg.url);
         if (cfg.escenario) {
           void runScenario(cfg, {

@@ -28,6 +28,16 @@ fn test_backdrop_type(window: tauri::Window) -> Result<i32, String> {
     snap::backdrop_type(hwnd.0).map_err(|e| e.to_string())
 }
 
+/// Lleva el foco del sistema a la WebView de la interfaz, para que reciba teclas reales.
+#[tauri::command]
+fn test_focus_ui(window: tauri::Window, app: tauri::AppHandle) -> Result<(), String> {
+    if std::env::var_os("H0_TEST").is_none() {
+        return Err("solo con H0_TEST".into());
+    }
+    window.set_focus().map_err(|e| e.to_string())?;
+    app.get_webview("ui").ok_or("sin interfaz")?.set_focus().map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(bridge::Bridge::default())
@@ -46,6 +56,7 @@ fn main() {
             panel::test_panel_bounds,
             panel::test_set_window_size,
             test_backdrop_type,
+            test_focus_ui,
             cdp_probe::test_cdp_eval,
             eventos::h0_config,
             eventos::h0_event,

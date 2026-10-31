@@ -18,6 +18,7 @@ fn main() {
         "test_panel_bounds",
         "test_set_window_size",
         "test_backdrop_type",
+        "test_focus_ui",
         "test_cdp_eval",
         "h0_config",
         "h0_event",

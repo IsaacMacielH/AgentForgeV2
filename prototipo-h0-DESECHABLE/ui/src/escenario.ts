@@ -1,15 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { send } from "./core";
+import { send, subscribe } from "./core";
 import { transcript } from "./transcript/store";
 
-export type Config = { escenario: string | null; url: string | null; test: boolean; t0: number | null };
+export type Config = { escenario: string | null; url: string | null; test: boolean; t0: number | null; mensajes: number | null };
 
 export async function loadConfig(): Promise<Config> {
   try {
     return await invoke<Config>("h0_config");
   } catch {
-    return { escenario: null, url: null, test: false, t0: null };
+    return { escenario: null, url: null, test: false, t0: null, mensajes: null };
   }
 }
 
@@ -45,6 +45,24 @@ export async function runScenario(cfg: Config, open: { conversation: () => void;
 
   transcript.onDone = () => void event("stream_fin");
   transcript.reset();
+  window.__h0?.framesStart();
   void event("stream_inicio");
-  void send({ t: "sim_start", ...SIM });
+  void send({ t: "sim_start", ...SIM, count: cfg.mensajes ?? SIM.count });
+}
+
+/** Tiempo de apertura: del lanzamiento al primer pintado y a la primera respuesta del núcleo. */
+export async function reportOpening(t0: number) {
+  await new Promise<void>((resolve) => {
+    const off = subscribe((m) => {
+      if (m.t === "pong") {
+        off();
+        resolve();
+      }
+    });
+    void send({ t: "ping" });
+  });
+  const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? null;
+  // performance.timeOrigin da el inicio de la página en el mismo reloj que H0_T0.
+  const pintado = fcp === null ? null : performance.timeOrigin + fcp - t0;
+  void event("apertura", { ms: Math.round(Math.max(Date.now() - t0, pintado ?? 0)), primer_pintado_ms: pintado === null ? null : Math.round(pintado), pong_ms: Math.round(Date.now() - t0) });
 }

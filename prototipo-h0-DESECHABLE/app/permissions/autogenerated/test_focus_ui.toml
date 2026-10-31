@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-test-focus-ui"
+description = "Enables the test_focus_ui command without any pre-configured scope."
+commands.allow = ["test_focus_ui"]
+
+[[permission]]
+identifier = "deny-test-focus-ui"
+description = "Denies the test_focus_ui command without any pre-configured scope."
+commands.deny = ["test_focus_ui"]

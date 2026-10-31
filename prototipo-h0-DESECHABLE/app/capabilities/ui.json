@@ -33,6 +33,7 @@
     "core:window:allow-start-dragging",
     "allow-test-cdp-eval",
     "allow-h0-config",
-    "allow-h0-event"
+    "allow-h0-event",
+    "allow-test-focus-ui"
   ]
 }

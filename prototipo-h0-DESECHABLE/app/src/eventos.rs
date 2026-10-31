@@ -9,6 +9,7 @@ pub struct Config {
     url: Option<String>,
     test: bool,
     t0: Option<f64>,
+    mensajes: Option<u32>,
 }
 
 #[tauri::command]
@@ -19,6 +20,7 @@ pub fn h0_config() -> Config {
         url: var("H0_URL"),
         test: var("H0_TEST").is_some(),
         t0: var("H0_T0").and_then(|v| v.parse().ok()),
+        mensajes: var("H0_MENSAJES").and_then(|v| v.parse().ok()),
     }
 }
 
