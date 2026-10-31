@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Conversación con permiso pendiente</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+textarea{font:inherit}
+textarea::placeholder{color:#8E9399}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; display: flex; flex-wrap: wrap; background: #17181A; color: #ECEDEE; font-family: Inter, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.55">
+
+  <nav aria-label="Barra lateral" style="flex: 0 0 272px; box-sizing: border-box; min-height: 900px; display: flex; flex-direction: column; background: #121315; border-right: 1px solid #26282C; padding: 0 12px 12px">
+    <div style="height: 44px; display: flex; align-items: center; gap: 4px">
+      <span style="flex: 1; font-weight: 600; letter-spacing: -0.01em; padding-left: 4px">AgentForge</span>
+      <button aria-label="Plegar barra lateral" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
+      </button>
+    </div>
+    <button style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid #2E3135; border-radius: 10px; font-weight: 500; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+      <span style="flex: 1">Nueva conversación</span>
+      <span style="font-size: 12px; color: #8E9399">Ctrl N</span>
+    </button>
+    <button style="height: 36px; margin-top: 2px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #B4B8BD; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="6" cy="6" r="4"></circle><path d="M9.2 9.2 12 12"></path></svg>
+      <span style="flex: 1">Buscar</span>
+      <span style="font-size: 12px; color: #8E9399">Ctrl K</span>
+    </button>
+
+    <div style="display: flex; align-items: center; margin: 20px 0 4px; padding: 0 10px">
+      <h2 style="flex: 1; margin: 0; font-size: 12px; font-weight: 500; color: #E8A33D">Inbox</h2>
+      <span style="min-width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; background: #E8A33D; color: #17181A; border-radius: 9px; font-size: 11px; font-weight: 600">2</span>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 2px">
+      <button style="display: flex; flex-direction: column; padding: 7px 10px; background: #26282C; border-radius: 8px; text-align: left">
+        <span style="display: flex; align-items: center; gap: 8px; font-weight: 500"><span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 50%; background: #E8A33D"></span>Pide permiso</span>
+        <span style="padding-left: 15px; font-size: 12px; color: #B4B8BD">Prueba de memoria de H0</span>
+      </button>
+      <button style="display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="display: flex; align-items: center; gap: 8px; font-weight: 500"><span aria-hidden="true" style="width: 7px; height: 7px; flex: none; border-radius: 50%; background: #4CC38A"></span>Terminó</span>
+        <span style="padding-left: 15px; font-size: 12px; color: #B4B8BD">Contratos de af-core</span>
+      </button>
+    </div>
+
+    <div style="display: flex; align-items: center; margin: 20px 0 4px; padding: 0 10px">
+      <h2 style="flex: 1; margin: 0; font-size: 12px; font-weight: 500; color: #8E9399">Espacios</h2>
+      <button aria-label="Abrir carpeta" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; color: #B4B8BD">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+      </button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 1px">
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 500">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#B4B8BD" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+        AgentForgeV2
+      </div>
+      <a href="Main.dc.html" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 32px; background: #1E2023; color: #ECEDEE; text-decoration: none; border-radius: 8px">
+        <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Prueba de memoria de H0</span>
+        <span aria-label="Pide permiso" style="width: 7px; height: 7px; border-radius: 50%; background: #E8A33D"></span>
+      </a>
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 32px; color: #B4B8BD">
+        <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Contratos de af-core</span>
+        <span aria-label="Terminó, sin ver" style="width: 7px; height: 7px; border-radius: 50%; background: #4CC38A"></span>
+      </div>
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 500; margin-top: 6px">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#B4B8BD" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+        AgentForge
+      </div>
+    </div>
+
+    <div style="flex: 1"></div>
+    <button style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #B4B8BD; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h6M11 4h1M2 10h1M6 10h6"></path><circle cx="9.5" cy="4" r="1.5"></circle><circle cx="4.5" cy="10" r="1.5"></circle></svg>
+      Ajustes
+    </button>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column">
+    <header style="height: 44px; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 20px; border-bottom: 1px solid #26282C">
+      <h1 style="flex: 1; margin: 0; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Prueba de memoria de H0</h1>
+      <a href="Lienzo.dc.html" aria-label="Abrir terminal" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m3 4 4 4-4 4M8.5 12H13"></path></svg></a>
+      <a href="Lienzo.dc.html" aria-label="Abrir navegador" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="6"></circle><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"></path></svg></a>
+      <button aria-label="Abrir diff" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2"></rect><path d="M8 5v4M6 7h4M6 11h4"></path></svg></button>
+      <button aria-label="Abrir panel de sesión" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg></button>
+      <span style="width: 1px; height: 18px; margin: 0 6px; background: #2E3135"></span>
+      <button aria-label="Minimizar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="11" height="11" viewBox="0 0 11 11" stroke="currentColor" aria-hidden="true"><path d="M1 5.5h9"></path></svg></button>
+      <button aria-label="Maximizar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8"></rect></svg></button>
+      <button aria-label="Cerrar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="11" height="11" viewBox="0 0 11 11" stroke="currentColor" aria-hidden="true"><path d="m1.5 1.5 8 8M9.5 1.5l-8 8"></path></svg></button>
+    </header>
+
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; padding: 24px 24px 12px">
+      <div style="width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 14px">
+
+        <div style="align-self: flex-end; max-width: 80%; padding: 10px 14px; background: #26282C; border-radius: 14px">Mide la RAM de la prueba de H0. La plantilla está en D:\Apps\medidas</div>
+
+        <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #B4B8BD">
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+          Carpeta añadida: <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #ECEDEE">D:\Apps\medidas</span>
+          <button style="padding: 0 6px; color: #B4B8BD; text-decoration: underline; text-underline-offset: 2px">Quitar</button>
+        </div>
+
+        <p style="margin: 0">He leído la plantilla. Falta el script que suma los procesos de WebView2, así que lo escribo y lo pruebo.</p>
+
+        <div style="display: flex; flex-direction: column; gap: 4px; color: #B4B8BD">
+          <button style="display: flex; align-items: center; gap: 6px; padding: 2px 0; text-align: left; color: #B4B8BD">
+            Trabajó 1 min · leyó 3 archivos, editó 1
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="m2 3.5 3 3 3-3"></path></svg>
+          </button>
+          <div style="display: flex; flex-direction: column; gap: 3px; margin-left: 6px; padding-left: 14px; border-left: 1px solid #2E3135; font-size: 13px">
+            <div>Leyó <span style="color: #ECEDEE">plantilla.md</span> <span style="color: #8E9399">D:\Apps\medidas</span></div>
+            <div>Leyó <span style="color: #ECEDEE">04-plan.md</span> <span style="color: #8E9399">AgentForgeV2</span></div>
+            <div>Editó <span style="color: #ECEDEE">medir-ram.ps1</span> <span style="color: #4CC38A; font-size: 12px">+24</span> <span style="color: #F2726F; font-size: 12px">−0</span></div>
+          </div>
+        </div>
+
+        <div style="border: 1px solid #2E3135; border-radius: 12px; overflow: hidden; font-size: 13px">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #1E2023">
+            <span style="flex: 1; font-weight: 500">1 archivo cambiado <span style="color: #4CC38A">+24</span> <span style="color: #F2726F">−0</span></span>
+            <button style="height: 26px; padding: 0 10px; border: 1px solid #3A3E43; border-radius: 7px; font-size: 12px">Revisar</button>
+          </div>
+          <div style="display: flex; gap: 8px; padding: 7px 12px; border-top: 1px solid #2E3135">
+            <span style="flex: 1">medir-ram.ps1 <span style="color: #8E9399">D:\Apps\medidas · sin Git, sin diff verificado</span></span>
+            <span style="color: #4CC38A">+24</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; justify-content: center; padding: 0 24px 16px">
+      <div style="width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 8px">
+        <section aria-label="Permiso pendiente" style="padding: 12px 14px; background: #1E2023; border: 1px solid #5C4A2A; border-radius: 14px">
+          <div style="display: flex; align-items: flex-start; gap: 10px">
+            <svg style="flex: none; margin-top: 3px" width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="#E8A33D" stroke-width="1.4" aria-hidden="true"><path d="M7 1.5 12 3.5v3.8c0 2.8-2.1 4.4-5 5.2-2.9-.8-5-2.4-5-5.2V3.5z"></path></svg>
+            <div style="flex: 1; min-width: 0">
+              <div style="font-weight: 500">Claude quiere ejecutar un comando en D:\Apps\medidas</div>
+              <div style="font-size: 13px; color: #B4B8BD">Pregunta porque estás en modo Preguntar. Para ejecutar el script de medición.</div>
+            </div>
+          </div>
+          <pre style="margin: 10px 0; padding: 8px 10px; background: #121315; border-radius: 8px; overflow-x: auto; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap">powershell -File medir-ram.ps1 -Proceso agentforge -Segundos 60</pre>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+            <button style="height: 32px; padding: 0 14px; background: #ECEDEE; color: #17181A; border-radius: 8px; font-size: 13px; font-weight: 500">Permitir</button>
+            <button style="height: 32px; padding: 0 12px; display: flex; align-items: center; gap: 6px; border: 1px solid #3A3E43; border-radius: 8px; font-size: 13px">
+              Permitir y recordar…
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#8E9399" stroke-width="1.4" aria-hidden="true"><path d="m2 3.5 3 3 3-3"></path></svg>
+            </button>
+            <button style="height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #B4B8BD">Rechazar</button>
+            <button style="height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; color: #B4B8BD">Decir qué hacer</button>
+          </div>
+        </section>
+
+        <form style="background: #1E2023; border: 1px solid #3A3E43; border-radius: 16px; overflow: hidden">
+          <label for="mensaje-conv" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Mensaje</label>
+          <textarea id="mensaje-conv" rows="1" placeholder="Añade algo mientras trabaja" style="display: block; width: 100%; box-sizing: border-box; padding: 12px 14px 4px; resize: none; background: none; border: 0; outline: 0; color: #ECEDEE"></textarea>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 8px 8px">
+            <button aria-label="Añadir archivos o contexto" style="width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: #B4B8BD"><svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg></button>
+            <button style="height: 30px; display: flex; align-items: center; gap: 7px; padding: 0 8px; font-size: 13px; font-weight: 500">
+              <span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #D9775F; color: #17181A; font-size: 10px; font-weight: 600">C</span>
+              Opus 5.5 <span style="color: #8E9399; font-weight: 400">Alto</span>
+            </button>
+            <span style="flex: 1"></span>
+            <button style="height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 13px; color: #B4B8BD">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M7 1.5 12 3.5v3.8c0 2.8-2.1 4.4-5 5.2-2.9-.8-5-2.4-5-5.2V3.5z"></path></svg>
+              Preguntar
+            </button>
+            <button aria-label="Detener" style="width: 30px; height: 30px; margin-left: 4px; display: flex; align-items: center; justify-content: center; background: #ECEDEE; border-radius: 50%">
+              <span aria-hidden="true" style="width: 10px; height: 10px; background: #17181A; border-radius: 2px"></span>
+            </button>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 5px 14px; background: #1A1B1E; border-top: 1px solid #2E3135; font-size: 12.5px; color: #B4B8BD">
+            <span>AgentForgeV2</span>
+            <span>D:\Apps\medidas</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px">main</span>
+            <span style="flex: 1"></span>
+            <span>Directo</span>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

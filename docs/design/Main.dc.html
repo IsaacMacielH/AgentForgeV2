@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Inicio de AgentForge</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+textarea{font:inherit}
+textarea::placeholder{color:#8E9399}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; display: flex; flex-wrap: wrap; background: #17181A; color: #ECEDEE; font-family: Inter, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5">
+
+  <nav aria-label="Barra lateral" style="flex: 0 0 272px; box-sizing: border-box; min-height: 900px; display: flex; flex-direction: column; background: #121315; border-right: 1px solid #26282C; padding: 0 12px 12px">
+    <div style="height: 44px; display: flex; align-items: center; gap: 4px">
+      <span style="flex: 1; font-weight: 600; font-size: 14px; letter-spacing: -0.01em; padding-left: 4px">AgentForge</span>
+      <button aria-label="Plegar barra lateral" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD; border-radius: 8px">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M6 3v10"></path></svg>
+      </button>
+    </div>
+    <button style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: #26282C; border: 1px solid #3A3E43; border-radius: 10px; font-weight: 500; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+      <span style="flex: 1">Nueva conversación</span>
+      <span style="font-size: 12px; color: #8E9399">Ctrl N</span>
+    </button>
+    <button style="height: 36px; margin-top: 2px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #B4B8BD; border-radius: 10px; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="6" cy="6" r="4"></circle><path d="M9.2 9.2 12 12"></path></svg>
+      <span style="flex: 1">Buscar</span>
+      <span style="font-size: 12px; color: #8E9399">Ctrl K</span>
+    </button>
+
+    <div style="display: flex; align-items: center; margin: 20px 0 4px; padding: 0 10px">
+      <h2 style="flex: 1; margin: 0; font-size: 12px; font-weight: 500; color: #8E9399">Espacios</h2>
+      <button aria-label="Abrir carpeta" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; color: #B4B8BD; border-radius: 8px">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+      </button>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 1px">
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 500">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#B4B8BD" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+        AgentForgeV2
+      </div>
+      <a href="Conversacion.dc.html" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 32px; color: #B4B8BD; text-decoration: none; border-radius: 8px">
+        <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Prueba de memoria de H0</span>
+        <span style="font-size: 12px; color: #8E9399">2 h</span>
+      </a>
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 32px; color: #B4B8BD">
+        <span style="flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Contratos de af-core</span>
+        <span style="font-size: 12px; color: #8E9399">1 d</span>
+      </div>
+      <div style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 10px; font-weight: 500; margin-top: 6px">
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="#B4B8BD" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+        AgentForge
+      </div>
+    </div>
+
+    <div style="flex: 1"></div>
+    <button style="height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #B4B8BD; border-radius: 10px; text-align: left">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M2 4h6M11 4h1M2 10h1M6 10h6"></path><circle cx="9.5" cy="4" r="1.5"></circle><circle cx="4.5" cy="10" r="1.5"></circle></svg>
+      Ajustes
+    </button>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; display: flex; flex-direction: column">
+    <div style="height: 44px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; padding: 0 4px 0 16px">
+      <div style="display: flex; color: #B4B8BD">
+        <button aria-label="Minimizar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 11 11" stroke="currentColor" aria-hidden="true"><path d="M1 5.5h9"></path></svg></button>
+        <button aria-label="Maximizar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" aria-hidden="true"><rect x="1.5" y="1.5" width="8" height="8"></rect></svg></button>
+        <button aria-label="Cerrar" style="width: 44px; height: 32px; display: flex; align-items: center; justify-content: center"><svg width="11" height="11" viewBox="0 0 11 11" stroke="currentColor" aria-hidden="true"><path d="m1.5 1.5 8 8M9.5 1.5l-8 8"></path></svg></button>
+      </div>
+    </div>
+
+    <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px 24px 120px">
+      <div style="width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 20px">
+        <h1 style="margin: 0; text-align: center; font-size: 30px; font-weight: 500; letter-spacing: -0.02em">¿Qué hacemos en AgentForgeV2?</h1>
+
+        <form style="background: #1E2023; border: 1px solid #3A3E43; border-radius: 16px; overflow: hidden">
+          <label for="mensaje-inicio" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Mensaje</label>
+          <textarea id="mensaje-inicio" rows="2" placeholder="Pídele algo al agente. @ para mencionar, / para acciones" style="display: block; width: 100%; box-sizing: border-box; padding: 16px 16px 8px; resize: none; background: none; border: 0; outline: 0; color: #ECEDEE; font-size: 15px"></textarea>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 8px 10px 10px">
+            <button aria-label="Añadir archivos o contexto" style="width: 32px; height: 32px; display: flex; align-items: center; justify-content: center; color: #B4B8BD; border-radius: 8px">
+              <svg width="15" height="15" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+            </button>
+            <button style="height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 500">
+              <span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #D9775F; color: #17181A; font-size: 10px; font-weight: 600">C</span>
+              Opus 5.5 <span style="color: #8E9399; font-weight: 400">Alto</span>
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#8E9399" stroke-width="1.4" aria-hidden="true"><path d="m2 3.5 3 3 3-3"></path></svg>
+            </button>
+            <span style="flex: 1"></span>
+            <button style="height: 32px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border-radius: 8px; font-size: 13px; color: #B4B8BD">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M7 1.5 12 3.5v3.8c0 2.8-2.1 4.4-5 5.2-2.9-.8-5-2.4-5-5.2V3.5z"></path></svg>
+              Preguntar
+              <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#8E9399" stroke-width="1.4" aria-hidden="true"><path d="m2 3.5 3 3 3-3"></path></svg>
+            </button>
+            <button aria-label="Enviar" style="width: 32px; height: 32px; margin-left: 4px; display: flex; align-items: center; justify-content: center; background: #ECEDEE; color: #17181A; border-radius: 50%">
+              <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M7 12V2M3 6l4-4 4 4"></path></svg>
+            </button>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 6px 10px; background: #1A1B1E; border-top: 1px solid #2E3135; font-size: 13px; color: #B4B8BD">
+            <button style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+              AgentForgeV2
+            </button>
+            <button aria-label="Añadir carpeta" style="width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 6px">
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M7 2v10M2 7h10"></path></svg>
+            </button>
+            <button style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 12px">
+              <svg width="12" height="12" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="4" cy="3" r="1.5"></circle><circle cx="4" cy="11" r="1.5"></circle><circle cx="10.5" cy="5" r="1.5"></circle><path d="M4 4.5v5M10.5 6.5c0 2-2 2.5-6.5 3"></path></svg>
+              main
+            </button>
+            <span style="flex: 1"></span>
+            <div role="group" aria-label="Forma de trabajo" style="display: flex; padding: 2px; background: #121315; border-radius: 8px">
+              <button aria-pressed="true" style="height: 24px; padding: 0 10px; background: #2C2F33; color: #ECEDEE; border-radius: 6px; font-size: 12px; font-weight: 500">Directo</button>
+              <button aria-pressed="false" style="height: 24px; padding: 0 10px; border-radius: 6px; font-size: 12px; color: #B4B8BD">Orquestar</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

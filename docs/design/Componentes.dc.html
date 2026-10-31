@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Permisos, modos y selector</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 1040px; box-sizing: border-box; padding: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 40px 32px; align-content: start; background: #17181A; color: #ECEDEE; font-family: Inter, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.55">
+
+  <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #8E9399">Tarjeta de permisos</h2>
+
+    <article style="padding: 12px 14px; background: #1E2023; border: 1px solid #5C4A2A; border-radius: 14px">
+      <div style="font-weight: 500">Claude quiere editar un archivo</div>
+      <div style="font-size: 13px; color: #B4B8BD">Pregunta porque estás en modo Preguntar.</div>
+      <pre style="margin: 10px 0; padding: 8px 10px; background: #121315; border-radius: 8px; overflow-x: auto; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; line-height: 1.5"><span style="color: #8E9399">ui/src/App.tsx</span>
+<span style="color: #F2726F">− const limite = 1000</span>
+<span style="color: #4CC38A">+ const limiteMb = 1000</span></pre>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <button style="height: 32px; padding: 0 14px; background: #ECEDEE; color: #17181A; border-radius: 8px; font-size: 13px; font-weight: 500">Permitir</button>
+        <button style="height: 32px; padding: 0 12px; border: 1px solid #3A3E43; border-radius: 8px; font-size: 13px">Permitir y recordar…</button>
+        <button style="height: 32px; padding: 0 12px; font-size: 13px; color: #B4B8BD">Rechazar</button>
+      </div>
+    </article>
+
+    <article style="padding: 12px 14px; background: #1E2023; border: 1px solid #5C4A2A; border-radius: 14px">
+      <div style="font-weight: 500">Codex propone trabajar en una carpeta nueva</div>
+      <div style="font-size: 13px; color: #B4B8BD">No la indicaste tú: la pidió el agente.</div>
+      <pre style="margin: 10px 0; padding: 8px 10px; background: #121315; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px">D:\Documentos\Backups</pre>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <button style="height: 32px; padding: 0 14px; background: #ECEDEE; color: #17181A; border-radius: 8px; font-size: 13px; font-weight: 500">Permitir lectura</button>
+        <button style="height: 32px; padding: 0 12px; border: 1px solid #3A3E43; border-radius: 8px; font-size: 13px">Lectura y escritura</button>
+        <button style="height: 32px; padding: 0 12px; font-size: 13px; color: #B4B8BD">Rechazar</button>
+      </div>
+    </article>
+
+    <article style="padding: 12px 14px; background: #1E2023; border: 1px solid #5C4A2A; border-radius: 14px">
+      <div style="display: flex; align-items: center; gap: 8px">
+        <span style="flex: 1; font-weight: 500">3 peticiones de Claude</span>
+        <span style="font-size: 12px; color: #B4B8BD">2 comandos, 1 edición</span>
+      </div>
+      <div style="margin: 8px 0 10px; display: flex; flex-direction: column; gap: 3px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #B4B8BD">
+        <span>cargo fmt --all</span>
+        <span>cargo check --workspace</span>
+        <span>crates/af-core/src/lib.rs +6 −2</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 6px">
+        <button style="height: 32px; padding: 0 14px; background: #ECEDEE; color: #17181A; border-radius: 8px; font-size: 13px; font-weight: 500">Permitir las 3</button>
+        <button style="height: 32px; padding: 0 12px; border: 1px solid #3A3E43; border-radius: 8px; font-size: 13px">Revisar una a una</button>
+        <button style="height: 32px; padding: 0 12px; font-size: 13px; color: #B4B8BD">Rechazar</button>
+      </div>
+    </article>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #8E9399">Menú «Permitir y recordar»</h2>
+    <div role="menu" aria-label="Permitir y recordar" style="padding: 6px; background: #26282C; border: 1px solid #3A3E43; border-radius: 12px">
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500">En esta conversación</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Este comando no vuelve a preguntar hasta cerrarla</span>
+      </button>
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500">Siempre</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">En cualquier conversación. Se edita en Ajustes</span>
+      </button>
+    </div>
+
+    <h2 style="margin: 12px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Líneas en el transcript</h2>
+    <div style="display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #B4B8BD">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M1.5 3.5h4l1.2 1.5h5.8v6.5h-11z"></path></svg>
+        Carpeta añadida: <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #ECEDEE">D:\Apps\medidas</span>
+        <button style="padding: 0 4px; color: #B4B8BD; text-decoration: underline; text-underline-offset: 2px">Quitar</button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#4CC38A" stroke-width="1.7" aria-hidden="true"><path d="m2.5 7.5 3 3 6-7"></path></svg>
+        Permitiste <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #ECEDEE">cargo test</span> en esta conversación
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ECEDEE">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#E8A33D" stroke-width="1.4" aria-hidden="true"><path d="M7 2 1.5 12h11zM7 6v3M7 10.5v.1"></path></svg>
+        Este repositorio tiene hooks.
+        <button style="padding: 0 4px; text-decoration: underline; text-underline-offset: 2px">Cargarlos</button>
+        <button style="padding: 0 4px; color: #B4B8BD; text-decoration: underline; text-underline-offset: 2px">Seguir sin ellos</button>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: #ECEDEE">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="#E8A33D" stroke-width="1.4" aria-hidden="true"><path d="M7 2 1.5 12h11zM7 6v3M7 10.5v.1"></path></svg>
+        Antigravity trabaja sin preguntar: ningún modo lo limita.
+      </div>
+    </div>
+
+    <h2 style="margin: 12px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Estados en el Inbox y la barra lateral</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; font-size: 13px">
+      <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #E8A33D"></span>Te necesita</span>
+      <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #B4B8BD"></span>Trabajando</span>
+      <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #4CC38A"></span>Terminó, sin ver</span>
+      <span style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #F2726F"></span>Falló</span>
+      <span style="display: flex; align-items: center; gap: 8px; color: #B4B8BD"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border-radius: 50%; border: 1px solid #8E9399"></span>En reposo</span>
+      <span style="display: flex; align-items: center; gap: 8px; color: #B4B8BD"><span aria-hidden="true" style="width: 7px; height: 7px; box-sizing: border-box; border: 1px dashed #8E9399"></span>Estado desconocido</span>
+    </div>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #8E9399">Modo de permisos</h2>
+    <div role="menu" aria-label="Modo de permisos" style="padding: 6px; background: #26282C; border: 1px solid #3A3E43; border-radius: 12px">
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500">Solo lectura</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Analiza y propone. No cambia nada</span>
+      </button>
+      <button role="menuitem" aria-current="true" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: #2C2F33; border-radius: 8px; text-align: left">
+        <span style="flex: 1; display: flex; flex-direction: column">
+          <span style="font-weight: 500">Preguntar</span>
+          <span style="font-size: 12.5px; color: #B4B8BD">Pide permiso antes de editar o ejecutar</span>
+        </span>
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="m2.5 7.5 3 3 6-7"></path></svg>
+      </button>
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500">Aceptar ediciones</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Edita solo. Pregunta antes de ejecutar</span>
+      </button>
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500">Automático</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Decide el clasificador de la CLI, sin avisarte</span>
+      </button>
+      <div style="height: 1px; margin: 6px 4px; background: #3A3E43"></div>
+      <button role="menuitem" style="width: 100%; display: flex; flex-direction: column; padding: 7px 10px; border-radius: 8px; text-align: left">
+        <span style="font-weight: 500; color: #F2726F">Acceso total</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Sin preguntas. Pide confirmar en cada conversación</span>
+      </button>
+    </div>
+
+    <h2 style="margin: 12px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Agente y modelo</h2>
+    <div style="padding: 6px; background: #26282C; border: 1px solid #3A3E43; border-radius: 12px">
+      <div style="padding: 4px 10px 6px; font-size: 12px; color: #B4B8BD">Presets</div>
+      <button style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #2C2F33; border-radius: 8px; text-align: left">
+        <span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #D9775F; color: #17181A; font-size: 10px; font-weight: 600">C</span>
+        <span style="flex: 1; font-weight: 500">Diario</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Opus 5.5 · Alto</span>
+      </button>
+      <button style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; text-align: left">
+        <span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #8FA8E8; color: #17181A; font-size: 10px; font-weight: 600">A</span>
+        <span style="flex: 1; font-weight: 500">Rápido</span>
+        <span style="font-size: 12.5px; color: #B4B8BD">Gemini 3.8 Flash · Alto</span>
+      </button>
+      <div style="height: 1px; margin: 6px 4px; background: #3A3E43"></div>
+      <div style="padding: 4px 10px 6px; font-size: 12px; color: #B4B8BD">Proveedores</div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px"><span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #D9775F; color: #17181A; font-size: 10px; font-weight: 600">C</span><span style="flex: 1">Claude</span><span style="font-size: 12.5px; color: #B4B8BD">Disponible</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px"><span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #E4E5E7; color: #17181A; font-size: 10px; font-weight: 600">O</span><span style="flex: 1">Codex</span><span style="font-size: 12.5px; color: #B4B8BD">Disponible</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px"><span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #B4B8BD; color: #17181A; font-size: 10px; font-weight: 600">C</span><span style="flex: 1">OpenCode</span><span style="font-size: 12.5px; color: #B4B8BD">Sin sesión</span></div>
+      <div style="display: flex; align-items: center; gap: 8px; padding: 6px 10px"><span aria-hidden="true" style="width: 16px; height: 16px; display: flex; align-items: center; justify-content: center; border-radius: 4px; background: #8FA8E8; color: #17181A; font-size: 10px; font-weight: 600">A</span><span style="flex: 1">Antigravity</span><span style="font-size: 12.5px; color: #E8A33D">Sin preguntas</span></div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

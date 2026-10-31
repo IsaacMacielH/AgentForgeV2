@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Tokens de AgentForge V2</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 1040px; box-sizing: border-box; padding: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 40px; align-content: start; background: #17181A; color: #ECEDEE; font-family: Inter, 'Segoe UI', sans-serif; font-size: 14px; line-height: 1.5">
+
+  <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #8E9399">Superficies y bordes</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{surfaces}}" as="c" hint-placeholder-count="8">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+          <span aria-hidden="true" style="width: 40px; height: 40px; flex: none; border-radius: 10px; border: 1px solid #3A3E43; background: {{c.hex}}"></span>
+          <span style="min-width: 0; display: flex; flex-direction: column">
+            <span style="font-size: 13px; font-weight: 500">{{c.name}}</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #B4B8BD">{{c.hex}}</span>
+          </span>
+        </div>
+      </sc-for>
+    </div>
+
+    <h2 style="margin: 16px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Texto y señales</h2>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+      <sc-for list="{{signals}}" as="c" hint-placeholder-count="8">
+        <div style="display: flex; align-items: center; gap: 10px; min-width: 0">
+          <span aria-hidden="true" style="width: 40px; height: 40px; flex: none; border-radius: 10px; border: 1px solid #3A3E43; background: {{c.hex}}"></span>
+          <span style="min-width: 0; display: flex; flex-direction: column">
+            <span style="font-size: 13px; font-weight: 500">{{c.name}}</span>
+            <span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #B4B8BD">{{c.hex}}</span>
+          </span>
+        </div>
+      </sc-for>
+    </div>
+    <p style="margin: 8px 0 0; font-size: 13px; color: #B4B8BD">El ámbar se reserva para lo que requiere tu atención. El resto de la interfaz es neutra. Los colores de marca aparecen solo en el icono de cada proveedor.</p>
+  </section>
+
+  <section style="display: flex; flex-direction: column; gap: 14px; min-width: 0">
+    <h2 style="margin: 0; font-size: 13px; font-weight: 500; color: #8E9399">Tipografía: Inter y JetBrains Mono</h2>
+    <div style="display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Título · 30/500</span><span style="font-size: 30px; font-weight: 500; letter-spacing: -0.02em">¿Qué hacemos?</span></div>
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Mensaje · 15/400</span><span style="font-size: 15px">Texto de lo que escribes en el compositor</span></div>
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Cuerpo · 14/400</span><span>Respuestas del agente y elementos de la interfaz</span></div>
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Etiqueta · 13/500</span><span style="font-size: 13px; font-weight: 500">Botones y controles</span></div>
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Secundario · 12/400</span><span style="font-size: 12px; color: #B4B8BD">Tiempos, atajos y metadatos</span></div>
+      <div style="display: flex; align-items: baseline; gap: 16px"><span style="flex: none; width: 110px; font-size: 12px; color: #B4B8BD">Código · 12,5/400</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 12.5px">cargo test -p af-core</span></div>
+    </div>
+
+    <h2 style="margin: 16px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Radios</h2>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; font-size: 12px; color: #B4B8BD">
+      <span style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 56px; height: 40px; border: 1px solid #3A3E43; background: #1E2023; border-radius: 8px"></span>8 · controles</span>
+      <span style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 56px; height: 40px; border: 1px solid #3A3E43; background: #1E2023; border-radius: 12px"></span>12 · tarjetas</span>
+      <span style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span aria-hidden="true" style="width: 56px; height: 40px; border: 1px solid #3A3E43; background: #1E2023; border-radius: 16px"></span>16 · compositor</span>
+    </div>
+
+    <h2 style="margin: 16px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Espaciado y movimiento</h2>
+    <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; font-size: 12px; color: #B4B8BD">
+      <sc-for list="{{spaces}}" as="s" hint-placeholder-count="6">
+        <span style="display: flex; flex-direction: column; align-items: center; gap: 6px"><span aria-hidden="true" style="display: block; background: #3A3E43; width: {{s.size}}; height: {{s.size}}"></span>{{s.value}}</span>
+      </sc-for>
+    </div>
+    <p style="margin: 0; font-size: 13px; color: #B4B8BD">Transiciones de 120, 180 y 260 ms, con la opción «Reducir movimiento».</p>
+
+    <h2 style="margin: 16px 0 0; font-size: 13px; font-weight: 500; color: #8E9399">Controles principales</h2>
+    <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px">
+      <span style="height: 32px; display: flex; align-items: center; padding: 0 14px; background: #ECEDEE; color: #17181A; border-radius: 8px; font-weight: 500">Principal</span>
+      <span style="height: 32px; display: flex; align-items: center; padding: 0 12px; border: 1px solid #3A3E43; border-radius: 8px">Secundario</span>
+      <span style="height: 32px; display: flex; align-items: center; padding: 0 12px; color: #B4B8BD">Discreto</span>
+      <span style="height: 32px; display: flex; align-items: center; padding: 0 12px; background: #26282C; border-radius: 8px">Seleccionado</span>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      surfaces: [
+        { name: 'Barra lateral', hex: '#121315' },
+        { name: 'Lienzo', hex: '#17181A' },
+        { name: 'Franja', hex: '#1A1B1E' },
+        { name: 'Superficie', hex: '#1E2023' },
+        { name: 'Elevada', hex: '#26282C' },
+        { name: 'Hover', hex: '#2C2F33' },
+        { name: 'Borde', hex: '#2E3135' },
+        { name: 'Borde fuerte', hex: '#3A3E43' }
+      ],
+      signals: [
+        { name: 'Texto', hex: '#ECEDEE' },
+        { name: 'Texto secundario', hex: '#B4B8BD' },
+        { name: 'Texto tenue', hex: '#8E9399' },
+        { name: 'Atención', hex: '#E8A33D' },
+        { name: 'Borde de atención', hex: '#5C4A2A' },
+        { name: 'Éxito', hex: '#4CC38A' },
+        { name: 'Peligro', hex: '#F2726F' },
+        { name: 'Marca Claude', hex: '#D9775F' }
+      ],
+      spaces: [4, 8, 12, 16, 24, 32].map((n) => ({ value: String(n), size: n + 'px' }))
+    };
+  }
+}
+</script>
+</body>
+</html>
