@@ -18,6 +18,7 @@ fn main() {
         "test_panel_bounds",
         "test_set_window_size",
         "test_backdrop_type",
+        "test_cdp_eval",
     ]);
     tauri_build::try_build(Attributes::new().app_manifest(manifest)).expect("error en tauri-build");
 }

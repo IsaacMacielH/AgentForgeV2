@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod cdp_probe;
 mod panel;
 mod snap;
 
@@ -44,6 +45,7 @@ fn main() {
             panel::test_panel_bounds,
             panel::test_set_window_size,
             test_backdrop_type,
+            cdp_probe::test_cdp_eval,
         ])
         .setup(|app| {
             let window = WindowBuilder::new(app, "main")

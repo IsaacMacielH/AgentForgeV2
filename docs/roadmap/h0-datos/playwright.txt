@@ -1,0 +1,29 @@
+
+Running 5 tests using 1 worker
+
+
+  ok 1 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.0s)
+
+  ok 2 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.5s)
+
+  ok 3 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.6s)
+
+  ok 4 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (5.3s)
+
+  ok 5 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (6.3s)
+
+  5 passed (31.3s)
+
+Running 5 tests using 1 worker
+
+
+  ok 1 lienzo.spec.ts:33:1 › terminal y navegador en la misma ventana, también al redimensionar (15.1s)
+
+  ok 2 lienzo.spec.ts:63:1 › CallDevToolsProtocolMethod desde Tauri, y el panel sin acceso al IPC (10.9s)
+
+  ok 3 smoke.spec.ts:6:1 › abre la app, pulsa Permitir y lee el resultado (6.0s)
+
+  ok 4 smoke.spec.ts:19:1 › los mensajes llegan del núcleo por el pipe hasta la lista virtual (9.6s)
+  ok 5 smoke.spec.ts:34:1 › sin H0_CDP el puerto de depuración está cerrado (7.9s)
+
+  5 passed (50.5s)

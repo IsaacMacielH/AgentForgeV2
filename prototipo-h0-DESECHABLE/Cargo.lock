@@ -1201,10 +1201,12 @@ version = "0.0.0"
 dependencies = [
  "h0-proto",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tokio",
  "url",
+ "webview2-com",
  "windows",
 ]
 

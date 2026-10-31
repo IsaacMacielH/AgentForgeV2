@@ -1,0 +1,8 @@
+{
+  "accesible": true,
+  "metodo": "ICoreWebView2::CallDevToolsProtocolMethod con Runtime.evaluate",
+  "puerto_abierto_para_el_panel": false,
+  "titulo_leido": "GitHub - tauri-apps/tauri: Build smaller, faster, and more secure desktop and mobile applications with a web frontend. · GitHub",
+  "typeof_tauri_internals_en_panel": "object",
+  "invocar_core_send_desde_panel": "rechazado: Command core_send not allowed by ACL"
+}
