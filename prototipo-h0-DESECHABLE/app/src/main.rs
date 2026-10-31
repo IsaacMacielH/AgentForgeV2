@@ -24,9 +24,13 @@ fn main() {
                 .build()?;
             let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
 
-            let ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
+            let mut ui = WebviewBuilder::new("ui", WebviewUrl::App("index.html".into()))
                 .data_directory(data_dir("ui"))
                 .auto_resize();
+            // Solo en pruebas, y solo en la interfaz: el panel tiene otro proceso de navegador.
+            if std::env::var_os("H0_CDP").is_some() {
+                ui = ui.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port=9222");
+            }
             window.add_child(ui, LogicalPosition::new(0.0, 0.0), LogicalSize::new(size.width, size.height))?;
             Ok(())
         })

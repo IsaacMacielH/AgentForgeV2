@@ -23,3 +23,4 @@ El binario queda en `$env:CARGO_TARGET_DIR\release\h0-app.exe`. La feature `cust
 - **WebView2 medida:** 156.0.4314.50. El esqueleto abre 12 procesos `msedgewebview2.exe` con dos `--user-data-dir`.
 - **Tamaño de la respuesta del agente:** 14/400, como dice la tipografía del diseño («Cuerpo: respuestas del agente»). La ficha H0-04 decía 15, que el diseño reserva al compositor.
 - **Verificación del transcript:** 300 mensajes en Edge contra el servidor de desarrollo; quedan entre 6 y 12 filas montadas, al subir no salta y seleccionar copia varios mensajes. La vía real con el núcleo se comprueba en H0-08.
+- **Terminal:** en la app real, con WebGL activo. Acentos, colores, Ctrl+C y el ancho del PTY comprobados por CDP; 1..20000 tarda unos 9 s sin congelar la ventana.

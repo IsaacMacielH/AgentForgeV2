@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use crate::pty::Pty;
 use h0_core::sim;
 use h0_proto::{pipe_name, FromCore, ToCore};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -38,6 +39,7 @@ async fn client(pipe: NamedPipeServer) {
     });
 
     let mut sim_task: Option<JoinHandle<()>> = None;
+    let mut pty: Option<Pty> = None;
     let mut lineas = BufReader::new(lectura).lines();
     while let Ok(Some(linea)) = lineas.next_line().await {
         let Ok(orden) = serde_json::from_str::<ToCore>(&linea) else { continue };
@@ -56,7 +58,23 @@ async fn client(pipe: NamedPipeServer) {
                     t.abort();
                 }
             }
-            ToCore::PtyOpen { .. } | ToCore::PtyInput { .. } | ToCore::PtyResize { .. } => {}
+            ToCore::PtyOpen { cols, rows } => match &pty {
+                Some(p) => p.resize(cols, rows),
+                None => match Pty::open(cols, rows, tx.clone()) {
+                    Ok(p) => pty = Some(p),
+                    Err(e) => eprintln!("pty: {e}"),
+                },
+            },
+            ToCore::PtyInput { data } => {
+                if let Some(p) = &mut pty {
+                    p.input(&data);
+                }
+            }
+            ToCore::PtyResize { cols, rows } => {
+                if let Some(p) = &pty {
+                    p.resize(cols, rows);
+                }
+            }
         }
     }
 

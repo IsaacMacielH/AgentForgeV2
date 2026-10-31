@@ -7,6 +7,7 @@ import type { Decision } from "./components/PermissionCard";
 import { BrowserChrome, Canvas, TerminalChrome } from "./screens/Canvas";
 import { Conversation, type PermissionResult } from "./screens/Conversation";
 import { Home } from "./screens/Home";
+import { TerminalView } from "./terminal/Terminal";
 import { CONVERSATION_TITLE } from "./fixtures";
 
 export function startSim(count: number) {
@@ -84,7 +85,7 @@ export function App() {
               <Canvas
                 chat={conversation(true)}
                 browser={browserOpen ? <BrowserChrome /> : null}
-                terminal={terminalOpen ? <TerminalChrome /> : null}
+                terminal={terminalOpen ? <TerminalChrome slot={<TerminalView />} /> : null}
               />
             ) : (
               conversation(false)
