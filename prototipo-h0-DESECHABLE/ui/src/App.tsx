@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { connect, send as sendCore, subscribe } from "./core";
+import { transcript } from "./transcript/store";
 import { Sidebar, type SidebarVariant } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
 import type { Decision } from "./components/PermissionCard";
@@ -7,7 +9,19 @@ import { Conversation, type PermissionResult } from "./screens/Conversation";
 import { Home } from "./screens/Home";
 import { CONVERSATION_TITLE } from "./fixtures";
 
+export function startSim(count: number) {
+  transcript.reset();
+  void sendCore({ t: "sim_start", seed: 421, count, chars_por_delta: 64, hz: 30 });
+}
+
 export function App() {
+  useSyncExternalStore(transcript.subscribe, transcript.getVersion);
+  useEffect(() => {
+    const quitar = subscribe(transcript.ingest);
+    connect().catch((e) => console.error("núcleo:", e));
+    return quitar;
+  }, []);
+
   const [screen, setScreen] = useState<"home" | "conversation">("home");
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -18,14 +32,24 @@ export function App() {
   const panels = terminalOpen || browserOpen;
   const variant: SidebarVariant = screen === "home" ? "home" : panels ? "canvas" : "conversation";
 
+  const streamActive = transcript.msgs.length > 0;
+
   const send = (text: string) => {
-    setSent((s) => [...s, text]);
     setScreen("conversation");
+    // «/sim 300» lanza el streaming simulado, para probarlo a mano.
+    const sim = /^\/sim\s+(\d+)$/.exec(text);
+    if (sim) return startSim(Number(sim[1]));
+    if (streamActive) transcript.addLocal(text);
+    else setSent((s) => [...s, text]);
+  };
+  const stop = () => {
+    void sendCore({ t: "sim_stop" });
+    transcript.stop();
   };
   const decide = (decision: Decision) => setPermission({ decision });
 
   const conversation = (compact: boolean) => (
-    <Conversation compact={compact} permission={permission} onDecide={decide} sent={sent} onSend={send} />
+    <Conversation compact={compact} permission={permission} onDecide={decide} sent={sent} onSend={send} streamActive={streamActive} working={transcript.streaming || !streamActive} onStop={stop} />
   );
 
   return (

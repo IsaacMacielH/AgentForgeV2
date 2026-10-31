@@ -31,7 +31,7 @@ export function subscribe(l: Listener): () => void {
 let connected: Promise<void> | null = null;
 
 export function connect(): Promise<void> {
-  connected ??= (() => {
+  connected ??= (async () => {
     const channel = new Channel<string>();
     channel.onmessage = (line) => {
       const msg = JSON.parse(line) as FromCore;

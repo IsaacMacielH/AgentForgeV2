@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Composer } from "../components/Composer";
 import { Chevron, Folder } from "../components/Icons";
 import { PermissionCard, type Decision } from "../components/PermissionCard";
+import { Transcript } from "../transcript/Transcript";
 import { PERMISSION_COMMAND } from "../fixtures";
 
 export type PermissionResult = { decision: Decision } | null;
@@ -73,43 +74,52 @@ type Props = {
   onDecide: (d: Decision) => void;
   sent: string[];
   onSend: (text: string) => void;
+  streamActive: boolean;
+  working: boolean;
+  onStop: () => void;
 };
 
-export function Conversation({ compact = false, permission, onDecide, sent, onSend }: Props) {
+export function Conversation({ compact = false, permission, onDecide, sent, onSend, streamActive, working, onStop }: Props) {
+  const result = permission && (
+    <div data-testid="perm-result" className="flex items-center gap-2 pt-3.5 text-[13px] text-secondary">
+      <span className={permission.decision === "reject" ? "text-danger" : "text-success"}>{permission.decision === "reject" ? "×" : "✓"}</span>
+      {RESULT_TEXT[permission.decision]} <span className="font-code text-xs text-text">{PERMISSION_COMMAND}</span>
+      {permission.decision !== "reject" && permission.decision !== "always" && " en esta conversación"}
+    </div>
+  );
   const body = (
     <>
       <FixtureTurn compact={compact} />
       {sent.map((s, i) => (
         <div key={i} className="max-w-[80%] self-end rounded-[14px] bg-elevated px-3.5 py-2.5">{s}</div>
       ))}
-      {permission && (
-        <div data-testid="perm-result" className="flex items-center gap-2 text-[13px] text-secondary">
-          <span className={permission.decision === "reject" ? "text-danger" : "text-success"}>{permission.decision === "reject" ? "×" : "✓"}</span>
-          {RESULT_TEXT[permission.decision]} <span className="font-code text-xs text-text">{PERMISSION_COMMAND}</span>
-          {permission.decision !== "reject" && permission.decision !== "always" && " en esta conversación"}
-        </div>
-      )}
+      {result}
     </>
   );
+  const composer = (variant: "canvas" | "conversation") => <Composer variant={variant} working={working} onSend={onSend} onStop={onStop} />;
 
   if (compact) {
     return (
       <section aria-label="Conversación" data-testid="screen-conversation" className="flex h-full min-w-0 flex-col gap-3 bg-canvas px-[18px] pt-[18px] pb-3">
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">{body}</div>
+        {streamActive ? <Transcript compact footer={result} /> : <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">{body}</div>}
         {!permission && <PermissionCard onDecide={onDecide} />}
-        <Composer variant="canvas" working onSend={onSend} />
+        {composer("canvas")}
       </section>
     );
   }
   return (
     <div data-testid="screen-conversation" className="flex min-h-0 flex-1 flex-col bg-canvas">
-      <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-6 pb-3">
-        <div className="flex w-full max-w-[760px] flex-col gap-3.5">{body}</div>
-      </div>
-      <div className="flex justify-center px-6 pb-4">
+      {streamActive ? (
+        <Transcript compact={false} footer={result} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pt-6 pb-3">
+          <div className="flex w-full max-w-[760px] flex-col gap-3.5">{body}</div>
+        </div>
+      )}
+      <div className="flex justify-center px-6 pt-2 pb-4">
         <div className="flex w-full max-w-[760px] flex-col gap-2">
           {!permission && <PermissionCard onDecide={onDecide} />}
-          <Composer variant="conversation" working onSend={onSend} />
+          {composer("conversation")}
         </div>
       </div>
     </div>

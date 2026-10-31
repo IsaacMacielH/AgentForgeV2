@@ -78,3 +78,48 @@ textarea:focus-visible,
 input:focus-visible {
   outline: none;
 }
+
+.md {
+  overflow-wrap: anywhere;
+}
+.md-block p {
+  margin: 0 0 10px;
+}
+.md-block:last-child p {
+  margin-bottom: 0;
+}
+.md-block ul,
+.md-block ol {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  list-style: disc;
+}
+.md-block code {
+  font: 400 12.5px/1.5 var(--font-mono-stack);
+}
+.md-block pre {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  background: var(--sidebar);
+  border-radius: var(--radius-control);
+}
+.hljs-keyword,
+.hljs-built_in {
+  color: var(--attention);
+}
+.hljs-string {
+  color: var(--success);
+}
+.hljs-comment {
+  color: var(--text-faint);
+}
+.hljs-title,
+.hljs-type {
+  color: var(--text);
+  font-weight: 500;
+}
+.hljs-number,
+.hljs-literal {
+  color: var(--danger);
+}
