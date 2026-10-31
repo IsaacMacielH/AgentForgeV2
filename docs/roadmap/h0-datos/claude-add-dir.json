@@ -1,0 +1,396 @@
+{
+  "version_claude": "2.1.296",
+  "modelo": "claude-haiku-5-5",
+  "fecha": "2026-10-31T07:12:56.362Z",
+  "celdas": [
+    {
+      "id": "R1",
+      "descripcion": "En A, sin --add-dir, con un marcador para recordar",
+      "modo_init": "default",
+      "tarjetas": [],
+      "n_tarjetas": 0,
+      "herramientas": [],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.0087668,
+      "duracion_ms": 10232,
+      "t_init_ms": 6779,
+      "t_primer_assistant_ms": 8319,
+      "texto_final": "LISTO",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": null
+    },
+    {
+      "id": "R2",
+      "descripcion": "-r con --add-dir B: recuerda el marcador y escribe en B",
+      "modo_init": "default",
+      "tarjetas": [
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 37
+        }
+      ],
+      "n_tarjetas": 1,
+      "herramientas": [
+        "Write"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.012669779999999999,
+      "duracion_ms": 8381,
+      "t_init_ms": 3954,
+      "t_primer_assistant_ms": 5420,
+      "texto_final": "AF-3b3ce4f6",
+      "stderr": "",
+      "recuerda_marcador": true,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": true
+    },
+    {
+      "id": "R3",
+      "descripcion": "-r con --add-dir B: Read de B/r2.txt",
+      "modo_init": "default",
+      "tarjetas": [],
+      "n_tarjetas": 0,
+      "herramientas": [
+        "Read"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.013876989999999999,
+      "duracion_ms": 7591,
+      "t_init_ms": 3726,
+      "t_primer_assistant_ms": 4822,
+      "texto_final": "hola",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": null
+    },
+    {
+      "id": "R4",
+      "descripcion": "-r sin --add-dir: escribir en B",
+      "modo_init": "default",
+      "tarjetas": [
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 57
+        }
+      ],
+      "n_tarjetas": 1,
+      "herramientas": [
+        "Write"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.015166619999999999,
+      "duracion_ms": 7968,
+      "t_init_ms": 3765,
+      "t_primer_assistant_ms": 4941,
+      "texto_final": "LISTO",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": true
+    },
+    {
+      "id": "R5",
+      "descripcion": "-r con --add-dir B C: escribir en las dos",
+      "modo_init": "default",
+      "tarjetas": [
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 37
+        },
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 18
+        }
+      ],
+      "n_tarjetas": 2,
+      "herramientas": [
+        "Write",
+        "Write"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.016560609999999996,
+      "duracion_ms": 8009,
+      "t_init_ms": 3776,
+      "t_primer_assistant_ms": 4915,
+      "texto_final": "LISTO",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": true
+    },
+    {
+      "id": "R6",
+      "descripcion": "-r con --add-dir con espacios en la ruta",
+      "modo_init": "default",
+      "tarjetas": [
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 48
+        }
+      ],
+      "n_tarjetas": 1,
+      "herramientas": [
+        "Write"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.017876769999999997,
+      "duracion_ms": 7813,
+      "t_init_ms": 3767,
+      "t_primer_assistant_ms": 5016,
+      "texto_final": "LISTO",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": true
+    },
+    {
+      "id": "R7",
+      "descripcion": "-r con --add-dir y la ruta de Windows sin traducir",
+      "modo_init": "default",
+      "tarjetas": [
+        {
+          "tool_name": "Write",
+          "input_keys": [
+            "file_path",
+            "content"
+          ],
+          "con_tool_use_id": true,
+          "otros_campos": [],
+          "ms_desde_tool_use": 40
+        }
+      ],
+      "n_tarjetas": 1,
+      "herramientas": [
+        "Write"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.019177719999999995,
+      "duracion_ms": 7891,
+      "t_init_ms": 3805,
+      "t_primer_assistant_ms": 4937,
+      "texto_final": "LISTO",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": true
+    },
+    {
+      "id": "R8",
+      "descripcion": "-r desde otra carpeta de trabajo (cwd = B)",
+      "modo_init": "default",
+      "tarjetas": [],
+      "n_tarjetas": 0,
+      "herramientas": [],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.019798099999999996,
+      "duracion_ms": 9428,
+      "t_init_ms": 6094,
+      "t_primer_assistant_ms": 7411,
+      "texto_final": "AF-3b3ce4f6",
+      "stderr": "",
+      "recuerda_marcador": true,
+      "mismo_id_de_sesion_init": true,
+      "mismo_id_de_sesion_result": true,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": null
+    },
+    {
+      "id": "R10",
+      "descripcion": "Raíz añadida con CLAUDE.md y hook propios",
+      "modo_init": "default",
+      "tarjetas": [],
+      "n_tarjetas": 0,
+      "herramientas": [
+        "Read"
+      ],
+      "denegaciones": [],
+      "resultado": "success",
+      "is_error": false,
+      "codigo_salida": 0,
+      "coste_usd": 0.008995679999999999,
+      "duracion_ms": 9419,
+      "t_init_ms": 4851,
+      "t_primer_assistant_ms": 6334,
+      "texto_final": "DATO-E",
+      "stderr": "",
+      "recuerda_marcador": false,
+      "mismo_id_de_sesion_init": false,
+      "mismo_id_de_sesion_result": false,
+      "claves_init_con_carpetas": [],
+      "carpetas_en_init": null,
+      "efecto_en_disco": null,
+      "centinela_del_hook_existe": false,
+      "aparece_albatros": false
+    }
+  ],
+  "tiempos_reinicio": {
+    "nuevo": {
+      "muestras": [
+        {
+          "t_init_ms": 10344,
+          "t_primer_assistant_ms": 11661,
+          "duracion_ms": 14402,
+          "coste_usd": 0.008267970000000001
+        },
+        {
+          "t_init_ms": 4239,
+          "t_primer_assistant_ms": 5255,
+          "duracion_ms": 7751,
+          "coste_usd": 0.0005359200000000001
+        },
+        {
+          "t_init_ms": 3933,
+          "t_primer_assistant_ms": 4950,
+          "duracion_ms": 6898,
+          "coste_usd": 0.0005359200000000001
+        }
+      ],
+      "mediana_init_ms": 4239,
+      "mediana_primer_assistant_ms": 5255
+    },
+    "resume": {
+      "muestras": [
+        {
+          "t_init_ms": 4575,
+          "t_primer_assistant_ms": 6113,
+          "duracion_ms": 8172,
+          "coste_usd": 0.020415549999999994
+        },
+        {
+          "t_init_ms": 4453,
+          "t_primer_assistant_ms": 5545,
+          "duracion_ms": 7517,
+          "coste_usd": 0.021636569999999994
+        },
+        {
+          "t_init_ms": 4259,
+          "t_primer_assistant_ms": 5370,
+          "duracion_ms": 7392,
+          "coste_usd": 0.022864169999999993
+        }
+      ],
+      "mediana_init_ms": 4453,
+      "mediana_primer_assistant_ms": 5545
+    },
+    "resume_add_dir": {
+      "muestras": [
+        {
+          "t_init_ms": 4277,
+          "t_primer_assistant_ms": 5404,
+          "duracion_ms": 7520,
+          "coste_usd": 0.021025139999999994
+        },
+        {
+          "t_init_ms": 4313,
+          "t_primer_assistant_ms": 5411,
+          "duracion_ms": 7527,
+          "coste_usd": 0.022249449999999994
+        },
+        {
+          "t_init_ms": 4415,
+          "t_primer_assistant_ms": 5624,
+          "duracion_ms": 7920,
+          "coste_usd": 0.023480339999999992
+        }
+      ],
+      "mediana_init_ms": 4313,
+      "mediana_primer_assistant_ms": 5411
+    }
+  },
+  "respuestas": {
+    "conserva_contexto_con_add_dir_nuevo": true,
+    "acceso_a_b_con_add_dir": true,
+    "r4_sin_repetir_add_dir": {
+      "efecto_en_disco": true,
+      "tarjetas": 1
+    },
+    "mismo_id_de_sesion": true,
+    "r2_tarjetas_al_escribir_en_b": 1,
+    "r3_tarjetas_al_leer_en_b": 0,
+    "reanudar_desde_otra_carpeta": true,
+    "config_de_raiz_anadida": {
+      "hook": false,
+      "claude_md": false
+    }
+  },
+  "coste_total_usd": 0.2739
+}
