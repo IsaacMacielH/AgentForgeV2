@@ -1,0 +1,5 @@
+[package]
+name = "h0-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

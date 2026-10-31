@@ -1,0 +1,43 @@
+/* Tokens de docs/design/README.md. */
+:root {
+  --sidebar: #121315;
+  --canvas: #17181A;
+  --band: #1A1B1E;
+  --surface: #1E2023;
+  --elevated: #26282C;
+  --hover: #2C2F33;
+  --border: #2E3135;
+  --border-strong: #3A3E43;
+  --text: #ECEDEE;
+  --text-secondary: #B4B8BD;
+  --text-faint: #8E9399;
+  --attention: #E8A33D;
+  --attention-border: #5C4A2A;
+  --success: #4CC38A;
+  --danger: #F2726F;
+
+  --font-ui: "Inter Variable", Inter, "Segoe UI", sans-serif;
+  --font-code: "JetBrains Mono", Consolas, monospace;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-composer: 16px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --motion-fast: 120ms;
+  --motion-mid: 180ms;
+  --motion-slow: 260ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

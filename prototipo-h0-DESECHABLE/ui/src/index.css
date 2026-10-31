@@ -1,0 +1,16 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--text);
+  font: 400 14px/1.5 var(--font-ui);
+  overflow: hidden;
+}
