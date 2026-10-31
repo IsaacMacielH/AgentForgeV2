@@ -33,8 +33,9 @@ body,
   margin: 0;
 }
 
+/* El fondo lo pone Mica: solo la barra lateral lo deja ver. */
 body {
-  background: var(--canvas);
+  background: transparent;
   color: var(--text);
   font: 400 14px/1.55 var(--font-ui);
   overflow: hidden;
@@ -46,7 +47,7 @@ button {
 }
 
 .sidebar {
-  background: var(--sidebar);
+  background: rgba(18, 19, 21, 0.72);
 }
 
 .control {
@@ -72,6 +73,11 @@ button {
   height: 32px;
   align-items: center;
   justify-content: center;
+}
+
+.close-btn:hover {
+  background: var(--danger);
+  color: var(--canvas);
 }
 
 :focus-visible {

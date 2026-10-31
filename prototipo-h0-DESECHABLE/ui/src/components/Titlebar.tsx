@@ -1,11 +1,12 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Close, DiffIcon, Globe, Maximize, Minimize, SessionIcon, SidebarIcon, TerminalIcon } from "./Icons";
 
 export function WindowButtons() {
   return (
     <div className="flex text-secondary">
-      <button aria-label="Minimizar" data-testid="win-min" className="win-btn"><Minimize /></button>
-      <button aria-label="Maximizar" data-testid="win-max" className="win-btn"><Maximize /></button>
-      <button aria-label="Cerrar" data-testid="win-close" className="win-btn"><Close /></button>
+      <button aria-label="Minimizar" data-testid="win-min" onClick={() => void getCurrentWindow().minimize()} className="win-btn"><Minimize /></button>
+      <button aria-label="Maximizar" data-testid="win-max" onClick={() => void getCurrentWindow().toggleMaximize()} className="win-btn"><Maximize /></button>
+      <button aria-label="Cerrar" data-testid="win-close" onClick={() => void getCurrentWindow().close()} className="win-btn close-btn"><Close /></button>
     </div>
   );
 }

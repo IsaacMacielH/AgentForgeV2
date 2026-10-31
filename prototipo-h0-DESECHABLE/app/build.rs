@@ -17,6 +17,7 @@ fn main() {
         "panel_show",
         "test_panel_bounds",
         "test_set_window_size",
+        "test_backdrop_type",
     ]);
     tauri_build::try_build(Attributes::new().app_manifest(manifest)).expect("error en tauri-build");
 }

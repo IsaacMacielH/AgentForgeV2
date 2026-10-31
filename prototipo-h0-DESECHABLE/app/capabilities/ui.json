@@ -22,6 +22,14 @@
     "allow-panel-hide",
     "allow-panel-show",
     "allow-test-panel-bounds",
-    "allow-test-set-window-size"
+    "allow-test-set-window-size",
+    "allow-test-backdrop-type",
+    "core:window:allow-minimize",
+    "core:window:allow-maximize",
+    "core:window:allow-unmaximize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-internal-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
   ]
 }
