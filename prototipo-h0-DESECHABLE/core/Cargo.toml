@@ -3,3 +3,18 @@ name = "h0-core"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "h0-core"
+path = "src/main.rs"
+
+[dependencies]
+h0-proto = { path = "../proto" }
+serde_json = "1"
+tokio = { version = "=1.54.1", features = ["rt", "net", "io-util", "sync", "time", "macros"] }
+
+[dev-dependencies]
+sha2 = "0.10"
