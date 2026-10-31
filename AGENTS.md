@@ -2,7 +2,7 @@
 
 Entorno de escritorio en Windows que orquesta las CLIs Claude Code, Codex, OpenCode y Agy. Núcleo en Rust e interfaz con Tauri 2, WebView2 y React. `AGENTS.md` y `CLAUDE.md` tienen el mismo contenido: si cambias uno, cambia el otro.
 
-**Estado:** H0, prueba Go/No-Go. Implementar H0 requiere la aprobación del dueño, y `docs/tracker.html` indica si ya la hay.
+**Estado:** H0 cerrado con Go el 2026-10-31. Lo siguiente es escribir las fichas de H1. Resultado en `docs/roadmap/h0-informe.md`.
 
 ## Antes de empezar
 
@@ -58,6 +58,5 @@ git -C D:\Documentos\Proyectos\AgentForgeV2 branch -d task/<ID>-<slug>
 ## Límites
 
 - V1 (`D:\Documentos\Proyectos\AgentForge`) es de solo lectura.
-- `prototipo-h0-DESECHABLE/` es desechable: el código de H1 en adelante no importa ni copia nada de ahí.
 - No se mide nada de Agy (Q11).
 - Si una CLI pide iniciar sesión, detente: el login lo hace el dueño.

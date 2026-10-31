@@ -1,6 +1,6 @@
 # Informe de H0
 
-Generado por `prototipo-h0-DESECHABLE/medir/informe.mjs` a partir de `docs/roadmap/h0-datos/`. Las fichas están en [h0.md](h0.md).
+Generado por `prototipo-h0-DESECHABLE/medir/informe.mjs` a partir de `docs/roadmap/h0-datos/`. Las fichas están en [h0.md](h0.md). El prototipo se borró tras el Go; su código, incluido el generador de este informe, está en el commit `9785ed2`. Solo la decisión del final se añadió a mano.
 
 ## Resultado
 
@@ -171,7 +171,7 @@ Claude Code 2.1.296, `claude-haiku-5-5`. Datos: [claude-manual.json](h0-datos/cl
 
 ## Cómo repetirlo
 
-Desde `prototipo-h0-DESECHABLE/`, en PowerShell, sin otros Cargo ni builds, con corriente y sin usar la máquina:
+Primero recupera el prototipo con `git switch --detach 9785ed2`. Después, desde `prototipo-h0-DESECHABLE/`, en PowerShell, sin otros Cargo ni builds, con corriente y sin usar la máquina:
 
 ```powershell
 $env:CARGO_TARGET_DIR = "D:\Documentos\Proyectos\AgentForgeV2\target"
@@ -192,4 +192,6 @@ Las mediciones de Claude usan tokens: unos 0,40 USD en total.
 
 ## Decisión del dueño
 
-Sin decidir. Opciones: **Go**, **optimizar**, **GPUI** o **egui**.
+**Go**, el 2026-10-31. El dueño lo decidió con estas cifras a la vista, incluidos los 53,6 fps y los 1579 ms de apertura. No cambió ningún valor del plan.
+
+El dueño no se pronunció aparte sobre la métrica de RAM ni sobre Snap Layouts (D8): quedan sin decidir. Tampoco dio la aprobación visual por separado; se entiende incluida en el Go.
