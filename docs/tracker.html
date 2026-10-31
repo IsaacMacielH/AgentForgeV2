@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-10-31",
-  "estado_actual": "H0 cerrado con Go el 2026-10-31. Prototipo borrado; resultados en docs/roadmap/h0-informe.md. Siguiente: escribir las fichas de H1. Sin decidir: métrica de RAM y Snap Layouts (D8).",
+  "estado_actual": "H1 en curso: fichas en docs/roadmap/h1.md.",
   "hitos": [
     {
       "id": "H0",
@@ -84,7 +84,22 @@
         { "id": "H0-13", "titulo": "Informe, capturas y decisión Go/No-Go", "estado": "hecha", "rama": "task/H0-13-go", "fecha": "2026-10-31", "nota": "Go del dueño. El fps (53,6) y la apertura (1579 ms) no llegan al objetivo; no cambió ningún valor del plan." }
       ]
     },
-    { "id": "H1", "titulo": "Fundaciones", "nota": "El repositorio y el tracker ya existen. Quedan CI, contratos, núcleo y ventana. Sus fichas se escriben tras el Go de H0.", "tareas": [] },
+    {
+      "id": "H1",
+      "titulo": "Fundaciones",
+      "nota": "Fichas en docs/roadmap/h1.md. La CI la comprueba el dueño al publicar.",
+      "tareas": [
+        { "id": "H1-01", "titulo": "Workspace y CI", "estado": "pendiente" },
+        { "id": "H1-02", "titulo": "Contratos en af-core y tipos generados", "estado": "pendiente" },
+        { "id": "H1-03", "titulo": "af-process, revisado de V1", "estado": "pendiente" },
+        { "id": "H1-04", "titulo": "fake-agent, revisado de V1", "estado": "pendiente" },
+        { "id": "H1-05", "titulo": "af-storage", "estado": "pendiente" },
+        { "id": "H1-06", "titulo": "af-engine y af-core-host", "estado": "pendiente" },
+        { "id": "H1-07", "titulo": "af-app y la interfaz", "estado": "pendiente" },
+        { "id": "H1-08", "titulo": "Aceptación de punta a punta", "estado": "pendiente" },
+        { "id": "H1-09", "titulo": "Cierre del hito", "estado": "pendiente" }
+      ]
+    },
     { "id": "H2", "titulo": "Una conversación real", "tareas": [] },
     { "id": "H3", "titulo": "Permisos", "tareas": [] },
     { "id": "H4", "titulo": "Varias raíces y rutas sin registro", "tareas": [] },
