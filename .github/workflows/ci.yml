@@ -1,0 +1,58 @@
+# Se dispara con el push que hace el dueño. Solo Windows: macOS y Linux son no-objetivos de calidad.
+name: ci
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # La versión sale de rust-toolchain.toml.
+      - name: Instalar la toolchain fijada
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # af-app incrusta ui/dist al compilar.
+      - name: Compilar la interfaz
+        if: ${{ hashFiles('ui/package-lock.json') != '' }}
+        run: |
+          npm --prefix ui ci
+          npm --prefix ui run build
+
+      - name: fmt
+        run: cargo fmt --all -- --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: test
+        run: cargo test --workspace
+
+      - name: Tipos generados al día
+        run: git diff --exit-code -- ui/src/generated
+
+      - name: Interfaz
+        if: ${{ hashFiles('ui/package-lock.json') != '' }}
+        run: |
+          npm --prefix ui run typecheck
+          npm --prefix ui test
