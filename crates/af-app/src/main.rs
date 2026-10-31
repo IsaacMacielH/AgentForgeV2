@@ -1,0 +1,108 @@
+//! `af-app`: la ventana. No habla con procesos ni tiene lógica de negocio: todo pasa por el núcleo.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod bridge;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use af_core::ipc::{BridgeEvent, Command, CommandResult};
+use bridge::Bridge;
+use tauri::ipc::Channel;
+use tauri::utils::config::WindowEffectsConfig;
+use tauri::utils::{WindowEffect, config::Color};
+use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tokio::sync::Mutex;
+
+/// Argumentos que Tauri pone por defecto: pasar otros los sustituye.
+#[cfg(feature = "e2e")]
+const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+
+#[derive(Default)]
+struct WindowState {
+    /// Canal abierto con la interfaz. Sin él, nadie puede responder a la petición de cierre.
+    channel: Mutex<Option<Channel<BridgeEvent>>>,
+    /// La interfaz ya decidió cerrar.
+    closing: AtomicBool,
+}
+
+#[tauri::command]
+async fn core_connect(
+    channel: Channel<BridgeEvent>,
+    bridge: State<'_, Bridge>,
+    window: State<'_, WindowState>,
+) -> Result<u32, String> {
+    *window.channel.lock().await = Some(channel.clone());
+    bridge.connect(channel).await
+}
+
+#[tauri::command]
+async fn core_send(command: Command, bridge: State<'_, Bridge>) -> Result<CommandResult, String> {
+    Ok(bridge.send(command).await)
+}
+
+#[tauri::command]
+fn window_close(window: tauri::WebviewWindow, state: State<'_, WindowState>) -> Result<(), String> {
+    state.closing.store(true, Ordering::SeqCst);
+    window.close().map_err(|e| e.to_string())
+}
+
+/// Pasa la petición de cierre a la interfaz, que decide (Q9). Sin interfaz conectada, cierra.
+fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    let state = window.state::<WindowState>();
+    if state.closing.load(Ordering::SeqCst) {
+        return;
+    }
+    let Ok(channel) = state.channel.try_lock() else {
+        return;
+    };
+    if channel
+        .as_ref()
+        .is_some_and(|channel| channel.send(BridgeEvent::CloseRequested).is_ok())
+    {
+        api.prevent_close();
+    }
+}
+
+fn open_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("AgentForge")
+        .inner_size(1100.0, 720.0)
+        .min_inner_size(640.0, 420.0)
+        .transparent(true)
+        .background_color(Color(0, 0, 0, 0))
+        .effects(WindowEffectsConfig {
+            effects: vec![WindowEffect::Mica],
+            ..Default::default()
+        })
+        .data_directory(bridge::webview_data_dir()?);
+    #[cfg(feature = "e2e")]
+    let builder = match std::env::var("AF_CDP_PORT") {
+        Ok(port) if !port.is_empty() => builder.additional_browser_args(&format!(
+            "{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"
+        )),
+        _ => builder,
+    };
+    builder.build()?;
+    Ok(())
+}
+
+fn main() {
+    // Cerrar la ventana termina este proceso, no el núcleo.
+    tauri::Builder::default()
+        .manage(Bridge::default())
+        .manage(WindowState::default())
+        .invoke_handler(tauri::generate_handler![
+            core_connect,
+            core_send,
+            window_close
+        ])
+        .setup(|app| open_window(app))
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                on_close_requested(window, api);
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("error al arrancar la ventana");
+}

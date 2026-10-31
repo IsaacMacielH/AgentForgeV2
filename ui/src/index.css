@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+/* Tokens de docs/design/README.md. */
+@theme {
+  --color-sidebar: #121315;
+  --color-canvas: #17181a;
+  --color-strip: #1a1b1e;
+  --color-surface: #1e2023;
+  --color-raised: #26282c;
+  --color-hover: #2c2f33;
+  --color-line: #2e3135;
+  --color-line-strong: #3a3e43;
+  --color-ink: #ecedee;
+  --color-ink-soft: #b4b8bd;
+  --color-ink-faint: #8e9399;
+  --color-attention: #e8a33d;
+  --color-attention-line: #5c4a2a;
+  --color-ok: #4cc38a;
+  --color-danger: #f2726f;
+  --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, monospace;
+  --radius-control: 8px;
+  --radius-card: 12px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: 400 14px/1.5 var(--font-sans);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-attention);
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-line-strong);
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

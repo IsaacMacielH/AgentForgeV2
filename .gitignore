@@ -5,3 +5,5 @@ test-results/
 playwright-report/
 *.log
 
+# Generados por tauri-build.
+crates/af-app/gen/

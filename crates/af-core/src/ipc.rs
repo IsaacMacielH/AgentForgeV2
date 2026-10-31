@@ -295,6 +295,25 @@ pub enum CoreEvent {
     ShuttingDown,
 }
 
+/// Lo que la ventana entrega a la interfaz.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum BridgeEvent {
+    /// Un mensaje del núcleo.
+    Server {
+        /// El mensaje.
+        message: ServerMessage,
+    },
+    /// Se perdió el núcleo.
+    CoreLost {
+        /// El motivo.
+        reason: String,
+    },
+    /// El usuario pidió cerrar la ventana.
+    CloseRequested,
+}
+
 /// Una línea del protocolo no se pudo leer o escribir.
 #[derive(Debug, Error)]
 pub enum LineError {

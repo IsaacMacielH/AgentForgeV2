@@ -1,0 +1,23 @@
+[package]
+name = "af-app"
+description = "Ventana de AgentForge V2: puente fino entre la interfaz y el núcleo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# `e2e` abre el puerto de CDP para Playwright. Nunca entra en una compilación normal.
+[features]
+e2e = []
+
+[build-dependencies]
+tauri-build = { version = "=2.7.4", features = [] }
+
+[dependencies]
+af-core = { path = "../af-core" }
+serde = { workspace = true }
+tauri = { version = "=2.12.5", features = ["custom-protocol"] }
+tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
