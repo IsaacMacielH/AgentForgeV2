@@ -24,3 +24,6 @@ El binario queda en `$env:CARGO_TARGET_DIR\release\h0-app.exe`. La feature `cust
 - **Tamaño de la respuesta del agente:** 14/400, como dice la tipografía del diseño («Cuerpo: respuestas del agente»). La ficha H0-04 decía 15, que el diseño reserva al compositor.
 - **Verificación del transcript:** 300 mensajes en Edge contra el servidor de desarrollo; quedan entre 6 y 12 filas montadas, al subir no salta y seleccionar copia varios mensajes. La vía real con el núcleo se comprueba en H0-08.
 - **Terminal:** en la app real, con WebGL activo. Acentos, colores, Ctrl+C y el ancho del PTY comprobados por CDP; 1..20000 tarda unos 9 s sin congelar la ventana.
+- **Panel:** el hueco y la WebView coinciden con menos de 0,4 px de diferencia al redimensionar y arrastrar divisores. Al cerrar, sus 6 procesos desaparecen en unos 3 s.
+- **ACL:** build.rs declara los comandos con AppManifest. Sin eso Tauri no aplica el ACL a los comandos de la app, y una página del panel podría invocarlos.
+- **Menú y panel:** el panel solo se oculta si el rectángulo del menú lo toca. La captura de sustitución del §6 no entra en H0.

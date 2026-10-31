@@ -1,21 +1,25 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { Check, ProviderMark } from "./Icons";
 import { PERMISSION_MODES, PRESETS, PROVIDERS } from "../fixtures";
 
-const listeners = new Set<(open: boolean) => void>();
-let openCount = 0;
+const listeners = new Set<(rect: DOMRect | null) => void>();
 
-/** Avisa de que hay un menú abierto. El panel de navegador se oculta mientras tanto. */
-export function onMenuOpenChange(l: (open: boolean) => void): () => void {
+/** Avisa del rectángulo del menú abierto, o null al cerrarse. El panel de navegador se oculta si lo toca. */
+export function onMenuOpenChange(l: (rect: DOMRect | null) => void): () => void {
   listeners.add(l);
   return () => listeners.delete(l);
 }
 
 export function Popover({ onClose, className = "", children }: { onClose: () => void; className?: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rect = ref.current?.getBoundingClientRect() ?? null;
+    for (const l of listeners) l(rect);
+    return () => {
+      for (const l of listeners) l(null);
+    };
+  }, []);
   useEffect(() => {
-    openCount += 1;
-    if (openCount === 1) for (const l of listeners) l(true);
     const onDown = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
@@ -25,8 +29,6 @@ export function Popover({ onClose, className = "", children }: { onClose: () => 
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey);
     return () => {
-      openCount -= 1;
-      if (openCount === 0) for (const l of listeners) l(false);
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey);
     };

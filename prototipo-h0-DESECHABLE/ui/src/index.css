@@ -22,6 +22,10 @@
   --radius-composer: var(--radius-composer);
 }
 
+html {
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {

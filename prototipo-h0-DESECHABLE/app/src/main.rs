@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod panel;
 
 use std::path::PathBuf;
 
@@ -8,7 +9,7 @@ use tauri::{window::WindowBuilder, LogicalPosition, LogicalSize, Manager, RunEve
 
 /// Carpeta de datos de cada WebView. Son distintas a propósito: dos procesos de
 /// navegador, la variante cara, que da una cota superior de RAM honesta.
-fn data_dir(name: &str) -> PathBuf {
+pub fn data_dir(name: &str) -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join("agentforge-h0").join(name)
 }
@@ -16,7 +17,21 @@ fn data_dir(name: &str) -> PathBuf {
 fn main() {
     tauri::Builder::default()
         .manage(bridge::Bridge::default())
-        .invoke_handler(tauri::generate_handler![bridge::core_connect, bridge::core_send])
+        .invoke_handler(tauri::generate_handler![
+            bridge::core_connect,
+            bridge::core_send,
+            panel::panel_open,
+            panel::panel_close,
+            panel::panel_set_bounds,
+            panel::panel_navigate,
+            panel::panel_back,
+            panel::panel_forward,
+            panel::panel_reload,
+            panel::panel_hide,
+            panel::panel_show,
+            panel::test_panel_bounds,
+            panel::test_set_window_size,
+        ])
         .setup(|app| {
             let window = WindowBuilder::new(app, "main")
                 .title("AgentForge H0")

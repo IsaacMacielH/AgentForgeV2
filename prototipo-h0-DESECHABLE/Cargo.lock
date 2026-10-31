@@ -1200,9 +1200,11 @@ name = "h0-app"
 version = "0.0.0"
 dependencies = [
  "h0-proto",
+ "serde",
  "tauri",
  "tauri-build",
  "tokio",
+ "url",
 ]
 
 [[package]]

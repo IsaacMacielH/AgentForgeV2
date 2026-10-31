@@ -4,7 +4,8 @@ import { transcript } from "./transcript/store";
 import { Sidebar, type SidebarVariant } from "./components/Sidebar";
 import { Titlebar } from "./components/Titlebar";
 import type { Decision } from "./components/PermissionCard";
-import { BrowserChrome, Canvas, TerminalChrome } from "./screens/Canvas";
+import { BrowserPanel } from "./browser/BrowserPanel";
+import { Canvas, TerminalChrome } from "./screens/Canvas";
 import { Conversation, type PermissionResult } from "./screens/Conversation";
 import { Home } from "./screens/Home";
 import { TerminalView } from "./terminal/Terminal";
@@ -84,7 +85,7 @@ export function App() {
             {panels ? (
               <Canvas
                 chat={conversation(true)}
-                browser={browserOpen ? <BrowserChrome /> : null}
+                browser={browserOpen ? <BrowserPanel onClose={() => setBrowserOpen(false)} /> : null}
                 terminal={terminalOpen ? <TerminalChrome slot={<TerminalView />} /> : null}
               />
             ) : (

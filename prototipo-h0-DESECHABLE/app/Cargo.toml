@@ -9,5 +9,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
 h0-proto = { path = "../proto" }
+serde = { version = "1", features = ["derive"] }
+url = "2"
 tauri = { version = "=2.12.5", features = ["unstable", "custom-protocol"] }
 tokio = { version = "=1.54.1", features = ["net", "io-util", "sync", "time"] }
