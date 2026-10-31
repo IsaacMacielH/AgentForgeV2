@@ -17,6 +17,22 @@ pub const PROTOCOL_VERSION: u32 = 1;
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 
+/// El nombre del pipe de un usuario, sin caracteres que no valgan en un pipe.
+#[must_use]
+pub fn default_pipe_name(user: &str) -> String {
+    let user: String = user
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!(r"\\.\pipe\agentforge-{user}")
+}
+
 /// Un mensaje del cliente.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

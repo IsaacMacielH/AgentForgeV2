@@ -1,0 +1,474 @@
+//! El núcleo de verdad: cada test lanza el binario con su propia carpeta y su propio pipe.
+
+#![allow(clippy::unwrap_used)]
+
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command as Process, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use af_core::ipc::{
+    ClientMessage, Command, CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION, ServerMessage,
+    SessionState, Snapshot, default_pipe_name, encode_line,
+};
+use af_core::model::SessionId;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
+use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
+
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// `fake-agent`, junto al ejecutable del test o compilado si falta.
+fn fake_agent() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let exe = Path::new(env!("CARGO_BIN_EXE_af-core-host")).with_file_name("fake-agent.exe");
+        if !exe.is_file() {
+            let status = Process::new(env!("CARGO"))
+                .args(["build", "--quiet", "--package", "fake-agent"])
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
+        exe
+    })
+}
+
+struct Core {
+    child: Child,
+    dir: tempfile::TempDir,
+    pipe: String,
+}
+
+impl Core {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = format!(
+            r"\\.\pipe\af-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )
+        .replace(['(', ')'], "");
+        let child = Self::launch(dir.path(), &pipe);
+        Self { child, dir, pipe }
+    }
+
+    fn launch(dir: &Path, pipe: &str) -> Child {
+        Process::new(env!("CARGO_BIN_EXE_af-core-host"))
+            .env("AF_DATA_DIR", dir)
+            .env("AF_PIPE", pipe)
+            .env("AF_FAKE_AGENT", fake_agent())
+            .env("FAKE_AGENT_TICK_MS", "20")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
+    fn restart(&mut self) {
+        self.child = Self::launch(self.dir.path(), &self.pipe);
+    }
+
+    fn token(&self) -> String {
+        std::fs::read_to_string(self.dir.path().join("ipc-token")).unwrap()
+    }
+
+    async fn raw_client(&self) -> Client {
+        let end = Instant::now() + PATIENCE;
+        let pipe = loop {
+            match ClientOptions::new().open(&self.pipe) {
+                Ok(pipe) => break pipe,
+                Err(_) if Instant::now() < end => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("no se pudo conectar: {error}"),
+            }
+        };
+        let (read, write) = tokio::io::split(pipe);
+        Client {
+            read: BufReader::new(read),
+            write,
+            next_id: 1,
+            events: Vec::new(),
+        }
+    }
+
+    async fn client(&self) -> Client {
+        let mut client = self.raw_client().await;
+        let result = client
+            .call(Command::Hello {
+                token: self.token(),
+                protocol_version: PROTOCOL_VERSION,
+            })
+            .await;
+        assert!(
+            matches!(result, CommandResult::Welcome { .. }),
+            "{result:?}"
+        );
+        client
+    }
+}
+
+impl Drop for Core {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+struct Client {
+    read: BufReader<ReadHalf<NamedPipeClient>>,
+    write: WriteHalf<NamedPipeClient>,
+    next_id: u64,
+    events: Vec<(u64, CoreEvent)>,
+}
+
+impl Client {
+    async fn send(&mut self, command: Command) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        let line = encode_line(&ClientMessage { id, command }).unwrap();
+        self.write.write_all(&line).await.unwrap();
+        id
+    }
+
+    /// El siguiente mensaje, o `None` si el núcleo cortó.
+    async fn next(&mut self) -> Option<ServerMessage> {
+        let mut line = String::new();
+        let read = tokio::time::timeout(PATIENCE, self.read.read_line(&mut line))
+            .await
+            .expect("el núcleo responde a tiempo");
+        match read {
+            Ok(0) | Err(_) => None,
+            Ok(_) => Some(serde_json::from_str(&line).unwrap()),
+        }
+    }
+
+    async fn call(&mut self, command: Command) -> CommandResult {
+        let id = self.send(command).await;
+        loop {
+            match self.next().await.expect("el núcleo sigue conectado") {
+                ServerMessage::Response { id: got, result } if got == id => return result,
+                ServerMessage::Event { seq, event } => self.events.push((seq, event)),
+                ServerMessage::Response { .. } => {}
+            }
+        }
+    }
+
+    async fn snapshot(&mut self) -> Snapshot {
+        match self.call(Command::GetSnapshot).await {
+            CommandResult::Snapshot { snapshot } => snapshot,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn start(&mut self, scenario: &str) -> (SessionId, u32) {
+        match self
+            .call(Command::StartSession {
+                scenario: scenario.to_owned(),
+            })
+            .await
+        {
+            CommandResult::SessionStarted { info } => (info.id, info.pid.unwrap()),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Espera hasta que una línea de la sesión contenga `text`.
+    async fn wait_output(&mut self, session: &SessionId, text: &str) -> String {
+        let found = |event: &CoreEvent| match event {
+            CoreEvent::SessionOutput { session: s, line } if s == session => {
+                line.text.contains(text).then(|| line.text.clone())
+            }
+            _ => None,
+        };
+        if let Some(line) = self.events.iter().find_map(|(_, event)| found(event)) {
+            return line;
+        }
+        loop {
+            match self.next().await.expect("el núcleo sigue conectado") {
+                ServerMessage::Event { event, .. } => {
+                    if let Some(line) = found(&event) {
+                        return line;
+                    }
+                }
+                ServerMessage::Response { .. } => {}
+            }
+        }
+    }
+}
+
+fn is_alive(pid: u32) -> bool {
+    let mut system = System::new();
+    let pid = Pid::from_u32(pid);
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).is_some()
+}
+
+async fn wait_dead(pid: u32) {
+    let end = Instant::now() + PATIENCE;
+    while is_alive(pid) {
+        assert!(Instant::now() < end, "el proceso {pid} sigue vivo");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn error_code(result: &CommandResult) -> Option<ErrorCode> {
+    match result {
+        CommandResult::Error { code, .. } => Some(*code),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_default_pipe_name_is_per_user() {
+    assert_eq!(default_pipe_name("Ana"), r"\\.\pipe\agentforge-ana");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_wrong_token_or_version_is_rejected() {
+    let core = Core::start();
+    let mut client = core.raw_client().await;
+    let result = client
+        .call(Command::Hello {
+            token: "no".into(),
+            protocol_version: PROTOCOL_VERSION,
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::Unauthorized));
+    assert!(client.next().await.is_none(), "corta la conexión");
+
+    let mut client = core.raw_client().await;
+    let result = client
+        .call(Command::Hello {
+            token: core.token(),
+            protocol_version: PROTOCOL_VERSION + 1,
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::VersionMismatch));
+    assert!(client.next().await.is_none(), "corta la conexión");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_order_is_served_without_hello() {
+    let core = Core::start();
+    let mut client = core.raw_client().await;
+    let result = client
+        .call(Command::StartSession {
+            scenario: "ticker".into(),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::Unauthorized));
+    assert!(client.next().await.is_none());
+    let mut client = core.client().await;
+    assert!(client.snapshot().await.sessions.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_broken_line_gets_an_error_and_the_connection_survives() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    client.write.write_all(b"{roto\n").await.unwrap();
+    let result = loop {
+        match client.next().await.unwrap() {
+            ServerMessage::Response { result, .. } => break result,
+            ServerMessage::Event { .. } => {}
+        }
+    };
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+    assert!(client.snapshot().await.sessions.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_core_exits_with_a_clear_error() {
+    let core = Core::start();
+    let _client = core.client().await;
+    let second = Core::launch(core.dir.path(), &core.pipe);
+    let output = second.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("ya hay otro núcleo"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_survives_a_reconnection() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let (session, pid) = client.start("ticker").await;
+    client.wait_output(&session, "tick 3").await;
+    let first = client.snapshot().await;
+    drop(client);
+
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(is_alive(pid));
+    let mut client = core.client().await;
+    let second = client.snapshot().await;
+    assert!(second.seq > first.seq, "{} > {}", second.seq, first.seq);
+    let found = &second.sessions[0];
+    assert_eq!(found.info.id, session);
+    assert_eq!(found.info.pid, Some(pid));
+    assert_eq!(found.info.state, SessionState::Running);
+    assert!(found.lines.len() > first.sessions[0].lines.len());
+    assert!(found.lines.iter().any(|line| line.text.contains("tick 1")));
+
+    assert_eq!(
+        client
+            .call(Command::SendInput {
+                session: session.clone(),
+                text: "hola".into()
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.wait_output(&session, "echo: hola").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_the_core_kills_its_tree_and_the_next_one_reports_it() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let (session, pid) = client.start("spawn-grandchild").await;
+    let line = client.wait_output(&session, "pid=").await;
+    let grandchild: u32 = line
+        .split("pid=")
+        .nth(1)
+        .unwrap()
+        .trim_end_matches("\"}")
+        .parse()
+        .unwrap();
+    assert!(is_alive(pid) && is_alive(grandchild));
+
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    assert!(client.next().await.is_none(), "el cliente ve el corte");
+    wait_dead(pid).await;
+    wait_dead(grandchild).await;
+
+    core.restart();
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.sessions[0].info.state, SessionState::Interrupted);
+    assert_eq!(snapshot.sessions[0].info.pid, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_client_gets_a_resync_and_does_not_stall_the_others() {
+    let core = Core::start();
+    let mut slow = core.client().await;
+    let mut other = core.client().await;
+    // `huge-output` usa su valor por defecto, con muchos más eventos de los que caben en el búfer.
+    let (session, _) = other.start("huge-output").await;
+    // El lento no lee nada mientras llega la tanda.
+    let end = Instant::now() + Duration::from_secs(120);
+    loop {
+        assert!(Instant::now() < end, "huge-output no termina");
+        let snapshot = other.snapshot().await;
+        if !snapshot.sessions[0].info.state.is_running() {
+            assert_eq!(snapshot.sessions[0].info.id, session);
+            assert_eq!(snapshot.sessions[0].info.state, SessionState::Finished);
+            break;
+        }
+        other.events.clear();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let mut resync = false;
+    while let Some(message) = slow.next().await {
+        if matches!(
+            message,
+            ServerMessage::Event {
+                event: CoreEvent::Resync,
+                ..
+            }
+        ) {
+            resync = true;
+            break;
+        }
+    }
+    assert!(resync, "el cliente lento recibe Resync");
+    assert_eq!(slow.snapshot().await.sessions[0].info.id, session);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_a_session_and_the_close_choice_are_kept() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let (session, pid) = client.start("hang").await;
+    assert_eq!(
+        client
+            .call(Command::StopSession {
+                session: session.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    wait_dead(pid).await;
+    let unknown = client
+        .call(Command::StopSession {
+            session: session.clone(),
+        })
+        .await;
+    assert!(matches!(error_code(&unknown), Some(ErrorCode::NotRunning)));
+    assert_eq!(
+        client.snapshot().await.sessions[0].info.state,
+        SessionState::Stopped
+    );
+    let behavior = Some(af_core::ipc::CloseBehavior::KeepRunning);
+    assert_eq!(
+        client.call(Command::SetCloseBehavior { behavior }).await,
+        CommandResult::Done
+    );
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    assert_eq!(
+        core.client().await.snapshot().await.close_behavior,
+        behavior
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutting_down_leaves_no_process() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let (_, ticker) = client.start("ticker").await;
+    let (_, hang) = client.start("hang").await;
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    wait_dead(ticker).await;
+    wait_dead(hang).await;
+    core.restart();
+    let snapshot = core.client().await.snapshot().await;
+    assert!(
+        snapshot
+            .sessions
+            .iter()
+            .all(|session| session.info.state == SessionState::Stopped),
+        "{snapshot:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_scenario_is_reported_with_its_code() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let (session, pid) = client.start("crash").await;
+    wait_dead(pid).await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let snapshot = client.snapshot().await;
+        if !snapshot.sessions[0].info.state.is_running() {
+            assert_eq!(snapshot.sessions[0].info.id, session);
+            assert_eq!(
+                snapshot.sessions[0].info.state,
+                SessionState::Failed { exit_code: Some(3) }
+            );
+            return;
+        }
+        assert!(Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
