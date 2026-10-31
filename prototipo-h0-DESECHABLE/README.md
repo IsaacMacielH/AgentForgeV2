@@ -36,3 +36,4 @@ El binario queda en `$env:CARGO_TARGET_DIR\release\h0-app.exe`. La feature `cust
 - **Claude manual:** system/init informa permissionMode "default" aunque se pida manual; las tarjetas llegan igual. La ficha H0-11 esperaba "manual". C2 no mide nada: esta versión no ofrece Glob.
 - **--add-dir con --resume:** ver docs/roadmap/h0-datos/claude-add-dir.json. R7 no distingue: la tarjeta se aprueba igual con o sin una ruta válida en --add-dir.
 - **fps y latencia:** la spec está en e2e/medicion/ y no en medir/, porque necesita resolver @playwright/test desde e2e/.
+- **escenario.ps1:** $PSScriptRoot está vacío en el valor por defecto de un parámetro, así que la ruta de -Datos se calcula después de param(). Los escenarios de RAM y CPU del primer intento de la medición final fallaron por eso al arrancar, sin escribir datos, y se repitieron.

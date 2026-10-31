@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-10-31",
-  "estado_actual": "En curso: H0-13.",
+  "estado_actual": "H0-13 en revisión: informe en docs/roadmap/h0-informe.md. Espera la decisión del dueño (Go, optimizar, GPUI o egui), la métrica de RAM y la aprobación visual. El prototipo sigue sin borrar.",
   "hitos": [
     {
       "id": "H0",
@@ -81,7 +81,7 @@
         { "id": "H0-10", "titulo": "Medición de fps, latencia y apertura", "estado": "hecha", "rama": "task/H0-10-fps", "fecha": "2026-10-31", "nota": "Instrumentos y generador del informe listos; 16 tests de Vitest. Prueba con 30 mensajes: 54,8 fps; p95 de teclas 14,5 ms en reposo y 36,6 ms en streaming. Cifras definitivas en H0-13." },
         { "id": "H0-11", "titulo": "Claude en manual con tarjetas (WSL)", "estado": "hecha", "rama": "task/H0-11-claude-manual", "fecha": "2026-10-31", "nota": "manual entrega tarjetas por approve: Write, Edit, Read fuera de la raíz y Bash no trivial. Flujo típico: 1-4 tarjetas. Coste 0,13 USD." },
         { "id": "H0-12", "titulo": "Claude con --add-dir y --resume (WSL)", "estado": "hecha", "rama": "task/H0-12-add-dir", "fecha": "2026-10-31", "nota": "Reiniciar con --resume y --add-dir nuevo conserva contexto e id. Escribir en la raíz añadida pide tarjeta; leer no. Reinicio: ~4,4 s. Su config no se carga. Coste 0,27 USD." },
-        { "id": "H0-13", "titulo": "Informe, capturas y decisión Go/No-Go", "estado": "en_curso", "rama": "task/H0-13-informe" }
+        { "id": "H0-13", "titulo": "Informe, capturas y decisión Go/No-Go", "estado": "revision", "rama": "task/H0-13-informe", "fecha": "2026-10-31", "nota": "Medición final hecha. El fps (53,6) y la apertura (1579 ms) no llegan al objetivo. Decide el dueño." }
       ]
     },
     { "id": "H1", "titulo": "Fundaciones", "nota": "El repositorio y el tracker ya existen. Quedan CI, contratos, núcleo y ventana. Sus fichas se escriben tras el Go de H0.", "tareas": [] },
