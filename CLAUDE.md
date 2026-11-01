@@ -2,12 +2,12 @@
 
 Entorno de escritorio en Windows que orquesta las CLIs Claude Code, Codex, OpenCode y Agy. Núcleo en Rust e interfaz con Tauri 2, WebView2 y React. `AGENTS.md` y `CLAUDE.md` tienen el mismo contenido: si cambias uno, cambia el otro.
 
-**Estado:** H3 en curso. H2 cerró el 2026-11-01 por delegación del dueño (`docs/roadmap/h2-informe.md`). H1 espera la CI: no hay remoto todavía.
+**Estado:** H3 en curso (fichas en `docs/roadmap/h3.md`). H2 cerró el 2026-11-01 por delegación del dueño (`docs/roadmap/h2-informe.md`). H1 espera la CI: no hay remoto todavía.
 
 ## Antes de empezar
 
 1. `docs/tracker.html`: qué toca y en qué estado está.
-2. La ficha de tu tarea (`docs/roadmap/h2.md` en H2). Sigue sus pasos, sus archivos y su aceptación.
+2. La ficha de tu tarea (`docs/roadmap/h3.md` en H3). Sigue sus pasos, sus archivos y su aceptación.
 3. `docs/v2/03-sintesis.md`: decisiones Q1–Q26. Son vinculantes: no las reabras.
 4. `docs/v2/04-plan.md`: arquitectura e hitos. Lee solo las secciones que cita tu ficha.
 5. `docs/design/README.md`: decisiones visuales y tokens, si tocas la interfaz. Los `.dc.html` no funcionan fuera de su editor: usa `docs/design/capturas/`.

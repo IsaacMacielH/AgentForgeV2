@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-10-31",
-  "estado_actual": "H2 cerrado por delegación del dueño. En curso: fichas de H3.",
+  "estado_actual": "H3 en curso: fichas en docs/roadmap/h3.md. H2 cerrado por delegación del dueño, pendiente de su revisión; H1-09 espera la CI.",
   "hitos": [
     {
       "id": "H0",
@@ -116,7 +116,21 @@
         { "id": "H2-08", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H2-08-cierre", "fecha": "2026-11-01", "nota": "Informe listo. Cerrado por delegación del dueño, pendiente de su revisión. 454 tests de Rust, 28 de Vitest y 12 de aceptación en verde. CI sin comprobar." }
       ]
     },
-    { "id": "H3", "titulo": "Permisos", "tareas": [] },
+    {
+      "id": "H3",
+      "titulo": "Permisos",
+      "ficha": "roadmap/h3.md",
+      "nota": "Fichas en docs/roadmap/h3.md. Sus tokens, solo en H3-06.",
+      "tareas": [
+        { "id": "H3-01", "titulo": "Concesiones", "estado": "pendiente" },
+        { "id": "H3-02", "titulo": "Puente af-mcp", "estado": "pendiente" },
+        { "id": "H3-03", "titulo": "Motor: aprobaciones y pausa duradera", "estado": "pendiente" },
+        { "id": "H3-04", "titulo": "Interfaz: tarjeta, modos y Ajustes", "estado": "pendiente" },
+        { "id": "H3-05", "titulo": "Aceptación con fake-agent", "estado": "pendiente" },
+        { "id": "H3-06", "titulo": "Mediciones reales", "estado": "pendiente" },
+        { "id": "H3-07", "titulo": "Cierre del hito", "estado": "pendiente" }
+      ]
+    },
     { "id": "H4", "titulo": "Varias raíces y rutas sin registro", "tareas": [] },
     { "id": "H5", "titulo": "Los cuatro proveedores", "tareas": [] },
     { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [] },
