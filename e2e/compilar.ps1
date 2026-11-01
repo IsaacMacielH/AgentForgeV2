@@ -7,7 +7,7 @@ npm --prefix (Join-Path $raiz 'ui') run build
 if ($LASTEXITCODE) { throw 'falló la interfaz' }
 $opciones = @('build', '--manifest-path', (Join-Path $raiz 'Cargo.toml'))
 if ($Perfil -eq 'release') { $opciones += '--release' }
-& cargo @opciones -p af-app -p af-core-host -p fake-agent
+& cargo @opciones -p af-app -p af-core-host -p fake-agent -p af-mcp
 if ($LASTEXITCODE) { throw 'falló la compilación' }
 $carpeta = Join-Path $env:CARGO_TARGET_DIR $Perfil
 Copy-Item (Join-Path $carpeta 'af-app.exe') (Join-Path $carpeta 'af-app-plain.exe') -Force

@@ -6,5 +6,5 @@ export default defineConfig({
   workers: 1,
   fullyParallel: false,
   timeout: 90_000,
-  reporter: [["line"]],
+  reporter: [["line"], ["json", { outputFile: "test-results/resultados.json" }]],
 });

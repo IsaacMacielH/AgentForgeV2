@@ -1,0 +1,21 @@
+=== repetición 1
+    Error: expect(locator).toHaveText(expected) failed
+    Error: element(s) not found
+  1 failed
+  24 passed (2.1m)
+=== repetición 2
+    Error: expect(locator).toHaveText(expected) failed
+    Error: element(s) not found
+  1 failed
+  24 passed (2.2m)
+=== repetición 3
+  25 passed (2.2m)
+=== repeticiones 4 y 5, sin nada más en la máquina
+  25 passed (2.0m)
+  25 passed (2.0m)
+=== repetición 6, compilando a la vez
+  25 passed (3.7m)
+=== permisos.spec.js dos veces más
+  26 passed (1.8m)
+=== nota
+Las repeticiones 1 y 2 fallaron en 1 test cada una, con el mismo error, mientras se lanzaban otros comandos en la máquina. El filtro de esta salida no guardó qué test era y no se pudo reproducir.

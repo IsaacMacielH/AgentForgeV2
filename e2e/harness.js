@@ -31,7 +31,7 @@ export function ours(dir, perfil = "debug") {
   const bin = target(perfil).replaceAll("'", "''");
   const data = dir.replaceAll("'", "''");
   const lines = powershell(
-    `Get-CimInstance Win32_Process -Filter "Name='af-core-host.exe' or Name='af-app.exe' or Name='af-app-plain.exe' or Name='fake-agent.exe' or Name='msedgewebview2.exe'" |
+    `Get-CimInstance Win32_Process -Filter "Name='af-core-host.exe' or Name='af-app.exe' or Name='af-app-plain.exe' or Name='fake-agent.exe' or Name='af-mcp.exe' or Name='msedgewebview2.exe'" |
      Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith('${bin}', 'OrdinalIgnoreCase')) -or ($_.CommandLine -and $_.CommandLine.Contains('${data}')) } |
      ForEach-Object { $_.Name + ' ' + $_.ProcessId }`,
   );
@@ -74,6 +74,7 @@ export class Entorno {
       AF_CORE_HOST: join(target(this.perfil), "af-core-host.exe"),
       AF_FAKE_AGENT: join(target(this.perfil), "fake-agent.exe"),
       AF_CLAUDE: join(target(this.perfil), "fake-agent.exe"),
+      AF_MCP: join(target(this.perfil), "af-mcp.exe"),
       AF_E2E_FOLDER: this.carpeta,
       FAKE_AGENT_DELTA_MS: "5",
     };
