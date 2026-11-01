@@ -1,0 +1,52 @@
+{
+  "fecha": "2026-11-01T20:26:08.016Z",
+  "perfil": "release",
+  "notas": [
+    "Compilado con la feature e2e.",
+    "Fps, teclas y RAM del streaming con el CDP conectado. CPU y RAM en reposo, sin él.",
+    "Las teclas se envían por CDP, no por la vía real del sistema.",
+    "Mensajes de fake-agent, no de un modelo."
+  ],
+  "nucleo_reposo_sin_sesiones_mb": 2,
+  "apertura_ms": [
+    1022,
+    623,
+    642,
+    915,
+    693
+  ],
+  "apertura_mediana_ms": 693,
+  "streaming": {
+    "mensajes": 300,
+    "duracion_s": 107,
+    "filas_montadas": 7,
+    "fps": {
+      "medio": 56.3,
+      "frame_p95_ms": 18.2,
+      "tareas_largas": 0,
+      "segundos": 107
+    }
+  },
+  "latencia_teclas": {
+    "reposo": {
+      "muestras": 200,
+      "p95_ms": 21.2
+    },
+    "streaming": {
+      "muestras": 200,
+      "p95_ms": 20.3
+    }
+  },
+  "ram_privada_mb": {
+    "pico_streaming": 248.3,
+    "reposo_con_300_mensajes": {
+      "nucleo": 3.9,
+      "ventana": 8.9,
+      "webview": 145.2
+    }
+  },
+  "cpu_reposo_pct_un_nucleo": {
+    "con_foco_en_el_compositor": 1.16,
+    "sin_foco": 0.05
+  }
+}

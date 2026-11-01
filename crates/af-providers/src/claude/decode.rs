@@ -88,7 +88,10 @@ impl Decoder {
                 self.session_id = Some(id.clone());
                 vec![AgentEvent::SessionStarted { session_id: id }]
             }
-            Some("status") => Vec::new(),
+            // Avisos de la CLI que no aportan nada al transcript.
+            Some(
+                "status" | "thinking_tokens" | "hook_started" | "hook_response" | "notification",
+            ) => Vec::new(),
             Some("permission_denied") => self.denied(
                 string(value, "tool_use_id"),
                 string(value, "tool_name").unwrap_or_else(|| "unknown".to_owned()),
@@ -487,6 +490,27 @@ mod tests {
             ));
         }
         assert_eq!(decoder.outcome(), None);
+    }
+
+    #[test]
+    fn the_notices_measured_in_2_1_296_are_silent() {
+        let mut decoder = Decoder::new();
+        for subtype in [
+            "status",
+            "thinking_tokens",
+            "hook_started",
+            "hook_response",
+            "notification",
+        ] {
+            let events = decoder.on_line(&line(
+                serde_json::json!({"type": "system", "subtype": subtype}),
+            ));
+            assert!(events.is_empty(), "{subtype}: {events:?}");
+        }
+        let unknown = decoder.on_line(&line(
+            serde_json::json!({"type": "system", "subtype": "futuro"}),
+        ));
+        assert!(matches!(unknown[..], [AgentEvent::Unrecognized { .. }]));
     }
 
     #[test]

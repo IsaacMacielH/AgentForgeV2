@@ -264,7 +264,8 @@ impl Actor {
                         }
                     }
                 }
-                _ = flush.tick() => self.flush(),
+                // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
+                _ = flush.tick(), if self.has_unsaved() => self.flush(),
             }
         }
         let _ = stopped.send(true);
@@ -275,6 +276,10 @@ impl Actor {
         // Sin suscriptores, `send` devuelve un error que no importa.
         let _ = self.events.send((self.seq, event));
         self.seq
+    }
+
+    fn has_unsaved(&self) -> bool {
+        !self.pending.is_empty() || self.turns.values().any(|turn| turn.dirty)
     }
 
     fn flush(&mut self) {
@@ -856,7 +861,7 @@ impl Actor {
                 }
                 AgentEvent::Unrecognized { raw } => {
                     // Sin el contenido: puede llevar datos del usuario.
-                    tracing::debug!(bytes = raw.len(), "línea sin reconocer de Claude");
+                    tracing::info!(bytes = raw.len(), "línea sin reconocer de Claude");
                 }
                 _ => {}
             }

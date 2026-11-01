@@ -33,7 +33,7 @@ export function Composer({
   return (
     <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
       <form
-        className="rounded-[16px] border border-line-strong bg-surface"
+        className="rounded-[16px] border border-line-strong bg-surface focus-within:border-ink-faint"
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -58,7 +58,7 @@ export function Composer({
               submit();
             }
           }}
-          className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none placeholder:text-ink-faint disabled:opacity-50"
+          className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none! placeholder:text-ink-faint disabled:opacity-50"
         />
         <div className="flex items-center gap-3 px-3 pb-2">
           <span

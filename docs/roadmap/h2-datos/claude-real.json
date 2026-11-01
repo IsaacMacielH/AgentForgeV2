@@ -1,0 +1,21 @@
+{
+  "t1_ms": 9625,
+  "t2_ms": 7040,
+  "lee_archivo": true,
+  "herramienta_visible": true,
+  "t3_ms": 3969,
+  "memoria_entre_turnos": true,
+  "escritura_denegada_visible": true,
+  "escritura_no_ocurrio": true,
+  "cancelar": true,
+  "t4_ms": 10135,
+  "sobrevive_a_cerrar_la_ventana": true,
+  "t5_ms": 6655,
+  "sobrevive_a_reiniciar_el_nucleo": true,
+  "coste_usd_turnos_con_resultado": 0.06413,
+  "turnos_con_coste": 6,
+  "nota_coste": "Los turnos cancelados o interrumpidos no informan de su coste.",
+  "lineas_sin_reconocer": 0,
+  "modelo": "claude-haiku-5-5",
+  "fecha": "2026-11-01T20:28:50.111Z"
+}

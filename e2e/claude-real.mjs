@@ -39,6 +39,8 @@ const anota = (nombre, valor) => {
 };
 const turn = (page) => page.getByTestId("conversation").first();
 const transcript = (page) => page.getByTestId("transcript");
+/** La respuesta debe decirlo: la palabra también está en el primer mensaje del usuario. */
+const ultimaRespuesta = (page) => page.getByTestId("part-text").last();
 const terminado = (page) =>
   expect(turn(page)).not.toHaveAttribute("data-turn", "running", { timeout: TURNO_MS });
 
@@ -66,11 +68,11 @@ try {
   anota("t2_ms", await turno(ventana.page, "Lee el archivo nota.txt y responde solo con el valor de clave."));
   await expect(transcript(ventana.page)).toContainText(CLAVE, { timeout: 5_000 });
   anota("lee_archivo", true);
-  await expect(ventana.page.getByTestId("activity").first()).toContainText("leyó");
+  await expect(ventana.page.getByTestId("activity").filter({ hasText: "leyó" }).first()).toBeVisible();
   anota("herramienta_visible", true);
 
   anota("t3_ms", await turno(ventana.page, "¿Qué palabra te pedí recordar? Responde solo esa palabra."));
-  await expect(transcript(ventana.page)).toContainText(MARCADOR);
+  await expect(ultimaRespuesta(ventana.page)).toContainText(MARCADOR);
   anota("memoria_entre_turnos", true);
 
   await turno(
@@ -81,8 +83,8 @@ try {
   anota("escritura_denegada_visible", true);
   anota("escritura_no_ocurrio", !existsSync(join(entorno.carpeta, "escrito.txt")));
 
-  await say(ventana.page, "Escribe los números del 1 al 400, uno por línea, sin nada más.");
-  await expect(transcript(ventana.page)).toContainText("10", { timeout: TURNO_MS });
+  await say(ventana.page, "Escribe los números del 1 al 3000, uno por línea, sin nada más.");
+  await expect(ultimaRespuesta(ventana.page)).toContainText("10", { timeout: TURNO_MS });
   await ventana.page.getByTestId("stop").click();
   await expect(turn(ventana.page)).toHaveAttribute("data-turn", "cancelled", { timeout: 30_000 });
   anota("cancelar", true);
@@ -93,11 +95,11 @@ try {
   ventana = await entorno.open();
   await expect(turn(ventana.page)).toBeVisible();
   anota("t4_ms", await turno(ventana.page, "¿Qué palabra te pedí recordar al principio? Responde solo esa palabra."));
-  await expect(transcript(ventana.page).getByText(MARCADOR).last()).toBeVisible();
+  await expect(ultimaRespuesta(ventana.page)).toContainText(MARCADOR);
   anota("sobrevive_a_cerrar_la_ventana", true);
 
   // Matar el núcleo a mitad de un turno.
-  await say(ventana.page, "Escribe los números del 1 al 400, uno por línea, sin nada más.");
+  await say(ventana.page, "Escribe los números del 1 al 3000, uno por línea, sin nada más.");
   await expect(turn(ventana.page)).toHaveAttribute("data-turn", "running");
   await new Promise((done) => setTimeout(done, 3000));
   forceKill(await corePid(ventana.page));
@@ -105,8 +107,8 @@ try {
   await ventana.page.getByTestId("restart-core").click();
   await expect(ventana.page.getByTestId("core-lost")).toBeHidden({ timeout: 30_000 });
   anota("t5_ms", await turno(ventana.page, "¿Qué palabra te pedí recordar al principio? Responde solo esa palabra."));
-  const cuantas = await transcript(ventana.page).getByText(MARCADOR).count();
-  anota("sobrevive_a_reiniciar_el_nucleo", cuantas > 0);
+  await expect(ultimaRespuesta(ventana.page)).toContainText(MARCADOR);
+  anota("sobrevive_a_reiniciar_el_nucleo", true);
 
   requestClose(ventana.child.pid);
   await waitDead(ventana.child.pid);
@@ -118,6 +120,7 @@ try {
   resultados.coste_usd_turnos_con_resultado = micros.reduce((a, b) => a + b, 0) / 1_000_000;
   resultados.turnos_con_coste = micros.length;
   resultados.nota_coste = "Los turnos cancelados o interrumpidos no informan de su coste.";
+  resultados.lineas_sin_reconocer = (log.match(/línea sin reconocer de Claude/g) ?? []).length;
   resultados.modelo = "claude-haiku-5-5";
   resultados.fecha = new Date().toISOString();
   mkdirSync(DATOS, { recursive: true });
