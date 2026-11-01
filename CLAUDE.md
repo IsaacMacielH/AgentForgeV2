@@ -2,7 +2,7 @@
 
 Entorno de escritorio en Windows que orquesta las CLIs Claude Code, Codex, OpenCode y Agy. Núcleo en Rust e interfaz con Tauri 2, WebView2 y React. `AGENTS.md` y `CLAUDE.md` tienen el mismo contenido: si cambias uno, cambia el otro.
 
-**Estado:** H2 en curso (fichas en `docs/roadmap/h2.md`). H1 espera la CI y la aprobación del dueño: `docs/roadmap/h1-informe.md`.
+**Estado:** H3 en curso. H2 cerró el 2026-11-01 por delegación del dueño (`docs/roadmap/h2-informe.md`). H1 espera la CI: no hay remoto todavía.
 
 ## Antes de empezar
 
