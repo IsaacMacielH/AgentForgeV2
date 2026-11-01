@@ -4,7 +4,8 @@ import type { CoreEvent } from "./generated/CoreEvent";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
-import { hasActiveWork, initialState, reducer, type State } from "./store";
+import type { PendingApproval } from "./generated/PendingApproval";
+import { approvalsOf, hasActiveWork, initialState, reducer, type State } from "./store";
 
 const conversation = (id: string, turn: TurnState = { state: "idle" }): ConversationInfo => ({
   conversacion: {
@@ -24,6 +25,8 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   sessions: [],
   espacios: [],
   conversations,
+  grants: [],
+  approvals: [],
   close_behavior: null,
 });
 const message = (id: string, texto = ""): Mensaje => ({
@@ -102,6 +105,72 @@ describe("instantánea y eventos", () => {
     ]);
     expect(next.conversations.map((c) => c.conversacion.id)).toEqual(["b", "a"]);
     expect(hasActiveWork(next)).toBe(true);
+  });
+});
+
+const approval = (id: string, conversation = "c"): PendingApproval => ({
+  id,
+  conversation,
+  tool: "Write",
+  summary: "Claude quiere escribir a.txt",
+  reason: "Pregunta porque estás en modo Preguntar.",
+  preview: { type: "file", path: "a.txt", content: "hola" },
+  remember_subject: "escribir en D:\\Apps",
+  remember_blocked: null,
+  durable: false,
+  created_at_ms: 1,
+});
+
+describe("peticiones de permiso", () => {
+  it("llegan en orden, por conversación, y se resuelven", () => {
+    let state = events(
+      opened(),
+      [6, { type: "approval_changed", approval: approval("a2") }],
+      [7, { type: "approval_changed", approval: approval("a1") }],
+      [8, { type: "approval_changed", approval: approval("a3", "otra") }],
+    );
+    expect(approvalsOf(state, "c").map((a) => a.id)).toEqual(["a1", "a2"]);
+    state = events(state, [9, { type: "approval_resolved", id: "a1" }]);
+    expect(approvalsOf(state, "c").map((a) => a.id)).toEqual(["a2"]);
+  });
+
+  it("pasar a duradera actualiza la misma petición", () => {
+    const state = events(
+      opened(),
+      [6, { type: "approval_changed", approval: approval("a1") }],
+      [7, { type: "approval_changed", approval: { ...approval("a1"), durable: true } }],
+    );
+    expect(state.approvals).toHaveLength(1);
+    expect(state.approvals[0].durable).toBe(true);
+  });
+
+  it("la instantánea trae las concesiones y las peticiones", () => {
+    const state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1), approvals: [approval("a1")] },
+    });
+    expect(state.approvals).toHaveLength(1);
+  });
+
+  it("las concesiones se sustituyen enteras", () => {
+    const state = events(opened(), [
+      6,
+      {
+        type: "grants_changed",
+        grants: [
+          {
+            id: "g",
+            efecto: "deny",
+            sujeto: { tipo: "herramienta", patron: "Write" },
+            alcance: "siempre",
+            ambito: { tipo: "todas" },
+            conversacion: null,
+            huella_mcp: null,
+          },
+        ],
+      },
+    ]);
+    expect(state.grants).toHaveLength(1);
   });
 });
 

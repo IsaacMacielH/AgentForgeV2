@@ -1,9 +1,11 @@
 // Estado de la vista: una instantánea del núcleo más sus eventos. Sin lógica de negocio.
 import type { CloseBehavior } from "./generated/CloseBehavior";
+import type { Concesion } from "./generated/Concesion";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
 import type { Espacio } from "./generated/Espacio";
 import type { Mensaje } from "./generated/Mensaje";
+import type { PendingApproval } from "./generated/PendingApproval";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 
@@ -21,6 +23,8 @@ export type State = {
   sessions: SessionInfo[];
   espacios: Espacio[];
   conversations: ConversationInfo[];
+  grants: Concesion[];
+  approvals: PendingApproval[];
   /** Solo las conversaciones que se han abierto. */
   threads: Record<string, Thread>;
   selected: string | null;
@@ -46,6 +50,8 @@ export const initialState: State = {
   sessions: [],
   espacios: [],
   conversations: [],
+  grants: [],
+  approvals: [],
   threads: {},
   selected: null,
   closeBehavior: null,
@@ -87,6 +93,15 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
     }
+    case "grants_changed":
+      return { ...state, seq, grants: event.grants };
+    case "approval_changed": {
+      const others = state.approvals.filter((a) => a.id !== event.approval.id);
+      const approvals = [...others, event.approval].sort((a, b) => (a.id < b.id ? -1 : 1));
+      return { ...state, seq, approvals };
+    }
+    case "approval_resolved":
+      return { ...state, seq, approvals: state.approvals.filter((a) => a.id !== event.id) };
     case "espacio_changed": {
       const others = state.espacios.filter((e) => e.id !== event.espacio.id);
       return { ...state, seq, espacios: [...others, event.espacio] };
@@ -144,6 +159,8 @@ export function reducer(state: State, action: Action): State {
         sessions: action.snapshot.sessions.map((s) => s.info),
         espacios: action.snapshot.espacios,
         conversations: action.snapshot.conversations,
+        grants: action.snapshot.grants,
+        approvals: action.snapshot.approvals,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
@@ -187,6 +204,10 @@ export function hasActiveWork(state: State): boolean {
     state.sessions.some((s) => s.state.state === "running") ||
     state.conversations.some((c) => c.turn.state === "running")
   );
+}
+
+export function approvalsOf(state: State, conversation: string | undefined): PendingApproval[] {
+  return state.approvals.filter((a) => a.conversation === conversation);
 }
 
 export function selectedConversation(state: State): ConversationInfo | undefined {

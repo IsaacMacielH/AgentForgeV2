@@ -1,20 +1,25 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { ModoPermisos } from "./generated/ModoPermisos";
+import { MODES } from "./permissions";
 
 export function Composer({
   conversation,
   disabled,
   onSend,
   onStop,
+  onMode,
 }: {
   conversation: ConversationInfo;
   disabled: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  onMode: (mode: ModoPermisos) => void;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const running = conversation.turn.state === "running";
+  const mode = conversation.conversacion.modo_permisos;
   const folder = conversation.conversacion.raices[0]?.ruta ?? "";
 
   useLayoutEffect(() => {
@@ -68,9 +73,24 @@ export function Composer({
             C
           </span>
           <span className="text-[13px] font-medium">Claude</span>
-          <span className="ml-auto text-xs text-ink-soft" data-testid="mode">
-            Solo lee por ahora: pedir permiso llega en H3
-          </span>
+          <label className="sr-only" htmlFor="mode">
+            Modo de permisos
+          </label>
+          <select
+            id="mode"
+            data-testid="mode-select"
+            value={mode}
+            disabled={disabled}
+            title={MODES.find((m) => m.value === mode)?.description}
+            onChange={(event) => onMode(event.target.value as ModoPermisos)}
+            className="ml-auto rounded-control bg-transparent px-1 py-1 text-xs text-ink-soft hover:bg-hover"
+          >
+            {MODES.map((m) => (
+              <option key={m.value} value={m.value}>
+                {m.label}
+              </option>
+            ))}
+          </select>
           {running ? (
             <button
               type="button"

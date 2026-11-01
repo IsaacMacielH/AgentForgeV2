@@ -103,7 +103,7 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
     case "denied":
       return (
         <p data-testid="denied" className="text-[13px] text-attention">
-          Sin permiso: {row.tool.titulo}. Las tarjetas para concederlo llegan en H3.
+          Sin permiso: {row.tool.titulo}.
         </p>
       );
     case "notice":

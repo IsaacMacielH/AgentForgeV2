@@ -55,6 +55,21 @@ describe("filas", () => {
     expect(rows.map((row) => row.kind)).toEqual(["notice", "error"]);
   });
 
+  it("la decisión queda escrita, y lo pendiente no ocupa fila", () => {
+    const approval = (estado: Aprobacion): Parte => ({
+      tipo: "approval",
+      peticion: "a",
+      texto: "Claude quiere escribir a.txt",
+      estado,
+    });
+    expect(buildRows([agent(approval("pendiente"))])).toEqual([]);
+    const rows = buildRows([agent(approval("permitida"), approval("rechazada"))]);
+    expect(rows.map((row) => (row.kind === "notice" ? row.text : ""))).toEqual([
+      "Permitido: Claude quiere escribir a.txt",
+      "Rechazado: Claude quiere escribir a.txt",
+    ]);
+  });
+
   it("las claves son estables al crecer el mensaje", () => {
     const first = buildRows([agent(text("a"))]);
     const second = buildRows([agent(text("ab"), tool("Read"))]);

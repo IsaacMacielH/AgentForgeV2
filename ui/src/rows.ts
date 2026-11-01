@@ -94,6 +94,14 @@ export function buildRows(messages: Mensaje[]): Row[] {
         case "question":
           rows.push({ kind: "question", key, text: part.texto });
           break;
+        case "approval":
+          // Mientras está pendiente, la pregunta es la tarjeta.
+          if (part.estado === "permitida") {
+            rows.push({ kind: "notice", key, text: `Permitido: ${part.texto}` });
+          } else if (part.estado === "rechazada") {
+            rows.push({ kind: "notice", key, text: `Rechazado: ${part.texto}` });
+          }
+          break;
       }
     });
     flush();

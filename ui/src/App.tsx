@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { closeWindow, connect, pickFolder, send } from "./core";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
+import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TurnState } from "./generated/TurnState";
+import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import {
+  approvalsOf,
   hasActiveWork,
   initialState,
   reducer,
@@ -28,6 +32,8 @@ function turnMessage(turn: TurnState): string | null {
       return turn.message;
     case "interrupted":
       return "El núcleo se cerró durante este turno. Puedes seguir: Claude retoma la conversación.";
+    case "waiting_decision":
+      return "Claude dejó de esperar tu respuesta. Responde a la tarjeta para seguir.";
     default:
       return null;
   }
@@ -38,6 +44,8 @@ export function App() {
   const [closing, setClosing] = useState(false);
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
+  const [settings, setSettings] = useState(false);
+  const [confirmFull, setConfirmFull] = useState(false);
 
   // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
   const latest = useRef(state);
@@ -160,6 +168,7 @@ export function App() {
 
   const select = useCallback((conversation: string) => {
     setCommandError(null);
+    setSettings(false);
     dispatch({ type: "select", conversation });
   }, []);
 
@@ -201,7 +210,17 @@ export function App() {
     await closeAccordingTo(behavior);
   };
 
+  const changeMode = (mode: ModoPermisos) => {
+    if (!selectedId) return;
+    if (mode === "acceso_total") {
+      setConfirmFull(true);
+      return;
+    }
+    void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false });
+  };
+
   const connected = state.connection.status === "connected";
+  const pendingApprovals = approvalsOf(state, selectedId);
   const problem = current ? turnMessage(current.turn) : null;
 
   return (
@@ -212,6 +231,7 @@ export function App() {
         onSelect={select}
         onStopAll={() => void run({ type: "stop_all" })}
         onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
+        onSettings={() => setSettings(true)}
       />
 
       <main className="flex min-w-0 flex-1 flex-col">
@@ -238,7 +258,14 @@ export function App() {
           </p>
         )}
 
-        {current ? (
+        {settings ? (
+          <Settings
+            grants={state.grants}
+            disabled={!connected}
+            run={(command) => void run(command)}
+            onClose={() => setSettings(false)}
+          />
+        ) : current ? (
           <>
             <header className="flex h-11 shrink-0 items-center border-b border-line px-5">
               <h2 className="truncate text-[13px] font-medium" data-testid="title">
@@ -257,6 +284,14 @@ export function App() {
                 </p>
               </div>
             )}
+            <ApprovalCard
+              key={pendingApprovals[0]?.id}
+              approvals={pendingApprovals}
+              disabled={!connected}
+              onResolve={(approvals, decision) =>
+                void run({ type: "resolve_approval", approvals, decision })
+              }
+            />
             <Composer
               key={current.conversacion.id}
               conversation={current}
@@ -267,6 +302,7 @@ export function App() {
               onStop={() =>
                 void run({ type: "cancel_turn", conversation: current.conversacion.id })
               }
+              onMode={changeMode}
             />
           </>
         ) : (
@@ -291,6 +327,53 @@ export function App() {
           </div>
         )}
       </main>
+
+      {confirmFull && selectedId && (
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="full-title"
+            data-testid="full-access-dialog"
+            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+          >
+            <h2 id="full-title" className="text-[15px] font-medium">
+              ¿Dar acceso total en esta conversación?
+            </h2>
+            <p className="mt-2 text-ink-soft">
+              Claude podrá escribir y ejecutar cualquier cosa sin preguntar y sin las barreras de la
+              CLI. Tus reglas de rechazo siguen valiendo. No se guarda como predeterminado.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                className={button}
+                data-testid="full-access-cancel"
+                onClick={() => setConfirmFull(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className={button}
+                data-testid="full-access-confirm"
+                onClick={() => {
+                  setConfirmFull(false);
+                  void run({
+                    type: "set_mode",
+                    conversation: selectedId,
+                    mode: "acceso_total",
+                    confirmed: true,
+                  });
+                }}
+              >
+                Dar acceso total
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {closing && (
         <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">

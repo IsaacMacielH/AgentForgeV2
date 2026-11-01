@@ -8,6 +8,7 @@ function dotClass(turn: TurnState): string {
       return "bg-ink-soft animate-pulse";
     case "failed":
       return "bg-danger";
+    case "waiting_decision":
     case "interrupted":
       return "bg-attention";
     default:
@@ -18,18 +19,22 @@ function dotClass(turn: TurnState): string {
 function ConversationButton({
   info,
   current,
+  waiting,
   onSelect,
 }: {
   info: ConversationInfo;
   current: boolean;
+  waiting: boolean;
   onSelect: () => void;
 }) {
-  const dot = dotClass(info.turn);
+  // Ámbar solo para lo que requiere atención.
+  const dot = waiting ? "bg-attention" : dotClass(info.turn);
   return (
     <button
       type="button"
       data-testid="conversation"
       data-turn={info.turn.state}
+      data-waiting={waiting}
       aria-current={current}
       onClick={onSelect}
       className="flex w-full items-center gap-2 rounded-control py-1.5 pr-3 pl-7 text-left text-[13px] hover:bg-hover aria-[current=true]:bg-raised"
@@ -46,12 +51,14 @@ export function Sidebar({
   onSelect,
   onStopAll,
   onForgetClose,
+  onSettings,
 }: {
   state: State;
   onNew: () => void;
   onSelect: (id: string) => void;
   onStopAll: () => void;
   onForgetClose: () => void;
+  onSettings: () => void;
 }) {
   const connected = state.connection.status === "connected";
   const espacios = [...state.espacios].sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -88,6 +95,7 @@ export function Sidebar({
                   key={info.conversacion.id}
                   info={info}
                   current={info.conversacion.id === state.selected}
+                  waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
                   onSelect={() => onSelect(info.conversacion.id)}
                 />
               ))}
@@ -96,6 +104,14 @@ export function Sidebar({
         })}
       </nav>
       <footer className="space-y-2 border-t border-line p-3">
+        <button
+          type="button"
+          data-testid="open-settings"
+          onClick={onSettings}
+          className="w-full rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-hover"
+        >
+          Ajustes
+        </button>
         <p
           className="flex items-center gap-2 text-xs text-ink-soft"
           data-testid="connection"
