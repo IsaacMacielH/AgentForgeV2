@@ -53,6 +53,7 @@ version = "0.1.0"
 dependencies = [
  "af-core",
  "af-process",
+ "af-providers",
  "af-storage",
  "serde_json",
  "tokio",

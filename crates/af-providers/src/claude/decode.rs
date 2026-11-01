@@ -154,6 +154,7 @@ impl Decoder {
                 Some("text") => {
                     if self.streamed_text {
                         self.streamed_text = false;
+                        events.push(AgentEvent::TextEnd);
                     } else if let Some(text) = string(block, "text") {
                         events.push(AgentEvent::Message { text });
                     }

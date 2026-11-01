@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 
 use af_core::ipc::{
     ClientMessage, Command, CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION, ServerMessage,
-    SessionState, Snapshot, default_pipe_name, encode_line,
+    SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
-use af_core::model::SessionId;
+use af_core::model::{Aprobacion, Autor, ConversacionId, Mensaje, Parte, SessionId};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -59,6 +59,8 @@ impl Core {
             .env("AF_PIPE", pipe)
             .env("AF_FAKE_AGENT", fake_agent())
             .env("FAKE_AGENT_TICK_MS", "20")
+            .env("FAKE_AGENT_DELTA_MS", "1")
+            .env("AF_CLAUDE", fake_agent())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -197,6 +199,75 @@ impl Client {
             }
         }
     }
+}
+
+impl Client {
+    async fn new_conversation(&mut self, folder: &Path) -> ConversacionId {
+        match self
+            .call(Command::CreateConversation {
+                folder: folder.to_string_lossy().into_owned(),
+            })
+            .await
+        {
+            CommandResult::Conversation { info } => info.conversacion.id,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn say(&mut self, conversation: &ConversacionId, text: &str) {
+        assert_eq!(
+            self.call(Command::SendMessage {
+                conversation: conversation.clone(),
+                text: text.to_owned(),
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+
+    /// Espera a que el turno deje de estar en curso.
+    async fn wait_turn(&mut self, conversation: &ConversacionId) -> TurnState {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let snapshot = self.snapshot().await;
+            let info = snapshot
+                .conversations
+                .iter()
+                .find(|info| info.conversacion.id == *conversation)
+                .unwrap();
+            if !info.turn.is_running() {
+                return info.turn.clone();
+            }
+            assert!(Instant::now() < end, "el turno no termina");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    async fn messages(&mut self, conversation: &ConversacionId) -> Vec<Mensaje> {
+        match self
+            .call(Command::GetMessages {
+                conversation: conversation.clone(),
+                before: None,
+                limit: 100,
+            })
+            .await
+        {
+            CommandResult::Messages { messages, .. } => messages,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn text_of(message: &Mensaje) -> String {
+    message
+        .partes
+        .iter()
+        .filter_map(|part| match part {
+            Parte::Text { texto } => Some(texto.as_str()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn is_alive(pid: u32) -> bool {
@@ -471,4 +542,222 @@ async fn a_failed_scenario_is_reported_with_its_code() {
         assert!(Instant::now() < end);
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_turns_resume_the_same_session_and_form_a_tree() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "primero").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    client.say(&id, "segundo").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[0].autor, Autor::Usuario);
+    assert!(text_of(&messages[1]).starts_with("Turno 1. "));
+    assert!(
+        text_of(&messages[3]).starts_with("Turno 2. "),
+        "reanuda con memoria"
+    );
+    assert_eq!(messages[1].parent_id.as_ref(), Some(&messages[0].id));
+    assert_eq!(messages[2].parent_id.as_ref(), Some(&messages[1].id));
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.conversations[0].conversacion.titulo, "primero");
+    assert_eq!(snapshot.espacios.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tools_and_denials_are_visible_parts() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "usa una tool").await;
+    client.wait_turn(&id).await;
+    let messages = client.messages(&id).await;
+    assert!(matches!(
+        &messages[1].partes[0],
+        Parte::ToolCall { titulo, ok: Some(true), salida: Some(_), .. } if titulo == "Read: notas.md"
+    ));
+    client.say(&id, "denied").await;
+    client.wait_turn(&id).await;
+    let messages = client.messages(&id).await;
+    assert!(matches!(
+        &messages[3].partes[0],
+        Parte::ToolCall {
+            aprobacion: Aprobacion::Rechazada,
+            ok: Some(false),
+            ..
+        }
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deltas_arrive_as_events_after_the_message() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "hola").await;
+    let end = Instant::now() + PATIENCE;
+    let mut deltas = 0;
+    loop {
+        assert!(Instant::now() < end);
+        match client.next().await.unwrap() {
+            ServerMessage::Event {
+                event: CoreEvent::PartDelta { .. },
+                ..
+            } => deltas += 1,
+            ServerMessage::Event {
+                event: CoreEvent::ConversationChanged { info },
+                ..
+            } if !info.turn.is_running() && deltas > 0 => break,
+            _ => {}
+        }
+    }
+    assert!(deltas >= 2, "{deltas}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_second_turn_at_once_is_rejected_and_cancelling_keeps_what_arrived() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "slow").await;
+    let busy = client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: "otra".into(),
+        })
+        .await;
+    assert_eq!(error_code(&busy), Some(ErrorCode::TurnInProgress));
+    // Espera a que llegue algo de texto antes de cancelar.
+    let end = Instant::now() + PATIENCE;
+    loop {
+        assert!(Instant::now() < end);
+        if text_of(&client.messages(&id).await[1]).contains("trozo 2") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    let messages = client.messages(&id).await;
+    assert!(text_of(&messages[1]).contains("trozo 1"));
+    assert!(messages[1].partes.contains(&Parte::Notice {
+        texto: "Cancelado".into()
+    }));
+    client.say(&id, "sigo").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(
+        text_of(&client.messages(&id).await[3]).starts_with("Turno 2. "),
+        "cancelar no pierde la sesión"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_the_core_in_mid_turn_is_reported_and_the_next_turn_resumes() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "slow").await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        assert!(Instant::now() < end);
+        if text_of(&client.messages(&id).await[1]).contains("trozo 2") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Interrupted);
+    let messages = client.messages(&id).await;
+    assert!(
+        text_of(&messages[1]).contains("trozo 1"),
+        "conserva lo guardado"
+    );
+    assert_eq!(
+        messages[2].partes,
+        [Parte::Notice {
+            texto: "Interrumpido al cerrarse el núcleo".into()
+        }]
+    );
+    client.say(&id, "sigo").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert!(text_of(messages.last().unwrap()).starts_with("Turno 2. "));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_crash_and_an_auth_error_say_what_happened() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "crash").await;
+    let TurnState::Failed { message, .. } = client.wait_turn(&id).await else {
+        panic!("debe fallar");
+    };
+    assert!(message.contains("terminó sin responder"), "{message}");
+    client.say(&id, "auth-error").await;
+    let TurnState::Failed { kind, message } = client.wait_turn(&id).await else {
+        panic!("debe fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::Auth);
+    assert!(message.contains("claude auth login"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_that_does_not_exist_is_rejected() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let result = client
+        .call(Command::CreateConversation {
+            folder: core
+                .dir
+                .path()
+                .join("no-existe")
+                .to_string_lossy()
+                .into_owned(),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::InvalidFolder));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_conversation_is_paged_and_shutdown_cancels_the_turn() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    for n in 0..3 {
+        client.say(&id, &format!("m{n}")).await;
+        client.wait_turn(&id).await;
+    }
+    let CommandResult::Messages { messages, has_more } = client
+        .call(Command::GetMessages {
+            conversation: id.clone(),
+            before: None,
+            limit: 2,
+        })
+        .await
+    else {
+        panic!();
+    };
+    assert_eq!(messages.len(), 2);
+    assert!(has_more);
+    client.say(&id, "slow").await;
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
 }

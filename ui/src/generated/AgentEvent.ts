@@ -13,7 +13,7 @@ session_id: string, } | { "type": "text_delta",
 /**
  * El texto.
  */
-text: string, } | { "type": "message", 
+text: string, } | { "type": "text_end" } | { "type": "message", 
 /**
  * El texto.
  */

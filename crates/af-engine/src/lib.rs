@@ -1,23 +1,33 @@
 //! El motor: un actor único que posee las sesiones y el almacenamiento.
 //!
 //! Numera cada cambio con un `seq` creciente y lo publica por un `broadcast`. Los eventos de salida se
-//! guardan por lotes. En H1 las sesiones son de `fake-agent`; los drivers reales llegan en H2.
+//! guardan por lotes. Las conversaciones hablan con Claude Code, un proceso por turno. Las sesiones de
+//! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
+
+mod transcript;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use af_core::agent::{AgentEvent, ProviderErrorKind};
 use af_core::ipc::{
-    CloseBehavior, Command, CommandResult, CoreEvent, ErrorCode, OutputLine, OutputStream,
-    SessionInfo, SessionSnapshot, SessionState, Snapshot,
+    CloseBehavior, Command, CommandResult, ConversationInfo, CoreEvent, ErrorCode, OutputLine,
+    OutputStream, SessionInfo, SessionSnapshot, SessionState, Snapshot, TurnState,
 };
-use af_core::model::SessionId;
+use af_core::model::{
+    Acceso, Autor, Conversacion, ConversacionId, Espacio, EspacioId, EstadoConfig, FormaTrabajo,
+    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId,
+};
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
     ProcessSpec, StdinMode, StdinSender, Stream, Supervisor, TargetOs,
 };
+use af_providers::claude::{self, Decoder, Outcome};
 use af_storage::{Storage, StorageError};
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
+use transcript::Change;
 
 /// Cuánto puede atrasarse un cliente antes de recibir `Resync`.
 const EVENT_BUFFER: usize = 4096;
@@ -30,6 +40,13 @@ const SNAPSHOT_BYTES_PER_SESSION: usize = 256 * 1024;
 const MAX_LINE_CHARS: usize = 64 * 1024;
 const MAX_PROCESS_LINE_BYTES: usize = 1024 * 1024;
 const CLOSE_BEHAVIOR_KEY: &str = "close_behavior";
+const TITLE_CHARS: usize = 60;
+const MAX_STDERR_BYTES: usize = 4 * 1024;
+const MAX_PAGE_MESSAGES: usize = 200;
+/// Una página debe caber en una línea del protocolo, con margen para el escape de JSON.
+const MAX_PAGE_BYTES: usize = 1024 * 1024;
+/// Lo que dice Claude al reanudar una sesión que ya no existe.
+const NO_CONVERSATION: &str = "No conversation found";
 
 /// Dónde vive lo que necesita el motor.
 #[derive(Debug, Clone)]
@@ -40,6 +57,10 @@ pub struct EngineConfig {
     pub fake_agent: PathBuf,
     /// El directorio de trabajo de las sesiones.
     pub work_dir: PathBuf,
+    /// El modelo de Claude. Sin valor, el predeterminado de la CLI.
+    pub claude_model: Option<String>,
+    /// Tope de gasto por turno, en dólares.
+    pub claude_max_budget_usd: Option<String>,
 }
 
 /// Un evento con su `seq`.
@@ -67,21 +88,39 @@ impl Engine {
         if interrupted > 0 {
             tracing::warn!(interrupted, "sesiones interrumpidas por el núcleo anterior");
         }
+        let interrupted_turns = storage.interrupt_running_turns(now_ms())?;
         let seq = storage.last_seq()?;
+        let mut conversations = HashMap::new();
+        for (info, provider_session) in storage.conversations()? {
+            let id = info.conversacion.id.clone();
+            let (last, _) = storage.messages_page(&id, None, 1, usize::MAX)?;
+            conversations.insert(
+                id,
+                ConversationState {
+                    info,
+                    provider_session,
+                    last_message: last.into_iter().next().map(|message| message.id),
+                },
+            );
+        }
         let (messages, inbox) = mpsc::channel(1024);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (stop_tx, stopped) = watch::channel(false);
-        let actor = Actor {
+        let mut actor = Actor {
             config,
             storage,
             seq,
             counter: 0,
             pending: Vec::new(),
             live: HashMap::new(),
+            conversations,
+            turns: HashMap::new(),
+            claude: Arc::new(OnceCell::new()),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
         };
+        actor.note_interrupted(&interrupted_turns);
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -130,6 +169,41 @@ enum Message {
         session: SessionId,
         exit: ExitInfo,
     },
+    TurnReady {
+        conversation: ConversacionId,
+        executable: Result<Executable, String>,
+    },
+    TurnLine {
+        conversation: ConversacionId,
+        line: Vec<u8>,
+    },
+    TurnStderr {
+        conversation: ConversacionId,
+        text: String,
+    },
+    TurnExited {
+        conversation: ConversacionId,
+        exit: ExitInfo,
+    },
+}
+
+struct ConversationState {
+    info: ConversationInfo,
+    provider_session: Option<String>,
+    last_message: Option<MensajeId>,
+}
+
+/// Un turno en curso. Soltar el `handle` mata su árbol de procesos.
+struct LiveTurn {
+    message: Mensaje,
+    decoder: Decoder,
+    handle: Option<ProcessHandle>,
+    wsl_distro: Option<String>,
+    cancelling: bool,
+    text_open: bool,
+    dirty: bool,
+    stderr: String,
+    prompt: String,
 }
 
 /// Una sesión activa. Soltar el `handle` mata su árbol de procesos.
@@ -147,6 +221,9 @@ struct Actor {
     counter: u64,
     pending: Vec<(SessionId, OutputLine)>,
     live: HashMap<SessionId, Live>,
+    conversations: HashMap<ConversacionId, ConversationState>,
+    turns: HashMap<ConversacionId, LiveTurn>,
+    claude: Arc<OnceCell<Executable>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -173,6 +250,18 @@ impl Actor {
                             self.on_line(session, stream, text);
                         }
                         Message::Exited { session, exit } => self.on_exit(&session, &exit),
+                        Message::TurnReady { conversation, executable } => {
+                            self.start_turn(conversation, executable).await;
+                        }
+                        Message::TurnLine { conversation, line } => {
+                            self.on_turn_line(&conversation, &line);
+                        }
+                        Message::TurnStderr { conversation, text } => {
+                            self.on_turn_stderr(&conversation, &text);
+                        }
+                        Message::TurnExited { conversation, exit } => {
+                            self.finish_turn(&conversation, Some(&exit));
+                        }
                     }
                 }
                 _ = flush.tick() => self.flush(),
@@ -189,6 +278,15 @@ impl Actor {
     }
 
     fn flush(&mut self) {
+        let dirty: Vec<ConversacionId> = self
+            .turns
+            .iter()
+            .filter(|(_, turn)| turn.dirty)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in dirty {
+            self.flush_turn(&id);
+        }
         if self.pending.is_empty() {
             return;
         }
@@ -215,13 +313,21 @@ impl Actor {
                     live.stopping = true;
                     live.handle.cancel(STOP_GRACE);
                 }
+                let turns: Vec<_> = self.turns.keys().cloned().collect();
+                for id in turns {
+                    self.cancel_turn(&id);
+                }
                 CommandResult::Done
             }
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
-            Command::CreateConversation { .. }
-            | Command::SendMessage { .. }
-            | Command::CancelTurn { .. }
-            | Command::GetMessages { .. } => internal("aún no implementado"),
+            Command::CreateConversation { folder } => self.create_conversation(&folder),
+            Command::SendMessage { conversation, text } => self.send_message(conversation, text),
+            Command::CancelTurn { conversation } => self.cancel_turn(&conversation),
+            Command::GetMessages {
+                conversation,
+                before,
+                limit,
+            } => self.get_messages(&conversation, before.as_ref(), limit),
             Command::Hello { .. } | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -241,6 +347,12 @@ impl Actor {
                 };
                 sessions.push(SessionSnapshot { info, lines });
             }
+            let mut conversations: Vec<ConversationInfo> = self
+                .conversations
+                .values()
+                .map(|state| state.info.clone())
+                .collect();
+            conversations.sort_by_key(|info| std::cmp::Reverse(info.updated_at_ms));
             let close_behavior = self
                 .storage
                 .setting(CLOSE_BEHAVIOR_KEY)?
@@ -250,8 +362,8 @@ impl Actor {
             Ok(Snapshot {
                 seq: self.seq,
                 sessions,
-                espacios: Vec::new(),
-                conversations: Vec::new(),
+                espacios: self.storage.espacios()?,
+                conversations,
                 close_behavior,
             })
         };
@@ -384,6 +496,16 @@ impl Actor {
 
     async fn shutdown(&mut self) {
         self.supervisor.shutdown_all(STOP_GRACE).await;
+        let turns: Vec<_> = self.turns.keys().cloned().collect();
+        for id in turns {
+            self.push_part(
+                &id,
+                Parte::Notice {
+                    texto: "Cancelado".to_owned(),
+                },
+            );
+            self.close_turn(&id, TurnState::Cancelled);
+        }
         self.flush();
         for (_, mut live) in std::mem::take(&mut self.live) {
             live.info.state = SessionState::Stopped;
@@ -392,6 +514,545 @@ impl Actor {
             self.save(&live.info);
         }
         self.emit(CoreEvent::ShuttingDown);
+    }
+}
+
+/// Quita el prefijo `\\?\` que añade `canonicalize`: `wsl.exe --cd` y las personas no lo entienden.
+fn plain_path(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+}
+
+/// Los primeros caracteres del primer mensaje, en una línea.
+fn title_from(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match line.char_indices().nth(TITLE_CHARS) {
+        Some((end, _)) => format!("{}…", &line[..end]),
+        None => line,
+    }
+}
+
+impl Actor {
+    fn next_id(&mut self, prefix: &str) -> String {
+        self.counter += 1;
+        format!("{prefix}-{}-{}", now_ms(), self.counter)
+    }
+
+    fn save_conversation(&self, id: &ConversacionId) {
+        if let Some(state) = self.conversations.get(id)
+            && let Err(error) = self
+                .storage
+                .save_conversation(&state.info, state.provider_session.as_deref())
+        {
+            tracing::error!(%error, "no se pudo guardar la conversación");
+        }
+    }
+
+    fn save_message(&self, id: &ConversacionId, message: &Mensaje) {
+        if let Err(error) = self.storage.save_message(id, message) {
+            tracing::error!(%error, "no se pudo guardar el mensaje");
+        }
+    }
+
+    /// Cambia el turno, guarda la conversación y avisa.
+    fn set_turn(&mut self, id: &ConversacionId, turn: TurnState) {
+        let Some(state) = self.conversations.get_mut(id) else {
+            return;
+        };
+        state.info.turn = turn;
+        state.info.updated_at_ms = now_ms();
+        let info = state.info.clone();
+        self.save_conversation(id);
+        self.emit(CoreEvent::ConversationChanged { info });
+    }
+
+    fn create_conversation(&mut self, folder: &str) -> CommandResult {
+        let invalid = |message: String| CommandResult::Error {
+            code: ErrorCode::InvalidFolder,
+            message,
+        };
+        let canonical = match std::fs::canonicalize(folder) {
+            Ok(path) if path.is_dir() => path,
+            Ok(_) => return invalid(format!("{folder} no es una carpeta")),
+            Err(error) => return invalid(format!("no se puede abrir {folder}: {error}")),
+        };
+        let ruta = plain_path(&canonical);
+        let espacio = match self.storage.espacio_for_folder(&ruta) {
+            Ok(Some(espacio)) => espacio,
+            Ok(None) => {
+                let nombre = canonical
+                    .file_name()
+                    .map_or_else(|| ruta.clone(), |name| name.to_string_lossy().into_owned());
+                let espacio = Espacio {
+                    id: EspacioId(self.next_id("e")),
+                    nombre,
+                    carpeta_identidad: Some(ruta.clone()),
+                    diseno_paneles: None,
+                };
+                if let Err(error) = self.storage.save_espacio(&espacio) {
+                    return internal(&error.to_string());
+                }
+                self.emit(CoreEvent::EspacioChanged {
+                    espacio: espacio.clone(),
+                });
+                espacio
+            }
+            Err(error) => return internal(&error.to_string()),
+        };
+        let info = ConversationInfo {
+            conversacion: Conversacion {
+                id: ConversacionId(self.next_id("c")),
+                espacio: espacio.id,
+                titulo: "Nueva conversación".to_owned(),
+                raices: vec![Raiz {
+                    id: RaizId(self.next_id("r")),
+                    es_git: canonical.join(".git").exists(),
+                    ruta,
+                    acceso: Acceso::LecturaEscritura,
+                    origen: OrigenRaiz::Dialogo,
+                    estado_config: EstadoConfig::SinConfiguracion,
+                }],
+                forma_trabajo: FormaTrabajo::default(),
+                modo_permisos: ModoPermisos::default(),
+                agente: "claude".to_owned(),
+            },
+            turn: TurnState::Idle,
+            updated_at_ms: now_ms(),
+        };
+        let id = info.conversacion.id.clone();
+        self.conversations.insert(
+            id.clone(),
+            ConversationState {
+                info: info.clone(),
+                provider_session: None,
+                last_message: None,
+            },
+        );
+        self.save_conversation(&id);
+        self.emit(CoreEvent::ConversationChanged { info: info.clone() });
+        CommandResult::Conversation { info }
+    }
+
+    fn send_message(&mut self, id: ConversacionId, text: String) -> CommandResult {
+        if text.trim().is_empty() {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "el mensaje está vacío".to_owned(),
+            };
+        }
+        let new_id = MensajeId(self.next_id("m"));
+        let agent_id = MensajeId(self.next_id("m"));
+        let Some(state) = self.conversations.get_mut(&id) else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "la conversación no existe".to_owned(),
+            };
+        };
+        if state.info.turn.is_running() {
+            return CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "ya hay un turno en curso en esta conversación".to_owned(),
+            };
+        }
+        if state.last_message.is_none() {
+            state.info.conversacion.titulo = title_from(&text);
+        }
+        let user = Mensaje {
+            id: new_id.clone(),
+            parent_id: state.last_message.clone(),
+            autor: Autor::Usuario,
+            partes: vec![Parte::Text {
+                texto: text.clone(),
+            }],
+            creado_ms: now_ms(),
+        };
+        state.last_message = Some(agent_id.clone());
+        let agent = Mensaje {
+            id: agent_id,
+            parent_id: Some(new_id),
+            autor: Autor::Agente {
+                proveedor: "claude".to_owned(),
+                modelo: self.config.claude_model.clone().unwrap_or_default(),
+            },
+            partes: Vec::new(),
+            creado_ms: now_ms(),
+        };
+        self.flush();
+        self.save_message(&id, &user);
+        self.save_message(&id, &agent);
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message: user,
+        });
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message: agent.clone(),
+        });
+        self.set_turn(&id, TurnState::Running);
+        self.turns.insert(
+            id.clone(),
+            LiveTurn {
+                message: agent,
+                decoder: Decoder::new(),
+                handle: None,
+                wsl_distro: None,
+                cancelling: false,
+                text_open: false,
+                dirty: false,
+                stderr: String::new(),
+                prompt: text,
+            },
+        );
+        // Localizar Claude en WSL puede tardar: no debe parar al actor.
+        let located = Arc::clone(&self.claude);
+        let messages = self.messages.clone();
+        tokio::spawn(async move {
+            let result = located
+                .get_or_try_init(claude::locate)
+                .await
+                .cloned()
+                .map_err(|error| error.to_string());
+            let _ = messages
+                .send(Message::TurnReady {
+                    conversation: id,
+                    executable: result,
+                })
+                .await;
+        });
+        CommandResult::Done
+    }
+
+    /// Con Claude localizado, lanza el proceso del turno.
+    async fn start_turn(&mut self, id: ConversacionId, executable: Result<Executable, String>) {
+        let cancelled = self.turns.get(&id).is_none_or(|turn| turn.cancelling);
+        if cancelled {
+            self.finish_turn(&id, None);
+            return;
+        }
+        let executable = match executable {
+            Ok(executable) => executable,
+            Err(message) => {
+                self.fail_turn(&id, ProviderErrorKind::Other, message);
+                return;
+            }
+        };
+        let Some(state) = self.conversations.get(&id) else {
+            return;
+        };
+        let Some(root) = state.info.conversacion.raices.first() else {
+            self.fail_turn(&id, ProviderErrorKind::Other, "sin carpeta".to_owned());
+            return;
+        };
+        let cwd = root.ruta.clone();
+        let request = claude::TurnRequest {
+            resume: state.provider_session.as_deref(),
+            model: self.config.claude_model.as_deref(),
+            max_budget_usd: self.config.claude_max_budget_usd.as_deref(),
+        };
+        let args = match claude::args(&request) {
+            Ok(args) => args,
+            Err(error) => {
+                self.fail_turn(&id, ProviderErrorKind::Protocol, error.to_string());
+                return;
+            }
+        };
+        let wsl_distro = executable.wsl().map(|target| target.distro().to_owned());
+        let mut spec = ProcessSpec::new(executable, cwd).args(args);
+        spec.env = EnvSpec::allowlist(TargetOs::current())
+            .plus(EnvAdditions::network().inherit_prefix("FAKE_AGENT_"))
+            .build();
+        spec.stdin = StdinMode::Piped;
+        let labels = Labels::new().with("conversation", id.0.clone());
+        let mut handle = match self.supervisor.spawn(spec, labels).await {
+            Ok(handle) => handle,
+            Err(error) => {
+                self.fail_turn(
+                    &id,
+                    ProviderErrorKind::Other,
+                    format!("no se pudo lanzar Claude: {error}"),
+                );
+                return;
+            }
+        };
+        tokio::spawn(turn_pump(
+            id.clone(),
+            handle.events(),
+            self.messages.clone(),
+        ));
+        let stdin = handle.stdin();
+        let Some(turn) = self.turns.get_mut(&id) else {
+            return;
+        };
+        turn.handle = Some(handle);
+        turn.wsl_distro = wsl_distro;
+        if let Some(stdin) = stdin {
+            let prompt = std::mem::take(&mut turn.prompt).into_bytes();
+            tokio::spawn(async move {
+                let _ = stdin.write(prompt).await;
+                stdin.close().await;
+            });
+        }
+    }
+
+    /// Un fallo antes de que el proceso diga nada.
+    fn fail_turn(&mut self, id: &ConversacionId, kind: ProviderErrorKind, message: String) {
+        self.push_part(
+            id,
+            Parte::Error {
+                texto: message.clone(),
+            },
+        );
+        self.close_turn(id, TurnState::Failed { kind, message });
+    }
+
+    fn push_part(&mut self, id: &ConversacionId, part: Parte) {
+        if let Some(turn) = self.turns.get_mut(id) {
+            turn.message.partes.push(part);
+            let message = turn.message.clone();
+            self.save_message(id, &message);
+            self.emit(CoreEvent::MessageChanged {
+                conversation: id.clone(),
+                message,
+            });
+        }
+    }
+
+    fn close_turn(&mut self, id: &ConversacionId, state: TurnState) {
+        self.flush_turn(id);
+        self.turns.remove(id);
+        self.set_turn(id, state);
+    }
+
+    fn flush_turn(&mut self, id: &ConversacionId) {
+        if let Some(turn) = self.turns.get_mut(id)
+            && turn.dirty
+        {
+            turn.dirty = false;
+            let message = turn.message.clone();
+            self.save_message(id, &message);
+        }
+    }
+
+    fn on_turn_line(&mut self, id: &ConversacionId, line: &[u8]) {
+        let Some(root) = self
+            .conversations
+            .get(id)
+            .and_then(|state| state.info.conversacion.raices.first())
+            .map(|root| root.id.clone())
+        else {
+            return;
+        };
+        let Some(turn) = self.turns.get_mut(id) else {
+            return;
+        };
+        let events = turn.decoder.on_line(line);
+        let mut changes = Vec::new();
+        let mut session = None;
+        for event in events {
+            match &event {
+                AgentEvent::SessionStarted { session_id } => session = Some(session_id.clone()),
+                AgentEvent::Usage { cost_micro_usd, .. } => {
+                    tracing::info!(cost_micro_usd, "consumo del turno");
+                }
+                AgentEvent::Unrecognized { raw } => {
+                    // Sin el contenido: puede llevar datos del usuario.
+                    tracing::debug!(bytes = raw.len(), "línea sin reconocer de Claude");
+                }
+                _ => {}
+            }
+            changes.push(transcript::apply(
+                &mut turn.message,
+                &root,
+                &mut turn.text_open,
+                event,
+            ));
+        }
+        turn.dirty = true;
+        let message_id = turn.message.id.clone();
+        let whole = changes
+            .iter()
+            .any(|change| matches!(change, Change::Message))
+            .then(|| turn.message.clone());
+        if let Some(session) = session
+            && let Some(state) = self.conversations.get_mut(id)
+        {
+            state.provider_session = Some(session);
+            self.save_conversation(id);
+        }
+        // Un cambio entero ya incluye los trozos de esta misma línea.
+        if let Some(message) = whole {
+            self.emit(CoreEvent::MessageChanged {
+                conversation: id.clone(),
+                message,
+            });
+            return;
+        }
+        for change in changes {
+            if let Change::Delta { part, text } = change {
+                self.emit(CoreEvent::PartDelta {
+                    conversation: id.clone(),
+                    message: message_id.clone(),
+                    part,
+                    text,
+                });
+            }
+        }
+    }
+
+    fn on_turn_stderr(&mut self, id: &ConversacionId, text: &str) {
+        if let Some(turn) = self.turns.get_mut(id) {
+            turn.stderr.push_str(text);
+            turn.stderr.push('\n');
+            if turn.stderr.len() > MAX_STDERR_BYTES {
+                let mut cut = turn.stderr.len() - MAX_STDERR_BYTES;
+                while !turn.stderr.is_char_boundary(cut) {
+                    cut += 1;
+                }
+                turn.stderr.drain(..cut);
+            }
+        }
+    }
+
+    /// El proceso terminó, o no llegó a lanzarse porque se canceló antes.
+    fn finish_turn(&mut self, id: &ConversacionId, exit: Option<&ExitInfo>) {
+        let Some(turn) = self.turns.get(id) else {
+            return;
+        };
+        let outcome = turn.decoder.outcome().cloned();
+        let cancelling = turn.cancelling;
+        let stderr = turn.stderr.trim().to_owned();
+        let distro = turn.wsl_distro.clone();
+        match outcome {
+            Some(Outcome::Success) => self.close_turn(id, TurnState::Idle),
+            Some(Outcome::Failed { kind, message }) if !cancelling => {
+                let message = explain(kind, message, distro.as_deref());
+                self.close_turn(id, TurnState::Failed { kind, message });
+            }
+            _ if cancelling => {
+                self.push_part(
+                    id,
+                    Parte::Notice {
+                        texto: "Cancelado".to_owned(),
+                    },
+                );
+                self.close_turn(id, TurnState::Cancelled);
+            }
+            _ => {
+                let code = exit.and_then(|exit| exit.code);
+                if stderr.contains(NO_CONVERSATION)
+                    && let Some(state) = self.conversations.get_mut(id)
+                {
+                    // Sin esa sesión, el siguiente turno empieza una nueva en vez de fallar siempre.
+                    state.provider_session = None;
+                }
+                let detail = if stderr.is_empty() {
+                    format!("Claude terminó sin responder (código {code:?}).")
+                } else {
+                    format!("Claude terminó sin responder (código {code:?}): {stderr}")
+                };
+                let kind = claude::classify_error(&stderr);
+                let message = explain(kind, detail, distro.as_deref());
+                self.fail_turn(id, kind, message);
+            }
+        }
+    }
+
+    fn cancel_turn(&mut self, id: &ConversacionId) -> CommandResult {
+        let Some(turn) = self.turns.get_mut(id) else {
+            return CommandResult::Error {
+                code: ErrorCode::NotRunning,
+                message: "no hay ningún turno en curso".to_owned(),
+            };
+        };
+        turn.cancelling = true;
+        if let Some(handle) = &turn.handle {
+            handle.cancel(STOP_GRACE);
+        }
+        CommandResult::Done
+    }
+
+    fn get_messages(
+        &mut self,
+        id: &ConversacionId,
+        before: Option<&MensajeId>,
+        limit: u32,
+    ) -> CommandResult {
+        // Lo que aún no se guardó de un turno en curso también debe verse.
+        self.flush_turn(id);
+        let limit = (limit as usize).clamp(1, MAX_PAGE_MESSAGES);
+        match self
+            .storage
+            .messages_page(id, before, limit, MAX_PAGE_BYTES)
+        {
+            Ok((messages, has_more)) => CommandResult::Messages { messages, has_more },
+            Err(error) => internal(&error.to_string()),
+        }
+    }
+
+    /// Avisa, en cada conversación que quedó con un turno a medias, de que el núcleo se cerró.
+    fn note_interrupted(&mut self, ids: &[ConversacionId]) {
+        for id in ids {
+            let notice = Mensaje {
+                id: MensajeId(self.next_id("m")),
+                parent_id: self
+                    .conversations
+                    .get(id)
+                    .and_then(|state| state.last_message.clone()),
+                autor: Autor::Agente {
+                    proveedor: "claude".to_owned(),
+                    modelo: String::new(),
+                },
+                partes: vec![Parte::Notice {
+                    texto: "Interrumpido al cerrarse el núcleo".to_owned(),
+                }],
+                creado_ms: now_ms(),
+            };
+            self.save_message(id, &notice);
+            if let Some(state) = self.conversations.get_mut(id) {
+                state.last_message = Some(notice.id);
+            }
+        }
+    }
+}
+
+/// Añade al error lo que el usuario debe hacer. El login nunca lo hace la app.
+fn explain(kind: ProviderErrorKind, message: String, distro: Option<&str>) -> String {
+    if kind != ProviderErrorKind::Auth {
+        return message;
+    }
+    match distro {
+        Some(distro) => format!(
+            "{message}. Inicia sesión en una terminal con: wsl -d {distro} bash -lic 'claude auth login'"
+        ),
+        None => format!("{message}. Inicia sesión en una terminal con: claude auth login"),
+    }
+}
+
+/// Reenvía el proceso de un turno al actor. Si el canal se llena, frena al proceso.
+async fn turn_pump(
+    conversation: ConversacionId,
+    mut events: mpsc::Receiver<ProcessEvent>,
+    messages: mpsc::Sender<Message>,
+) {
+    while let Some(event) = events.recv().await {
+        let message = match event {
+            ProcessEvent::Stdout(line) => Message::TurnLine {
+                conversation: conversation.clone(),
+                line: line.into_bytes(),
+            },
+            ProcessEvent::Stderr(line) => Message::TurnStderr {
+                conversation: conversation.clone(),
+                text: line.to_string_lossy().into_owned(),
+            },
+            ProcessEvent::Exited(exit) => Message::TurnExited {
+                conversation: conversation.clone(),
+                exit,
+            },
+            _ => continue,
+        };
+        if messages.send(message).await.is_err() {
+            return;
+        }
     }
 }
 
@@ -514,6 +1175,8 @@ mod tests {
             database: dir.join("af.db"),
             fake_agent: dir.join("no-existe.exe"),
             work_dir: dir.clone(),
+            claude_model: None,
+            claude_max_budget_usd: None,
         })
         .unwrap();
         let session = SessionId("no".into());

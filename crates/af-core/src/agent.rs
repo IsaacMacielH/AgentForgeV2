@@ -48,6 +48,8 @@ pub enum AgentEvent {
         /// El texto.
         text: String,
     },
+    /// Terminó el texto en trozos: lo siguiente es otro bloque.
+    TextEnd,
     /// Un mensaje completo.
     Message {
         /// El texto.

@@ -1,7 +1,8 @@
 //! `af-core-host`: el núcleo. Posee los procesos y sobrevive a la ventana.
 //!
 //! Variables: `AF_DATA_DIR` (carpeta de datos), `AF_PIPE` (nombre del pipe) y `AF_FAKE_AGENT` (binario
-//! de `fake-agent`). **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
+//! de `fake-agent`), más las de Claude: `AF_CLAUDE` (el binario), `AF_CLAUDE_MODEL` y
+//! `AF_CLAUDE_MAX_BUDGET_USD`. **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
 //! núcleo.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -62,6 +63,10 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
         database: dir.join("agentforge.db"),
         fake_agent: fake_agent_path()?,
         work_dir,
+        claude_model: env::var("AF_CLAUDE_MODEL").ok().filter(|v| !v.is_empty()),
+        claude_max_budget_usd: env::var("AF_CLAUDE_MAX_BUDGET_USD")
+            .ok()
+            .filter(|v| !v.is_empty()),
     })
     .map_err(|e| format!("no se pudo abrir la base de datos: {e}"))?;
     tracing::info!(pid = std::process::id(), "núcleo listo");
