@@ -1,7 +1,7 @@
 // Lanza la app real con carpeta de datos y pipe propios, y la controla por CDP.
 // Antes hace falta `powershell -File e2e\compilar.ps1`.
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -61,6 +61,8 @@ export class Entorno {
     this.perfil = perfil;
     this.dir = mkdtempSync(join(tmpdir(), "af-e2e-"));
     this.pipe = `\\\\.\\pipe\\af-e2e-${process.pid}-${++counter}`;
+    this.carpeta = join(this.dir, "proyecto");
+    mkdirSync(this.carpeta);
   }
 
   env(port) {
@@ -71,7 +73,9 @@ export class Entorno {
       AF_CDP_PORT: String(port),
       AF_CORE_HOST: join(target(this.perfil), "af-core-host.exe"),
       AF_FAKE_AGENT: join(target(this.perfil), "fake-agent.exe"),
-      FAKE_AGENT_TICK_MS: "100",
+      AF_CLAUDE: join(target(this.perfil), "fake-agent.exe"),
+      AF_E2E_FOLDER: this.carpeta,
+      FAKE_AGENT_DELTA_MS: "5",
     };
   }
 
@@ -140,20 +144,27 @@ export async function waitDead(pid) {
 export const corePid = async (page) =>
   Number(await page.getByTestId("connection").getAttribute("data-core-pid"));
 
-export async function startTicker(page) {
-  await page.getByTestId("start").click();
-  await expect(page.getByTestId("session-detail")).toContainText("proceso");
-  await expect(page.getByTestId("output")).toContainText("tick 2", { timeout: 15_000 });
-  return sessionPid(page);
+export async function openConversation(page) {
+  await page.getByTestId("new-conversation").click();
+  await expect(page.getByTestId("composer-input")).toBeVisible();
 }
 
-export async function sessionPid(page) {
-  const text = await page.getByTestId("session-detail").textContent();
-  return Number(/proceso (\d+)/.exec(text)[1]);
+export async function say(page, text) {
+  const input = page.getByTestId("composer-input");
+  await input.fill(text);
+  await input.press("Enter");
 }
 
-/** El mayor contador que se ve en la salida. */
-export async function lastTick(page) {
-  const text = await page.getByTestId("output").textContent();
-  return Math.max(0, ...[...text.matchAll(/tick (\d+)/g)].map((m) => Number(m[1])));
+export const agentPids = (entorno) =>
+  ours(entorno.dir, entorno.perfil)
+    .filter((entry) => entry.startsWith("fake-agent.exe"))
+    .map((entry) => Number(entry.split(" ")[1]));
+
+/** Un turno que dura un minuto. Devuelve el pid del proceso. */
+export async function startSlowTurn(page, entorno) {
+  await say(page, "slow");
+  await expect(page.getByTestId("transcript")).toContainText("trozo 2", { timeout: 15_000 });
+  const [pid] = agentPids(entorno);
+  expect(pid).toBeGreaterThan(0);
+  return pid;
 }

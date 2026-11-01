@@ -163,6 +163,12 @@ export function App() {
     dispatch({ type: "select", conversation });
   }, []);
 
+  // Al abrir la ventana, se vuelve a la conversación más reciente.
+  const newest = state.conversations[0]?.conversacion.id;
+  useEffect(() => {
+    if (!state.selected && newest) select(newest);
+  }, [state.selected, newest, select]);
+
   const newConversation = async () => {
     const folder = await pickFolder();
     if (!folder) return;

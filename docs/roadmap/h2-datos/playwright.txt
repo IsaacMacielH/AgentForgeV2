@@ -1,0 +1,6 @@
+=== repetición 1
+  12 passed (1.1m)
+=== repetición 2
+  12 passed (1.2m)
+=== repetición 3
+  12 passed (1.1m)
