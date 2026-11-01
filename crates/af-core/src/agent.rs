@@ -14,6 +14,25 @@ pub enum StopReason {
     Cancelled,
 }
 
+/// Qué tipo de fallo informó el proveedor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum ProviderErrorKind {
+    /// Falta iniciar sesión o la credencial no vale.
+    Auth,
+    /// Se alcanzó un límite de uso.
+    RateLimit,
+    /// El servicio está sobrecargado.
+    Overloaded,
+    /// Fallo de red.
+    Network,
+    /// La CLI no habló como se esperaba.
+    Protocol,
+    /// Cualquier otro.
+    Other,
+}
+
 /// Un evento del agente.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -34,12 +53,20 @@ pub enum AgentEvent {
         /// El texto.
         text: String,
     },
+    /// Un trozo de razonamiento.
+    Reasoning {
+        /// El texto.
+        text: String,
+    },
     /// Una herramienta empezó.
     ToolStarted {
         /// Identificador de la llamada.
         call_id: String,
         /// Título.
         title: String,
+        /// Entrada, en JSON. Vacía si no se conoce.
+        #[serde(default)]
+        input: String,
     },
     /// Salida de una herramienta.
     ToolOutput {
@@ -57,6 +84,20 @@ pub enum AgentEvent {
         /// Código de salida.
         exit_code: Option<i32>,
     },
+    /// Un archivo cambiado.
+    FileTouched {
+        /// Ruta que informó el agente.
+        path: String,
+    },
+    /// La CLI denegó una herramienta.
+    PermissionDenied {
+        /// Identificador de la llamada, si lo trae.
+        call_id: Option<String>,
+        /// Herramienta.
+        tool: String,
+        /// Detalle.
+        detail: Option<String>,
+    },
     /// Consumo del turno.
     Usage {
         /// Tokens de entrada.
@@ -65,6 +106,10 @@ pub enum AgentEvent {
         /// Tokens de salida.
         #[ts(type = "number | null")]
         output_tokens: Option<u64>,
+        /// Coste, en milésimas de céntimo de dólar. Se guarda entero para que el evento sea `Eq`.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        cost_micro_usd: Option<u64>,
     },
     /// El turno terminó.
     TurnCompleted {
@@ -77,6 +122,18 @@ pub enum AgentEvent {
     Error {
         /// La descripción.
         message: String,
+    },
+    /// Un error clasificado del proveedor.
+    ProviderError {
+        /// Tipo.
+        kind: ProviderErrorKind,
+        /// Descripción.
+        message: String,
+    },
+    /// Una línea que el decoder no reconoce. Nunca se pierde en silencio.
+    Unrecognized {
+        /// La línea.
+        raw: String,
     },
 }
 

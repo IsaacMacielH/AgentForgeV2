@@ -218,6 +218,10 @@ impl Actor {
                 CommandResult::Done
             }
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
+            Command::CreateConversation { .. }
+            | Command::SendMessage { .. }
+            | Command::CancelTurn { .. }
+            | Command::GetMessages { .. } => internal("aún no implementado"),
             Command::Hello { .. } | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -246,6 +250,8 @@ impl Actor {
             Ok(Snapshot {
                 seq: self.seq,
                 sessions,
+                espacios: Vec::new(),
+                conversations: Vec::new(),
                 close_behavior,
             })
         };

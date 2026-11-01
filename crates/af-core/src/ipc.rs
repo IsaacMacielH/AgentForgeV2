@@ -9,10 +9,11 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use ts_rs::TS;
 
-use crate::model::SessionId;
+use crate::agent::ProviderErrorKind;
+use crate::model::{Conversacion, ConversacionId, Espacio, Mensaje, MensajeId, SessionId};
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -75,6 +76,32 @@ pub enum Command {
         /// La sesión.
         session: SessionId,
     },
+    /// Crea una conversación en una carpeta.
+    CreateConversation {
+        /// Ruta de la carpeta.
+        folder: String,
+    },
+    /// Envía un mensaje del usuario y empieza un turno.
+    SendMessage {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El texto.
+        text: String,
+    },
+    /// Cancela el turno en curso.
+    CancelTurn {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Pide una página de mensajes, los más recientes antes de `before`.
+    GetMessages {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Sin valor, desde el final.
+        before: Option<MensajeId>,
+        /// Cuántos, como máximo.
+        limit: u32,
+    },
     /// Detiene todas las sesiones y el núcleo sigue activo.
     StopAll,
     /// Detiene todas las sesiones y apaga el núcleo.
@@ -129,6 +156,18 @@ pub enum CommandResult {
         /// La sesión.
         info: SessionInfo,
     },
+    /// Conversación creada.
+    Conversation {
+        /// La conversación.
+        info: ConversationInfo,
+    },
+    /// Una página de mensajes, del más antiguo al más reciente.
+    Messages {
+        /// Los mensajes.
+        messages: Vec<Mensaje>,
+        /// Si hay anteriores.
+        has_more: bool,
+    },
     /// Hecho.
     Done,
     /// Falló.
@@ -157,6 +196,12 @@ pub enum ErrorCode {
     NotRunning,
     /// No se pudo lanzar el proceso.
     SpawnFailed,
+    /// Ya hay un turno en curso en esa conversación.
+    TurnInProgress,
+    /// La carpeta no existe o no se puede usar.
+    InvalidFolder,
+    /// No se encontró la CLI.
+    ProviderMissing,
     /// Fallo interno del núcleo.
     Internal,
 }
@@ -181,8 +226,55 @@ pub struct Snapshot {
     pub seq: u64,
     /// Sesiones, de la más reciente a la más antigua.
     pub sessions: Vec<SessionSnapshot>,
+    /// Espacios.
+    pub espacios: Vec<Espacio>,
+    /// Conversaciones, sin sus mensajes, de la más reciente a la más antigua.
+    pub conversations: Vec<ConversationInfo>,
     /// Elección guardada al cerrar la ventana.
     pub close_behavior: Option<CloseBehavior>,
+}
+
+/// Una conversación y el estado de su turno.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ConversationInfo {
+    /// La conversación.
+    pub conversacion: Conversacion,
+    /// Su turno.
+    pub turn: TurnState,
+    /// Última actividad, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub updated_at_ms: u64,
+}
+
+/// Estado del turno de una conversación.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "snake_case")]
+#[ts(export)]
+pub enum TurnState {
+    /// Sin turno en curso, y el último fue bien.
+    Idle,
+    /// Hay un turno en curso.
+    Running,
+    /// El último turno falló.
+    Failed {
+        /// Tipo de fallo.
+        kind: ProviderErrorKind,
+        /// Descripción para mostrar.
+        message: String,
+    },
+    /// El último turno se canceló.
+    Cancelled,
+    /// El núcleo se cerró durante el último turno.
+    Interrupted,
+}
+
+impl TurnState {
+    /// Si hay un turno en curso.
+    #[must_use]
+    pub const fn is_running(&self) -> bool {
+        matches!(self, Self::Running)
+    }
 }
 
 /// Una sesión y sus últimas líneas.
@@ -284,6 +376,34 @@ pub enum CoreEvent {
         /// La línea.
         line: OutputLine,
     },
+    /// Un espacio nuevo o cambiado.
+    EspacioChanged {
+        /// El espacio.
+        espacio: Espacio,
+    },
+    /// Una conversación nueva o cambiada.
+    ConversationChanged {
+        /// La conversación.
+        info: ConversationInfo,
+    },
+    /// Un mensaje nuevo o cambiado, entero.
+    MessageChanged {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El mensaje.
+        message: Mensaje,
+    },
+    /// Texto que se añade a una parte de un mensaje.
+    PartDelta {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El mensaje.
+        message: MensajeId,
+        /// El índice de la parte.
+        part: u32,
+        /// El texto.
+        text: String,
+    },
     /// Cambió la elección al cerrar.
     CloseBehaviorChanged {
         /// La elección.
@@ -384,6 +504,21 @@ mod tests {
             Command::StopSession {
                 session: SessionId("s".into()),
             },
+            Command::CreateConversation {
+                folder: "D:\\Apps".into(),
+            },
+            Command::SendMessage {
+                conversation: ConversacionId("c".into()),
+                text: "hola".into(),
+            },
+            Command::CancelTurn {
+                conversation: ConversacionId("c".into()),
+            },
+            Command::GetMessages {
+                conversation: ConversacionId("c".into()),
+                before: Some(MensajeId("m".into())),
+                limit: 50,
+            },
             Command::StopAll,
             Command::Shutdown,
             Command::SetCloseBehavior {
@@ -418,6 +553,8 @@ mod tests {
                                 text: "uno\ndos".into(),
                             }],
                         }],
+                        espacios: vec![],
+                        conversations: vec![],
                         close_behavior: Some(CloseBehavior::StopAll),
                     },
                 },
@@ -436,6 +573,15 @@ mod tests {
             ServerMessage::Event {
                 seq: 10,
                 event: CoreEvent::SessionChanged { info: info() },
+            },
+            ServerMessage::Event {
+                seq: 11,
+                event: CoreEvent::PartDelta {
+                    conversation: ConversacionId("c".into()),
+                    message: MensajeId("m".into()),
+                    part: 0,
+                    text: "hola".into(),
+                },
             },
         ];
         for message in messages {
@@ -470,6 +616,19 @@ mod tests {
                 Err(LineError::Invalid(_))
             ));
         }
+    }
+
+    #[test]
+    fn a_failed_turn_round_trips_and_is_not_running() {
+        let state = TurnState::Failed {
+            kind: ProviderErrorKind::Auth,
+            message: "sin sesión".into(),
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        assert!(json.contains(r#""state":"failed""#), "{json}");
+        assert_eq!(serde_json::from_str::<TurnState>(&json).unwrap(), state);
+        assert!(!state.is_running());
+        assert!(TurnState::Running.is_running());
     }
 
     #[test]

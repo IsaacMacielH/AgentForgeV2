@@ -220,6 +220,7 @@ fn success(out: &mut Out) -> io::Result<u8> {
     out.emit(&AgentEvent::Usage {
         input_tokens: Some(12),
         output_tokens: Some(5),
+        cost_micro_usd: None,
     })?;
     out.finish(Some("Hello from fake-agent."))?;
     Ok(0)
@@ -392,6 +393,7 @@ fn spawn_grandchild(out: &mut Out) -> io::Result<u8> {
     out.emit(&AgentEvent::ToolStarted {
         call_id: CALL_ID.to_owned(),
         title: "spawn grandchild".to_owned(),
+        input: String::new(),
     })?;
     out.emit(&AgentEvent::ToolOutput {
         call_id: CALL_ID.to_owned(),

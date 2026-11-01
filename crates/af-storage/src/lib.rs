@@ -2,14 +2,17 @@
 
 use std::path::Path;
 
-use af_core::ipc::{OutputLine, OutputStream, SessionInfo, SessionState};
-use af_core::model::SessionId;
+use af_core::ipc::{
+    ConversationInfo, OutputLine, OutputStream, SessionInfo, SessionState, TurnState,
+};
+use af_core::model::{Conversacion, ConversacionId, Espacio, Mensaje, MensajeId, SessionId};
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 use thiserror::Error;
 
-const MIGRATIONS: &[M<'_>] = &[M::up(
-    "CREATE TABLE sessions (
+const MIGRATIONS: &[M<'_>] = &[
+    M::up(
+        "CREATE TABLE sessions (
         id TEXT PRIMARY KEY,
         scenario TEXT NOT NULL,
         state TEXT NOT NULL,
@@ -28,7 +31,31 @@ const MIGRATIONS: &[M<'_>] = &[M::up(
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT;",
-)];
+    ),
+    M::up(
+        "CREATE TABLE espacios (
+        id TEXT PRIMARY KEY,
+        carpeta TEXT UNIQUE,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE conversaciones (
+        id TEXT PRIMARY KEY,
+        espacio TEXT NOT NULL REFERENCES espacios(id),
+        data TEXT NOT NULL,
+        turn TEXT NOT NULL,
+        provider_session TEXT,
+        updated_at_ms INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX conversaciones_por_fecha ON conversaciones(updated_at_ms DESC);
+    CREATE TABLE mensajes (
+        n INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        conversacion TEXT NOT NULL REFERENCES conversaciones(id) ON DELETE CASCADE,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX mensajes_por_conversacion ON mensajes(conversacion, n);",
+    ),
+];
 
 /// Un fallo del almacenamiento.
 #[derive(Debug, Error)]
@@ -205,6 +232,205 @@ impl Storage {
         Ok(changed)
     }
 
+    /// Guarda un espacio.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_espacio(&self, espacio: &Espacio) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO espacios (id, carpeta, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![
+                espacio.id.0,
+                espacio.carpeta_identidad,
+                serde_json::to_string(espacio)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// El espacio cuya carpeta de identidad es `carpeta`.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o el dato guardado no es válido.
+    pub fn espacio_for_folder(&self, carpeta: &str) -> Result<Option<Espacio>> {
+        let data: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT data FROM espacios WHERE carpeta = ?1",
+                [carpeta],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+    }
+
+    /// Los espacios, por nombre.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn espacios(&self) -> Result<Vec<Espacio>> {
+        let mut statement = self.connection.prepare("SELECT data FROM espacios")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut espacios = Vec::new();
+        for row in rows {
+            espacios.push(serde_json::from_str::<Espacio>(&row?)?);
+        }
+        espacios.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+        Ok(espacios)
+    }
+
+    /// Guarda una conversación con el id de sesión de su proveedor.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla; por ejemplo, si el espacio no existe.
+    pub fn save_conversation(
+        &self,
+        info: &ConversationInfo,
+        provider_session: Option<&str>,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO conversaciones (id, espacio, data, turn, provider_session, updated_at_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (id) DO UPDATE SET
+                data = excluded.data, turn = excluded.turn,
+                provider_session = excluded.provider_session,
+                updated_at_ms = excluded.updated_at_ms",
+            params![
+                info.conversacion.id.0,
+                info.conversacion.espacio.0,
+                serde_json::to_string(&info.conversacion)?,
+                serde_json::to_string(&info.turn)?,
+                provider_session,
+                to_i64(info.updated_at_ms),
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Las conversaciones, de la más reciente a la más antigua, con el id de sesión del proveedor.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn conversations(&self) -> Result<Vec<(ConversationInfo, Option<String>)>> {
+        let mut statement = self.connection.prepare(
+            "SELECT data, turn, provider_session, updated_at_ms FROM conversaciones
+             ORDER BY updated_at_ms DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        let mut conversations = Vec::new();
+        for row in rows {
+            let (data, turn, session, updated) = row?;
+            conversations.push((
+                ConversationInfo {
+                    conversacion: serde_json::from_str::<Conversacion>(&data)?,
+                    turn: serde_json::from_str(&turn)?,
+                    updated_at_ms: to_u64(updated),
+                },
+                session,
+            ));
+        }
+        Ok(conversations)
+    }
+
+    /// Guarda un mensaje, nuevo o ya existente, sin cambiar su posición.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla; por ejemplo, si la conversación no existe.
+    pub fn save_message(&self, conversation: &ConversacionId, message: &Mensaje) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO mensajes (id, conversacion, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![
+                message.id.0,
+                conversation.0,
+                serde_json::to_string(message)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Una página de mensajes, del más antiguo al más reciente: los últimos antes de `before`, hasta
+    /// `limit` mensajes o `max_bytes` de JSON. Siempre incluye al menos uno, si lo hay. Devuelve
+    /// también si quedan anteriores.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn messages_page(
+        &self,
+        conversation: &ConversacionId,
+        before: Option<&MensajeId>,
+        limit: usize,
+        max_bytes: usize,
+    ) -> Result<(Vec<Mensaje>, bool)> {
+        let before_n: i64 = match before {
+            None => i64::MAX,
+            Some(id) => self
+                .connection
+                .query_row("SELECT n FROM mensajes WHERE id = ?1", [&id.0], |row| {
+                    row.get(0)
+                })
+                .optional()?
+                .unwrap_or(i64::MAX),
+        };
+        let mut statement = self.connection.prepare(
+            "SELECT data FROM mensajes WHERE conversacion = ?1 AND n < ?2 ORDER BY n DESC",
+        )?;
+        let mut rows = statement.query(params![conversation.0, before_n])?;
+        let mut page = Vec::new();
+        let mut bytes = 0;
+        let mut has_more = false;
+        while let Some(row) = rows.next()? {
+            let data: String = row.get(0)?;
+            bytes += data.len();
+            if page.len() >= limit || (!page.is_empty() && bytes > max_bytes) {
+                has_more = true;
+                break;
+            }
+            page.push(serde_json::from_str::<Mensaje>(&data)?);
+        }
+        page.reverse();
+        Ok((page, has_more))
+    }
+
+    /// Marca como `Interrupted` las conversaciones con un turno en curso, y las devuelve.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn interrupt_running_turns(&self, now_ms: u64) -> Result<Vec<ConversacionId>> {
+        let running = serde_json::to_string(&TurnState::Running)?;
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM conversaciones WHERE turn = ?1")?;
+        let ids = statement
+            .query_map([&running], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        self.connection.execute(
+            "UPDATE conversaciones SET turn = ?1, updated_at_ms = ?2 WHERE turn = ?3",
+            params![
+                serde_json::to_string(&TurnState::Interrupted)?,
+                to_i64(now_ms),
+                running,
+            ],
+        )?;
+        Ok(ids.into_iter().map(ConversacionId).collect())
+    }
+
     /// Lee un ajuste.
     ///
     /// # Errors
@@ -257,7 +483,162 @@ const fn to_u64(value: i64) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use af_core::model::{
+        Acceso, Autor, EspacioId, EstadoConfig, FormaTrabajo, ModoPermisos, OrigenRaiz, Parte,
+        Raiz, RaizId,
+    };
+
     use super::*;
+
+    fn espacio() -> Espacio {
+        Espacio {
+            id: EspacioId("e1".into()),
+            nombre: "Apps".into(),
+            carpeta_identidad: Some("D:\\Apps".into()),
+            diseno_paneles: None,
+        }
+    }
+
+    fn conversation(id: &str, turn: TurnState, updated: u64) -> ConversationInfo {
+        ConversationInfo {
+            conversacion: Conversacion {
+                id: ConversacionId(id.into()),
+                espacio: EspacioId("e1".into()),
+                titulo: "Título".into(),
+                raices: vec![Raiz {
+                    id: RaizId("r".into()),
+                    ruta: "D:\\Apps".into(),
+                    es_git: false,
+                    acceso: Acceso::LecturaEscritura,
+                    origen: OrigenRaiz::Dialogo,
+                    estado_config: EstadoConfig::SinConfiguracion,
+                }],
+                forma_trabajo: FormaTrabajo::Directo,
+                modo_permisos: ModoPermisos::Preguntar,
+                agente: "claude".into(),
+            },
+            turn,
+            updated_at_ms: updated,
+        }
+    }
+
+    fn message(id: &str, text: &str) -> Mensaje {
+        Mensaje {
+            id: MensajeId(id.into()),
+            parent_id: None,
+            autor: Autor::Usuario,
+            partes: vec![Parte::Text { texto: text.into() }],
+            creado_ms: 1,
+        }
+    }
+
+    #[test]
+    fn migrating_from_version_one_keeps_the_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        {
+            let mut connection = Connection::open(&path).unwrap();
+            Migrations::from_slice(&MIGRATIONS[..1])
+                .to_latest(&mut connection)
+                .unwrap();
+            connection
+                .execute("INSERT INTO settings (key, value) VALUES ('k', 'v')", [])
+                .unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.setting("k").unwrap().as_deref(), Some("v"));
+        assert!(storage.conversations().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_conversation_keeps_its_provider_session_and_order() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        assert_eq!(
+            storage.espacio_for_folder("D:\\Apps").unwrap(),
+            Some(espacio())
+        );
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), Some("uuid"))
+            .unwrap();
+        storage
+            .save_conversation(&conversation("b", TurnState::Running, 2), None)
+            .unwrap();
+        let all = storage.conversations().unwrap();
+        assert_eq!(all[0].0.conversacion.id.0, "b");
+        assert_eq!(all[1].1.as_deref(), Some("uuid"));
+    }
+
+    #[test]
+    fn running_turns_become_interrupted_and_are_listed() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+            .unwrap();
+        storage
+            .save_conversation(&conversation("b", TurnState::Running, 2), None)
+            .unwrap();
+        let ids = storage.interrupt_running_turns(9).unwrap();
+        assert_eq!(ids, [ConversacionId("b".into())]);
+        let all = storage.conversations().unwrap();
+        assert_eq!(all[0].0.turn, TurnState::Interrupted);
+        assert_eq!(all[0].0.updated_at_ms, 9);
+        assert_eq!(all[1].0.turn, TurnState::Idle);
+    }
+
+    #[test]
+    fn messages_are_paged_from_the_end_and_updates_keep_their_position() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        let id = ConversacionId("a".into());
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+            .unwrap();
+        for n in 1..=5 {
+            storage
+                .save_message(&id, &message(&format!("m{n}"), "x"))
+                .unwrap();
+        }
+        storage
+            .save_message(&id, &message("m2", "cambiado"))
+            .unwrap();
+
+        let ids = |page: &[Mensaje]| page.iter().map(|m| m.id.0.clone()).collect::<Vec<_>>();
+        let (page, more) = storage.messages_page(&id, None, 2, 1 << 20).unwrap();
+        assert_eq!(ids(&page), ["m4", "m5"]);
+        assert!(more);
+        let (page, more) = storage
+            .messages_page(&id, Some(&MensajeId("m4".into())), 10, 1 << 20)
+            .unwrap();
+        assert_eq!(ids(&page), ["m1", "m2", "m3"]);
+        assert!(!more);
+        assert_eq!(
+            page[1].partes,
+            [Parte::Text {
+                texto: "cambiado".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_page_respects_the_byte_limit_but_always_has_one_message() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        let id = ConversacionId("a".into());
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+            .unwrap();
+        let big = "x".repeat(1000);
+        for n in 1..=3 {
+            storage
+                .save_message(&id, &message(&format!("m{n}"), &big))
+                .unwrap();
+        }
+        let (page, more) = storage.messages_page(&id, None, 10, 100).unwrap();
+        assert_eq!(page.len(), 1);
+        assert!(more);
+    }
 
     fn session(id: &str, state: SessionState, started: u64) -> SessionInfo {
         SessionInfo {

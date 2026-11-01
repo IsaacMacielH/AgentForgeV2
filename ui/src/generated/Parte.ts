@@ -16,9 +16,17 @@ texto: string, } | { "tipo": "thinking",
  */
 texto: string, } | { "tipo": "tool_call", 
 /**
+ * Identificador de la llamada.
+ */
+id: string, 
+/**
  * Nombre de la herramienta.
  */
 herramienta: string, 
+/**
+ * Resumen para mostrar.
+ */
+titulo: string, 
 /**
  * Entrada, en JSON.
  */
@@ -30,7 +38,11 @@ salida: string | null,
 /**
  * Su aprobación.
  */
-aprobacion: Aprobacion, } | { "tipo": "file_change", 
+aprobacion: Aprobacion, 
+/**
+ * Si terminó bien. Sin valor, sigue en marcha.
+ */
+ok: boolean | null, } | { "tipo": "file_change", 
 /**
  * Raíz.
  */

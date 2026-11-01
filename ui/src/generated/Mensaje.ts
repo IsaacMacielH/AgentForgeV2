@@ -22,4 +22,8 @@ autor: Autor,
 /**
  * Partes.
  */
-partes: Array<Parte>, };
+partes: Array<Parte>, 
+/**
+ * Creación, en milisegundos desde 1970.
+ */
+creado_ms: number, };

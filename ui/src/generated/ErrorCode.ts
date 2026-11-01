@@ -3,4 +3,4 @@
 /**
  * Tipos de error del protocolo.
  */
-export type ErrorCode = "unauthorized" | "version_mismatch" | "bad_request" | "not_found" | "not_running" | "spawn_failed" | "internal";
+export type ErrorCode = "unauthorized" | "version_mismatch" | "bad_request" | "not_found" | "not_running" | "spawn_failed" | "turn_in_progress" | "invalid_folder" | "provider_missing" | "internal";

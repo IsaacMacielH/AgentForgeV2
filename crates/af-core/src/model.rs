@@ -177,6 +177,9 @@ pub struct Mensaje {
     pub autor: Autor,
     /// Partes.
     pub partes: Vec<Parte>,
+    /// Creación, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
 }
 
 /// Estado de la aprobación de una herramienta.
@@ -211,14 +214,20 @@ pub enum Parte {
     },
     /// Llamada a una herramienta.
     ToolCall {
+        /// Identificador de la llamada.
+        id: String,
         /// Nombre de la herramienta.
         herramienta: String,
+        /// Resumen para mostrar.
+        titulo: String,
         /// Entrada, en JSON.
         entrada: String,
         /// Salida, si ya la hay.
         salida: Option<String>,
         /// Su aprobación.
         aprobacion: Aprobacion,
+        /// Si terminó bien. Sin valor, sigue en marcha.
+        ok: Option<bool>,
     },
     /// Un archivo cambiado.
     FileChange {
@@ -408,10 +417,13 @@ mod tests {
                 Parte::Text { texto: "a".into() },
                 Parte::Thinking { texto: "b".into() },
                 Parte::ToolCall {
+                    id: "t1".into(),
                     herramienta: "Edit".into(),
+                    titulo: "Editar a.rs".into(),
                     entrada: "{}".into(),
                     salida: None,
                     aprobacion: Aprobacion::Pendiente,
+                    ok: None,
                 },
                 Parte::FileChange {
                     raiz: RaizId("r".into()),
@@ -424,6 +436,7 @@ mod tests {
                 Parte::Notice { texto: "d".into() },
                 Parte::Error { texto: "e".into() },
             ],
+            creado_ms: 1,
         };
         let json = ida_y_vuelta(&mensaje);
         assert_eq!(json["parent_id"], "m1");
