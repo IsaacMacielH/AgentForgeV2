@@ -5,6 +5,10 @@
 //!
 //! | Palabra | Qué hace | Sale con |
 //! |---|---|---|
+//! | `edit <archivo>` | un `Write` que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
+//! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
+//! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
+//! | `cut` | pide permiso y mata el servidor MCP, como si la CLI cortara | 1 |
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
@@ -23,6 +27,8 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+
+use crate::mcp_client::Mcp;
 
 /// ¿Pide este argv el formato de Claude?
 pub fn wanted(args: &[String]) -> bool {
@@ -163,6 +169,177 @@ fn denied(stream: &mut Stream) -> io::Result<u8> {
     Ok(0)
 }
 
+/// El valor de una opción del argv.
+fn option<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
+    args.windows(2)
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].as_str())
+}
+
+/// Lo que haría la CLI antes de preguntar, según su modo y sus reglas.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Gate {
+    Allow,
+    Deny,
+    Ask,
+}
+
+/// Si `--disallowedTools` cubre esta acción: `Write`, o `Bash(cargo:*)`.
+fn disallowed(args: &[String], tool: &str, command: Option<&str>) -> bool {
+    let Some(rules) = option(args, "--disallowedTools") else {
+        return false;
+    };
+    rules.split(',').map(str::trim).any(|rule| {
+        if rule == tool {
+            return true;
+        }
+        let Some(pattern) = rule
+            .strip_prefix(tool)
+            .and_then(|rest| rest.strip_prefix('('))
+            .and_then(|rest| rest.strip_suffix(')'))
+        else {
+            return false;
+        };
+        match (command, pattern.strip_suffix(":*")) {
+            (Some(command), Some(prefix)) => command.starts_with(prefix),
+            (Some(command), None) => command == pattern,
+            (None, _) => false,
+        }
+    })
+}
+
+fn gate(args: &[String], tool: &str, command: Option<&str>) -> Gate {
+    if disallowed(args, tool, command) {
+        return Gate::Deny;
+    }
+    match option(args, "--permission-mode") {
+        Some("bypassPermissions" | "auto") => Gate::Allow,
+        Some("acceptEdits") if command.is_none() => Gate::Allow,
+        Some("plan") => Gate::Deny,
+        _ if option(args, "--permission-prompt-tool").is_some() => Gate::Ask,
+        _ => Gate::Deny,
+    }
+}
+
+fn tool_use(stream: &mut Stream, id: &str, name: &str, input: &Value) -> io::Result<()> {
+    stream.assistant(&json!([{"type": "tool_use", "id": id, "name": name, "input": input}]))
+}
+
+fn tool_denied(stream: &mut Stream, id: &str, name: &str, reason: &str) -> io::Result<()> {
+    stream.line(&json!({
+        "type": "system", "subtype": "permission_denied",
+        "tool_name": name, "tool_use_id": id, "message": reason,
+    }))?;
+    stream.line(&json!({
+        "type": "user",
+        "message": {"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": id, "is_error": true,
+            "content": format!("Permission to use {name} has been denied. {reason}"),
+        }]},
+    }))
+}
+
+/// Ejecuta de verdad un `Write`, en el directorio de trabajo.
+fn tool_done(stream: &mut Stream, id: &str, name: &str, input: &Value) -> io::Result<()> {
+    if name == "Write"
+        && let Some(path) = input.get("file_path").and_then(Value::as_str)
+    {
+        fs::write(
+            path,
+            input.get("content").and_then(Value::as_str).unwrap_or(""),
+        )?;
+        stream.line(&json!({
+            "type": "user",
+            "message": {"role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": id, "content": "File created",
+            }]},
+            "tool_use_result": {"type": "create", "filePath": path},
+        }))
+    } else {
+        stream.line(&json!({
+            "type": "user",
+            "message": {"role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": id, "content": "hecho",
+            }]},
+        }))
+    }
+}
+
+/// Unas cuantas herramientas a la vez: lo que haya que preguntar se pregunta junto.
+fn run_tools(
+    stream: &mut Stream,
+    args: &[String],
+    tools: &[(String, &str, Value)],
+) -> io::Result<u8> {
+    let mut mcp = None;
+    let mut waiting = Vec::new();
+    for (id, name, input) in tools {
+        tool_use(stream, id, name, input)?;
+        let command = input.get("command").and_then(Value::as_str);
+        match gate(args, name, command) {
+            Gate::Allow => tool_done(stream, id, name, input)?,
+            Gate::Deny => tool_denied(stream, id, name, "Regla o modo de la CLI.")?,
+            Gate::Ask => {
+                if mcp.is_none() {
+                    let config = option(args, "--mcp-config")
+                        .ok_or_else(|| io::Error::other("falta --mcp-config"))?;
+                    mcp = Some(Mcp::start(config)?);
+                }
+                if let Some(mcp) = mcp.as_mut() {
+                    waiting.push((mcp.next_request_id(), id.clone(), *name, input.clone()));
+                    mcp.request(name, input, id)?;
+                }
+            }
+        }
+    }
+    while !waiting.is_empty() {
+        let Some(server) = mcp.as_mut() else { break };
+        let (answered, allow, reason) = server.answer()?;
+        let index = waiting
+            .iter()
+            .position(|(request, ..)| *request == answered)
+            .ok_or_else(|| io::Error::other("respuesta inesperada"))?;
+        let (_, id, name, input) = waiting.remove(index);
+        if allow {
+            tool_done(stream, &id, name, &input)?;
+        } else {
+            tool_denied(stream, &id, name, reason.as_deref().unwrap_or(""))?;
+        }
+    }
+    stream.text("Listo.", 6)?;
+    stream.result("Listo.", &json!([]))?;
+    Ok(0)
+}
+
+fn write_tool(id: &str, path: &str) -> (String, &'static str, Value) {
+    (
+        id.to_owned(),
+        "Write",
+        json!({"file_path": path, "content": "hola"}),
+    )
+}
+
+/// Pide permiso y corta, como una CLI que deja de esperar.
+fn cut(stream: &mut Stream, args: &[String]) -> io::Result<u8> {
+    let (id, name, input) = write_tool("toolu_cut", "cortado.txt");
+    tool_use(stream, &id, name, &input)?;
+    let config =
+        option(args, "--mcp-config").ok_or_else(|| io::Error::other("falta --mcp-config"))?;
+    let mut mcp = Mcp::start(config)?;
+    mcp.request(name, &input, &id)?;
+    thread::sleep(Duration::from_millis(800));
+    mcp.kill();
+    eprintln!("MCP tool call timed out");
+    Ok(1)
+}
+
+/// La ruta de un `file_path` citado en el prompt: es lo que vuelve a pedir tras una pausa duradera.
+fn quoted_path(prompt: &str) -> Option<String> {
+    let start = prompt.find("\"file_path\":\"")? + "\"file_path\":\"".len();
+    let rest = &prompt[start..];
+    Some(rest[..rest.find('"')?].to_owned())
+}
+
 fn slow(stream: &mut Stream) -> io::Result<u8> {
     for n in 1..=300 {
         stream.delta(&format!("trozo {n} "))?;
@@ -227,7 +404,33 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     let turn = next_turn(&session);
     let words: Vec<&str> = prompt.split_whitespace().collect();
     let has = |word: &str| words.contains(&word);
-    if has("auth-error") {
+    if let Some(path) = quoted_path(&prompt) {
+        run_tools(&mut stream, args, &[write_tool("toolu_retry", &path)])
+    } else if let Some(path) = words
+        .windows(2)
+        .find(|pair| pair[0] == "edit")
+        .map(|pair| pair[1])
+    {
+        run_tools(&mut stream, args, &[write_tool("toolu_edit", path)])
+    } else if has("edit2") {
+        run_tools(
+            &mut stream,
+            args,
+            &[
+                write_tool("toolu_a1", "a1.txt"),
+                write_tool("toolu_a2", "a2.txt"),
+            ],
+        )
+    } else if let Some(index) = words.iter().position(|word| *word == "bash") {
+        let command = words[index + 1..].join(" ");
+        run_tools(
+            &mut stream,
+            args,
+            &[("toolu_bash".to_owned(), "Bash", json!({"command": command}))],
+        )
+    } else if has("cut") {
+        cut(&mut stream, args)
+    } else if has("auth-error") {
         auth_error(&mut stream)
     } else if has("crash") {
         stream.delta("Empezando")?;

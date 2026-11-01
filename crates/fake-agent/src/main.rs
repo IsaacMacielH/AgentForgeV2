@@ -14,6 +14,7 @@
 //! en el hito de su driver.
 
 mod claude;
+mod mcp_client;
 mod pty;
 mod record;
 mod scenarios;

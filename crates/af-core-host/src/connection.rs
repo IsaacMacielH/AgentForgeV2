@@ -59,11 +59,31 @@ fn error(code: ErrorCode, message: &str) -> CommandResult {
     }
 }
 
+/// Una petición de `af-mcp`: se autentica con el token del turno, que comprueba el motor. Espera sin
+/// plazo; si la CLI corta antes, soltar `call` avisa al motor.
+async fn serve_approve(
+    command: Command,
+    id: u64,
+    lines: &mut mpsc::Receiver<Result<Vec<u8>, ()>>,
+    write: &mut WriteHalf<NamedPipeServer>,
+    engine: &Engine,
+) {
+    let call = engine.call(command);
+    let gone = async { while lines.recv().await.is_some() {} };
+    tokio::select! {
+        result = call => {
+            respond(write, id, result).await;
+        }
+        () = gone => {}
+    }
+}
+
 /// Comprueba el primer mensaje y responde. Devuelve si el cliente queda autenticado.
 async fn authenticate(
     lines: &mut mpsc::Receiver<Result<Vec<u8>, ()>>,
     write: &mut WriteHalf<NamedPipeServer>,
     expected: &str,
+    engine: &Engine,
 ) -> bool {
     let Ok(Some(Ok(line))) = tokio::time::timeout(HELLO_TIMEOUT, lines.recv()).await else {
         return false;
@@ -72,6 +92,10 @@ async fn authenticate(
         respond(write, 0, error(ErrorCode::BadRequest, "línea no válida")).await;
         return false;
     };
+    if matches!(message.command, Command::Approve { .. }) {
+        serve_approve(message.command, message.id, lines, write, engine).await;
+        return false;
+    }
     let result = match message.command {
         Command::Hello {
             token: given,
@@ -104,7 +128,7 @@ pub async fn serve(pipe: NamedPipeServer, engine: Engine, expected_token: String
     let (read, mut write) = tokio::io::split(pipe);
     let (line_tx, mut lines) = mpsc::channel(16);
     let reader = tokio::spawn(read_lines(read, line_tx));
-    if authenticate(&mut lines, &mut write, &expected_token).await {
+    if authenticate(&mut lines, &mut write, &expected_token, &engine).await {
         attend(&mut lines, &mut write, &engine).await;
     }
     reader.abort();
