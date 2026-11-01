@@ -19,7 +19,7 @@ const CASOS = [
 function run({ sandbox, approvalPolicy }, respuesta) {
   return new Promise((done) => {
     const carpeta = mkdtempSync(join(tmpdir(), "af-codex-"));
-    const child = spawn("codex", ["app-server", "--listen", "stdio://"], {
+    const child = spawn("codex app-server --listen stdio://", {
       cwd: carpeta,
       stdio: ["pipe", "pipe", "ignore"],
       shell: true,
@@ -34,6 +34,8 @@ function run({ sandbox, approvalPolicy }, respuesta) {
     };
     const peticiones = [];
     let terminado = false;
+    let detalle = "";
+    let modelo;
     const fin = (estado) => {
       if (terminado) return;
       terminado = true;
@@ -57,6 +59,8 @@ function run({ sandbox, approvalPolicy }, respuesta) {
         tipos: [...new Set(peticiones)],
         archivo_creado: creado,
         estado,
+        detalle,
+        modelo,
       });
     };
     const timer = setTimeout(() => fin("plazo agotado"), PLAZO_MS);
@@ -84,16 +88,23 @@ function run({ sandbox, approvalPolicy }, respuesta) {
         then?.(message.result);
         return;
       }
+      if (message.method === "error") detalle = String(message.params?.error?.message ?? "").slice(0, 300);
       if (message.method === "turn/completed") {
+        detalle ||= JSON.stringify(message.params?.turn?.error ?? null).slice(0, 300);
         fin(message.params?.turn?.status ?? "completed");
       }
     });
     child.on("exit", () => fin("el proceso terminó"));
     request("initialize", { clientInfo: { name: "agentforge", version: "0.1.0" } }, () => {
       send({ method: "initialized" });
+      request("model/list", {}, (lista) => {
+      // El modelo de la configuración del usuario puede no valer con su cuenta: usa el predeterminado.
+      const modelos = lista.data ?? [];
+      modelo = (modelos.find((m) => m.isDefault) ?? modelos[0])?.id;
       request(
         "thread/start",
         {
+          model: modelo,
           cwd: carpeta,
           approvalPolicy,
           approvalsReviewer: "user",
@@ -117,6 +128,7 @@ function run({ sandbox, approvalPolicy }, respuesta) {
           );
         },
       );
+      });
     });
   });
 }

@@ -1,0 +1,12 @@
+{
+  "aceptar_ediciones_sin_tarjeta": true,
+  "aceptar_ediciones_escribe": true,
+  "automatico_sin_tarjeta": true,
+  "automatico_escribe": true,
+  "acceso_total_sin_tarjeta": true,
+  "acceso_total_escribe": true,
+  "coste_usd_turnos_con_resultado": 0.030822,
+  "lineas_sin_reconocer": 0,
+  "modelo": "claude-haiku-5-5",
+  "fecha": "2026-11-01T21:10:37.406Z"
+}

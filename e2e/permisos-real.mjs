@@ -104,7 +104,11 @@ async function criterios() {
 
   // Corte: se mata el puente con una tarjeta abierta. Se pide escribir fuera de lo permitido.
   await ventana.page.getByTestId("open-settings").click();
-  await ventana.page.getByTestId("grant-remove").first().click();
+  while ((await ventana.page.getByTestId("grant-remove").count()) > 0) {
+    const antes = await ventana.page.getByTestId("grant-row").count();
+    await ventana.page.getByTestId("grant-remove").first().click();
+    await expect(ventana.page.getByTestId("grant-row")).toHaveCount(antes - 1);
+  }
   await expect(ventana.page.getByTestId("grants-empty")).toBeVisible();
   await ventana.page.getByTestId("close-settings").click();
   await ventana.page.getByTestId("new-conversation").click();
@@ -178,10 +182,36 @@ async function espera() {
   await waitDead(ventana.child.pid);
 }
 
+/** Sin reglas, los modos que no preguntan deben escribir: si no, que `deny` gane no significaría nada. */
+async function control() {
+  const ventana = await entorno.open();
+  const { page } = ventana;
+  await openConversation(page);
+  const modo = page.getByTestId("mode-select");
+  for (const [valor, nombre] of [
+    ["aceptar_ediciones", "control-ediciones.txt"],
+    ["automatico", "control-automatico.txt"],
+    ["acceso_total", "control-total.txt"],
+  ]) {
+    await modo.selectOption(valor);
+    if (valor === "acceso_total") await page.getByTestId("full-access-confirm").click();
+    await expect(modo).toHaveValue(valor);
+    await say(page, escribe(nombre));
+    const estado = await terminaOPregunta(page);
+    anota(`${valor}_sin_tarjeta`, estado !== "tarjeta");
+    if (estado === "tarjeta") await page.getByTestId("approval-allow").click();
+    await acaba(page);
+    anota(`${valor}_escribe`, existsSync(file(nombre)));
+  }
+  requestClose(ventana.child.pid);
+  await waitDead(ventana.child.pid);
+}
+
 const esEspera = process.argv.includes("--espera");
+const esControl = process.argv.includes("--control");
 let fallo = null;
 try {
-  await (esEspera ? espera() : criterios());
+  await (esEspera ? espera() : esControl ? control() : criterios());
 } catch (error) {
   fallo = String(error.message ?? error).slice(0, 400);
   console.error(fallo);
@@ -197,7 +227,7 @@ try {
   if (fallo) resultados.fallo = fallo.replaceAll(entorno.dir, "<datos>");
   mkdirSync(DATOS, { recursive: true });
   writeFileSync(
-    join(DATOS, esEspera ? "espera-30-min.json" : "permisos-real.json"),
+    join(DATOS, esEspera ? "espera-30-min.json" : esControl ? "control-sin-reglas.json" : "permisos-real.json"),
     `${JSON.stringify(resultados, null, 2)}\n`,
   );
   console.log(resultados);

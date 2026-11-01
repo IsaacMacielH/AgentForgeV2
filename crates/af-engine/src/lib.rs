@@ -691,7 +691,7 @@ impl Actor {
                     &id,
                     Parte::Approval {
                         peticion: info.id.clone(),
-                        texto: info.summary.clone(),
+                        texto: approvals::audit_text(&info.summary, &info.preview),
                         estado: Aprobacion::Pendiente,
                     },
                 );

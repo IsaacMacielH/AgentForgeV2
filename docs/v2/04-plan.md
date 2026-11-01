@@ -148,11 +148,13 @@ Sustituye a los 7 mecanismos de V1.
 
 Se muestra en el selector y en Ajustes. Nada se presenta como barrera si no lo es.
 
+**Codex (2026-11-01):** en `docs/roadmap/h3-datos/codex-politica.json`, con `on-request` escribió dentro de la carpeta sin ninguna petición; con `untrusted` llegó una, y rechazarla impidió escribir. Por eso Preguntar usa `untrusted`.
+
 | Modo | Claude (Q16) | Codex (`app-server`) | OpenCode (ACP) | Agy (Q11) |
 |---|---|---|---|---|
 | Solo lectura | `plan` | `read-only`, `on-request` | `plan`, permisos en `ask` | `--mode plan`, **solo por prompt** |
-| Preguntar | `manual` + tarjetas **(medir en H0)** | `workspace-write`, `on-request`: dentro de la carpeta no pregunta **(ver H3)** | `build`, `ask` | No pregunta |
-| Aceptar ediciones | `acceptEdits` + tarjetas | Igual que Preguntar | `edit: allow`, resto `ask` | `accept-edits` |
+| Preguntar | `manual` + tarjetas | `workspace-write`, `untrusted` (medido en H3, 2026-11-01) | `build`, `ask` | No pregunta |
+| Aceptar ediciones | `acceptEdits` + tarjetas | `workspace-write`, `on-request`: escribe dentro de la carpeta sin preguntar | `edit: allow`, resto `ask` | `accept-edits` |
 | Automático | `auto`, decide su clasificador | No aplica | No aplica | No aplica |
 | Acceso total | `bypassPermissions` | `danger-full-access`, `never` | Permisos en `allow` | `accept-edits` |
 | Tarjetas | Herramienta MCP `approve` | `requestApproval` | `session/request_permission` | **Ninguna, con aviso permanente** |
@@ -485,6 +487,5 @@ Tras H5, H6, H8 y H9 pueden avanzar en paralelo si tocan archivos distintos.
 ## 11. Lo que este plan no determina
 
 - **Si `CallDevToolsProtocolMethod` es accesible desde Tauri y si Playwright funciona con la WebView2 de Tauri:** se resuelve en H0 y H9.
-- **La política de Codex para preguntar dentro de la carpeta:** se mide en H3.
 - **Los comandos de reanudación de OpenCode y Agy:** se confirman en H6.
 - **Los valores exactos de los criterios del §7:** son propuestas. H0 puede revisarlos con datos, sin tocar el tope de 1000 MB, que es tuyo.

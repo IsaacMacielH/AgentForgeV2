@@ -28,6 +28,7 @@ pub struct Facts {
     pub blocked: Option<String>,
 }
 
+const AUDIT_COMMAND_CHARS: usize = 120;
 const SECRET: &str = "Parece contener un secreto: no se puede recordar.";
 
 /// `mcp__servidor__herramienta` en el formato de las concesiones, `mcp:servidor:herramienta`.
@@ -130,6 +131,23 @@ pub fn describe(tool: &str, input: &str, root: &str) -> Facts {
         path: None,
         access: Acceso::LecturaEscritura,
         blocked,
+    }
+}
+
+/// Lo que queda escrito en el transcript: con un comando, también cuál.
+#[must_use]
+pub fn audit_text(summary: &str, preview: &ApprovalPreview) -> String {
+    match preview {
+        ApprovalPreview::Command { command } => {
+            let short: String = command.chars().take(AUDIT_COMMAND_CHARS).collect();
+            let cut = if short.len() < command.len() {
+                "…"
+            } else {
+                ""
+            };
+            format!("{summary}: {short}{cut}")
+        }
+        _ => summary.to_owned(),
     }
 }
 
@@ -286,6 +304,18 @@ mod tests {
             }
         );
         assert_eq!(facts.blocked, None);
+    }
+
+    #[test]
+    fn the_transcript_says_which_command() {
+        let facts = describe("Bash", r#"{"command":"cargo test"}"#, ROOT);
+        assert_eq!(
+            audit_text(&facts.summary, &facts.preview),
+            "Claude quiere ejecutar un comando: cargo test"
+        );
+        let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(300));
+        let facts = describe("Bash", &long, ROOT);
+        assert!(audit_text(&facts.summary, &facts.preview).ends_with('…'));
     }
 
     #[test]

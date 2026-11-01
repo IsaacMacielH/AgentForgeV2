@@ -1,0 +1,11 @@
+{
+  "minutos_esperados": 30,
+  "cli_corto_a_los_s": null,
+  "tarjeta_sigue_visible": true,
+  "al_permitir_escribe": true,
+  "estado_final": "idle",
+  "coste_usd_turnos_con_resultado": 0.009005,
+  "lineas_sin_reconocer": 0,
+  "modelo": "claude-haiku-5-5",
+  "fecha": "2026-11-01T21:41:38.031Z"
+}

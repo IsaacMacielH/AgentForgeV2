@@ -103,7 +103,7 @@ export function ApprovalCard({
             </button>
           </form>
         ) : (
-          <div className="relative mt-3 flex flex-wrap items-center gap-2">
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
               className={primary}
@@ -171,7 +171,7 @@ export function ApprovalCard({
             {menu && (
               <div
                 role="menu"
-                className="absolute bottom-full left-0 z-10 mb-1 w-80 rounded-control border border-line-strong bg-raised p-1 shadow-lg"
+                className="mt-1 w-full rounded-control border border-line-strong bg-raised p-1"
               >
                 <p className="px-2 py-1 text-xs text-ink-faint">
                   Recordar: {approval.remember_subject}

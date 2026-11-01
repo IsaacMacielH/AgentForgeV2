@@ -1,4 +1,5 @@
 // Lanza la app real con carpeta de datos y pipe propios, y la controla por CDP.
+// Solo una ejecución a la vez: al terminar mata los binarios de la carpeta de compilación.
 // Antes hace falta `powershell -File e2e\compilar.ps1`.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";

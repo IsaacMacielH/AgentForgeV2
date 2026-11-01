@@ -21,14 +21,14 @@ const COVERAGE: { mode: string; claude: string; codex: string; opencode: string;
   {
     mode: "Preguntar",
     claude: "manual con tarjetas",
-    codex: "workspace-write: ver el informe de H3",
+    codex: "workspace-write, untrusted",
     opencode: "build, ask",
     agy: "No pregunta",
   },
   {
     mode: "Aceptar ediciones",
     claude: "acceptEdits con tarjetas",
-    codex: "Igual que Preguntar",
+    codex: "workspace-write, on-request",
     opencode: "edit: allow, resto ask",
     agy: "accept-edits",
   },
