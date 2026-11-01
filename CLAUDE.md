@@ -2,7 +2,7 @@
 
 Entorno de escritorio en Windows que orquesta las CLIs Claude Code, Codex, OpenCode y Agy. Núcleo en Rust e interfaz con Tauri 2, WebView2 y React. `AGENTS.md` y `CLAUDE.md` tienen el mismo contenido: si cambias uno, cambia el otro.
 
-**Estado:** H1 en curso (fichas en `docs/roadmap/h1.md`). H0 cerró con Go el 2026-10-31: `docs/roadmap/h0-informe.md`.
+**Estado:** H1 en revisión: espera la CI en GitHub Actions y la aprobación del dueño (`docs/roadmap/h1-informe.md`). H0 cerró con Go el 2026-10-31: `docs/roadmap/h0-informe.md`.
 
 ## Antes de empezar
 
@@ -45,7 +45,9 @@ git -C D:\Documentos\Proyectos\AgentForgeV2 branch -d task/<ID>-<slug>
 ## Verificación
 
 - Cada tarea ejecuta **sus tests propios y compila**. Di qué ejecutaste y con qué resultado. Si algo no se pudo comprobar, dilo.
-- La suite completa corre en GitHub Actions al publicar. La CI se crea en H1, así que hasta entonces no existe.
+- La suite completa corre en GitHub Actions al publicar: `.github/workflows/ci.yml`.
+- Compilar y probar la ventana: `npm --prefix ui ci`, `powershell -File e2e\compilar.ps1` y, en `e2e/`, `npm ci` y `npx playwright test`.
+- `cargo test -p af-core` regenera `ui/src/generated`. Esa carpeta no se edita a mano.
 - Tests de interfaz: Playwright por CDP sobre WebView2, y Vitest.
 - No hay límite de líneas por tarea.
 
