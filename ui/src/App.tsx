@@ -1,36 +1,40 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { closeWindow, connect, send } from "./core";
+import { Composer } from "./Composer";
+import { closeWindow, connect, pickFolder, send } from "./core";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
-import type { SessionState } from "./generated/SessionState";
-import { hasActiveSessions, initialState, reducer, type ViewSession } from "./store";
+import type { TurnState } from "./generated/TurnState";
+import { Sidebar } from "./Sidebar";
+import {
+  hasActiveWork,
+  initialState,
+  reducer,
+  type SeqEvent,
+  selectedConversation,
+} from "./store";
+import { Transcript } from "./Transcript";
 
-const SCENARIOS = ["ticker", "multi-turn-stdin", "streaming", "crash", "hang"];
-
-function stateLabel(state: SessionState): string {
-  switch (state.state) {
-    case "running":
-      return "Activa";
-    case "finished":
-      return "Terminada";
-    case "stopped":
-      return "Detenida";
-    case "interrupted":
-      return "Interrumpida: el núcleo se cerró";
-    case "failed":
-      return `Falló, código ${state.exit_code ?? "desconocido"}`;
-  }
-}
+const PAGE = 100;
+/** Las deltas se agrupan: un render por tanda, no uno por trozo. */
+const BATCH_MS = 16;
 
 const button =
   "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
 
+function turnMessage(turn: TurnState): string | null {
+  switch (turn.state) {
+    case "failed":
+      return turn.message;
+    case "interrupted":
+      return "El núcleo se cerró durante este turno. Puedes seguir: Claude retoma la conversación.";
+    default:
+      return null;
+  }
+}
+
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [scenario, setScenario] = useState("ticker");
-  const [input, setInput] = useState("");
   const [closing, setClosing] = useState(false);
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<string | null>(null);
@@ -41,14 +45,25 @@ export function App() {
 
   const run = useCallback(async (command: Command) => {
     const result = await send(command);
-    if (result.type === "error") setCommandError(result.message);
-    else setCommandError(null);
+    setCommandError(result.type === "error" ? result.message : null);
     return result;
   }, []);
 
   const refresh = useCallback(async () => {
     const result = await send({ type: "get_snapshot" });
     if (result.type === "snapshot") dispatch({ type: "snapshot", snapshot: result.snapshot });
+  }, []);
+
+  const loadThread = useCallback(async (conversation: string) => {
+    const result = await send({ type: "get_messages", conversation, before: null, limit: PAGE });
+    if (result.type === "messages") {
+      dispatch({
+        type: "messages",
+        conversation,
+        messages: result.messages,
+        hasMore: result.has_more,
+      });
+    }
   }, []);
 
   const closeAccordingTo = useCallback(async (behavior: CloseBehavior) => {
@@ -60,7 +75,7 @@ export function App() {
     const current = latest.current;
     if (current.connection.status !== "connected") {
       void closeWindow();
-    } else if (!hasActiveSessions(current)) {
+    } else if (!hasActiveWork(current)) {
       void closeAccordingTo("stop_all");
     } else if (current.closeBehavior) {
       void closeAccordingTo(current.closeBehavior);
@@ -69,15 +84,26 @@ export function App() {
     }
   }, [closeAccordingTo]);
 
+  const pending = useRef<SeqEvent[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushEvents = useCallback(() => {
+    timer.current = null;
+    const events = pending.current;
+    pending.current = [];
+    if (events.length > 0) dispatch({ type: "events", events });
+  }, []);
+
   const onEvent = useCallback(
     (event: BridgeEvent) => {
       switch (event.type) {
         case "server":
           if (event.message.kind === "event") {
-            dispatch({ type: "event", seq: event.message.seq, event: event.message.event });
+            pending.current.push({ seq: event.message.seq, event: event.message.event });
+            timer.current ??= setTimeout(flushEvents, BATCH_MS);
           }
           break;
         case "core_lost":
+          flushEvents();
           dispatch({ type: "lost", reason: event.reason });
           break;
         case "close_requested":
@@ -85,7 +111,7 @@ export function App() {
           break;
       }
     },
-    [onCloseRequested],
+    [flushEvents, onCloseRequested],
   );
 
   const start = useCallback(async () => {
@@ -94,22 +120,13 @@ export function App() {
       const corePid = await connect(onEvent);
       dispatch({ type: "connected", corePid });
       await refresh();
+      const selected = latest.current.selected;
+      if (selected) await loadThread(selected);
       performance.mark("core-connected");
     } catch (error) {
       dispatch({ type: "lost", reason: String(error) });
     }
-  }, [onEvent, refresh]);
-
-  const current: ViewSession | undefined =
-    state.sessions.find((s) => s.info.id === selected) ?? state.sessions[0];
-  // Sigue el final de la salida, salvo que el usuario haya subido.
-  const output = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  const shownLines = current?.lines;
-  useEffect(() => {
-    const element = output.current;
-    if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [shownLines]);
+  }, [loadThread, onEvent, refresh]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -120,8 +137,57 @@ export function App() {
   }, [start]);
 
   useEffect(() => {
-    if (state.needsSnapshot) void refresh();
-  }, [state.needsSnapshot, refresh]);
+    if (!state.needsSnapshot) return;
+    void refresh();
+    if (state.selected) void loadThread(state.selected);
+  }, [state.needsSnapshot, state.selected, refresh, loadThread]);
+
+  const current = selectedConversation(state);
+  const selectedId = current?.conversacion.id;
+  const running = current?.turn.state === "running";
+
+  // Al abrir una conversación, y al terminar su turno: lo guardado es la versión definitiva.
+  useEffect(() => {
+    if (selectedId && !running) void loadThread(selectedId);
+  }, [selectedId, running, loadThread]);
+
+  // Con un turno en curso, al abrirla también hay que traer lo que ya llegó.
+  const thread = selectedId ? state.threads[selectedId] : undefined;
+  const threadLoaded = thread !== undefined;
+  useEffect(() => {
+    if (selectedId && running && !threadLoaded) void loadThread(selectedId);
+  }, [selectedId, running, threadLoaded, loadThread]);
+
+  const select = useCallback((conversation: string) => {
+    setCommandError(null);
+    dispatch({ type: "select", conversation });
+  }, []);
+
+  const newConversation = async () => {
+    const folder = await pickFolder();
+    if (!folder) return;
+    const result = await run({ type: "create_conversation", folder });
+    if (result.type === "conversation") select(result.info.conversacion.id);
+  };
+
+  const loadOlder = async () => {
+    if (!selectedId) return;
+    const before = state.threads[selectedId]?.messages[0]?.id ?? null;
+    const result = await send({
+      type: "get_messages",
+      conversation: selectedId,
+      before,
+      limit: PAGE,
+    });
+    if (result.type === "messages") {
+      dispatch({
+        type: "older",
+        conversation: selectedId,
+        messages: result.messages,
+        hasMore: result.has_more,
+      });
+    }
+  };
 
   const chooseClose = async (behavior: CloseBehavior) => {
     setClosing(false);
@@ -130,89 +196,17 @@ export function App() {
   };
 
   const connected = state.connection.status === "connected";
-  const running = current?.info.state.state === "running";
+  const problem = current ? turnMessage(current.turn) : null;
 
   return (
     <div className="flex h-full bg-canvas">
-      <aside className="flex w-[272px] shrink-0 flex-col border-r border-line bg-sidebar/70">
-        <header className="p-4">
-          <h1 className="text-[13px] font-medium">AgentForge</h1>
-          <p className="mt-1 flex items-center gap-2 text-xs text-ink-soft" data-testid="connection"
-            data-core-pid={connected && state.connection.status === "connected" ? state.connection.corePid : undefined}
-          >
-            <span
-              aria-hidden
-              className={`size-2 rounded-full ${
-                connected ? "bg-ok" : state.connection.status === "lost" ? "bg-danger" : "bg-attention"
-              }`}
-            />
-            {connected && "Conectado al núcleo"}
-            {state.connection.status === "connecting" && "Conectando con el núcleo…"}
-            {state.connection.status === "lost" && "Sin núcleo"}
-          </p>
-        </header>
-        <nav aria-label="Sesiones" className="min-h-0 flex-1 overflow-y-auto px-2">
-          {state.sessions.map((session) => (
-            <button
-              key={session.info.id}
-              type="button"
-              data-testid="session"
-              data-session-state={session.info.state.state}
-              aria-current={session.info.id === current?.info.id}
-              onClick={() => setSelected(session.info.id)}
-              className="mb-1 block w-full rounded-control px-3 py-2 text-left hover:bg-hover aria-[current=true]:bg-raised"
-            >
-              <span className="block text-[13px] font-medium">{session.info.scenario}</span>
-              <span className="block text-xs text-ink-faint">{stateLabel(session.info.state)}</span>
-            </button>
-          ))}
-        </nav>
-        <footer className="space-y-2 border-t border-line p-3">
-          <div className="flex gap-2">
-            <label className="sr-only" htmlFor="scenario">
-              Escenario
-            </label>
-            <select
-              id="scenario"
-              value={scenario}
-              onChange={(event) => setScenario(event.target.value)}
-              className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-2 text-[13px]"
-            >
-              {SCENARIOS.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className={button}
-              disabled={!connected}
-              data-testid="start"
-              onClick={() => void run({ type: "start_session", scenario })}
-            >
-              Iniciar
-            </button>
-          </div>
-          <button
-            type="button"
-            className={`${button} w-full`}
-            disabled={!connected || !hasActiveSessions(state)}
-            data-testid="stop-all"
-            onClick={() => void run({ type: "stop_all" })}
-          >
-            Detener todo
-          </button>
-          {state.closeBehavior && (
-            <button
-              type="button"
-              className="w-full text-xs text-ink-faint underline"
-              data-testid="forget-close"
-              onClick={() => void run({ type: "set_close_behavior", behavior: null })}
-            >
-              Volver a preguntar al cerrar
-            </button>
-          )}
-        </footer>
-      </aside>
+      <Sidebar
+        state={state}
+        onNew={() => void newConversation()}
+        onSelect={select}
+        onStopAll={() => void run({ type: "stop_all" })}
+        onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
+      />
 
       <main className="flex min-w-0 flex-1 flex-col">
         {state.connection.status === "lost" && (
@@ -224,7 +218,7 @@ export function App() {
             <div>
               <p className="font-medium text-danger">El núcleo se cerró</p>
               <p className="text-[13px] text-ink-soft">
-                Las sesiones activas se detuvieron con él. Motivo: {state.connection.reason}.
+                Los turnos en curso se detuvieron con él. Motivo: {state.connection.reason}.
               </p>
             </div>
             <button type="button" className={button} data-testid="restart-core" onClick={() => void start()}>
@@ -240,75 +234,52 @@ export function App() {
 
         {current ? (
           <>
-            <header className="flex items-center justify-between gap-4 border-b border-line bg-strip px-4 py-3">
-              <div className="min-w-0">
-                <h2 className="truncate text-[13px] font-medium">{current.info.scenario}</h2>
-                <p className="text-xs text-ink-faint" data-testid="session-detail">
-                  {stateLabel(current.info.state)}
-                  {current.info.pid !== null && ` · proceso ${current.info.pid}`}
+            <header className="flex h-11 shrink-0 items-center border-b border-line px-5">
+              <h2 className="truncate text-[13px] font-medium" data-testid="title">
+                {current.conversacion.titulo}
+              </h2>
+            </header>
+            <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
+            {problem && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <p
+                  role="alert"
+                  data-testid="turn-problem"
+                  className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  {problem}
                 </p>
               </div>
-              <button
-                type="button"
-                className={button}
-                disabled={!connected || !running}
-                data-testid="stop"
-                onClick={() => void run({ type: "stop_session", session: current.info.id })}
-              >
-                Detener
-              </button>
-            </header>
-            <div
-              data-testid="output"
-              ref={output}
-              onScroll={(event) => {
-                const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-                following.current = scrollHeight - scrollTop - clientHeight < 24;
-              }}
-              className="min-h-0 flex-1 overflow-y-auto p-4 font-mono text-[12.5px] whitespace-pre-wrap break-words"
-            >
-              {current.lines.map((line) => (
-                <div key={line.seq} className={line.stream === "stderr" ? "text-attention" : "text-ink-soft"}>
-                  {line.text}
-                </div>
-              ))}
-            </div>
-            <form
-              className="flex gap-2 border-t border-line p-3"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!input) return;
-                void run({ type: "send_input", session: current.info.id, text: input });
-                setInput("");
-              }}
-            >
-              <label className="sr-only" htmlFor="input">
-                Escribir a la sesión
-              </label>
-              <input
-                id="input"
-                value={input}
-                disabled={!connected || !running}
-                data-testid="input"
-                onChange={(event) => setInput(event.target.value)}
-                placeholder={running ? "Escribe a la sesión" : "La sesión no está activa"}
-                className="min-w-0 flex-1 rounded-control border border-line-strong bg-surface px-3 py-1.5 placeholder:text-ink-faint disabled:opacity-50"
-              />
-              <button type="submit" className={button} disabled={!connected || !running || !input}>
-                Enviar
-              </button>
-            </form>
+            )}
+            <Composer
+              key={current.conversacion.id}
+              conversation={current}
+              disabled={!connected}
+              onSend={(text) =>
+                void run({ type: "send_message", conversation: current.conversacion.id, text })
+              }
+              onStop={() =>
+                void run({ type: "cancel_turn", conversation: current.conversacion.id })
+              }
+            />
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center p-8 text-center" data-testid="empty">
             <div>
-              <p className="text-[15px]">
-                {state.connection.status === "connecting" ? "Conectando con el núcleo…" : "No hay sesiones"}
+              <p className="text-[30px] font-medium">
+                {state.connection.status === "connecting"
+                  ? "Conectando con el núcleo…"
+                  : "¿En qué carpeta trabajamos?"}
               </p>
               {connected && (
-                <p className="mt-1 text-[13px] text-ink-faint">
-                  Inicia una sesión de prueba desde la barra lateral.
-                </p>
+                <button
+                  type="button"
+                  className={`${button} mt-6`}
+                  data-testid="open-folder"
+                  onClick={() => void newConversation()}
+                >
+                  Abrir una carpeta
+                </button>
               )}
             </div>
           </div>
@@ -316,7 +287,7 @@ export function App() {
       </main>
 
       {closing && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
           <div
             role="dialog"
             aria-modal="true"
@@ -325,10 +296,10 @@ export function App() {
             className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
           >
             <h2 id="close-title" className="text-[15px] font-medium">
-              Hay sesiones activas
+              Hay trabajo en curso
             </h2>
             <p className="mt-2 text-ink-soft">
-              Pueden seguir en segundo plano aunque cierres la ventana. Al volver a abrirla, las
+              Puede seguir en segundo plano aunque cierres la ventana. Al volver a abrirla, lo
               encontrarás aquí.
             </p>
             <label className="mt-4 flex items-center gap-2 text-[13px] text-ink-soft">

@@ -17,3 +17,8 @@ export function send(command: Command): Promise<CommandResult> {
 export function closeWindow(): Promise<void> {
   return invoke("window_close");
 }
+
+/** El selector de carpetas del sistema. `null` si se cancela. */
+export function pickFolder(): Promise<string | null> {
+  return invoke<string | null>("pick_folder");
+}

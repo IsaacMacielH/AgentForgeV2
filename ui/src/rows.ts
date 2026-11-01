@@ -1,0 +1,102 @@
+// De mensajes a filas del transcript. Cada fila se virtualiza por separado.
+import type { Mensaje } from "./generated/Mensaje";
+import type { Parte } from "./generated/Parte";
+
+export type ToolPart = Extract<Parte, { tipo: "tool_call" }>;
+
+export type Row =
+  | { kind: "user"; key: string; text: string }
+  | { kind: "text"; key: string; text: string }
+  | { kind: "activity"; key: string; parts: Parte[]; summary: string }
+  | { kind: "denied"; key: string; tool: ToolPart }
+  | { kind: "notice"; key: string; text: string }
+  | { kind: "error"; key: string; text: string }
+  | { kind: "question"; key: string; text: string };
+
+const VERBS: Record<string, string> = {
+  Read: "leyó",
+  Write: "escribió",
+  Edit: "editó",
+  NotebookEdit: "editó",
+  Glob: "buscó",
+  Grep: "buscó",
+  Bash: "ejecutó",
+  PowerShell: "ejecutó",
+  WebFetch: "consultó",
+  WebSearch: "consultó",
+};
+
+/** «leyó 3, editó 1»: lo que hizo el agente, sin desplegar. */
+export function summarize(parts: Parte[]): string {
+  const counts = new Map<string, number>();
+  for (const part of parts) {
+    if (part.tipo === "tool_call") {
+      const verb = VERBS[part.herramienta] ?? "usó";
+      counts.set(verb, (counts.get(verb) ?? 0) + 1);
+    }
+  }
+  const pieces = [...counts].map(([verb, count]) => `${verb} ${count}`);
+  return pieces.length > 0 ? pieces.join(", ") : "razonó";
+}
+
+function isActivity(part: Parte): boolean {
+  if (part.tipo === "thinking" || part.tipo === "file_change" || part.tipo === "delegation") {
+    return true;
+  }
+  return part.tipo === "tool_call" && part.aprobacion !== "rechazada";
+}
+
+export function buildRows(messages: Mensaje[]): Row[] {
+  const rows: Row[] = [];
+  for (const message of messages) {
+    if (message.autor.tipo === "usuario") {
+      const text = message.partes
+        .flatMap((part) => (part.tipo === "text" ? [part.texto] : []))
+        .join("\n");
+      rows.push({ kind: "user", key: message.id, text });
+      continue;
+    }
+    let activity: Parte[] = [];
+    let activityStart = 0;
+    const flush = () => {
+      if (activity.length > 0) {
+        rows.push({
+          kind: "activity",
+          key: `${message.id}:${activityStart}`,
+          parts: activity,
+          summary: summarize(activity),
+        });
+        activity = [];
+      }
+    };
+    message.partes.forEach((part, index) => {
+      if (isActivity(part)) {
+        if (activity.length === 0) activityStart = index;
+        activity.push(part);
+        return;
+      }
+      flush();
+      const key = `${message.id}:${index}`;
+      switch (part.tipo) {
+        case "text":
+          rows.push({ kind: "text", key, text: part.texto });
+          break;
+        case "tool_call":
+          // Una denegación se ve siempre, sin desplegar.
+          rows.push({ kind: "denied", key, tool: part });
+          break;
+        case "notice":
+          rows.push({ kind: "notice", key, text: part.texto });
+          break;
+        case "error":
+          rows.push({ kind: "error", key, text: part.texto });
+          break;
+        case "question":
+          rows.push({ kind: "question", key, text: part.texto });
+          break;
+      }
+    });
+    flush();
+  }
+  return rows;
+}

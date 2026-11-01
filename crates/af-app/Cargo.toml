@@ -18,6 +18,7 @@ tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
 af-core = { path = "../af-core" }
+rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 serde = { workspace = true }
 tauri = { version = "=2.12.5", features = ["custom-protocol"] }
 tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }

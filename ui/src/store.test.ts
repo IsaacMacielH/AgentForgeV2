@@ -1,118 +1,150 @@
 import { describe, expect, it } from "vitest";
-import type { OutputLine } from "./generated/OutputLine";
-import type { SessionInfo } from "./generated/SessionInfo";
+import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { CoreEvent } from "./generated/CoreEvent";
+import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
-import { hasActiveSessions, initialState, MAX_LINES, reducer, type State } from "./store";
+import type { TurnState } from "./generated/TurnState";
+import { hasActiveWork, initialState, reducer, type State } from "./store";
 
-const info = (id: string, running = true): SessionInfo => ({
-  id,
-  scenario: "ticker",
-  state: running ? { state: "running" } : { state: "stopped" },
-  pid: running ? 42 : null,
-  started_at_ms: 1,
-  ended_at_ms: null,
+const conversation = (id: string, turn: TurnState = { state: "idle" }): ConversationInfo => ({
+  conversacion: {
+    id,
+    espacio: "e",
+    titulo: id,
+    raices: [],
+    forma_trabajo: "directo",
+    modo_permisos: "preguntar",
+    agente: "claude",
+  },
+  turn,
+  updated_at_ms: 1,
 });
-const line = (seq: number, text = `l${seq}`): OutputLine => ({ seq, stream: "stdout", text });
-const snapshot = (seq: number, ...lines: OutputLine[]): Snapshot => ({
+const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot => ({
   seq,
-  sessions: [{ info: info("s1"), lines }],
+  sessions: [],
+  espacios: [],
+  conversations,
   close_behavior: null,
 });
-const withSnapshot = (seq: number, ...lines: OutputLine[]): State =>
-  reducer(initialState, { type: "snapshot", snapshot: snapshot(seq, ...lines) });
-const output = (seq: number) =>
-  ({
-    type: "event",
-    seq,
-    event: { type: "session_output", session: "s1", line: line(seq) },
-  }) as const;
+const message = (id: string, texto = ""): Mensaje => ({
+  id,
+  parent_id: null,
+  autor: { tipo: "agente", proveedor: "claude", modelo: "" },
+  partes: [{ tipo: "text", texto }],
+  creado_ms: 1,
+});
+const events = (state: State, ...list: [number, CoreEvent][]) =>
+  reducer(state, { type: "events", events: list.map(([seq, event]) => ({ seq, event })) });
+const opened = (seq = 5): State =>
+  reducer(reducer(initialState, { type: "snapshot", snapshot: snapshot(seq, conversation("c")) }), {
+    type: "messages",
+    conversation: "c",
+    messages: [message("m", "Ho")],
+    hasMore: false,
+  });
+const delta = (text: string, part = 0, id = "m"): CoreEvent => ({
+  type: "part_delta",
+  conversation: "c",
+  message: id,
+  part,
+  text,
+});
+const texts = (state: State) =>
+  state.threads.c.messages.map((m) => (m.partes[0].tipo === "text" ? m.partes[0].texto : ""));
 
 describe("instantánea y eventos", () => {
-  it("la instantánea sustituye el estado", () => {
-    const state = withSnapshot(5, line(5));
-    expect(state.seq).toBe(5);
-    expect(state.sessions[0].lines).toHaveLength(1);
+  it("descarta lo que ya está en la instantánea", () => {
+    expect(texts(events(opened(), [5, delta("X")]))).toEqual(["Ho"]);
+    expect(texts(events(opened(), [4, delta("X")]))).toEqual(["Ho"]);
   });
 
-  it("descarta los eventos que ya están en la instantánea", () => {
-    const state = reducer(withSnapshot(5, line(5)), output(5));
-    expect(state.sessions[0].lines).toHaveLength(1);
-    expect(reducer(state, output(4)).sessions[0].lines).toHaveLength(1);
-  });
-
-  it("aplica los eventos nuevos en orden", () => {
-    const state = reducer(reducer(withSnapshot(5), output(6)), output(7));
+  it("aplica un lote de deltas en orden", () => {
+    const state = events(opened(), [6, delta("l")], [7, delta("a")]);
+    expect(texts(state)).toEqual(["Hola"]);
     expect(state.seq).toBe(7);
-    expect(state.sessions[0].lines.map((l) => l.seq)).toEqual([6, 7]);
   });
 
-  it("conserva como máximo las últimas líneas", () => {
-    let state = withSnapshot(0);
-    for (let seq = 1; seq <= MAX_LINES + 3; seq++) state = reducer(state, output(seq));
-    expect(state.sessions[0].lines).toHaveLength(MAX_LINES);
-    expect(state.sessions[0].lines[0].seq).toBe(4);
+  it("un delta de un mensaje o parte desconocidos no rompe nada", () => {
+    expect(texts(events(opened(), [6, delta("x", 0, "otro")]))).toEqual(["Ho"]);
+    expect(texts(events(opened(), [6, delta("x", 9)]))).toEqual(["Ho"]);
   });
 
-  it("una sesión nueva va primero y una conocida se actualiza", () => {
-    let state = reducer(withSnapshot(1), {
-      type: "event",
-      seq: 2,
-      event: { type: "session_changed", info: info("s2") },
-    });
-    expect(state.sessions.map((s) => s.info.id)).toEqual(["s2", "s1"]);
-    state = reducer(state, {
-      type: "event",
-      seq: 3,
-      event: { type: "session_changed", info: info("s1", false) },
-    });
-    expect(state.sessions[1].info.state).toEqual({ state: "stopped" });
+  it("de una conversación sin abrir no se guardan mensajes", () => {
+    const state = events(opened(), [
+      6,
+      { type: "message_changed", conversation: "otra", message: message("x") },
+    ]);
+    expect(state.threads.otra).toBeUndefined();
+    expect(state.seq).toBe(6);
   });
 
-  it("guarda la elección al cerrar", () => {
-    const state = reducer(withSnapshot(1), {
-      type: "event",
-      seq: 2,
-      event: { type: "close_behavior_changed", behavior: "keep_running" },
+  it("un mensaje nuevo se añade y uno conocido se sustituye en su sitio", () => {
+    let state = events(opened(), [
+      6,
+      { type: "message_changed", conversation: "c", message: message("n", "nuevo") },
+    ]);
+    expect(texts(state)).toEqual(["Ho", "nuevo"]);
+    state = events(state, [
+      7,
+      { type: "message_changed", conversation: "c", message: message("m", "cambiado") },
+    ]);
+    expect(texts(state)).toEqual(["cambiado", "nuevo"]);
+  });
+
+  it("una conversación cambiada pasa la primera", () => {
+    const state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: snapshot(1, conversation("a"), conversation("b")),
     });
-    expect(state.closeBehavior).toBe("keep_running");
+    const next = events(state, [
+      2,
+      { type: "conversation_changed", info: conversation("b", { state: "running" }) },
+    ]);
+    expect(next.conversations.map((c) => c.conversacion.id)).toEqual(["b", "a"]);
+    expect(hasActiveWork(next)).toBe(true);
+  });
+});
+
+describe("páginas", () => {
+  it("las anteriores van delante", () => {
+    const state = reducer(opened(), {
+      type: "older",
+      conversation: "c",
+      messages: [message("a", "antiguo")],
+      hasMore: true,
+    });
+    expect(texts(state)).toEqual(["antiguo", "Ho"]);
+    expect(state.threads.c.hasMore).toBe(true);
   });
 });
 
 describe("resync", () => {
   it("pide otra instantánea, aunque su seq sea 0, y esta lo resuelve", () => {
-    const state = reducer(withSnapshot(5), { type: "event", seq: 0, event: { type: "resync" } });
+    const state = events(opened(), [0, { type: "resync" }]);
     expect(state.needsSnapshot).toBe(true);
     expect(state.seq).toBe(5);
-    const fresh = reducer(state, { type: "snapshot", snapshot: snapshot(9) });
+    const fresh = reducer(state, { type: "snapshot", snapshot: snapshot(9, conversation("c")) });
     expect(fresh.needsSnapshot).toBe(false);
     expect(fresh.seq).toBe(9);
+    expect(texts(fresh)).toEqual(["Ho"]);
   });
 });
 
 describe("núcleo perdido", () => {
-  it("conserva lo que se veía y muestra el motivo", () => {
-    const state = reducer(withSnapshot(5, line(5)), { type: "lost", reason: "se cortó" });
+  it("conserva lo que se veía, y un turno en curso deja de constar como tal", () => {
+    const running = reducer(initialState, {
+      type: "snapshot",
+      snapshot: snapshot(1, conversation("c", { state: "running" })),
+    });
+    const state = reducer(running, { type: "lost", reason: "se cortó" });
     expect(state.connection).toEqual({ status: "lost", reason: "se cortó" });
-    expect(state.sessions[0].lines).toHaveLength(1);
-  });
-
-  it("una sesión activa deja de constar como activa", () => {
-    const state = reducer(withSnapshot(5), { type: "lost", reason: "se cortó" });
-    expect(state.sessions[0].info.state).toEqual({ state: "interrupted" });
-    expect(state.sessions[0].info.pid).toBeNull();
-    expect(hasActiveSessions(state)).toBe(false);
+    expect(state.conversations[0].turn).toEqual({ state: "interrupted" });
+    expect(hasActiveWork(state)).toBe(false);
   });
 
   it("al reconectar se vuelve a conectado", () => {
     const lost = reducer(initialState, { type: "lost", reason: "x" });
     const state = reducer(reducer(lost, { type: "connecting" }), { type: "connected", corePid: 7 });
     expect(state.connection).toEqual({ status: "connected", corePid: 7 });
-  });
-});
-
-describe("sesiones activas", () => {
-  it("solo cuenta las que están en marcha", () => {
-    expect(hasActiveSessions(withSnapshot(1))).toBe(true);
-    expect(hasActiveSessions(initialState)).toBe(false);
   });
 });

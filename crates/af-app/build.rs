@@ -2,7 +2,12 @@
 
 fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
-        tauri_build::AppManifest::new().commands(&["core_connect", "core_send", "window_close"]),
+        tauri_build::AppManifest::new().commands(&[
+            "core_connect",
+            "core_send",
+            "window_close",
+            "pick_folder",
+        ]),
     ))
     .expect("error al preparar Tauri");
 }

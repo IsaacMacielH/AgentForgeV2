@@ -47,6 +47,22 @@ fn window_close(window: tauri::WebviewWindow, state: State<'_, WindowState>) -> 
     window.close().map_err(|e| e.to_string())
 }
 
+/// El selector de carpetas del sistema. Con la feature `e2e`, `AF_E2E_FOLDER` lo sustituye, porque
+/// Playwright no puede pulsar un diálogo nativo.
+#[tauri::command]
+async fn pick_folder(window: tauri::WebviewWindow) -> Option<String> {
+    #[cfg(feature = "e2e")]
+    if let Ok(folder) = std::env::var("AF_E2E_FOLDER") {
+        return Some(folder);
+    }
+    let picked = rfd::AsyncFileDialog::new()
+        .set_title("Abrir una carpeta")
+        .set_parent(&window)
+        .pick_folder()
+        .await?;
+    Some(picked.path().to_string_lossy().into_owned())
+}
+
 /// Pasa la petición de cierre a la interfaz, que decide (Q9). Sin interfaz conectada, cierra.
 fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
     let state = window.state::<WindowState>();
@@ -95,7 +111,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             core_connect,
             core_send,
-            window_close
+            window_close,
+            pick_folder
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

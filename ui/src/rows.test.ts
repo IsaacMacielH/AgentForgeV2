@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import type { Aprobacion } from "./generated/Aprobacion";
+import type { Mensaje } from "./generated/Mensaje";
+import type { Parte } from "./generated/Parte";
+import { buildRows, summarize } from "./rows";
+
+const tool = (herramienta: string, aprobacion: Aprobacion = "no_requerida"): Parte => ({
+  tipo: "tool_call",
+  id: herramienta,
+  herramienta,
+  titulo: `${herramienta}: a`,
+  entrada: "{}",
+  salida: null,
+  aprobacion,
+  ok: true,
+});
+const agent = (...partes: Parte[]): Mensaje => ({
+  id: "m",
+  parent_id: null,
+  autor: { tipo: "agente", proveedor: "claude", modelo: "" },
+  partes,
+  creado_ms: 1,
+});
+const text = (texto: string): Parte => ({ tipo: "text", texto });
+
+describe("filas", () => {
+  it("un mensaje del usuario es una fila", () => {
+    const rows = buildRows([
+      {
+        id: "u",
+        parent_id: null,
+        autor: { tipo: "usuario" },
+        partes: [text("hola")],
+        creado_ms: 1,
+      },
+    ]);
+    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola" }]);
+  });
+
+  it("cada texto es su fila y la actividad seguida se agrupa", () => {
+    const rows = buildRows([agent(text("a"), tool("Read"), tool("Edit"), text("b"))]);
+    expect(rows.map((row) => row.kind)).toEqual(["text", "activity", "text"]);
+    expect(rows[1].kind === "activity" && rows[1].parts).toHaveLength(2);
+  });
+
+  it("una denegación se ve siempre y corta el grupo", () => {
+    const rows = buildRows([agent(tool("Read"), tool("Write", "rechazada"), tool("Read"))]);
+    expect(rows.map((row) => row.kind)).toEqual(["activity", "denied", "activity"]);
+  });
+
+  it("los avisos y errores quedan a la vista", () => {
+    const rows = buildRows([
+      agent({ tipo: "notice", texto: "Cancelado" }, { tipo: "error", texto: "falló" }),
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["notice", "error"]);
+  });
+
+  it("las claves son estables al crecer el mensaje", () => {
+    const first = buildRows([agent(text("a"))]);
+    const second = buildRows([agent(text("ab"), tool("Read"))]);
+    expect(second[0].key).toBe(first[0].key);
+  });
+
+  it("un mensaje vacío no da filas", () => {
+    expect(buildRows([agent()])).toEqual([]);
+  });
+});
+
+describe("resumen", () => {
+  it("cuenta por tipo de acción", () => {
+    expect(summarize([tool("Read"), tool("Read"), tool("Edit"), tool("Otra")])).toBe(
+      "leyó 2, editó 1, usó 1",
+    );
+  });
+
+  it("solo razonamiento", () => {
+    expect(summarize([{ tipo: "thinking", texto: "x" }])).toBe("razonó");
+  });
+});

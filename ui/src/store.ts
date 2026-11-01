@@ -1,43 +1,77 @@
 // Estado de la vista: una instantánea del núcleo más sus eventos. Sin lógica de negocio.
 import type { CloseBehavior } from "./generated/CloseBehavior";
+import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
-import type { OutputLine } from "./generated/OutputLine";
+import type { Espacio } from "./generated/Espacio";
+import type { Mensaje } from "./generated/Mensaje";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
-
-export const MAX_LINES = 1000;
 
 export type Connection =
   | { status: "connecting" }
   | { status: "connected"; corePid: number }
   | { status: "lost"; reason: string };
 
-export type ViewSession = { info: SessionInfo; lines: OutputLine[] };
+export type Thread = { messages: Mensaje[]; hasMore: boolean };
 
 export type State = {
   connection: Connection;
   /** Último `seq` aplicado. Lo que no lo supere ya está en la instantánea. */
   seq: number;
-  /** El orden es el del núcleo: la sesión más reciente, primero. */
-  sessions: ViewSession[];
+  sessions: SessionInfo[];
+  espacios: Espacio[];
+  conversations: ConversationInfo[];
+  /** Solo las conversaciones que se han abierto. */
+  threads: Record<string, Thread>;
+  selected: string | null;
   closeBehavior: CloseBehavior | null;
   needsSnapshot: boolean;
 };
+
+export type SeqEvent = { seq: number; event: CoreEvent };
 
 export type Action =
   | { type: "connecting" }
   | { type: "connected"; corePid: number }
   | { type: "lost"; reason: string }
   | { type: "snapshot"; snapshot: Snapshot }
-  | { type: "event"; seq: number; event: CoreEvent };
+  | { type: "events"; events: SeqEvent[] }
+  | { type: "select"; conversation: string | null }
+  | { type: "messages"; conversation: string; messages: Mensaje[]; hasMore: boolean }
+  | { type: "older"; conversation: string; messages: Mensaje[]; hasMore: boolean };
 
 export const initialState: State = {
   connection: { status: "connecting" },
   seq: 0,
   sessions: [],
+  espacios: [],
+  conversations: [],
+  threads: {},
+  selected: null,
   closeBehavior: null,
   needsSnapshot: false,
 };
+
+function upsertMessage(thread: Thread, message: Mensaje): Thread {
+  const index = thread.messages.findLastIndex((m) => m.id === message.id);
+  if (index < 0) return { ...thread, messages: [...thread.messages, message] };
+  const messages = thread.messages.slice();
+  messages[index] = message;
+  return { ...thread, messages };
+}
+
+function appendDelta(thread: Thread, id: string, part: number, text: string): Thread {
+  const index = thread.messages.findLastIndex((m) => m.id === id);
+  if (index < 0) return thread;
+  const message = thread.messages[index];
+  const target = message.partes[part];
+  if (!target || (target.tipo !== "text" && target.tipo !== "thinking")) return thread;
+  const partes = message.partes.slice();
+  partes[part] = { ...target, texto: target.texto + text };
+  const messages = thread.messages.slice();
+  messages[index] = { ...message, partes };
+  return { ...thread, messages };
+}
 
 function applyEvent(state: State, seq: number, event: CoreEvent): State {
   switch (event.type) {
@@ -47,20 +81,42 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return state;
     case "close_behavior_changed":
       return { ...state, seq, closeBehavior: event.behavior };
+    case "session_output":
+      return { ...state, seq };
     case "session_changed": {
-      const known = state.sessions.some((s) => s.info.id === event.info.id);
-      const sessions = known
-        ? state.sessions.map((s) => (s.info.id === event.info.id ? { ...s, info: event.info } : s))
-        : [{ info: event.info, lines: [] }, ...state.sessions];
-      return { ...state, seq, sessions };
+      const others = state.sessions.filter((s) => s.id !== event.info.id);
+      return { ...state, seq, sessions: [event.info, ...others] };
     }
-    case "session_output": {
-      const sessions = state.sessions.map((s) =>
-        s.info.id === event.session
-          ? { ...s, lines: [...s.lines, event.line].slice(-MAX_LINES) }
-          : s,
+    case "espacio_changed": {
+      const others = state.espacios.filter((e) => e.id !== event.espacio.id);
+      return { ...state, seq, espacios: [...others, event.espacio] };
+    }
+    case "conversation_changed": {
+      const others = state.conversations.filter(
+        (c) => c.conversacion.id !== event.info.conversacion.id,
       );
-      return { ...state, seq, sessions };
+      return { ...state, seq, conversations: [event.info, ...others] };
+    }
+    case "message_changed": {
+      const thread = state.threads[event.conversation];
+      if (!thread) return { ...state, seq };
+      return {
+        ...state,
+        seq,
+        threads: { ...state.threads, [event.conversation]: upsertMessage(thread, event.message) },
+      };
+    }
+    case "part_delta": {
+      const thread = state.threads[event.conversation];
+      if (!thread) return { ...state, seq };
+      return {
+        ...state,
+        seq,
+        threads: {
+          ...state.threads,
+          [event.conversation]: appendDelta(thread, event.message, event.part, event.text),
+        },
+      };
     }
   }
 }
@@ -72,31 +128,67 @@ export function reducer(state: State, action: Action): State {
     case "connected":
       return { ...state, connection: { status: "connected", corePid: action.corePid } };
     case "lost":
-      // Con el núcleo muerto, su Job Object ya mató las sesiones. Es lo que dirá al volver a arrancar.
+      // Con el núcleo muerto, su Job Object ya mató los procesos. Es lo que dirá al volver a arrancar.
       return {
         ...state,
         connection: { status: "lost", reason: action.reason },
-        sessions: state.sessions.map((s) =>
-          s.info.state.state === "running"
-            ? { ...s, info: { ...s.info, state: { state: "interrupted" }, pid: null } }
-            : s,
+        sessions: state.sessions.filter((s) => s.state.state !== "running"),
+        conversations: state.conversations.map((c) =>
+          c.turn.state === "running" ? { ...c, turn: { state: "interrupted" } } : c,
         ),
       };
     case "snapshot":
       return {
         ...state,
         seq: action.snapshot.seq,
-        sessions: action.snapshot.sessions.map((s) => ({ info: s.info, lines: s.lines })),
+        sessions: action.snapshot.sessions.map((s) => s.info),
+        espacios: action.snapshot.espacios,
+        conversations: action.snapshot.conversations,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
-    case "event":
-      // `Resync` lleva 0 y siempre se aplica. Cualquier otro antiguo ya está en la instantánea.
-      if (action.event.type !== "resync" && action.seq <= state.seq) return state;
-      return applyEvent(state, action.seq, action.event);
+    case "events": {
+      let next = state;
+      for (const { seq, event } of action.events) {
+        // `Resync` lleva 0 y siempre se aplica. Cualquier otro antiguo ya está en la instantánea.
+        if (event.type === "resync" || seq > next.seq) next = applyEvent(next, seq, event);
+      }
+      return next;
+    }
+    case "select":
+      return { ...state, selected: action.conversation };
+    case "messages":
+      return {
+        ...state,
+        threads: {
+          ...state.threads,
+          [action.conversation]: { messages: action.messages, hasMore: action.hasMore },
+        },
+      };
+    case "older": {
+      const thread = state.threads[action.conversation];
+      if (!thread) return state;
+      return {
+        ...state,
+        threads: {
+          ...state.threads,
+          [action.conversation]: {
+            messages: [...action.messages, ...thread.messages],
+            hasMore: action.hasMore,
+          },
+        },
+      };
+    }
   }
 }
 
-export function hasActiveSessions(state: State): boolean {
-  return state.sessions.some((s) => s.info.state.state === "running");
+export function hasActiveWork(state: State): boolean {
+  return (
+    state.sessions.some((s) => s.state.state === "running") ||
+    state.conversations.some((c) => c.turn.state === "running")
+  );
+}
+
+export function selectedConversation(state: State): ConversationInfo | undefined {
+  return state.conversations.find((c) => c.conversacion.id === state.selected);
 }
