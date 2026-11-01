@@ -8,10 +8,14 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use af_core::ipc::{
-    ClientMessage, Command, CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION, ServerMessage,
-    SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
+    ApprovalDecision, ClientMessage, Command, CommandResult, CoreEvent, ErrorCode,
+    PROTOCOL_VERSION, PendingApproval, ServerMessage, SessionState, Snapshot, TurnState,
+    default_pipe_name, encode_line,
 };
-use af_core::model::{Aprobacion, Autor, ConversacionId, Mensaje, Parte, SessionId};
+use af_core::model::{
+    Alcance, Ambito, Aprobacion, Autor, ConversacionId, Efecto, Mensaje, ModoPermisos, Parte,
+    SessionId, Sujeto,
+};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -32,6 +36,19 @@ fn fake_agent() -> &'static Path {
         }
         exe
     })
+}
+
+/// `af-mcp`, junto a `fake-agent`.
+fn af_mcp() -> PathBuf {
+    let exe = fake_agent().with_file_name("af-mcp.exe");
+    if !exe.is_file() {
+        let status = Process::new(env!("CARGO"))
+            .args(["build", "--quiet", "--package", "af-mcp"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    exe
 }
 
 struct Core {
@@ -61,6 +78,7 @@ impl Core {
             .env("FAKE_AGENT_TICK_MS", "20")
             .env("FAKE_AGENT_DELTA_MS", "1")
             .env("AF_CLAUDE", fake_agent())
+            .env("AF_MCP", af_mcp())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -257,6 +275,79 @@ impl Client {
             other => panic!("{other:?}"),
         }
     }
+}
+
+impl Client {
+    /// Espera a que haya `count` peticiones sin responder.
+    async fn wait_approvals(&mut self, count: usize) -> Vec<PendingApproval> {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let approvals = self.snapshot().await.approvals;
+            if approvals.len() == count {
+                return approvals;
+            }
+            assert!(
+                Instant::now() < end,
+                "llegaron {} peticiones",
+                approvals.len()
+            );
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    async fn resolve(&mut self, approvals: &[PendingApproval], decision: ApprovalDecision) {
+        assert_eq!(
+            self.call(Command::ResolveApproval {
+                approvals: approvals.iter().map(|a| a.id.clone()).collect(),
+                decision,
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+
+    async fn set_mode(&mut self, conversation: &ConversacionId, mode: ModoPermisos) {
+        assert_eq!(
+            self.call(Command::SetMode {
+                conversation: conversation.clone(),
+                mode,
+                confirmed: true,
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+
+    async fn deny_tool(&mut self, tool: &str) {
+        assert_eq!(
+            self.call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Herramienta {
+                    patron: tool.to_owned(),
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+}
+
+const ALLOW: ApprovalDecision = ApprovalDecision::Allow { remember: None };
+
+/// Una carpeta de trabajo propia, con los archivos que vaya a crear el agente.
+fn project(core: &Core) -> PathBuf {
+    let path = core.dir.path().join("proyecto");
+    std::fs::create_dir_all(&path).unwrap();
+    path
+}
+
+fn approval_state(message: &Mensaje) -> Option<Aprobacion> {
+    message.partes.iter().find_map(|part| match part {
+        Parte::Approval { estado, .. } => Some(*estado),
+        _ => None,
+    })
 }
 
 fn text_of(message: &Mensaje) -> String {
@@ -760,4 +851,313 @@ async fn a_long_conversation_is_paged_and_shutdown_cancels_the_turn() {
     core.restart();
     let mut client = core.client().await;
     assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_edit_asks_and_writes_only_when_allowed() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    assert_eq!(pending[0].conversation, id);
+    assert_eq!(pending[0].summary, "Claude quiere escribir uno.txt");
+    assert_eq!(
+        pending[0].reason,
+        "Pregunta porque estás en modo Preguntar."
+    );
+    assert!(pending[0].remember_subject.is_some());
+    assert!(!folder.join("uno.txt").exists(), "aún no se ha escrito");
+    assert!(client.snapshot().await.conversations[0].turn.is_running());
+
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+    let messages = client.messages(&id).await;
+    assert_eq!(approval_state(&messages[1]), Some(Aprobacion::Permitida));
+
+    // Permitir una vez no crea ninguna concesión.
+    assert!(client.snapshot().await.grants.is_empty());
+    client.say(&id, "edit dos.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(
+            &pending,
+            ApprovalDecision::Deny {
+                message: Some("usa otro nombre".into()),
+            },
+        )
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!folder.join("dos.txt").exists());
+    let messages = client.messages(&id).await;
+    assert_eq!(approval_state(&messages[3]), Some(Aprobacion::Rechazada));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn this_conversation_avoids_repeating_and_stays_in_it() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(
+            &pending,
+            ApprovalDecision::Allow {
+                remember: Some(Alcance::Conversacion),
+            },
+        )
+        .await;
+    client.wait_turn(&id).await;
+    client.say(&id, "edit dos.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("dos.txt").exists(), "no vuelve a preguntar");
+    assert!(client.snapshot().await.approvals.is_empty());
+
+    let other = client.new_conversation(&folder).await;
+    client.say(&other, "edit tres.txt").await;
+    client.wait_approvals(1).await;
+    assert!(
+        !folder.join("tres.txt").exists(),
+        "otra conversación pregunta"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn always_survives_a_restart_and_can_be_removed() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(
+            &pending,
+            ApprovalDecision::Allow {
+                remember: Some(Alcance::Siempre),
+            },
+        )
+        .await;
+    client.wait_turn(&id).await;
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    core.child.wait().unwrap();
+
+    core.restart();
+    let mut client = core.client().await;
+    let grants = client.snapshot().await.grants;
+    assert_eq!(grants.len(), 1);
+    let other = client.new_conversation(&folder).await;
+    client.say(&other, "edit dos.txt").await;
+    assert_eq!(client.wait_turn(&other).await, TurnState::Idle);
+    assert!(folder.join("dos.txt").exists());
+
+    assert_eq!(
+        client
+            .call(Command::RemoveGrant {
+                grant: grants[0].id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&other, "edit tres.txt").await;
+    client.wait_approvals(1).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deny_wins_in_every_mode() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    client.deny_tool("Write").await;
+    let id = client.new_conversation(&folder).await;
+    for mode in [
+        ModoPermisos::Preguntar,
+        ModoPermisos::AceptarEdiciones,
+        ModoPermisos::Automatico,
+        ModoPermisos::AccesoTotal,
+    ] {
+        client.set_mode(&id, mode).await;
+        client.say(&id, "edit prohibido.txt").await;
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle, "{mode:?}");
+        assert!(!folder.join("prohibido.txt").exists(), "{mode:?}");
+        assert!(
+            client.snapshot().await.approvals.is_empty(),
+            "{mode:?}: sin tarjeta"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn modes_decide_without_a_card_where_the_cli_does_not_ask() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    for (mode, file) in [
+        (ModoPermisos::AceptarEdiciones, "editar.txt"),
+        (ModoPermisos::Automatico, "auto.txt"),
+        (ModoPermisos::AccesoTotal, "total.txt"),
+    ] {
+        client.set_mode(&id, mode).await;
+        client.say(&id, &format!("edit {file}")).await;
+        client.wait_turn(&id).await;
+        assert!(folder.join(file).exists(), "{mode:?}");
+    }
+    client.set_mode(&id, ModoPermisos::SoloLectura).await;
+    client.say(&id, "edit plan.txt").await;
+    client.wait_turn(&id).await;
+    assert!(!folder.join("plan.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_access_needs_confirmation_and_is_not_a_default() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let refused = client
+        .call(Command::SetMode {
+            conversation: id.clone(),
+            mode: ModoPermisos::AccesoTotal,
+            confirmed: false,
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    let other = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let info = snapshot
+        .conversations
+        .iter()
+        .find(|info| info.conversacion.id == other)
+        .unwrap();
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::Preguntar);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_batch_is_resolved_at_once() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit2").await;
+    let pending = client.wait_approvals(2).await;
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("a1.txt").exists() && folder.join("a2.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_denies_what_is_pending() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    client.wait_approvals(1).await;
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.wait_turn(&id).await;
+    assert!(client.snapshot().await.approvals.is_empty());
+    assert!(!folder.join("uno.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn when_the_cli_cuts_the_wait_the_answer_resumes_the_conversation() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "cut").await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        assert!(Instant::now() < end, "no pasa a esperando decisión");
+        let snapshot = client.snapshot().await;
+        client.events.clear();
+        if snapshot.conversations[0].turn == TurnState::WaitingDecision {
+            assert!(snapshot.approvals[0].durable);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let pending = client.wait_approvals(1).await;
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("cortado.txt").exists(), "reanuda y escribe");
+    assert!(client.snapshot().await.approvals.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_card_survives_killing_the_core() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    client.wait_approvals(1).await;
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+
+    core.restart();
+    let mut client = core.client().await;
+    let pending = client.wait_approvals(1).await;
+    assert!(pending[0].durable);
+    assert_eq!(
+        client.snapshot().await.conversations[0].turn,
+        TurnState::WaitingDecision
+    );
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert!(
+        messages
+            .iter()
+            .any(|m| approval_state(m) == Some(Aprobacion::Permitida)),
+        "la decisión queda en el transcript"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn writing_something_new_drops_a_durable_card() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    client.wait_approvals(1).await;
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    client.wait_approvals(1).await;
+    client.say(&id, "otra cosa").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.snapshot().await.approvals.is_empty());
+    assert!(!folder.join("uno.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_token_of_a_finished_turn_is_refused() {
+    let core = Core::start();
+    let mut raw = core.raw_client().await;
+    let result = raw
+        .call(Command::Approve {
+            token: "no-existe".into(),
+            tool_name: "Write".into(),
+            input: "{}".into(),
+            tool_use_id: None,
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::Unauthorized));
+    assert!(raw.next().await.is_none(), "corta la conexión");
 }

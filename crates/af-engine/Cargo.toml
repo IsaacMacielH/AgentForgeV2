@@ -14,6 +14,7 @@ af-core = { path = "../af-core" }
 af-process = { path = "../af-process" }
 af-providers = { path = "../af-providers" }
 af-storage = { path = "../af-storage" }
+getrandom = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing = { workspace = true }

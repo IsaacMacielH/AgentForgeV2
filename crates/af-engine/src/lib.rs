@@ -4,6 +4,7 @@
 //! guardan por lotes. Las conversaciones hablan con Claude Code, un proceso por turno. Las sesiones de
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
+mod approvals;
 mod transcript;
 
 use std::collections::HashMap;
@@ -12,13 +13,16 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use af_core::agent::{AgentEvent, ProviderErrorKind};
+use af_core::grants::{Decision, normalize_path};
 use af_core::ipc::{
-    CloseBehavior, Command, CommandResult, ConversationInfo, CoreEvent, ErrorCode, OutputLine,
-    OutputStream, SessionInfo, SessionSnapshot, SessionState, Snapshot, TurnState,
+    ApprovalDecision, CloseBehavior, Command, CommandResult, ConversationInfo, CoreEvent,
+    ErrorCode, OutputLine, OutputStream, PendingApproval, SessionInfo, SessionSnapshot,
+    SessionState, Snapshot, TurnState,
 };
 use af_core::model::{
-    Acceso, Autor, Conversacion, ConversacionId, Espacio, EspacioId, EstadoConfig, FormaTrabajo,
-    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId,
+    Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
+    ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, FormaTrabajo, Mensaje, MensajeId,
+    ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -47,6 +51,10 @@ const MAX_PAGE_MESSAGES: usize = 200;
 const MAX_PAGE_BYTES: usize = 1024 * 1024;
 /// Lo que dice Claude al reanudar una sesión que ya no existe.
 const NO_CONVERSATION: &str = "No conversation found";
+/// Dónde se busca la parte de una petición antigua.
+const RECENT_MESSAGES: usize = 50;
+/// Cada cuánto se comprueba si una CLI dejó de esperar una tarjeta.
+const BRIDGE_CHECK_EVERY: Duration = Duration::from_secs(1);
 
 /// Dónde vive lo que necesita el motor.
 #[derive(Debug, Clone)]
@@ -61,6 +69,19 @@ pub struct EngineConfig {
     pub claude_model: Option<String>,
     /// Tope de gasto por turno, en dólares.
     pub claude_max_budget_usd: Option<String>,
+    /// El puente de permisos. Sin él, lo que necesite permiso se deniega.
+    pub bridge: Option<BridgeConfig>,
+}
+
+/// Cómo lanza una CLI el puente de permisos.
+#[derive(Debug, Clone)]
+pub struct BridgeConfig {
+    /// El binario de `af-mcp`.
+    pub exe: PathBuf,
+    /// El pipe del núcleo.
+    pub pipe: String,
+    /// Dónde se escribe el `mcp.json` de cada turno.
+    pub turn_dir: PathBuf,
 }
 
 /// Un evento con su `seq`.
@@ -89,6 +110,20 @@ impl Engine {
             tracing::warn!(interrupted, "sesiones interrumpidas por el núcleo anterior");
         }
         let interrupted_turns = storage.interrupt_running_turns(now_ms())?;
+        let grants = storage.grants()?;
+        // Una petición que sobrevive a un reinicio ya no tiene quién espere: es duradera.
+        let mut pending = HashMap::new();
+        for (mut info, input) in storage.approvals()? {
+            info.durable = true;
+            pending.insert(
+                info.id.clone(),
+                PendingEntry {
+                    info,
+                    input,
+                    reply: None,
+                },
+            );
+        }
         let seq = storage.last_seq()?;
         let mut conversations = HashMap::new();
         for (info, provider_session) in storage.conversations()? {
@@ -115,12 +150,18 @@ impl Engine {
             live: HashMap::new(),
             conversations,
             turns: HashMap::new(),
+            grants,
+            approvals: pending,
+            one_shots: Vec::new(),
+            turn_tokens: HashMap::new(),
+            resume_prompts: HashMap::new(),
             claude: Arc::new(OnceCell::new()),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
         };
         actor.note_interrupted(&interrupted_turns);
+        actor.restore_waiting();
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -223,6 +264,11 @@ struct Actor {
     live: HashMap<SessionId, Live>,
     conversations: HashMap<ConversacionId, ConversationState>,
     turns: HashMap<ConversacionId, LiveTurn>,
+    grants: Vec<Concesion>,
+    approvals: HashMap<AprobacionId, PendingEntry>,
+    one_shots: Vec<OneShot>,
+    turn_tokens: HashMap<String, ConversacionId>,
+    resume_prompts: HashMap<ConversacionId, Vec<String>>,
     claude: Arc<OnceCell<Executable>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
@@ -232,6 +278,7 @@ struct Actor {
 impl Actor {
     async fn run(mut self, mut inbox: mpsc::Receiver<Message>, stopped: watch::Sender<bool>) {
         let mut flush = tokio::time::interval(FLUSH_EVERY);
+        let mut bridges = tokio::time::interval(BRIDGE_CHECK_EVERY);
         loop {
             tokio::select! {
                 message = inbox.recv() => {
@@ -242,6 +289,10 @@ impl Actor {
                             let _ = reply.send(CommandResult::Done);
                             break;
                         }
+                        Message::Command(
+                            Command::Approve { token, tool_name, input, .. },
+                            reply,
+                        ) => self.on_approve(&token, &tool_name, input, reply),
                         Message::Command(command, reply) => {
                             let result = self.handle(command).await;
                             let _ = reply.send(result);
@@ -266,6 +317,7 @@ impl Actor {
                 }
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
                 _ = flush.tick(), if self.has_unsaved() => self.flush(),
+                _ = bridges.tick(), if self.has_waiting_bridge() => self.check_bridges(),
             }
         }
         let _ = stopped.send(true);
@@ -276,6 +328,10 @@ impl Actor {
         // Sin suscriptores, `send` devuelve un error que no importa.
         let _ = self.events.send((self.seq, event));
         self.seq
+    }
+
+    fn has_waiting_bridge(&self) -> bool {
+        self.approvals.values().any(|entry| entry.reply.is_some())
     }
 
     fn has_unsaved(&self) -> bool {
@@ -333,15 +389,27 @@ impl Actor {
                 before,
                 limit,
             } => self.get_messages(&conversation, before.as_ref(), limit),
-            Command::Approve { .. }
-            | Command::ResolveApproval { .. }
-            | Command::SetMode { .. }
-            | Command::AddGrant { .. }
-            | Command::RemoveGrant { .. } => internal("aún no implementado"),
-            Command::Hello { .. } | Command::Shutdown => CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: "esta orden no llega al motor por aquí".to_owned(),
-            },
+            Command::ResolveApproval {
+                approvals,
+                decision,
+            } => self.resolve_approvals(&approvals, &decision),
+            Command::SetMode {
+                conversation,
+                mode,
+                confirmed,
+            } => self.set_mode(&conversation, mode, confirmed),
+            Command::AddGrant {
+                efecto,
+                sujeto,
+                ambito,
+            } => self.add_grant(efecto, sujeto, ambito),
+            Command::RemoveGrant { grant } => self.remove_grant(&grant),
+            Command::Hello { .. } | Command::Approve { .. } | Command::Shutdown => {
+                CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: "esta orden no llega al motor por aquí".to_owned(),
+                }
+            }
         }
     }
 
@@ -374,8 +442,16 @@ impl Actor {
                 sessions,
                 espacios: self.storage.espacios()?,
                 conversations,
-                grants: Vec::new(),
-                approvals: Vec::new(),
+                grants: self.grants.clone(),
+                approvals: {
+                    let mut approvals: Vec<_> = self
+                        .approvals
+                        .values()
+                        .map(|entry| entry.info.clone())
+                        .collect();
+                    approvals.sort_by(|a, b| a.id.cmp(&b.id));
+                    approvals
+                },
                 close_behavior,
             })
         };
@@ -529,6 +605,479 @@ impl Actor {
     }
 }
 
+/// Una petición sin responder. `reply` falta si la CLI ya no espera.
+struct PendingEntry {
+    info: PendingApproval,
+    input: String,
+    reply: Option<oneshot::Sender<CommandResult>>,
+}
+
+/// Un permiso de una sola vez para repetir, tras una pausa duradera, la llamada que se aprobó.
+struct OneShot {
+    conversation: ConversacionId,
+    tool: String,
+    input: String,
+}
+
+fn answer(allow: bool, message: Option<String>) -> CommandResult {
+    CommandResult::ApprovalAnswer { allow, message }
+}
+
+fn new_token() -> Option<String> {
+    let mut bytes = [0_u8; 32];
+    getrandom::fill(&mut bytes).ok()?;
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+impl Actor {
+    fn on_approve(
+        &mut self,
+        token: &str,
+        tool: &str,
+        input: String,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let Some(id) = self.turn_tokens.get(token).cloned() else {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::Unauthorized,
+                message: "este turno ya terminó".to_owned(),
+            });
+            return;
+        };
+        let Some((mode, root)) = self.conversations.get(&id).and_then(|state| {
+            let root = state.info.conversacion.raices.first()?.ruta.clone();
+            Some((state.info.conversacion.modo_permisos, root))
+        }) else {
+            let _ = reply.send(answer(false, Some("La conversación no existe.".to_owned())));
+            return;
+        };
+        if let Some(index) = self
+            .one_shots
+            .iter()
+            .position(|shot| shot.conversation == id && shot.tool == tool && shot.input == input)
+        {
+            self.one_shots.remove(index);
+            let _ = reply.send(answer(true, None));
+            return;
+        }
+        let facts = approvals::describe(tool, &input, &root);
+        match approvals::evaluate(&self.grants, mode, &facts, &id) {
+            Decision::Allow => {
+                let _ = reply.send(answer(true, None));
+            }
+            Decision::Deny => {
+                let _ = reply.send(answer(
+                    false,
+                    Some("Una regla o el modo lo impide.".to_owned()),
+                ));
+            }
+            Decision::Ask => {
+                let info = PendingApproval {
+                    id: AprobacionId(self.next_id("a")),
+                    conversation: id.clone(),
+                    tool: tool.to_owned(),
+                    summary: facts.summary.clone(),
+                    reason: approvals::reason(mode).to_owned(),
+                    preview: facts.preview,
+                    remember_subject: facts.blocked.is_none().then_some(facts.subject_label),
+                    remember_blocked: facts.blocked,
+                    durable: false,
+                    created_at_ms: now_ms(),
+                };
+                if let Err(error) = self.storage.save_approval(&info, &input) {
+                    tracing::error!(%error, "no se pudo guardar la petición");
+                }
+                self.push_part(
+                    &id,
+                    Parte::Approval {
+                        peticion: info.id.clone(),
+                        texto: info.summary.clone(),
+                        estado: Aprobacion::Pendiente,
+                    },
+                );
+                self.emit(CoreEvent::ApprovalChanged {
+                    approval: info.clone(),
+                });
+                self.approvals.insert(
+                    info.id.clone(),
+                    PendingEntry {
+                        info,
+                        input,
+                        reply: Some(reply),
+                    },
+                );
+            }
+        }
+    }
+
+    /// Una CLI que corta deja la petición guardada: responder reanudará la conversación.
+    fn check_bridges(&mut self) {
+        let gone: Vec<AprobacionId> = self
+            .approvals
+            .iter()
+            .filter(|(_, entry)| entry.reply.as_ref().is_some_and(oneshot::Sender::is_closed))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in gone {
+            self.make_durable(&id);
+        }
+    }
+
+    fn make_durable(&mut self, id: &AprobacionId) {
+        let Some(entry) = self.approvals.get_mut(id) else {
+            return;
+        };
+        entry.reply = None;
+        entry.info.durable = true;
+        let info = entry.info.clone();
+        let input = entry.input.clone();
+        if let Err(error) = self.storage.save_approval(&info, &input) {
+            tracing::error!(%error, "no se pudo guardar la petición");
+        }
+        self.emit(CoreEvent::ApprovalChanged { approval: info });
+    }
+
+    fn pending_of(&self, id: &ConversacionId) -> Vec<AprobacionId> {
+        let mut pending: Vec<_> = self
+            .approvals
+            .values()
+            .filter(|entry| entry.info.conversation == *id)
+            .map(|entry| entry.info.id.clone())
+            .collect();
+        pending.sort();
+        pending
+    }
+
+    /// Cambia el estado de la parte de una petición, en el turno vivo o en lo guardado.
+    fn update_approval_part(
+        &mut self,
+        conversation: &ConversacionId,
+        id: &AprobacionId,
+        state: Aprobacion,
+    ) {
+        let matches_part = |part: &mut Parte| {
+            if let Parte::Approval {
+                peticion, estado, ..
+            } = part
+                && peticion == id
+            {
+                *estado = state;
+                return true;
+            }
+            false
+        };
+        if let Some(turn) = self.turns.get_mut(conversation)
+            && turn.message.partes.iter_mut().any(matches_part)
+        {
+            let message = turn.message.clone();
+            self.save_message(conversation, &message);
+            self.emit(CoreEvent::MessageChanged {
+                conversation: conversation.clone(),
+                message,
+            });
+            return;
+        }
+        let Ok((page, _)) =
+            self.storage
+                .messages_page(conversation, None, RECENT_MESSAGES, usize::MAX)
+        else {
+            return;
+        };
+        for mut message in page.into_iter().rev() {
+            if message.partes.iter_mut().any(matches_part) {
+                self.save_message(conversation, &message);
+                self.emit(CoreEvent::MessageChanged {
+                    conversation: conversation.clone(),
+                    message,
+                });
+                return;
+            }
+        }
+    }
+
+    fn resolve_approvals(
+        &mut self,
+        ids: &[AprobacionId],
+        decision: &ApprovalDecision,
+    ) -> CommandResult {
+        if ids.iter().any(|id| !self.approvals.contains_key(id)) {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "esa petición ya no está pendiente".to_owned(),
+            };
+        }
+        let mut grants_changed = false;
+        let mut resumed: Vec<ConversacionId> = Vec::new();
+        for id in ids {
+            let Some(entry) = self.approvals.remove(id) else {
+                continue;
+            };
+            if let Err(error) = self.storage.remove_approval(id) {
+                tracing::error!(%error, "no se pudo quitar la petición");
+            }
+            let conversation = entry.info.conversation.clone();
+            let (allow, message) = match decision {
+                ApprovalDecision::Allow { remember } => {
+                    if let Some(scope) = remember {
+                        grants_changed |= self.remember(&entry, *scope);
+                    }
+                    (true, None)
+                }
+                ApprovalDecision::Deny { message } => (false, message.clone()),
+            };
+            self.emit(CoreEvent::ApprovalResolved { id: id.clone() });
+            self.update_approval_part(
+                &conversation,
+                id,
+                if allow {
+                    Aprobacion::Permitida
+                } else {
+                    Aprobacion::Rechazada
+                },
+            );
+            match entry.reply {
+                Some(reply) if !reply.is_closed() => {
+                    let _ = reply.send(answer(allow, message));
+                }
+                _ => {
+                    self.note_durable_answer(&conversation, &entry, allow, message.as_deref());
+                    if !resumed.contains(&conversation) {
+                        resumed.push(conversation);
+                    }
+                }
+            }
+        }
+        if grants_changed {
+            self.emit(CoreEvent::GrantsChanged {
+                grants: self.grants.clone(),
+            });
+        }
+        for conversation in resumed {
+            self.resume_if_answered(conversation);
+        }
+        CommandResult::Done
+    }
+
+    fn remember(&mut self, entry: &PendingEntry, scope: Alcance) -> bool {
+        if entry.info.remember_subject.is_none() || scope == Alcance::UnaVez {
+            return false;
+        }
+        let root = self
+            .conversations
+            .get(&entry.info.conversation)
+            .and_then(|state| state.info.conversacion.raices.first())
+            .map_or_else(String::new, |root| root.ruta.clone());
+        let facts = approvals::describe(&entry.info.tool, &entry.input, &root);
+        let grant = Concesion {
+            id: ConcesionId(self.next_id("g")),
+            efecto: Efecto::Allow,
+            sujeto: facts.subject,
+            alcance: scope,
+            ambito: Ambito::Cli {
+                proveedor: "claude".to_owned(),
+            },
+            conversacion: (scope == Alcance::Conversacion).then(|| entry.info.conversation.clone()),
+            huella_mcp: None,
+        };
+        if let Err(error) = self.storage.save_grant(&grant) {
+            tracing::error!(%error, "no se pudo guardar la concesión");
+            return false;
+        }
+        self.grants.push(grant);
+        true
+    }
+
+    /// Lo que se le dirá a la CLI al reanudar, cuando ya no quede nada por responder.
+    fn note_durable_answer(
+        &mut self,
+        conversation: &ConversacionId,
+        entry: &PendingEntry,
+        allow: bool,
+        message: Option<&str>,
+    ) {
+        let tool = &entry.info.tool;
+        let input = &entry.input;
+        let text = if allow {
+            self.one_shots.push(OneShot {
+                conversation: conversation.clone(),
+                tool: tool.clone(),
+                input: input.clone(),
+            });
+            format!(
+                "El usuario permitió tu petición pendiente de usar {tool}. Vuelve a ejecutar exactamente esa acción: {input}"
+            )
+        } else {
+            let extra = message.map_or_else(String::new, |message| format!(" Dice: {message}"));
+            format!(
+                "El usuario rechazó tu petición pendiente de usar {tool} con {input}. No lo hagas.{extra} Continúa sin ello."
+            )
+        };
+        self.resume_prompts
+            .entry(conversation.clone())
+            .or_default()
+            .push(text);
+    }
+
+    /// Con todo respondido y sin turno vivo, un turno nuevo le dice a la CLI qué se decidió.
+    fn resume_if_answered(&mut self, id: ConversacionId) {
+        if !self.pending_of(&id).is_empty() || self.turns.contains_key(&id) {
+            return;
+        }
+        let Some(prompts) = self.resume_prompts.remove(&id) else {
+            return;
+        };
+        let prompt = prompts.join("\n");
+        if let CommandResult::Error { message, .. } = self.begin_turn(id, None, prompt) {
+            tracing::error!(%message, "no se pudo reanudar el turno");
+        }
+    }
+
+    /// Cancelar, o escribir un mensaje nuevo, rechaza lo pendiente.
+    fn drop_pending(&mut self, id: &ConversacionId, message: &str) {
+        for approval in self.pending_of(id) {
+            if let Some(entry) = self.approvals.remove(&approval) {
+                if let Err(error) = self.storage.remove_approval(&approval) {
+                    tracing::error!(%error, "no se pudo quitar la petición");
+                }
+                self.emit(CoreEvent::ApprovalResolved {
+                    id: approval.clone(),
+                });
+                self.update_approval_part(id, &approval, Aprobacion::Rechazada);
+                if let Some(reply) = entry.reply {
+                    let _ = reply.send(answer(false, Some(message.to_owned())));
+                }
+            }
+        }
+        self.resume_prompts.remove(id);
+    }
+
+    fn set_mode(
+        &mut self,
+        id: &ConversacionId,
+        mode: ModoPermisos,
+        confirmed: bool,
+    ) -> CommandResult {
+        if mode == ModoPermisos::AccesoTotal && !confirmed {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Acceso total exige confirmarlo en esta conversación".to_owned(),
+            };
+        }
+        let Some(state) = self.conversations.get_mut(id) else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "la conversación no existe".to_owned(),
+            };
+        };
+        state.info.conversacion.modo_permisos = mode;
+        let info = state.info.clone();
+        self.save_conversation(id);
+        self.emit(CoreEvent::ConversationChanged { info });
+        CommandResult::Done
+    }
+
+    fn add_grant(&mut self, efecto: Efecto, sujeto: Sujeto, ambito: Ambito) -> CommandResult {
+        let empty = match &sujeto {
+            Sujeto::Herramienta { patron } | Sujeto::Comando { patron } => patron.trim().is_empty(),
+            Sujeto::Ruta { ruta, .. } => normalize_path(ruta).is_none(),
+        };
+        if empty {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "la regla está vacía o la ruta no es absoluta".to_owned(),
+            };
+        }
+        let grant = Concesion {
+            id: ConcesionId(self.next_id("g")),
+            efecto,
+            sujeto,
+            alcance: Alcance::Siempre,
+            ambito,
+            conversacion: None,
+            huella_mcp: None,
+        };
+        if let Err(error) = self.storage.save_grant(&grant) {
+            return internal(&error.to_string());
+        }
+        self.grants.push(grant);
+        self.emit(CoreEvent::GrantsChanged {
+            grants: self.grants.clone(),
+        });
+        CommandResult::Done
+    }
+
+    fn remove_grant(&mut self, id: &ConcesionId) -> CommandResult {
+        if let Err(error) = self.storage.remove_grant(id) {
+            return internal(&error.to_string());
+        }
+        self.grants.retain(|grant| grant.id != *id);
+        self.emit(CoreEvent::GrantsChanged {
+            grants: self.grants.clone(),
+        });
+        CommandResult::Done
+    }
+
+    /// El `mcp.json` y el token de un turno. Devuelve la ruta tal como la debe ver la CLI.
+    fn prepare_bridge(
+        &mut self,
+        id: &ConversacionId,
+        executable: &Executable,
+    ) -> Result<String, String> {
+        let bridge = self
+            .config
+            .bridge
+            .clone()
+            .ok_or_else(|| "falta el puente de permisos".to_owned())?;
+        let token = new_token().ok_or_else(|| "no se pudo generar el token".to_owned())?;
+        std::fs::create_dir_all(&bridge.turn_dir).map_err(|error| error.to_string())?;
+        let file = bridge.turn_dir.join(format!("{}.json", id.0));
+        let (command, config_path, env) = match executable.wsl() {
+            Some(target) => (
+                target
+                    .linux_path(&bridge.exe)
+                    .map_err(|error| error.to_string())?
+                    .to_string_lossy()
+                    .into_owned(),
+                target
+                    .linux_path(&file)
+                    .map_err(|error| error.to_string())?
+                    .to_string_lossy()
+                    .into_owned(),
+                serde_json::json!({"AF_BRIDGE_TOKEN": token, "WSLENV": "AF_BRIDGE_TOKEN"}),
+            ),
+            None => (
+                bridge.exe.to_string_lossy().into_owned(),
+                file.to_string_lossy().into_owned(),
+                serde_json::json!({"AF_BRIDGE_TOKEN": token}),
+            ),
+        };
+        let config = serde_json::json!({
+            "mcpServers": {
+                "agentforge": {
+                    "type": "stdio",
+                    "command": command,
+                    "args": ["--pipe", bridge.pipe],
+                    "env": env,
+                    // Una tarjeta puede esperar lo que haga falta.
+                    "timeout": 2_147_483_647_u64,
+                },
+            },
+        });
+        std::fs::write(&file, config.to_string()).map_err(|error| error.to_string())?;
+        self.turn_tokens.insert(token, id.clone());
+        Ok(config_path)
+    }
+
+    /// Revoca el token del turno y borra su `mcp.json`.
+    fn release_bridge(&mut self, id: &ConversacionId) {
+        self.turn_tokens
+            .retain(|_, conversation| conversation != id);
+        if let Some(bridge) = &self.config.bridge {
+            let _ = std::fs::remove_file(bridge.turn_dir.join(format!("{}.json", id.0)));
+        }
+    }
+}
+
 /// Quita el prefijo `\\?\` que añade `canonicalize`: `wsl.exe --cd` y las personas no lo entienden.
 fn plain_path(path: &Path) -> String {
     let text = path.to_string_lossy();
@@ -653,7 +1202,6 @@ impl Actor {
             };
         }
         let new_id = MensajeId(self.next_id("m"));
-        let agent_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return CommandResult::Error {
                 code: ErrorCode::NotFound,
@@ -678,24 +1226,46 @@ impl Actor {
             }],
             creado_ms: now_ms(),
         };
-        state.last_message = Some(agent_id.clone());
-        let agent = Mensaje {
-            id: agent_id,
-            parent_id: Some(new_id),
-            autor: Autor::Agente {
-                proveedor: "claude".to_owned(),
-                modelo: self.config.claude_model.clone().unwrap_or_default(),
-            },
-            partes: Vec::new(),
-            creado_ms: now_ms(),
-        };
+        state.last_message = Some(new_id);
+        // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
+        self.drop_pending(&id, "El usuario siguió con otra cosa.");
         self.flush();
         self.save_message(&id, &user);
-        self.save_message(&id, &agent);
         self.emit(CoreEvent::MessageChanged {
             conversation: id.clone(),
             message: user,
         });
+        self.begin_turn(id, None, text)
+    }
+
+    /// Crea el mensaje del agente y prepara el proceso del turno.
+    fn begin_turn(
+        &mut self,
+        id: ConversacionId,
+        notice: Option<String>,
+        text: String,
+    ) -> CommandResult {
+        let agent_id = MensajeId(self.next_id("m"));
+        let Some(state) = self.conversations.get_mut(&id) else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "la conversación no existe".to_owned(),
+            };
+        };
+        let parent = state.last_message.replace(agent_id.clone());
+        let agent = Mensaje {
+            id: agent_id,
+            parent_id: parent,
+            autor: Autor::Agente {
+                proveedor: "claude".to_owned(),
+                modelo: self.config.claude_model.clone().unwrap_or_default(),
+            },
+            partes: notice
+                .map(|texto| vec![Parte::Notice { texto }])
+                .unwrap_or_default(),
+            creado_ms: now_ms(),
+        };
+        self.save_message(&id, &agent);
         self.emit(CoreEvent::MessageChanged {
             conversation: id.clone(),
             message: agent.clone(),
@@ -756,10 +1326,40 @@ impl Actor {
             return;
         };
         let cwd = root.ruta.clone();
+        let mode = state.info.conversacion.modo_permisos;
+        let resume = state.provider_session.clone();
+        let model = self.config.claude_model.clone();
+        let budget = self.config.claude_max_budget_usd.clone();
+        let (disallowed, untranslated) =
+            approvals::disallowed_rules(&self.grants, &id, "claude", executable.wsl().is_some());
+        let mcp_config = if self.config.bridge.is_some() {
+            match self.prepare_bridge(&id, &executable) {
+                Ok(path) => Some(path),
+                Err(message) => {
+                    self.fail_turn(&id, ProviderErrorKind::Other, message);
+                    return;
+                }
+            }
+        } else {
+            None
+        };
+        if untranslated > 0 {
+            self.push_part(
+                &id,
+                Parte::Notice {
+                    texto: format!(
+                        "{untranslated} regla(s) de rechazo no se pudieron pasar a Claude: solo se aplican cuando pregunta."
+                    ),
+                },
+            );
+        }
         let request = claude::TurnRequest {
-            resume: state.provider_session.as_deref(),
-            model: self.config.claude_model.as_deref(),
-            max_budget_usd: self.config.claude_max_budget_usd.as_deref(),
+            mode,
+            mcp_config: mcp_config.as_deref(),
+            disallowed: &disallowed,
+            resume: resume.as_deref(),
+            model: model.as_deref(),
+            max_budget_usd: budget.as_deref(),
         };
         let args = match claude::args(&request) {
             Ok(args) => args,
@@ -832,6 +1432,17 @@ impl Actor {
     fn close_turn(&mut self, id: &ConversacionId, state: TurnState) {
         self.flush_turn(id);
         self.turns.remove(id);
+        self.release_bridge(id);
+        // Lo que sigue sin responder ya no tiene quién espere.
+        let pending = self.pending_of(id);
+        for approval in &pending {
+            self.make_durable(approval);
+        }
+        let state = if pending.is_empty() || matches!(state, TurnState::Cancelled) {
+            state
+        } else {
+            TurnState::WaitingDecision
+        };
         self.set_turn(id, state);
     }
 
@@ -970,7 +1581,16 @@ impl Actor {
     }
 
     fn cancel_turn(&mut self, id: &ConversacionId) -> CommandResult {
+        self.drop_pending(id, "El usuario canceló el turno.");
         let Some(turn) = self.turns.get_mut(id) else {
+            let waiting = self
+                .conversations
+                .get(id)
+                .is_some_and(|state| state.info.turn == TurnState::WaitingDecision);
+            if waiting {
+                self.set_turn(id, TurnState::Cancelled);
+                return CommandResult::Done;
+            }
             return CommandResult::Error {
                 code: ErrorCode::NotRunning,
                 message: "no hay ningún turno en curso".to_owned(),
@@ -998,6 +1618,21 @@ impl Actor {
         {
             Ok((messages, has_more)) => CommandResult::Messages { messages, has_more },
             Err(error) => internal(&error.to_string()),
+        }
+    }
+
+    /// Las conversaciones con peticiones guardadas siguen esperando la decisión.
+    fn restore_waiting(&mut self) {
+        let waiting: Vec<ConversacionId> = self
+            .approvals
+            .values()
+            .map(|entry| entry.info.conversation.clone())
+            .collect();
+        for id in waiting {
+            if let Some(state) = self.conversations.get_mut(&id) {
+                state.info.turn = TurnState::WaitingDecision;
+            }
+            self.save_conversation(&id);
         }
     }
 
@@ -1189,6 +1824,7 @@ mod tests {
             work_dir: dir.clone(),
             claude_model: None,
             claude_max_budget_usd: None,
+            bridge: None,
         })
         .unwrap();
         let session = SessionId("no".into());

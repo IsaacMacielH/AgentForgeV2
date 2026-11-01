@@ -2,11 +2,18 @@
 
 use std::ffi::OsString;
 
+use af_core::model::ModoPermisos;
 use af_process::argval::{Charset, ValueRejected, safe_value};
 
 /// Lo que varía de un turno a otro.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnRequest<'a> {
+    /// El modo de permisos (Q16).
+    pub mode: ModoPermisos,
+    /// El `mcp.json` con el puente de permisos, como lo ve la CLI.
+    pub mcp_config: Option<&'a str>,
+    /// Reglas `deny` para la CLI: hacen falta donde no llega a preguntar.
+    pub disallowed: &'a [String],
     /// El id de sesión que se reanuda.
     pub resume: Option<&'a str>,
     /// El modelo. Sin valor, el predeterminado de la CLI.
@@ -15,10 +22,20 @@ pub struct TurnRequest<'a> {
     pub max_budget_usd: Option<&'a str>,
 }
 
+/// Los modos de Claude (Q16).
+const fn mode_flag(mode: ModoPermisos) -> &'static str {
+    match mode {
+        ModoPermisos::SoloLectura => "plan",
+        ModoPermisos::Preguntar => "manual",
+        ModoPermisos::AceptarEdiciones => "acceptEdits",
+        ModoPermisos::Automatico => "auto",
+        ModoPermisos::AccesoTotal => "bypassPermissions",
+    }
+}
+
 /// El argv de un turno. El prompt no va aquí: se escribe por stdin.
 ///
-/// Sin herramienta `approve`, `manual` deniega lo que pediría permiso: las tarjetas llegan en H3. Con
-/// `--setting-sources user` y `--strict-mcp-config` no se ejecuta configuración del repositorio, y
+/// Sin `mcp_config`, `manual` deniega lo que pediría permiso. Con `--setting-sources user` y `--strict-mcp-config` no se ejecuta configuración del repositorio, y
 /// tampoco se carga su `CLAUDE.md`: el aviso de Q23 llega en H4.
 ///
 /// # Errors
@@ -32,7 +49,7 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
         "--verbose",
         "--include-partial-messages",
         "--permission-mode",
-        "manual",
+        mode_flag(request.mode),
         "--setting-sources",
         "user",
         "--strict-mcp-config",
@@ -40,6 +57,23 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
     .into_iter()
     .map(OsString::from)
     .collect();
+    if let Some(config) = request.mcp_config {
+        args.extend(
+            [
+                "--mcp-config",
+                config,
+                "--permission-prompts",
+                "host",
+                "--permission-prompt-tool",
+                "mcp__agentforge__approve",
+            ]
+            .map(OsString::from),
+        );
+    }
+    if !request.disallowed.is_empty() {
+        args.push("--disallowedTools".into());
+        args.push(request.disallowed.join(",").into());
+    }
     let mut value = |flag: &str, value: Option<&str>| -> Result<(), ValueRejected> {
         if let Some(value) = value {
             safe_value(value, Charset::Id)?;
@@ -84,6 +118,7 @@ mod tests {
             resume: Some("00000000-0000-4000-8000-000000000001"),
             model: Some("claude-haiku-5-5"),
             max_budget_usd: Some("0.10"),
+            ..TurnRequest::default()
         })
         .unwrap();
         let args = text(&args);
@@ -96,6 +131,49 @@ mod tests {
                 .any(|w| w == ["--model", "claude-haiku-5-5"])
         );
         assert!(args.windows(2).any(|w| w == ["--max-budget-usd", "0.10"]));
+    }
+
+    #[test]
+    fn each_mode_is_its_flag_and_the_bridge_is_added() {
+        for (mode, flag) in [
+            (ModoPermisos::SoloLectura, "plan"),
+            (ModoPermisos::Preguntar, "manual"),
+            (ModoPermisos::AceptarEdiciones, "acceptEdits"),
+            (ModoPermisos::Automatico, "auto"),
+            (ModoPermisos::AccesoTotal, "bypassPermissions"),
+        ] {
+            let args = args(&TurnRequest {
+                mode,
+                mcp_config: Some("/mnt/c/mcp.json"),
+                ..TurnRequest::default()
+            })
+            .unwrap();
+            let args = text(&args);
+            assert!(args.windows(2).any(|w| w == ["--permission-mode", flag]));
+            assert!(
+                args.windows(2)
+                    .any(|w| w == ["--mcp-config", "/mnt/c/mcp.json"])
+            );
+            assert!(
+                args.windows(2)
+                    .any(|w| w == ["--permission-prompt-tool", "mcp__agentforge__approve"])
+            );
+        }
+    }
+
+    #[test]
+    fn deny_rules_go_as_one_list() {
+        let rules = ["Write".to_owned(), "Bash(rm:*)".to_owned()];
+        let args = args(&TurnRequest {
+            disallowed: &rules,
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        let args = text(&args);
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--disallowedTools", "Write,Bash(rm:*)"])
+        );
     }
 
     #[test]

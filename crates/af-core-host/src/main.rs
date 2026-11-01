@@ -1,8 +1,8 @@
 //! `af-core-host`: el núcleo. Posee los procesos y sobrevive a la ventana.
 //!
 //! Variables: `AF_DATA_DIR` (carpeta de datos), `AF_PIPE` (nombre del pipe) y `AF_FAKE_AGENT` (binario
-//! de `fake-agent`), más las de Claude: `AF_CLAUDE` (el binario), `AF_CLAUDE_MODEL` y
-//! `AF_CLAUDE_MAX_BUDGET_USD`. **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
+//! de `fake-agent`), más las de Claude: `AF_CLAUDE` (el binario), `AF_CLAUDE_MODEL`,
+//! `AF_CLAUDE_MAX_BUDGET_USD` y `AF_MCP` (el puente de permisos). **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
 //! núcleo.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -19,7 +19,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use af_core::ipc::default_pipe_name;
-use af_engine::{Engine, EngineConfig};
+use af_engine::{BridgeConfig, Engine, EngineConfig};
 
 /// Código de salida si ya hay otro núcleo.
 const ALREADY_RUNNING: u8 = 3;
@@ -59,9 +59,23 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
     let mut server = pipe::create(&pipe_name, true).map_err(|_| ALREADY_RUNNING.to_string())?;
     let work_dir = dir.join("work");
     fs::create_dir_all(&work_dir).map_err(|e| e.to_string())?;
+    let bridge = env::var_os("AF_MCP")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            env::current_exe()
+                .ok()
+                .map(|exe| exe.with_file_name("af-mcp.exe"))
+        })
+        .map(|exe| BridgeConfig {
+            exe,
+            pipe: pipe_name.clone(),
+            turn_dir: dir.join("turns"),
+        });
     let engine = Engine::start(EngineConfig {
         database: dir.join("agentforge.db"),
         fake_agent: fake_agent_path()?,
+        bridge,
         work_dir,
         claude_model: env::var("AF_CLAUDE_MODEL").ok().filter(|v| !v.is_empty()),
         claude_max_budget_usd: env::var("AF_CLAUDE_MAX_BUDGET_USD")
