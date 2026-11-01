@@ -1,0 +1,20 @@
+[package]
+name = "af-providers"
+description = "Drivers sans-IO de las CLIs y su localización."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+af-core = { path = "../af-core" }
+af-process = { path = "../af-process" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt"] }

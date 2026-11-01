@@ -94,7 +94,7 @@ pub use spec::{
     EnvSpec, Executable, ExecutableKind, IoMode, ProcessLimits, ProcessSpec, StdinMode,
 };
 pub use supervisor::{Labels, ProcessInfo, ProcessObserver, Supervisor, SupervisorError};
-pub use wsl::{WslRejected, WslTarget};
+pub use wsl::{WslRejected, WslTarget, wsl_exe};
 
 /// Fuente del ConPTY que usa el PTY: `bundled` si se cargó el paquete
 /// `conpty\conpty.dll` junto al ejecutable, `system` si se usan las funciones del Windows en uso y
