@@ -885,6 +885,7 @@ name = "fake-agent"
 version = "0.1.0"
 dependencies = [
  "af-core",
+ "af-providers",
  "ctrlc",
  "serde",
  "serde_json",

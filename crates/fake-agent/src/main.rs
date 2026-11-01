@@ -3,6 +3,7 @@
 //! ```text
 //! fake-agent [--scenario <nombre>] [--seed N] [cualquier otro argv]
 //! fake-agent pty <sonda>
+//! fake-agent -p --output-format stream-json [...]
 //! ```
 //!
 //! Variables: `FAKE_AGENT_SCENARIO`, `FAKE_AGENT_RECORD` (archivo donde se anota el argv, el
@@ -12,6 +13,7 @@
 //! está mal invocado y 1 si falla una escritura. Los dialectos de cada CLI, ACP y MCP se traen de V1
 //! en el hito de su driver.
 
+mod claude;
 mod pty;
 mod record;
 mod scenarios;
@@ -110,6 +112,15 @@ fn main() -> ExitCode {
             Err(error) => {
                 eprintln!("fake-agent: {error}");
                 ExitCode::from(2)
+            }
+        };
+    }
+    if claude::wanted(&args) {
+        return match claude::run(&args) {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("fake-agent: {error}");
+                ExitCode::from(1)
             }
         };
     }
