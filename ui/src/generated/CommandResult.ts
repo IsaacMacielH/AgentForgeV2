@@ -32,7 +32,15 @@ messages: Array<Mensaje>,
 /**
  * Si hay anteriores.
  */
-has_more: boolean, } | { "type": "done" } | { "type": "error", 
+has_more: boolean, } | { "type": "approval_answer", 
+/**
+ * Si se permite.
+ */
+allow: boolean, 
+/**
+ * Por qué no, para la CLI.
+ */
+message: string | null, } | { "type": "done" } | { "type": "error", 
 /**
  * Tipo de error.
  */

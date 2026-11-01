@@ -28,6 +28,8 @@ id!(
     ConcesionId,
     /// Identificador de una sesión de agente.
     SessionId,
+    /// Identificador de una petición de permiso.
+    AprobacionId,
 );
 
 /// Lugar de trabajo. Sin confianza ni autorización.
@@ -246,6 +248,15 @@ pub enum Parte {
         /// El texto.
         texto: String,
     },
+    /// Una petición de permiso resuelta o pendiente.
+    Approval {
+        /// La petición.
+        peticion: AprobacionId,
+        /// Una frase con la acción.
+        texto: String,
+        /// Su estado.
+        estado: Aprobacion,
+    },
     /// Un aviso, como «Carpeta añadida».
     Notice {
         /// El texto.
@@ -387,6 +398,8 @@ pub struct Concesion {
     pub alcance: Alcance,
     /// Ámbito.
     pub ambito: Ambito,
+    /// Con alcance de conversación, cuál.
+    pub conversacion: Option<ConversacionId>,
     /// Huella de un MCP: si el servidor cambia, se vuelve a preguntar.
     pub huella_mcp: Option<String>,
 }
@@ -479,6 +492,7 @@ mod tests {
             ambito: Ambito::Cli {
                 proveedor: "codex".into(),
             },
+            conversacion: None,
             huella_mcp: None,
         };
         assert_eq!(ida_y_vuelta(&concesion)["sujeto"]["tipo"], "ruta");

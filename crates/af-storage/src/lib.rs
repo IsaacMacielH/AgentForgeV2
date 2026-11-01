@@ -3,9 +3,13 @@
 use std::path::Path;
 
 use af_core::ipc::{
-    ConversationInfo, OutputLine, OutputStream, SessionInfo, SessionState, TurnState,
+    ConversationInfo, OutputLine, OutputStream, PendingApproval, SessionInfo, SessionState,
+    TurnState,
 };
-use af_core::model::{Conversacion, ConversacionId, Espacio, Mensaje, MensajeId, SessionId};
+use af_core::model::{
+    AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
+    MensajeId, SessionId,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
 use thiserror::Error;
@@ -54,6 +58,17 @@ const MIGRATIONS: &[M<'_>] = &[
         data TEXT NOT NULL
     ) STRICT;
     CREATE INDEX mensajes_por_conversacion ON mensajes(conversacion, n);",
+    ),
+    M::up(
+        "CREATE TABLE concesiones (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE aprobaciones (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL,
+        input TEXT NOT NULL
+    ) STRICT;",
     ),
 ];
 
@@ -431,6 +446,94 @@ impl Storage {
         Ok(ids.into_iter().map(ConversacionId).collect())
     }
 
+    /// Guarda una concesión.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_grant(&self, grant: &Concesion) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO concesiones (id, data) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![grant.id.0, serde_json::to_string(grant)?],
+        )?;
+        Ok(())
+    }
+
+    /// Quita una concesión. Devuelve si existía.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_grant(&self, id: &ConcesionId) -> Result<bool> {
+        Ok(self
+            .connection
+            .execute("DELETE FROM concesiones WHERE id = ?1", [&id.0])?
+            > 0)
+    }
+
+    /// Las concesiones guardadas.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn grants(&self) -> Result<Vec<Concesion>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM concesiones ORDER BY id")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut grants = Vec::new();
+        for row in rows {
+            grants.push(serde_json::from_str(&row?)?);
+        }
+        Ok(grants)
+    }
+
+    /// Guarda una petición sin responder, con la entrada original de la herramienta.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_approval(&self, approval: &PendingApproval, input: &str) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO aprobaciones (id, data, input) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![approval.id.0, serde_json::to_string(approval)?, input],
+        )?;
+        Ok(())
+    }
+
+    /// Quita una petición ya respondida.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_approval(&self, id: &AprobacionId) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM aprobaciones WHERE id = ?1", [&id.0])?;
+        Ok(())
+    }
+
+    /// Las peticiones sin responder, con su entrada original.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn approvals(&self) -> Result<Vec<(PendingApproval, String)>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data, input FROM aprobaciones ORDER BY id")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut approvals = Vec::new();
+        for row in rows {
+            let (data, input) = row?;
+            approvals.push((serde_json::from_str(&data)?, input));
+        }
+        Ok(approvals)
+    }
+
     /// Lee un ajuste.
     ///
     /// # Errors
@@ -530,6 +633,52 @@ mod tests {
             partes: vec![Parte::Text { texto: text.into() }],
             creado_ms: 1,
         }
+    }
+
+    #[test]
+    fn grants_and_approvals_survive_reopening_and_can_be_removed() {
+        use af_core::ipc::ApprovalPreview;
+        use af_core::model::{Alcance, Ambito, Efecto, Sujeto};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let grant = Concesion {
+            id: ConcesionId("g".into()),
+            efecto: Efecto::Deny,
+            sujeto: Sujeto::Herramienta {
+                patron: "Write".into(),
+            },
+            alcance: Alcance::Siempre,
+            ambito: Ambito::Todas,
+            conversacion: None,
+            huella_mcp: None,
+        };
+        let approval = PendingApproval {
+            id: AprobacionId("a".into()),
+            conversation: ConversacionId("c".into()),
+            tool: "Write".into(),
+            summary: "s".into(),
+            reason: "r".into(),
+            preview: ApprovalPreview::Raw { input: "{}".into() },
+            remember_subject: None,
+            remember_blocked: None,
+            durable: true,
+            created_at_ms: 1,
+        };
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_grant(&grant).unwrap();
+            storage.save_approval(&approval, "{\"x\":1}").unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.grants().unwrap(), std::slice::from_ref(&grant));
+        assert_eq!(
+            storage.approvals().unwrap(),
+            [(approval.clone(), "{\"x\":1}".to_owned())]
+        );
+        assert!(storage.remove_grant(&grant.id).unwrap());
+        assert!(!storage.remove_grant(&grant.id).unwrap());
+        storage.remove_approval(&approval.id).unwrap();
+        assert!(storage.approvals().unwrap().is_empty());
     }
 
     #[test]

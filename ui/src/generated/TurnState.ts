@@ -12,4 +12,4 @@ kind: ProviderErrorKind,
 /**
  * Descripción para mostrar.
  */
-message: string, } | { "state": "cancelled" } | { "state": "interrupted" };
+message: string, } | { "state": "cancelled" } | { "state": "interrupted" } | { "state": "waiting_decision" };

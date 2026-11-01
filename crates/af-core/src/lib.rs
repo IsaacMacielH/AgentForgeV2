@@ -3,5 +3,6 @@
 //! Los tipos de TypeScript de `ui/src/generated` salen de aquí con `cargo test -p af-core`.
 
 pub mod agent;
+pub mod grants;
 pub mod ipc;
 pub mod model;

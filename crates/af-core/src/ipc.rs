@@ -10,10 +10,13 @@ use thiserror::Error;
 use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
-use crate::model::{Conversacion, ConversacionId, Espacio, Mensaje, MensajeId, SessionId};
+use crate::model::{
+    Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
+    Espacio, Mensaje, MensajeId, ModoPermisos, SessionId, Sujeto,
+};
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -102,6 +105,47 @@ pub enum Command {
         /// Cuántos, como máximo.
         limit: u32,
     },
+    /// Petición de permiso desde `af-mcp`. Se autentica con el token del turno, sin `Hello`.
+    Approve {
+        /// El token del turno.
+        token: String,
+        /// La herramienta.
+        tool_name: String,
+        /// Su entrada, en JSON.
+        input: String,
+        /// El identificador de la llamada.
+        tool_use_id: Option<String>,
+    },
+    /// Responde a peticiones de permiso, una o un lote.
+    ResolveApproval {
+        /// Las peticiones.
+        approvals: Vec<AprobacionId>,
+        /// La decisión.
+        decision: ApprovalDecision,
+    },
+    /// Cambia el modo de permisos de una conversación.
+    SetMode {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El modo.
+        mode: ModoPermisos,
+        /// Acceso total exige confirmarlo por conversación.
+        confirmed: bool,
+    },
+    /// Añade una concesión a mano.
+    AddGrant {
+        /// Efecto.
+        efecto: Efecto,
+        /// Sujeto.
+        sujeto: Sujeto,
+        /// Ámbito.
+        ambito: Ambito,
+    },
+    /// Quita una concesión.
+    RemoveGrant {
+        /// La concesión.
+        grant: ConcesionId,
+    },
     /// Detiene todas las sesiones y el núcleo sigue activo.
     StopAll,
     /// Detiene todas las sesiones y apaga el núcleo.
@@ -168,6 +212,13 @@ pub enum CommandResult {
         /// Si hay anteriores.
         has_more: bool,
     },
+    /// La respuesta a `Approve`.
+    ApprovalAnswer {
+        /// Si se permite.
+        allow: bool,
+        /// Por qué no, para la CLI.
+        message: Option<String>,
+    },
     /// Hecho.
     Done,
     /// Falló.
@@ -230,6 +281,10 @@ pub struct Snapshot {
     pub espacios: Vec<Espacio>,
     /// Conversaciones, sin sus mensajes, de la más reciente a la más antigua.
     pub conversations: Vec<ConversationInfo>,
+    /// Concesiones guardadas.
+    pub grants: Vec<Concesion>,
+    /// Peticiones de permiso sin responder.
+    pub approvals: Vec<PendingApproval>,
     /// Elección guardada al cerrar la ventana.
     pub close_behavior: Option<CloseBehavior>,
 }
@@ -245,6 +300,74 @@ pub struct ConversationInfo {
     /// Última actividad, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub updated_at_ms: u64,
+}
+
+/// La decisión sobre una petición de permiso.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ApprovalDecision {
+    /// Se permite. Con `remember`, se crea una concesión.
+    Allow {
+        /// Conversación o siempre. Sin valor, solo esta vez.
+        remember: Option<Alcance>,
+    },
+    /// Se rechaza.
+    Deny {
+        /// Lo que el usuario quiere que haga en su lugar, si la CLI lo admite.
+        message: Option<String>,
+    },
+}
+
+/// Una petición de permiso sin responder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PendingApproval {
+    /// Identificador.
+    pub id: AprobacionId,
+    /// La conversación.
+    pub conversation: ConversacionId,
+    /// La herramienta.
+    pub tool: String,
+    /// Una frase con la acción.
+    pub summary: String,
+    /// Por qué se pregunta.
+    pub reason: String,
+    /// Lo que se va a hacer: comando, ruta o entrada.
+    pub preview: ApprovalPreview,
+    /// Qué se recordaría al elegir «recordar». Sin valor, no se puede.
+    pub remember_subject: Option<String>,
+    /// Por qué no se puede recordar.
+    pub remember_blocked: Option<String>,
+    /// La CLI ya no espera: responder reanuda la conversación.
+    pub durable: bool,
+    /// Creación, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub created_at_ms: u64,
+}
+
+/// Previsualización tipada de una petición.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "snake_case")]
+#[ts(export)]
+pub enum ApprovalPreview {
+    /// Un comando.
+    Command {
+        /// El comando.
+        command: String,
+    },
+    /// Una ruta, con el contenido nuevo si se conoce.
+    File {
+        /// La ruta.
+        path: String,
+        /// Lo que se escribe.
+        content: Option<String>,
+    },
+    /// La entrada en bruto.
+    Raw {
+        /// JSON.
+        input: String,
+    },
 }
 
 /// Estado del turno de una conversación.
@@ -267,6 +390,8 @@ pub enum TurnState {
     Cancelled,
     /// El núcleo se cerró durante el último turno.
     Interrupted,
+    /// La CLI ya no espera y hay una petición sin responder. Responder reanuda la conversación.
+    WaitingDecision,
 }
 
 impl TurnState {
@@ -404,6 +529,21 @@ pub enum CoreEvent {
         /// El texto.
         text: String,
     },
+    /// Una petición de permiso nueva, o que pasó a duradera.
+    ApprovalChanged {
+        /// La petición.
+        approval: PendingApproval,
+    },
+    /// Una petición ya resuelta.
+    ApprovalResolved {
+        /// La petición.
+        id: AprobacionId,
+    },
+    /// Cambiaron las concesiones.
+    GrantsChanged {
+        /// Todas.
+        grants: Vec<Concesion>,
+    },
     /// Cambió la elección al cerrar.
     CloseBehaviorChanged {
         /// La elección.
@@ -419,6 +559,7 @@ pub enum CoreEvent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
+#[allow(clippy::large_enum_variant)]
 pub enum BridgeEvent {
     /// Un mensaje del núcleo.
     Server {
@@ -519,6 +660,33 @@ mod tests {
                 before: Some(MensajeId("m".into())),
                 limit: 50,
             },
+            Command::Approve {
+                token: "t".into(),
+                tool_name: "Write".into(),
+                input: "{}".into(),
+                tool_use_id: None,
+            },
+            Command::ResolveApproval {
+                approvals: vec![AprobacionId("a".into())],
+                decision: ApprovalDecision::Allow {
+                    remember: Some(Alcance::Siempre),
+                },
+            },
+            Command::SetMode {
+                conversation: ConversacionId("c".into()),
+                mode: ModoPermisos::AccesoTotal,
+                confirmed: true,
+            },
+            Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Comando {
+                    patron: "rm *".into(),
+                },
+                ambito: Ambito::Todas,
+            },
+            Command::RemoveGrant {
+                grant: ConcesionId("g".into()),
+            },
             Command::StopAll,
             Command::Shutdown,
             Command::SetCloseBehavior {
@@ -555,6 +723,8 @@ mod tests {
                         }],
                         espacios: vec![],
                         conversations: vec![],
+                        grants: vec![],
+                        approvals: vec![],
                         close_behavior: Some(CloseBehavior::StopAll),
                     },
                 },

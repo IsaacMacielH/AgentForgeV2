@@ -333,6 +333,11 @@ impl Actor {
                 before,
                 limit,
             } => self.get_messages(&conversation, before.as_ref(), limit),
+            Command::Approve { .. }
+            | Command::ResolveApproval { .. }
+            | Command::SetMode { .. }
+            | Command::AddGrant { .. }
+            | Command::RemoveGrant { .. } => internal("aún no implementado"),
             Command::Hello { .. } | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -369,6 +374,8 @@ impl Actor {
                 sessions,
                 espacios: self.storage.espacios()?,
                 conversations,
+                grants: Vec::new(),
+                approvals: Vec::new(),
                 close_behavior,
             })
         };

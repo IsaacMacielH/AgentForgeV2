@@ -2,6 +2,7 @@
 import type { Alcance } from "./Alcance";
 import type { Ambito } from "./Ambito";
 import type { ConcesionId } from "./ConcesionId";
+import type { ConversacionId } from "./ConversacionId";
 import type { Efecto } from "./Efecto";
 import type { Sujeto } from "./Sujeto";
 
@@ -29,6 +30,10 @@ alcance: Alcance,
  * Ámbito.
  */
 ambito: Ambito, 
+/**
+ * Con alcance de conversación, cuál.
+ */
+conversacion: ConversacionId | null, 
 /**
  * Huella de un MCP: si el servidor cambia, se vuelve a preguntar.
  */
