@@ -56,6 +56,7 @@ dependencies = [
  "af-process",
  "af-providers",
  "af-storage",
+ "af-workspace",
  "getrandom 0.4.3",
  "serde_json",
  "tokio",

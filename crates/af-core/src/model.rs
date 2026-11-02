@@ -131,6 +131,8 @@ pub enum EstadoConfig {
     SinCargar,
     /// La tiene y el usuario aceptó cargarla.
     Cargada,
+    /// La tiene y el usuario prefirió no cargarla.
+    Rechazada,
 }
 
 /// Una carpeta de una conversación.
@@ -149,6 +151,9 @@ pub struct Raiz {
     pub origen: OrigenRaiz,
     /// Estado de su configuración.
     pub estado_config: EstadoConfig,
+    /// Qué configuración ejecutable tiene, en palabras para el aviso.
+    #[serde(default)]
+    pub elementos_config: Vec<String>,
 }
 
 /// Quién escribió un mensaje.
@@ -182,6 +187,47 @@ pub struct Mensaje {
     /// Creación, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub creado_ms: u64,
+}
+
+/// Qué le pasó a un archivo en un turno.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CambioArchivo {
+    /// Archivo nuevo, verificado.
+    Anadido,
+    /// Archivo modificado, verificado.
+    Modificado,
+    /// Archivo borrado, verificado.
+    Eliminado,
+    /// Lo dice el agente. Sin Git no se puede verificar.
+    Declarado,
+}
+
+/// Un archivo del resultado de un turno.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArchivoCambiado {
+    /// Ruta relativa a la raíz.
+    pub ruta: String,
+    /// Qué le pasó.
+    pub cambio: CambioArchivo,
+}
+
+/// Lo que cambió un turno en una raíz.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ResultadoRaiz {
+    /// La raíz.
+    pub raiz: RaizId,
+    /// Su ruta en ese momento.
+    pub ruta: String,
+    /// Si lo verificó Git.
+    pub verificado: bool,
+    /// Los archivos.
+    pub archivos: Vec<ArchivoCambiado>,
+    /// Lo que limita este resultado.
+    pub nota: Option<String>,
 }
 
 /// Estado de la aprobación de una herramienta.
@@ -257,7 +303,21 @@ pub enum Parte {
         /// Su estado.
         estado: Aprobacion,
     },
-    /// Un aviso, como «Carpeta añadida».
+    /// Una carpeta que se añadió a la conversación por el mensaje del usuario.
+    RootAdded {
+        /// La raíz.
+        raiz: RaizId,
+        /// Su ruta.
+        ruta: String,
+    },
+    /// Lo que cambió el turno, por raíz.
+    TurnResult {
+        /// Una entrada por raíz con cambios.
+        raices: Vec<ResultadoRaiz>,
+        /// Lo que el agente dice haber escrito fuera de las raíces. No se atribuye.
+        fuera: Vec<String>,
+    },
+    /// Un aviso.
     Notice {
         /// El texto.
         texto: String,
@@ -446,6 +506,23 @@ mod tests {
                     tarea: TareaId("t".into()),
                 },
                 Parte::Question { texto: "c".into() },
+                Parte::RootAdded {
+                    raiz: RaizId("r".into()),
+                    ruta: "D:\\Apps".into(),
+                },
+                Parte::TurnResult {
+                    raices: vec![ResultadoRaiz {
+                        raiz: RaizId("r".into()),
+                        ruta: "D:\\Apps".into(),
+                        verificado: false,
+                        archivos: vec![ArchivoCambiado {
+                            ruta: "a.rs".into(),
+                            cambio: CambioArchivo::Declarado,
+                        }],
+                        nota: Some("sin Git".into()),
+                    }],
+                    fuera: vec!["E:\\b.txt".into()],
+                },
                 Parte::Notice { texto: "d".into() },
                 Parte::Error { texto: "e".into() },
             ],
@@ -471,6 +548,7 @@ mod tests {
                 acceso: Acceso::LecturaEscritura,
                 origen: OrigenRaiz::Mensaje,
                 estado_config: EstadoConfig::SinConfiguracion,
+                elementos_config: vec![],
             }],
             forma_trabajo: FormaTrabajo::default(),
             modo_permisos: ModoPermisos::default(),

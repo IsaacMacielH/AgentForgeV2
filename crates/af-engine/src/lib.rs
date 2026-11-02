@@ -5,6 +5,8 @@
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
 mod approvals;
+mod context;
+mod roots;
 mod transcript;
 
 use std::collections::HashMap;
@@ -61,6 +63,8 @@ const BRIDGE_CHECK_EVERY: Duration = Duration::from_secs(1);
 pub struct EngineConfig {
     /// La base de datos.
     pub database: PathBuf,
+    /// La carpeta de datos de la app: índices de los snapshots y hooks vacíos.
+    pub data_dir: PathBuf,
     /// El binario de `fake-agent`.
     pub fake_agent: PathBuf,
     /// El directorio de trabajo de las sesiones.
@@ -155,6 +159,7 @@ impl Engine {
             one_shots: Vec::new(),
             turn_tokens: HashMap::new(),
             resume_prompts: HashMap::new(),
+            instructions_sent: HashMap::new(),
             claude: Arc::new(OnceCell::new()),
             supervisor: Supervisor::new(),
             events: events.clone(),
@@ -162,6 +167,10 @@ impl Engine {
         };
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
+        let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
+        for id in ids {
+            actor.refresh_config(&id);
+        }
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -269,6 +278,8 @@ struct Actor {
     one_shots: Vec<OneShot>,
     turn_tokens: HashMap<String, ConversacionId>,
     resume_prompts: HashMap<ConversacionId, Vec<String>>,
+    /// La huella de las instrucciones que ya recibió cada conversación.
+    instructions_sent: HashMap<ConversacionId, u64>,
     claude: Arc<OnceCell<Executable>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
@@ -381,8 +392,23 @@ impl Actor {
                 CommandResult::Done
             }
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
-            Command::CreateConversation { folder } => self.create_conversation(&folder),
-            Command::SendMessage { conversation, text } => self.send_message(conversation, text),
+            Command::CreateConversation { folder } => self.create_conversation(&folder).await,
+            Command::SendMessage { conversation, text } => {
+                self.send_message(conversation, text).await
+            }
+            Command::AddRoot {
+                conversation,
+                folder,
+            } => self.add_root_from_dialog(&conversation, &folder).await,
+            Command::RemoveRoot { conversation, root } => self.remove_root(&conversation, &root),
+            Command::SetRepoConfig { conversation, load } => {
+                self.set_repo_config(&conversation, load)
+            }
+            Command::GitInit { conversation, root } => self.git_init(&conversation, &root).await,
+            Command::UseWorktree { .. } => CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "todavía no".to_owned(),
+            },
             Command::CancelTurn { conversation } => self.cancel_turn(&conversation),
             Command::GetMessages {
                 conversation,
@@ -660,7 +686,9 @@ impl Actor {
             let _ = reply.send(answer(true, None));
             return;
         }
-        let facts = approvals::describe(tool, &input, &root);
+        let mut facts = approvals::describe(tool, &input, &root);
+        // Un enlace dentro de una raíz que apunta fuera no entra por la concesión de esa raíz.
+        facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
         match approvals::evaluate(&self.grants, mode, &facts, &id) {
             Decision::Allow => {
                 let _ = reply.send(answer(true, None));
@@ -927,7 +955,7 @@ impl Actor {
             return;
         };
         let prompt = prompts.join("\n");
-        if let CommandResult::Error { message, .. } = self.begin_turn(id, None, prompt) {
+        if let CommandResult::Error { message, .. } = self.begin_turn(id, Vec::new(), prompt) {
             tracing::error!(%message, "no se pudo reanudar el turno");
         }
     }
@@ -1078,12 +1106,6 @@ impl Actor {
     }
 }
 
-/// Quita el prefijo `\\?\` que añade `canonicalize`: `wsl.exe --cd` y las personas no lo entienden.
-fn plain_path(path: &Path) -> String {
-    let text = path.to_string_lossy();
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
-}
-
 /// Los primeros caracteres del primer mensaje, en una línea.
 fn title_from(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1127,7 +1149,7 @@ impl Actor {
         self.emit(CoreEvent::ConversationChanged { info });
     }
 
-    fn create_conversation(&mut self, folder: &str) -> CommandResult {
+    async fn create_conversation(&mut self, folder: &str) -> CommandResult {
         let invalid = |message: String| CommandResult::Error {
             code: ErrorCode::InvalidFolder,
             message,
@@ -1137,7 +1159,8 @@ impl Actor {
             Ok(_) => return invalid(format!("{folder} no es una carpeta")),
             Err(error) => return invalid(format!("no se puede abrir {folder}: {error}")),
         };
-        let ruta = plain_path(&canonical);
+        let ruta = af_workspace::paths::plain_path(&canonical);
+        let es_git = roots::folder_is_git(self.git_at(&ruta)).await;
         let espacio = match self.storage.espacio_for_folder(&ruta) {
             Ok(Some(espacio)) => espacio,
             Ok(None) => {
@@ -1167,11 +1190,12 @@ impl Actor {
                 titulo: "Nueva conversación".to_owned(),
                 raices: vec![Raiz {
                     id: RaizId(self.next_id("r")),
-                    es_git: canonical.join(".git").exists(),
+                    es_git,
                     ruta,
                     acceso: Acceso::LecturaEscritura,
                     origen: OrigenRaiz::Dialogo,
                     estado_config: EstadoConfig::SinConfiguracion,
+                    elementos_config: Vec::new(),
                 }],
                 forma_trabajo: FormaTrabajo::default(),
                 modo_permisos: ModoPermisos::default(),
@@ -1190,11 +1214,17 @@ impl Actor {
             },
         );
         self.save_conversation(&id);
-        self.emit(CoreEvent::ConversationChanged { info: info.clone() });
-        CommandResult::Conversation { info }
+        self.emit(CoreEvent::ConversationChanged { info });
+        self.refresh_config(&id);
+        match self.conversations.get(&id) {
+            Some(state) => CommandResult::Conversation {
+                info: state.info.clone(),
+            },
+            None => internal("la conversación desapareció"),
+        }
     }
 
-    fn send_message(&mut self, id: ConversacionId, text: String) -> CommandResult {
+    async fn send_message(&mut self, id: ConversacionId, text: String) -> CommandResult {
         if text.trim().is_empty() {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
@@ -1208,7 +1238,7 @@ impl Actor {
                 message: "la conversación no existe".to_owned(),
             };
         };
-        if state.info.turn.is_running() {
+        if state.info.turn.is_busy() {
             return CommandResult::Error {
                 code: ErrorCode::TurnInProgress,
                 message: "ya hay un turno en curso en esta conversación".to_owned(),
@@ -1235,16 +1265,12 @@ impl Actor {
             conversation: id.clone(),
             message: user,
         });
-        self.begin_turn(id, None, text)
+        let parts = self.add_mentioned_roots(&id, &text).await;
+        self.begin_turn(id, parts, text)
     }
 
     /// Crea el mensaje del agente y prepara el proceso del turno.
-    fn begin_turn(
-        &mut self,
-        id: ConversacionId,
-        notice: Option<String>,
-        text: String,
-    ) -> CommandResult {
+    fn begin_turn(&mut self, id: ConversacionId, parts: Vec<Parte>, text: String) -> CommandResult {
         let agent_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return CommandResult::Error {
@@ -1260,9 +1286,7 @@ impl Actor {
                 proveedor: "claude".to_owned(),
                 modelo: self.config.claude_model.clone().unwrap_or_default(),
             },
-            partes: notice
-                .map(|texto| vec![Parte::Notice { texto }])
-                .unwrap_or_default(),
+            partes: parts,
             creado_ms: now_ms(),
         };
         self.save_message(&id, &agent);
@@ -1318,6 +1342,8 @@ impl Actor {
                 return;
             }
         };
+        // Lo más tarde posible: lo que se cargue es lo que hay en el disco ahora.
+        self.refresh_config(&id);
         let Some(state) = self.conversations.get(&id) else {
             return;
         };
@@ -1326,8 +1352,50 @@ impl Actor {
             return;
         };
         let cwd = root.ruta.clone();
+        let repo_settings = matches!(
+            root.estado_config,
+            EstadoConfig::SinConfiguracion | EstadoConfig::Cargada
+        );
+        let repo_mcp = root.estado_config == EstadoConfig::Cargada
+            && root.elementos_config.iter().any(|item| item == ".mcp.json");
+        let visible = |path: &str| match executable.wsl() {
+            Some(target) => target.linux_path(Path::new(path)).map_or_else(
+                |_| path.to_owned(),
+                |linux| linux.to_string_lossy().into_owned(),
+            ),
+            None => path.to_owned(),
+        };
+        let manifest: Vec<context::ManifestRoot> = state
+            .info
+            .conversacion
+            .raices
+            .iter()
+            .map(|root| context::ManifestRoot {
+                id: root.id.0.clone(),
+                path: visible(&root.ruta),
+                access: root.acceso,
+            })
+            .collect();
+        let add_dirs: Vec<String> = manifest
+            .iter()
+            .skip(1)
+            .map(|root| root.path.clone())
+            .collect();
         let mode = state.info.conversacion.modo_permisos;
         let resume = state.provider_session.clone();
+        let selected = context::select(
+            af_workspace::config::instructions(Path::new(&cwd)),
+            repo_settings,
+        );
+        let print = context::fingerprint(&selected);
+        // En una sesión reanudada, Claude ya las recibió si no han cambiado.
+        let send_instructions = resume.is_none() || self.instructions_sent.get(&id) != Some(&print);
+        self.instructions_sent.insert(id.clone(), print);
+        let instructions = if send_instructions {
+            selected
+        } else {
+            Vec::new()
+        };
         let model = self.config.claude_model.clone();
         let budget = self.config.claude_max_budget_usd.clone();
         let (disallowed, untranslated) =
@@ -1360,6 +1428,9 @@ impl Actor {
             resume: resume.as_deref(),
             model: model.as_deref(),
             max_budget_usd: budget.as_deref(),
+            add_dirs: &add_dirs,
+            repo_settings,
+            repo_mcp,
         };
         let args = match claude::args(&request) {
             Ok(args) => args,
@@ -1398,7 +1469,8 @@ impl Actor {
         turn.handle = Some(handle);
         turn.wsl_distro = wsl_distro;
         if let Some(stdin) = stdin {
-            let prompt = std::mem::take(&mut turn.prompt).into_bytes();
+            let text = std::mem::take(&mut turn.prompt);
+            let prompt = context::prompt(&manifest, &instructions, &text).into_bytes();
             tokio::spawn(async move {
                 let _ = stdin.write(prompt).await;
                 stdin.close().await;
@@ -1820,6 +1892,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let engine = Engine::start(EngineConfig {
             database: dir.join("af.db"),
+            data_dir: dir.clone(),
             fake_agent: dir.join("no-existe.exe"),
             work_dir: dir.clone(),
             claude_model: None,

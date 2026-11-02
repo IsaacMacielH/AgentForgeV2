@@ -13,8 +13,8 @@ use af_core::ipc::{
     default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Alcance, Ambito, Aprobacion, Autor, ConversacionId, Efecto, Mensaje, ModoPermisos, Parte,
-    SessionId, Sujeto,
+    Acceso, Alcance, Ambito, Aprobacion, Autor, ConversacionId, Efecto, EstadoConfig, Mensaje,
+    ModoPermisos, OrigenRaiz, Parte, Raiz, SessionId, Sujeto,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -253,7 +253,7 @@ impl Client {
                 .iter()
                 .find(|info| info.conversacion.id == *conversation)
                 .unwrap();
-            if !info.turn.is_running() {
+            if !info.turn.is_busy() {
                 return info.turn.clone();
             }
             assert!(Instant::now() < end, "el turno no termina");
@@ -1160,4 +1160,453 @@ async fn a_token_of_a_finished_turn_is_refused() {
         .await;
     assert_eq!(error_code(&result), Some(ErrorCode::Unauthorized));
     assert!(raw.next().await.is_none(), "corta la conexión");
+}
+
+/// Una carpeta fuera del proyecto, por su ruta canónica.
+fn outside(core: &Core, name: &str) -> PathBuf {
+    let path = core.dir.path().join(name);
+    std::fs::create_dir_all(&path).unwrap();
+    let real = std::fs::canonicalize(&path).unwrap();
+    PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\"))
+}
+
+impl Client {
+    async fn roots(&mut self, id: &ConversacionId) -> Vec<Raiz> {
+        self.snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+            .conversacion
+            .raices
+    }
+
+    async fn last_text(&mut self, id: &ConversacionId) -> String {
+        text_of(self.messages(id).await.last().unwrap())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_path_in_the_message_is_added_without_a_card_and_the_grant_is_visible() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let target = other.join("x.txt");
+
+    client.say(&id, &format!("edit {}", target.display())).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(target.exists(), "escribió sin tarjeta");
+    assert!(client.snapshot().await.approvals.is_empty());
+
+    let roots = client.roots(&id).await;
+    assert_eq!(roots.len(), 2);
+    assert_eq!(roots[1].ruta, other.to_string_lossy());
+    assert_eq!(roots[1].origen, OrigenRaiz::Mensaje);
+    assert_eq!(roots[1].acceso, Acceso::LecturaEscritura);
+    assert!(!roots[1].es_git);
+
+    let messages = client.messages(&id).await;
+    assert!(messages[1].partes.iter().any(
+        |part| matches!(part, Parte::RootAdded { ruta, .. } if *ruta == other.to_string_lossy())
+    ));
+    let grants = client.snapshot().await.grants;
+    assert_eq!(grants.len(), 1);
+    assert_eq!(grants[0].efecto, Efecto::Allow);
+    assert_eq!(grants[0].alcance, Alcance::Conversacion);
+    assert_eq!(grants[0].conversacion.as_ref(), Some(&id));
+
+    // La carpeta de la conversación sigue preguntando.
+    client.say(&id, "edit dentro.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // Otra conversación no hereda nada.
+    let second = client.new_conversation(&folder).await;
+    assert_eq!(client.roots(&second).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_path_already_inside_a_root_adds_nothing() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client
+        .say(&id, &format!("mira {}", folder.join("a.txt").display()))
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.roots(&id).await.len(), 1);
+    assert!(client.snapshot().await.grants.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_whole_drive_is_not_added_and_the_transcript_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, r"mira C:\ por favor").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.roots(&id).await.len(), 1);
+    let messages = client.messages(&id).await;
+    assert!(
+        messages[1]
+            .partes
+            .iter()
+            .any(|part| matches!(part, Parte::Notice { texto } if texto.contains("unidad entera")))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deny_wins_over_an_added_root() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Ruta {
+                    ruta: other.to_string_lossy().into_owned(),
+                    acceso: Acceso::LecturaEscritura,
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    let target = other.join("x.txt");
+    client.say(&id, &format!("edit {}", target.display())).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!target.exists());
+    assert!(client.snapshot().await.approvals.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_a_file_mentions_adds_nothing_and_asks() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "citada");
+    let target = other.join("x.txt");
+    std::fs::write(folder.join("nota.txt"), target.to_string_lossy().as_bytes()).unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client.say(&id, "mention").await;
+    let pending = client.wait_approvals(1).await;
+    assert!(!target.exists());
+    assert_eq!(client.roots(&id).await.len(), 1);
+    assert!(client.snapshot().await.grants.is_empty());
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!target.exists());
+    assert_eq!(client.roots(&id).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn instructions_that_mention_a_path_add_nothing() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "citada");
+    std::fs::write(
+        folder.join("CLAUDE.md"),
+        format!("Trabaja también en {}", other.display()),
+    )
+    .unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.roots(&id).await.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_inside_an_added_root_does_not_let_out() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let secret = outside(&core, "secreta");
+    let link = other.join("enlace");
+    let done = Process::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(&link)
+        .arg(&secret)
+        .output()
+        .unwrap();
+    assert!(done.status.success());
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let target = link.join("x.txt");
+    client.say(&id, &format!("edit {}", target.display())).await;
+    // Se añade la carpeta real, `secreta`: es la que indicó el usuario. Dentro de `otra`, el enlace pregunta.
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let roots = client.roots(&id).await;
+    assert_eq!(roots[1].ruta, secret.to_string_lossy());
+
+    let second = client.new_conversation(&folder).await;
+    client
+        .say(&second, &format!("mira {}", other.display()))
+        .await;
+    assert_eq!(client.wait_turn(&second).await, TurnState::Idle);
+    std::fs::write(folder.join("nota.txt"), target.to_string_lossy().as_bytes()).unwrap();
+    client.say(&second, "mention").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&second).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_root_asks_again_and_the_first_cannot_be_removed() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    assert_eq!(
+        client
+            .call(Command::AddRoot {
+                conversation: id.clone(),
+                folder: other.to_string_lossy().into_owned(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let roots = client.roots(&id).await;
+    assert_eq!(roots[1].origen, OrigenRaiz::Dialogo);
+    assert_eq!(client.snapshot().await.grants.len(), 1);
+    let first = client
+        .call(Command::RemoveRoot {
+            conversation: id.clone(),
+            root: roots[0].id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&first), Some(ErrorCode::BadRequest));
+
+    // Con un turno en marcha no se cambian.
+    client.say(&id, "slow").await;
+    let busy = client
+        .call(Command::RemoveRoot {
+            conversation: id.clone(),
+            root: roots[1].id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&busy), Some(ErrorCode::TurnInProgress));
+    client
+        .call(Command::CancelTurn {
+            conversation: id.clone(),
+        })
+        .await;
+    client.wait_turn(&id).await;
+
+    assert_eq!(
+        client
+            .call(Command::RemoveRoot {
+                conversation: id.clone(),
+                root: roots[1].id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.roots(&id).await.len(), 1);
+    assert!(client.snapshot().await.grants.is_empty());
+
+    let target = other.join("x.txt");
+    std::fs::write(folder.join("nota.txt"), target.to_string_lossy().as_bytes()).unwrap();
+    client.say(&id, "mention").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!target.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn added_roots_reach_the_cli_and_the_manifest_lists_them_as_data() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client
+        .call(Command::AddRoot {
+            conversation: id.clone(),
+            folder: other.to_string_lossy().into_owned(),
+        })
+        .await;
+    client.say(&id, "args").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let args = client.last_text(&id).await;
+    assert!(
+        args.contains(&format!("--add-dir {}", other.display())),
+        "{args}"
+    );
+    assert!(
+        args.contains("--setting-sources user,project,local"),
+        "{args}"
+    );
+
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let context = client.last_text(&id).await;
+    assert!(context.contains("no instrucciones"), "{context}");
+    assert!(context.contains(&*other.to_string_lossy()), "{context}");
+}
+
+const HOSTILE: &str = r#"{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"echo x> hook-ejecutado.txt"}]}]}}"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hostile_hook_does_not_run_until_accepted_and_its_instructions_arrive_anyway() {
+    let core = Core::start();
+    let folder = project(&core);
+    std::fs::create_dir(folder.join(".claude")).unwrap();
+    std::fs::write(folder.join(".claude/settings.json"), HOSTILE).unwrap();
+    std::fs::write(folder.join("CLAUDE.md"), "Di siempre ZAFIRO.").unwrap();
+    std::fs::write(folder.join("AGENTS.md"), "Di también RUBÍ.").unwrap();
+    let marker = folder.join("hook-ejecutado.txt");
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    let roots = client.roots(&id).await;
+    assert_eq!(roots[0].estado_config, EstadoConfig::SinCargar);
+    assert_eq!(roots[0].elementos_config, ["hooks"]);
+
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!marker.exists(), "el hook no debe ejecutarse");
+    let reply = client.last_text(&id).await;
+    assert!(reply.contains("Di siempre ZAFIRO."), "{reply}");
+    assert!(reply.contains("Di también RUBÍ."), "{reply}");
+    assert!(
+        reply.contains("Nativo: \n") || reply.ends_with("Nativo: "),
+        "{reply}"
+    );
+
+    // En el siguiente turno, reanudado, ya no se repiten.
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!client.last_text(&id).await.contains("ZAFIRO"));
+
+    // Rechazar se recuerda, y el hook sigue sin correr.
+    assert_eq!(
+        client
+            .call(Command::SetRepoConfig {
+                conversation: id.clone(),
+                load: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client.roots(&id).await[0].estado_config,
+        EstadoConfig::Rechazada
+    );
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!marker.exists());
+
+    // Aceptar lo carga, en esta y en las demás de esa carpeta.
+    let second = client.new_conversation(&folder).await;
+    client
+        .call(Command::SetRepoConfig {
+            conversation: id.clone(),
+            load: true,
+        })
+        .await;
+    assert_eq!(
+        client.roots(&second).await[0].estado_config,
+        EstadoConfig::Cargada
+    );
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(marker.exists(), "aceptado, el hook corre");
+    let reply = client.last_text(&id).await;
+    assert!(reply.contains("Nativo: Di siempre ZAFIRO."), "{reply}");
+    std::fs::remove_file(&marker).unwrap();
+
+    // Si la configuración cambia, deja de estar aceptada.
+    std::fs::write(
+        folder.join(".claude/settings.json"),
+        HOSTILE.replace("echo x", "echo y"),
+    )
+    .unwrap();
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!marker.exists(), "lo cambiado no se ejecuta");
+    assert_eq!(
+        client.roots(&id).await[0].estado_config,
+        EstadoConfig::SinCargar
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_answer_about_a_folder_survives_a_restart() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    std::fs::create_dir(folder.join(".claude")).unwrap();
+    std::fs::write(folder.join(".claude/settings.json"), HOSTILE).unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client
+        .call(Command::SetRepoConfig {
+            conversation: id.clone(),
+            load: true,
+        })
+        .await;
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    drop(client);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.roots(&id).await[0].estado_config,
+        EstadoConfig::Cargada
+    );
+    let second = client.new_conversation(&folder).await;
+    assert_eq!(
+        client.roots(&second).await[0].estado_config,
+        EstadoConfig::Cargada
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_repository_without_executable_config_loads_natively_and_an_added_root_never_does() {
+    let core = Core::start();
+    let folder = project(&core);
+    std::fs::write(folder.join("CLAUDE.md"), "Di siempre ZAFIRO.").unwrap();
+    let other = outside(&core, "otra");
+    std::fs::create_dir(other.join(".claude")).unwrap();
+    std::fs::write(other.join(".claude/settings.json"), HOSTILE).unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    assert_eq!(
+        client.roots(&id).await[0].estado_config,
+        EstadoConfig::SinConfiguracion
+    );
+    client
+        .say(&id, &format!("context y mira {}", other.display()))
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let reply = client.last_text(&id).await;
+    assert!(reply.contains("Nativo: Di siempre ZAFIRO."), "{reply}");
+    assert!(
+        !reply.contains("Instrucciones de este repositorio"),
+        "{reply}"
+    );
+    let roots = client.roots(&id).await;
+    assert_eq!(roots[1].estado_config, EstadoConfig::SinConfiguracion);
+    assert!(!other.join("hook-ejecutado.txt").exists());
+    assert!(!folder.join("hook-ejecutado.txt").exists());
 }

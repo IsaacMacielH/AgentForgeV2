@@ -117,6 +117,29 @@ pub fn path_within(root: &str, path: &str) -> bool {
         && parts[..root_parts.len()] == root_parts[..]
 }
 
+/// `path` relativa a `root`, con `/` y sus mayúsculas, si está dentro.
+#[must_use]
+pub fn relative_to(root: &str, path: &str) -> Option<String> {
+    if !path_within(root, path) {
+        return None;
+    }
+    let (_, root_parts) = normalize_path(root)?;
+    let clean = path
+        .strip_prefix(r"\\?\")
+        .unwrap_or(path)
+        .replace('\\', "/");
+    let tail = match clean.strip_prefix("/mnt/") {
+        Some(rest) => rest.split_once('/').map_or("", |(_, rest)| rest),
+        None if clean.as_bytes().get(1) == Some(&b':') => &clean[2..],
+        None => clean.strip_prefix('/')?,
+    };
+    let parts: Vec<&str> = tail
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .collect();
+    Some(parts[root_parts.len()..].join("/"))
+}
+
 fn access_covers(granted: Acceso, needed: Acceso) -> bool {
     granted == Acceso::LecturaEscritura || needed == Acceso::Lectura
 }
@@ -386,6 +409,24 @@ mod tests {
         assert!(!tool_matches("mcp:servidor:*", "mcp:otro:leer"));
         assert!(tool_matches("Edit", "Edit"));
         assert!(!tool_matches("Edit", "EditFile"));
+    }
+
+    #[test]
+    fn a_path_relative_to_its_root_keeps_its_case() {
+        for path in [
+            r"D:\Apps\Src\a.TXT",
+            "D:/Apps/Src/a.TXT",
+            "/mnt/d/apps/Src/a.TXT",
+            r"\\?\D:\APPS\Src\a.TXT",
+        ] {
+            assert_eq!(
+                relative_to(r"D:\Apps", path).as_deref(),
+                Some("Src/a.TXT"),
+                "{path}"
+            );
+        }
+        assert_eq!(relative_to(r"D:\Apps", r"D:\Apps").as_deref(), Some(""));
+        assert_eq!(relative_to(r"D:\Apps", r"D:\Otra\a"), None);
     }
 
     #[test]

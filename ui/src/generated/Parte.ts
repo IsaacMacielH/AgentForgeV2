@@ -2,6 +2,7 @@
 import type { Aprobacion } from "./Aprobacion";
 import type { AprobacionId } from "./AprobacionId";
 import type { RaizId } from "./RaizId";
+import type { ResultadoRaiz } from "./ResultadoRaiz";
 import type { TareaId } from "./TareaId";
 
 /**
@@ -71,7 +72,23 @@ texto: string,
 /**
  * Su estado.
  */
-estado: Aprobacion, } | { "tipo": "notice", 
+estado: Aprobacion, } | { "tipo": "root_added", 
+/**
+ * La raíz.
+ */
+raiz: RaizId, 
+/**
+ * Su ruta.
+ */
+ruta: string, } | { "tipo": "turn_result", 
+/**
+ * Una entrada por raíz con cambios.
+ */
+raices: Array<ResultadoRaiz>, 
+/**
+ * Lo que el agente dice haber escrito fuera de las raíces. No se atribuye.
+ */
+fuera: Array<string>, } | { "tipo": "notice", 
 /**
  * El texto.
  */

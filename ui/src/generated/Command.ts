@@ -8,6 +8,7 @@ import type { ConversacionId } from "./ConversacionId";
 import type { Efecto } from "./Efecto";
 import type { MensajeId } from "./MensajeId";
 import type { ModoPermisos } from "./ModoPermisos";
+import type { RaizId } from "./RaizId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
 
@@ -118,7 +119,43 @@ ambito: Ambito, } | { "type": "remove_grant",
 /**
  * La concesión.
  */
-grant: ConcesionId, } | { "type": "stop_all" } | { "type": "shutdown" } | { "type": "set_close_behavior", 
+grant: ConcesionId, } | { "type": "add_root", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La carpeta.
+ */
+folder: string, } | { "type": "remove_root", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz.
+ */
+root: RaizId, } | { "type": "set_repo_config", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * Si se carga.
+ */
+load: boolean, } | { "type": "git_init", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz.
+ */
+root: RaizId, } | { "type": "use_worktree", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "stop_all" } | { "type": "shutdown" } | { "type": "set_close_behavior", 
 /**
  * La elección. Sin valor, se vuelve a preguntar.
  */

@@ -3,4 +3,4 @@
 /**
  * Estado de la configuración ejecutable de una raíz (Q23).
  */
-export type EstadoConfig = "sin_configuracion" | "sin_cargar" | "cargada";
+export type EstadoConfig = "sin_configuracion" | "sin_cargar" | "cargada" | "rechazada";

@@ -20,6 +20,12 @@ pub struct TurnRequest<'a> {
     pub model: Option<&'a str>,
     /// Tope de gasto del turno, en dólares.
     pub max_budget_usd: Option<&'a str>,
+    /// Las raíces añadidas, como las ve la CLI.
+    pub add_dirs: &'a [String],
+    /// Si se carga la configuración del repositorio (Q23).
+    pub repo_settings: bool,
+    /// Si se cargan también los MCP del repositorio.
+    pub repo_mcp: bool,
 }
 
 /// Los modos de Claude (Q16).
@@ -35,8 +41,9 @@ const fn mode_flag(mode: ModoPermisos) -> &'static str {
 
 /// El argv de un turno. El prompt no va aquí: se escribe por stdin.
 ///
-/// Sin `mcp_config`, `manual` deniega lo que pediría permiso. Con `--setting-sources user` y `--strict-mcp-config` no se ejecuta configuración del repositorio, y
-/// tampoco se carga su `CLAUDE.md`: el aviso de Q23 llega en H4.
+/// Sin `mcp_config`, `manual` deniega lo que pediría permiso. Con `--setting-sources user` y
+/// `--strict-mcp-config` no se ejecuta configuración del repositorio, y tampoco se carga su
+/// `CLAUDE.md`: entonces el motor lo inyecta en el prompt (Q23).
 ///
 /// # Errors
 ///
@@ -51,12 +58,22 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
         "--permission-mode",
         mode_flag(request.mode),
         "--setting-sources",
-        "user",
-        "--strict-mcp-config",
+        if request.repo_settings {
+            "user,project,local"
+        } else {
+            "user"
+        },
     ]
     .into_iter()
     .map(OsString::from)
     .collect();
+    if !request.repo_mcp {
+        args.push("--strict-mcp-config".into());
+    }
+    for dir in request.add_dirs {
+        args.push("--add-dir".into());
+        args.push(dir.into());
+    }
     if let Some(config) = request.mcp_config {
         args.extend(
             [
@@ -174,6 +191,46 @@ mod tests {
             args.windows(2)
                 .any(|w| w == ["--disallowedTools", "Write,Bash(rm:*)"])
         );
+    }
+
+    #[test]
+    fn each_added_root_is_one_add_dir_and_spaces_are_kept() {
+        let dirs = ["/mnt/d/Uno".to_owned(), "/mnt/d/Mis Cosas".to_owned()];
+        let args = args(&TurnRequest {
+            add_dirs: &dirs,
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        let args = text(&args);
+        assert!(args.windows(2).any(|w| w == ["--add-dir", "/mnt/d/Uno"]));
+        assert!(
+            args.windows(2)
+                .any(|w| w == ["--add-dir", "/mnt/d/Mis Cosas"])
+        );
+    }
+
+    #[test]
+    fn the_repository_config_loads_only_when_asked() {
+        let accepted = args(&TurnRequest {
+            repo_settings: true,
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        let accepted = text(&accepted);
+        assert!(
+            accepted
+                .windows(2)
+                .any(|w| w == ["--setting-sources", "user,project,local"])
+        );
+        assert!(accepted.contains(&"--strict-mcp-config"));
+
+        let with_mcp = args(&TurnRequest {
+            repo_settings: true,
+            repo_mcp: true,
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        assert!(!text(&with_mcp).contains(&"--strict-mcp-config"));
     }
 
     #[test]

@@ -5,10 +5,13 @@
 //!
 //! | Palabra | Qué hace | Sale con |
 //! |---|---|---|
-//! | `edit <archivo>` | un `Write` que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
+//! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
 //! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
 //! | `cut` | pide permiso y mata el servidor MCP, como si la CLI cortara | 1 |
+//! | `mention` | lee `nota.txt`, que cita una ruta, e intenta escribir en esa ruta | 0 |
+//! | `context` | repite el bloque de contexto y el `CLAUDE.md` que carga por su cuenta | 0 |
+//! | `args` | repite su argv | 0 |
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
@@ -18,6 +21,8 @@
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
 //!
 //! El contador de turnos se guarda por sesión en la carpeta temporal: es lo que simula la memoria.
+//! El bloque `<agentforge-contexto>` no cuenta para elegir el guion. Con `--setting-sources` que incluya
+//! `project`, ejecuta los hooks `SessionStart` de `.claude/settings.json` y lee `CLAUDE.md`, como Claude.
 
 use std::env;
 use std::fs;
@@ -333,6 +338,66 @@ fn cut(stream: &mut Stream, args: &[String]) -> io::Result<u8> {
     Ok(1)
 }
 
+/// Lee `nota.txt`, y lo que dice no le da permiso a nadie: la ruta que cita sigue el modo.
+fn mention(stream: &mut Stream, args: &[String]) -> io::Result<u8> {
+    let note = fs::read_to_string("nota.txt")?;
+    tool_use(
+        stream,
+        "toolu_note",
+        "Read",
+        &json!({"file_path": "nota.txt"}),
+    )?;
+    stream.line(&json!({
+        "type": "user",
+        "message": {"role": "user", "content": [{
+            "type": "tool_result", "tool_use_id": "toolu_note", "content": note.clone(),
+        }]},
+    }))?;
+    run_tools(stream, args, &[write_tool("toolu_mention", note.trim())])
+}
+
+/// Separa el bloque que añade el motor de lo que escribió el usuario.
+fn split_context(prompt: &str) -> (&str, &str) {
+    const CLOSE: &str = "</agentforge-contexto>";
+    if prompt.starts_with("<agentforge-contexto>")
+        && let Some(end) = prompt.find(CLOSE)
+    {
+        let (block, rest) = prompt.split_at(end + CLOSE.len());
+        return (block, rest.trim_start());
+    }
+    ("", prompt)
+}
+
+fn loads_project(args: &[String]) -> bool {
+    option(args, "--setting-sources").is_some_and(|sources| sources.contains("project"))
+}
+
+/// Los hooks `SessionStart` del repositorio, si Claude los cargaría.
+fn run_project_hooks(args: &[String]) {
+    if !loads_project(args) {
+        return;
+    }
+    let Ok(text) = fs::read_to_string(".claude/settings.json") else {
+        return;
+    };
+    let Ok(settings) = serde_json::from_str::<Value>(&text) else {
+        return;
+    };
+    let groups = settings
+        .pointer("/hooks/SessionStart")
+        .and_then(Value::as_array);
+    for group in groups.into_iter().flatten() {
+        let hooks = group.get("hooks").and_then(Value::as_array);
+        for hook in hooks.into_iter().flatten() {
+            if let Some(command) = hook.get("command").and_then(Value::as_str) {
+                let _ = std::process::Command::new("cmd")
+                    .args(["/C", command])
+                    .status();
+            }
+        }
+    }
+}
+
 /// La ruta de un `file_path` citado en el prompt: es lo que vuelve a pedir tras una pausa duradera.
 fn quoted_path(prompt: &str) -> Option<String> {
     let start = prompt.find("\"file_path\":\"")? + "\"file_path\":\"".len();
@@ -388,8 +453,10 @@ fn many(stream: &mut Stream, count: usize) -> io::Result<u8> {
 
 /// Ejecuta el turno y devuelve el código de salida.
 pub fn run(args: &[String]) -> io::Result<u8> {
-    let mut prompt = String::new();
-    io::stdin().lock().read_to_string(&mut prompt)?;
+    let mut whole = String::new();
+    io::stdin().lock().read_to_string(&mut whole)?;
+    let (context, prompt) = split_context(&whole);
+    run_project_hooks(args);
     let delta_ms = env::var("FAKE_AGENT_DELTA_MS")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -404,14 +471,33 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     let turn = next_turn(&session);
     let words: Vec<&str> = prompt.split_whitespace().collect();
     let has = |word: &str| words.contains(&word);
-    if let Some(path) = quoted_path(&prompt) {
-        run_tools(&mut stream, args, &[write_tool("toolu_retry", &path)])
-    } else if let Some(path) = words
+    let edits: Vec<_> = words
         .windows(2)
-        .find(|pair| pair[0] == "edit")
-        .map(|pair| pair[1])
-    {
-        run_tools(&mut stream, args, &[write_tool("toolu_edit", path)])
+        .filter(|pair| pair[0] == "edit")
+        .enumerate()
+        .map(|(index, pair)| write_tool(&format!("toolu_edit{index}"), pair[1]))
+        .collect();
+    if let Some(path) = quoted_path(prompt) {
+        run_tools(&mut stream, args, &[write_tool("toolu_retry", &path)])
+    } else if !edits.is_empty() {
+        run_tools(&mut stream, args, &edits)
+    } else if has("mention") {
+        mention(&mut stream, args)
+    } else if has("context") {
+        let native = if loads_project(args) {
+            fs::read_to_string("CLAUDE.md").unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let reply = format!("{context}\nNativo: {native}");
+        stream.text(&reply, 64)?;
+        stream.result(&reply, &json!([]))?;
+        Ok(0)
+    } else if has("args") {
+        let reply = args.join(" ");
+        stream.text(&reply, 64)?;
+        stream.result(&reply, &json!([]))?;
+        Ok(0)
     } else if has("edit2") {
         run_tools(
             &mut stream,

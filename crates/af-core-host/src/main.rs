@@ -74,6 +74,7 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
         });
     let engine = Engine::start(EngineConfig {
         database: dir.join("agentforge.db"),
+        data_dir: dir.clone(),
         fake_agent: fake_agent_path()?,
         bridge,
         work_dir,

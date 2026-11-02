@@ -422,25 +422,28 @@ impl Storage {
         Ok((page, has_more))
     }
 
-    /// Marca como `Interrupted` las conversaciones con un turno en curso, y las devuelve.
+    /// Marca como `Interrupted` las conversaciones con un turno en curso o en cola, y las devuelve.
     ///
     /// # Errors
     ///
     /// Si SQLite falla.
     pub fn interrupt_running_turns(&self, now_ms: u64) -> Result<Vec<ConversacionId>> {
         let running = serde_json::to_string(&TurnState::Running)?;
+        // Un turno en cola lleva su motivo: se reconoce por el principio de su JSON.
+        let queued = r#"{"state":"queued"%"#;
         let mut statement = self
             .connection
-            .prepare("SELECT id FROM conversaciones WHERE turn = ?1")?;
+            .prepare("SELECT id FROM conversaciones WHERE turn = ?1 OR turn LIKE ?2")?;
         let ids = statement
-            .query_map([&running], |row| row.get::<_, String>(0))?
+            .query_map([&running, queued], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         self.connection.execute(
-            "UPDATE conversaciones SET turn = ?1, updated_at_ms = ?2 WHERE turn = ?3",
+            "UPDATE conversaciones SET turn = ?1, updated_at_ms = ?2 WHERE turn = ?3 OR turn LIKE ?4",
             params![
                 serde_json::to_string(&TurnState::Interrupted)?,
                 to_i64(now_ms),
                 running,
+                queued,
             ],
         )?;
         Ok(ids.into_iter().map(ConversacionId).collect())
@@ -615,6 +618,7 @@ mod tests {
                     acceso: Acceso::LecturaEscritura,
                     origen: OrigenRaiz::Dialogo,
                     estado_config: EstadoConfig::SinConfiguracion,
+                    elementos_config: vec![],
                 }],
                 forma_trabajo: FormaTrabajo::Directo,
                 modo_permisos: ModoPermisos::Preguntar,
@@ -728,12 +732,28 @@ mod tests {
         storage
             .save_conversation(&conversation("b", TurnState::Running, 2), None)
             .unwrap();
+        storage
+            .save_conversation(
+                &conversation(
+                    "c",
+                    TurnState::Queued {
+                        reason: "ocupada".into(),
+                        can_use_worktree: false,
+                    },
+                    3,
+                ),
+                None,
+            )
+            .unwrap();
         let ids = storage.interrupt_running_turns(9).unwrap();
-        assert_eq!(ids, [ConversacionId("b".into())]);
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains(&ConversacionId("b".into())));
+        assert!(ids.contains(&ConversacionId("c".into())));
         let all = storage.conversations().unwrap();
         assert_eq!(all[0].0.turn, TurnState::Interrupted);
         assert_eq!(all[0].0.updated_at_ms, 9);
-        assert_eq!(all[1].0.turn, TurnState::Idle);
+        assert_eq!(all[1].0.turn, TurnState::Interrupted);
+        assert_eq!(all[2].0.turn, TurnState::Idle);
     }
 
     #[test]

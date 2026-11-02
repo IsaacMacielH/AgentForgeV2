@@ -4,7 +4,15 @@ import type { ProviderErrorKind } from "./ProviderErrorKind";
 /**
  * Estado del turno de una conversación.
  */
-export type TurnState = { "state": "idle" } | { "state": "running" } | { "state": "failed", 
+export type TurnState = { "state": "idle" } | { "state": "running" } | { "state": "queued", 
+/**
+ * Por qué espera.
+ */
+reason: string, 
+/**
+ * Si se puede seguir en un worktree.
+ */
+can_use_worktree: boolean, } | { "state": "failed", 
 /**
  * Tipo de fallo.
  */

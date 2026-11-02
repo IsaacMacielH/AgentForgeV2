@@ -31,4 +31,8 @@ origen: OrigenRaiz,
 /**
  * Estado de su configuración.
  */
-estado_config: EstadoConfig, };
+estado_config: EstadoConfig, 
+/**
+ * Qué configuración ejecutable tiene, en palabras para el aviso.
+ */
+elementos_config: Array<string>, };

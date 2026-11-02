@@ -12,11 +12,11 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
-    Espacio, Mensaje, MensajeId, ModoPermisos, SessionId, Sujeto,
+    Espacio, Mensaje, MensajeId, ModoPermisos, RaizId, SessionId, Sujeto,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 4;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -145,6 +145,39 @@ pub enum Command {
     RemoveGrant {
         /// La concesión.
         grant: ConcesionId,
+    },
+    /// Añade una carpeta a la conversación, desde un diálogo. Entre turnos.
+    AddRoot {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La carpeta.
+        folder: String,
+    },
+    /// Quita una carpeta añadida. Entre turnos. La primera no se quita.
+    RemoveRoot {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz.
+        root: RaizId,
+    },
+    /// Responde al aviso de configuración del repositorio. Se recuerda para esa carpeta (Q23).
+    SetRepoConfig {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Si se carga.
+        load: bool,
+    },
+    /// `git init` en una raíz sin Git (Q12).
+    GitInit {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz.
+        root: RaizId,
+    },
+    /// Sustituye por un worktree las raíces ocupadas de un turno en cola.
+    UseWorktree {
+        /// La conversación.
+        conversation: ConversacionId,
     },
     /// Detiene todas las sesiones y el núcleo sigue activo.
     StopAll,
@@ -379,6 +412,13 @@ pub enum TurnState {
     Idle,
     /// Hay un turno en curso.
     Running,
+    /// El turno espera a que se libere una carpeta.
+    Queued {
+        /// Por qué espera.
+        reason: String,
+        /// Si se puede seguir en un worktree.
+        can_use_worktree: bool,
+    },
     /// El último turno falló.
     Failed {
         /// Tipo de fallo.
@@ -399,6 +439,12 @@ impl TurnState {
     #[must_use]
     pub const fn is_running(&self) -> bool {
         matches!(self, Self::Running)
+    }
+
+    /// Si no se puede empezar otro turno: hay uno en curso o en cola.
+    #[must_use]
+    pub const fn is_busy(&self) -> bool {
+        matches!(self, Self::Running | Self::Queued { .. })
     }
 }
 
@@ -686,6 +732,25 @@ mod tests {
             },
             Command::RemoveGrant {
                 grant: ConcesionId("g".into()),
+            },
+            Command::AddRoot {
+                conversation: ConversacionId("c".into()),
+                folder: "D:\\Apps".into(),
+            },
+            Command::RemoveRoot {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+            },
+            Command::SetRepoConfig {
+                conversation: ConversacionId("c".into()),
+                load: true,
+            },
+            Command::GitInit {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+            },
+            Command::UseWorktree {
+                conversation: ConversacionId("c".into()),
             },
             Command::StopAll,
             Command::Shutdown,
