@@ -6,10 +6,12 @@
 
 mod approvals;
 mod context;
+mod results;
 mod roots;
 mod transcript;
+mod writers;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -160,6 +162,8 @@ impl Engine {
             turn_tokens: HashMap::new(),
             resume_prompts: HashMap::new(),
             instructions_sent: HashMap::new(),
+            writers: Vec::new(),
+            queue: VecDeque::new(),
             claude: Arc::new(OnceCell::new()),
             supervisor: Supervisor::new(),
             events: events.clone(),
@@ -222,6 +226,12 @@ enum Message {
     TurnReady {
         conversation: ConversacionId,
         executable: Result<Executable, String>,
+        watches: Vec<writers::Watch>,
+    },
+    TurnWatched {
+        conversation: ConversacionId,
+        state: TurnState,
+        watched: Vec<(RaizId, results::Watched)>,
     },
     TurnLine {
         conversation: ConversacionId,
@@ -254,6 +264,12 @@ struct LiveTurn {
     dirty: bool,
     stderr: String,
     prompt: String,
+    /// Las raíces vigiladas por Git.
+    watches: Vec<writers::Watch>,
+    /// Lo que el agente dice haber escrito.
+    declared: Vec<String>,
+    /// El proceso terminó y falta el último snapshot.
+    closing: bool,
 }
 
 /// Una sesión activa. Soltar el `handle` mata su árbol de procesos.
@@ -280,6 +296,9 @@ struct Actor {
     resume_prompts: HashMap<ConversacionId, Vec<String>>,
     /// La huella de las instrucciones que ya recibió cada conversación.
     instructions_sent: HashMap<ConversacionId, u64>,
+    /// Quién escribe en cada carpeta, con su ruta canónica (Q18).
+    writers: Vec<(String, ConversacionId)>,
+    queue: VecDeque<writers::QueuedTurn>,
     claude: Arc<OnceCell<Executable>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
@@ -312,8 +331,11 @@ impl Actor {
                             self.on_line(session, stream, text);
                         }
                         Message::Exited { session, exit } => self.on_exit(&session, &exit),
-                        Message::TurnReady { conversation, executable } => {
-                            self.start_turn(conversation, executable).await;
+                        Message::TurnReady { conversation, executable, watches } => {
+                            self.start_turn(conversation, executable, watches).await;
+                        }
+                        Message::TurnWatched { conversation, state, watched } => {
+                            self.complete_turn(&conversation, state, &watched);
                         }
                         Message::TurnLine { conversation, line } => {
                             self.on_turn_line(&conversation, &line);
@@ -385,6 +407,10 @@ impl Actor {
                     live.stopping = true;
                     live.handle.cancel(STOP_GRACE);
                 }
+                let queued: Vec<_> = self.queue.iter().map(|q| q.id.clone()).collect();
+                for id in queued {
+                    self.cancel_queued(&id);
+                }
                 let turns: Vec<_> = self.turns.keys().cloned().collect();
                 for id in turns {
                     self.cancel_turn(&id);
@@ -405,10 +431,7 @@ impl Actor {
                 self.set_repo_config(&conversation, load)
             }
             Command::GitInit { conversation, root } => self.git_init(&conversation, &root).await,
-            Command::UseWorktree { .. } => CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: "todavía no".to_owned(),
-            },
+            Command::UseWorktree { conversation } => self.use_worktree(&conversation).await,
             Command::CancelTurn { conversation } => self.cancel_turn(&conversation),
             Command::GetMessages {
                 conversation,
@@ -610,6 +633,9 @@ impl Actor {
 
     async fn shutdown(&mut self) {
         self.supervisor.shutdown_all(STOP_GRACE).await;
+        for queued in std::mem::take(&mut self.queue) {
+            self.set_turn(&queued.id, TurnState::Cancelled);
+        }
         let turns: Vec<_> = self.turns.keys().cloned().collect();
         for id in turns {
             self.push_part(
@@ -618,7 +644,8 @@ impl Actor {
                     texto: "Cancelado".to_owned(),
                 },
             );
-            self.close_turn(&id, TurnState::Cancelled);
+            // Al apagar no se espera a Git: este turno queda sin resultado verificado.
+            self.complete_turn(&id, TurnState::Cancelled, &[]);
         }
         self.flush();
         for (_, mut live) in std::mem::take(&mut self.live) {
@@ -948,14 +975,18 @@ impl Actor {
 
     /// Con todo respondido y sin turno vivo, un turno nuevo le dice a la CLI qué se decidió.
     fn resume_if_answered(&mut self, id: ConversacionId) {
-        if !self.pending_of(&id).is_empty() || self.turns.contains_key(&id) {
+        let busy = self
+            .conversations
+            .get(&id)
+            .is_some_and(|state| state.info.turn.is_busy());
+        if !self.pending_of(&id).is_empty() || self.turns.contains_key(&id) || busy {
             return;
         }
         let Some(prompts) = self.resume_prompts.remove(&id) else {
             return;
         };
         let prompt = prompts.join("\n");
-        if let CommandResult::Error { message, .. } = self.begin_turn(id, Vec::new(), prompt) {
+        if let CommandResult::Error { message, .. } = self.request_turn(id, Vec::new(), prompt) {
             tracing::error!(%message, "no se pudo reanudar el turno");
         }
     }
@@ -1266,19 +1297,22 @@ impl Actor {
             message: user,
         });
         let parts = self.add_mentioned_roots(&id, &text).await;
-        self.begin_turn(id, parts, text)
+        self.request_turn(id, parts, text)
     }
 
-    /// Crea el mensaje del agente y prepara el proceso del turno.
-    fn begin_turn(&mut self, id: ConversacionId, parts: Vec<Parte>, text: String) -> CommandResult {
+    /// Con sus carpetas reservadas: crea el mensaje del agente y prepara el proceso del turno.
+    fn begin_turn(&mut self, id: ConversacionId, parts: Vec<Parte>, text: String) {
         let agent_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
-            return CommandResult::Error {
-                code: ErrorCode::NotFound,
-                message: "la conversación no existe".to_owned(),
-            };
+            return;
         };
         let parent = state.last_message.replace(agent_id.clone());
+        let watched_roots = if state.info.conversacion.modo_permisos == ModoPermisos::SoloLectura {
+            Vec::new()
+        } else {
+            state.info.conversacion.raices.clone()
+        };
+        let turn_key = agent_id.0.clone();
         let agent = Mensaje {
             id: agent_id,
             parent_id: parent,
@@ -1307,12 +1341,17 @@ impl Actor {
                 dirty: false,
                 stderr: String::new(),
                 prompt: text,
+                watches: Vec::new(),
+                declared: Vec::new(),
+                closing: false,
             },
         );
         // Localizar Claude en WSL puede tardar: no debe parar al actor.
         let located = Arc::clone(&self.claude);
         let messages = self.messages.clone();
+        let data_dir = self.config.data_dir.clone();
         tokio::spawn(async move {
+            let watches = writers::watch_before(watched_roots, data_dir, turn_key).await;
             let result = located
                 .get_or_try_init(claude::locate)
                 .await
@@ -1322,14 +1361,22 @@ impl Actor {
                 .send(Message::TurnReady {
                     conversation: id,
                     executable: result,
+                    watches,
                 })
                 .await;
         });
-        CommandResult::Done
     }
 
     /// Con Claude localizado, lanza el proceso del turno.
-    async fn start_turn(&mut self, id: ConversacionId, executable: Result<Executable, String>) {
+    async fn start_turn(
+        &mut self,
+        id: ConversacionId,
+        executable: Result<Executable, String>,
+        watches: Vec<writers::Watch>,
+    ) {
+        if let Some(turn) = self.turns.get_mut(&id) {
+            turn.watches = watches;
+        }
         let cancelled = self.turns.get(&id).is_none_or(|turn| turn.cancelling);
         if cancelled {
             self.finish_turn(&id, None);
@@ -1501,23 +1548,6 @@ impl Actor {
         }
     }
 
-    fn close_turn(&mut self, id: &ConversacionId, state: TurnState) {
-        self.flush_turn(id);
-        self.turns.remove(id);
-        self.release_bridge(id);
-        // Lo que sigue sin responder ya no tiene quién espere.
-        let pending = self.pending_of(id);
-        for approval in &pending {
-            self.make_durable(approval);
-        }
-        let state = if pending.is_empty() || matches!(state, TurnState::Cancelled) {
-            state
-        } else {
-            TurnState::WaitingDecision
-        };
-        self.set_turn(id, state);
-    }
-
     fn flush_turn(&mut self, id: &ConversacionId) {
         if let Some(turn) = self.turns.get_mut(id)
             && turn.dirty
@@ -1529,12 +1559,14 @@ impl Actor {
     }
 
     fn on_turn_line(&mut self, id: &ConversacionId, line: &[u8]) {
-        let Some(root) = self
+        let Some(roots) = self
             .conversations
             .get(id)
-            .and_then(|state| state.info.conversacion.raices.first())
-            .map(|root| root.id.clone())
+            .map(|state| state.info.conversacion.raices.clone())
         else {
+            return;
+        };
+        let Some(root) = roots.first().map(|root| root.id.clone()) else {
             return;
         };
         let Some(turn) = self.turns.get_mut(id) else {
@@ -1554,6 +1586,17 @@ impl Actor {
                     tracing::info!(bytes = raw.len(), "línea sin reconocer de Claude");
                 }
                 _ => {}
+            }
+            if let AgentEvent::FileTouched { path } = &event {
+                // Cada archivo a su raíz. Fuera de todas, queda con su ruta entera y sin atribuir.
+                let (raiz, ruta) = results::attribute(&roots, path).map_or_else(
+                    || (root.clone(), path.clone()),
+                    |(owner, relative)| (owner.id.clone(), relative),
+                );
+                turn.declared.push(path.clone());
+                turn.message.partes.push(Parte::FileChange { raiz, ruta });
+                changes.push(Change::Message);
+                continue;
             }
             changes.push(transcript::apply(
                 &mut turn.message,
@@ -1654,6 +1697,9 @@ impl Actor {
 
     fn cancel_turn(&mut self, id: &ConversacionId) -> CommandResult {
         self.drop_pending(id, "El usuario canceló el turno.");
+        if self.cancel_queued(id) {
+            return CommandResult::Done;
+        }
         let Some(turn) = self.turns.get_mut(id) else {
             let waiting = self
                 .conversations

@@ -231,6 +231,16 @@ impl Git {
         Ok(output.status.success() && output.stdout.starts_with(b"true"))
     }
 
+    /// La ruta de esta carpeta dentro de su repositorio, con `/` final. Vacía en la raíz.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla.
+    pub async fn prefix(&self) -> Result<String> {
+        let output = self.run(&["rev-parse", "--show-prefix"], None).await?;
+        Ok(String::from_utf8_lossy(&output).trim().to_owned())
+    }
+
     /// `git init` en la carpeta.
     ///
     /// # Errors

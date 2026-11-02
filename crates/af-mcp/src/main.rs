@@ -9,11 +9,12 @@
 //! petición no es válida, deniega: nunca se concede por un fallo.
 
 use std::env;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use af_core::ipc::{
     ClientMessage, Command, CommandResult, ServerMessage, decode_line, encode_line,
@@ -25,6 +26,10 @@ const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_NAME_BYTES: usize = 128;
 const PROTOCOL: &str = "2024-11-05";
 const TOOL: &str = "approve";
+/// Todas las instancias del pipe están ocupadas. Pasa al llegar varias peticiones a la vez.
+const ERROR_PIPE_BUSY: i32 = 231;
+const BUSY_PATIENCE: Duration = Duration::from_secs(10);
+const BUSY_PAUSE: Duration = Duration::from_millis(5);
 
 const DENY_INVALID: &str = "AgentForge rechazó una petición de permiso no válida.";
 const DENY_UNREACHABLE: &str = "AgentForge no pudo consultar la decisión: se deniega.";
@@ -63,9 +68,24 @@ fn parse_approval(arguments: &Value) -> Option<Approval> {
     })
 }
 
+/// Abre el pipe. El núcleo atiende una conexión cada vez: si está ocupado, se reintenta, porque denegar
+/// aquí rechazaría sin motivo una de varias herramientas pedidas a la vez.
+fn open_pipe(pipe: &str) -> Option<File> {
+    let end = Instant::now() + BUSY_PATIENCE;
+    loop {
+        match OpenOptions::new().read(true).write(true).open(pipe) {
+            Ok(file) => return Some(file),
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) && Instant::now() < end => {
+                thread::sleep(BUSY_PAUSE);
+            }
+            Err(_) => return None,
+        }
+    }
+}
+
 /// Pregunta al núcleo. `None` si no se puede obtener una respuesta.
 fn ask_core(pipe: &str, token: &str, approval: &Approval) -> Option<(bool, Option<String>)> {
-    let mut connection = OpenOptions::new().read(true).write(true).open(pipe).ok()?;
+    let mut connection = open_pipe(pipe)?;
     let line = encode_line(&ClientMessage {
         id: 1,
         command: Command::Approve {

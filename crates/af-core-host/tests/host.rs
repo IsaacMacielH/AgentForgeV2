@@ -13,8 +13,8 @@ use af_core::ipc::{
     default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, Aprobacion, Autor, ConversacionId, Efecto, EstadoConfig, Mensaje,
-    ModoPermisos, OrigenRaiz, Parte, Raiz, SessionId, Sujeto,
+    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, Efecto,
+    EstadoConfig, Mensaje, ModoPermisos, OrigenRaiz, Parte, Raiz, ResultadoRaiz, SessionId, Sujeto,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -1052,6 +1052,22 @@ async fn a_batch_is_resolved_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn several_requests_at_once_lose_none() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let text: String = (0..12).map(|n| format!("edit f{n}.txt ")).collect();
+    client.say(&id, &text).await;
+    let pending = client.wait_approvals(12).await;
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    for n in 0..12 {
+        assert!(folder.join(format!("f{n}.txt")).exists(), "f{n}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancelling_denies_what_is_pending() {
     let core = Core::start();
     let folder = project(&core);
@@ -1609,4 +1625,404 @@ async fn a_repository_without_executable_config_loads_natively_and_an_added_root
     assert_eq!(roots[1].estado_config, EstadoConfig::SinConfiguracion);
     assert!(!other.join("hook-ejecutado.txt").exists());
     assert!(!folder.join("hook-ejecutado.txt").exists());
+}
+
+impl Client {
+    async fn wait_queued(&mut self, id: &ConversacionId) -> TurnState {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let turn = self
+                .snapshot()
+                .await
+                .conversations
+                .into_iter()
+                .find(|info| info.conversacion.id == *id)
+                .unwrap()
+                .turn;
+            if matches!(turn, TurnState::Queued { .. }) {
+                return turn;
+            }
+            assert!(Instant::now() < end, "no llegó a la cola: {turn:?}");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    async fn turn_of(&mut self, id: &ConversacionId) -> TurnState {
+        self.snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+            .turn
+    }
+
+    async fn cancel(&mut self, id: &ConversacionId) {
+        assert_eq!(
+            self.call(Command::CancelTurn {
+                conversation: id.clone(),
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+
+    /// El resultado del último mensaje.
+    async fn result_of(
+        &mut self,
+        id: &ConversacionId,
+    ) -> Option<(Vec<ResultadoRaiz>, Vec<String>)> {
+        self.messages(id).await.last().and_then(|message| {
+            message.partes.iter().find_map(|part| match part {
+                Parte::TurnResult { raices, fuera } => Some((raices.clone(), fuera.clone())),
+                _ => None,
+            })
+        })
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let done = Process::new("git")
+        .current_dir(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{args:?}: {done:?}");
+}
+
+fn repository(dir: &Path) {
+    git(dir, &["init", "-q"]);
+    std::fs::write(dir.join("base.txt"), "1").unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-qm", "inicio"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_conversations_in_the_same_folder_take_turns() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let second = client.new_conversation(&folder).await;
+
+    client.say(&first, "slow").await;
+    client.say(&second, "hola").await;
+    match client.wait_queued(&second).await {
+        TurnState::Queued {
+            reason,
+            can_use_worktree,
+        } => {
+            assert!(reason.contains(&*folder.to_string_lossy()), "{reason}");
+            assert!(!can_use_worktree, "sin Git no hay worktree");
+        }
+        other => panic!("{other:?}"),
+    }
+    // En cola tampoco se admite otro mensaje.
+    let again = client
+        .call(Command::SendMessage {
+            conversation: second.clone(),
+            text: "otro".to_owned(),
+        })
+        .await;
+    assert_eq!(error_code(&again), Some(ErrorCode::TurnInProgress));
+
+    client.cancel(&first).await;
+    assert_eq!(client.wait_turn(&first).await, TurnState::Cancelled);
+    assert_eq!(client.wait_turn(&second).await, TurnState::Idle);
+    assert!(client.last_text(&second).await.contains("hola"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_and_its_subfolder_collide_and_two_separate_folders_do_not() {
+    let core = Core::start();
+    let folder = project(&core);
+    let sub = folder.join("sub");
+    std::fs::create_dir(&sub).unwrap();
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let nested = client.new_conversation(&sub).await;
+    let separate = client.new_conversation(&other).await;
+
+    client.say(&first, "slow").await;
+    client.say(&separate, "hola").await;
+    assert_eq!(client.wait_turn(&separate).await, TurnState::Idle);
+    client.say(&nested, "hola").await;
+    client.wait_queued(&nested).await;
+    assert!(client.turn_of(&first).await.is_running());
+
+    client.cancel(&first).await;
+    assert_eq!(client.wait_turn(&nested).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_does_not_reserve() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let reader = client.new_conversation(&folder).await;
+    let writer = client.new_conversation(&folder).await;
+    client.set_mode(&reader, ModoPermisos::SoloLectura).await;
+
+    client.say(&reader, "slow").await;
+    client.say(&writer, "hola").await;
+    assert_eq!(client.wait_turn(&writer).await, TurnState::Idle);
+    assert!(client.turn_of(&reader).await.is_running());
+    client.cancel(&reader).await;
+    client.wait_turn(&reader).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_in_the_queue_never_starts_the_turn() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let second = client.new_conversation(&folder).await;
+    client.say(&first, "slow").await;
+    client.say(&second, "edit nunca.txt").await;
+    client.wait_queued(&second).await;
+    client.cancel(&second).await;
+    assert_eq!(client.turn_of(&second).await, TurnState::Cancelled);
+    client.cancel(&first).await;
+    client.wait_turn(&first).await;
+    // Solo el mensaje del usuario: nunca hubo turno.
+    assert_eq!(client.messages(&second).await.len(), 1);
+    assert!(client.snapshot().await.approvals.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nobody_jumps_the_queue() {
+    let core = Core::start();
+    let folder = project(&core);
+    let free = outside(&core, "libre");
+    let mut client = core.client().await;
+    let holder = client.new_conversation(&folder).await;
+    let waiting = client.new_conversation(&folder).await;
+    let behind = client.new_conversation(&free).await;
+    client
+        .call(Command::AddRoot {
+            conversation: waiting.clone(),
+            folder: free.to_string_lossy().into_owned(),
+        })
+        .await;
+    client.say(&holder, "slow").await;
+    client.say(&waiting, "hola").await;
+    client.wait_queued(&waiting).await;
+    // `libre` está libre, pero quien espera delante la necesita.
+    client.say(&behind, "hola").await;
+    client.wait_queued(&behind).await;
+
+    client.cancel(&holder).await;
+    client.wait_turn(&holder).await;
+    assert_eq!(client.wait_turn(&waiting).await, TurnState::Idle);
+    assert_eq!(client.wait_turn(&behind).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_the_core_with_a_queue_leaves_them_interrupted() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let second = client.new_conversation(&folder).await;
+    client.say(&first, "slow").await;
+    client.say(&second, "hola").await;
+    client.wait_queued(&second).await;
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    drop(client);
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.turn_of(&first).await, TurnState::Interrupted);
+    assert_eq!(client.turn_of(&second).await, TurnState::Interrupted);
+    // Las reservas no sobreviven: se puede seguir.
+    client.say(&second, "otra vez").await;
+    assert_eq!(client.wait_turn(&second).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_conversation_edits_two_folders_and_the_result_attributes_each() {
+    let core = Core::start();
+    let folder = project(&core);
+    let uno = outside(&core, "uno");
+    let dos = outside(&core, "dos");
+    repository(&uno);
+    repository(&dos);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client
+        .say(
+            &id,
+            &format!(
+                "edit {} edit {}",
+                uno.join("a.txt").display(),
+                dos.join("b.txt").display()
+            ),
+        )
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(uno.join("a.txt").exists());
+    assert!(dos.join("b.txt").exists());
+    let (raices, fuera) = client.result_of(&id).await.expect("hay resultado");
+    assert!(fuera.is_empty());
+    assert_eq!(raices.len(), 2);
+    assert_eq!(raices[0].ruta, uno.to_string_lossy());
+    assert!(raices[0].verificado);
+    assert_eq!(raices[0].archivos[0].ruta, "a.txt");
+    assert_eq!(raices[0].archivos[0].cambio, CambioArchivo::Anadido);
+    assert_eq!(raices[1].ruta, dos.to_string_lossy());
+    assert_eq!(raices[1].archivos[0].ruta, "b.txt");
+    assert_eq!(raices[1].archivos.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_without_git_works_and_says_it_is_not_verified_until_git_init() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let root = client.roots(&id).await[0].clone();
+    assert!(!root.es_git);
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+
+    client.say(&id, "edit uno.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+    let (raices, _) = client.result_of(&id).await.expect("hay resultado");
+    assert!(!raices[0].verificado);
+    assert_eq!(raices[0].archivos[0].cambio, CambioArchivo::Declarado);
+    assert!(raices[0].nota.as_deref().unwrap().contains("Sin Git"));
+
+    assert_eq!(
+        client
+            .call(Command::GitInit {
+                conversation: id.clone(),
+                root: root.id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.roots(&id).await[0].es_git);
+    client.say(&id, "edit dos.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let (raices, _) = client.result_of(&id).await.expect("hay resultado");
+    assert!(raices[0].verificado);
+    assert!(raices[0].archivos.iter().any(|file| file.ruta == "dos.txt"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_that_changes_nothing_has_no_result() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.result_of(&id).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_outside_the_roots_is_declared_and_not_attributed() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let other = outside(&core, "citada");
+    let target = other.join("x.txt");
+    std::fs::write(folder.join("nota.txt"), target.to_string_lossy().as_bytes()).unwrap();
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "nota"]);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "mention").await;
+    let pending = client.wait_approvals(1).await;
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(target.exists());
+    let (raices, fuera) = client.result_of(&id).await.expect("hay resultado");
+    assert!(raices.is_empty());
+    assert_eq!(fuera, [target.to_string_lossy().into_owned()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_unblocks_a_queued_turn() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    std::fs::write(folder.join("sin-confirmar.txt"), "x").unwrap();
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let second = client.new_conversation(&folder).await;
+    client
+        .set_mode(&second, ModoPermisos::AceptarEdiciones)
+        .await;
+
+    client.say(&first, "slow").await;
+    client.say(&second, "edit nuevo.txt").await;
+    match client.wait_queued(&second).await {
+        TurnState::Queued {
+            can_use_worktree, ..
+        } => assert!(can_use_worktree),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        client
+            .call(Command::UseWorktree {
+                conversation: second.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&second).await, TurnState::Idle);
+    assert!(client.turn_of(&first).await.is_running());
+
+    let root = client.roots(&second).await[0].clone();
+    assert_ne!(root.ruta, folder.to_string_lossy());
+    let tree = PathBuf::from(&root.ruta);
+    assert!(tree.join("nuevo.txt").exists());
+    assert!(tree.join("base.txt").exists());
+    assert!(!tree.join("sin-confirmar.txt").exists());
+    assert!(!folder.join("nuevo.txt").exists());
+    let messages = client.messages(&second).await;
+    assert!(messages.last().unwrap().partes.iter().any(
+        |part| matches!(part, Parte::Notice { texto } if texto.contains("No incluye los cambios sin confirmar"))
+    ));
+    let (raices, _) = client.result_of(&second).await.expect("hay resultado");
+    assert!(raices[0].verificado);
+    assert_eq!(raices[0].archivos[0].ruta, "nuevo.txt");
+
+    client.cancel(&first).await;
+    client.wait_turn(&first).await;
+    git(&folder, &["worktree", "remove", "--force", &root.ruta]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_needs_git_and_a_queued_turn() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let first = client.new_conversation(&folder).await;
+    let second = client.new_conversation(&folder).await;
+    let idle = client
+        .call(Command::UseWorktree {
+            conversation: second.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&idle), Some(ErrorCode::NotRunning));
+    client.say(&first, "slow").await;
+    client.say(&second, "hola").await;
+    client.wait_queued(&second).await;
+    let no_git = client
+        .call(Command::UseWorktree {
+            conversation: second.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&no_git), Some(ErrorCode::BadRequest));
+    client.cancel(&second).await;
+    client.cancel(&first).await;
+    client.wait_turn(&first).await;
 }
