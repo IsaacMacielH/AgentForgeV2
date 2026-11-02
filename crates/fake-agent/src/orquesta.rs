@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `orquesta [<json>]` | una lista de llamadas `{"tool": …, "arguments": …}` a AgentForge, en orden. `"$N"` es el `task_id` que devolvió la llamada `N`, empezando en 1. Responde con lo que devolvió cada una |
 //! | el prompt de un worker | entrega `submit_result` y sigue con el encargo como si fuera el prompt |
-//! | `<agentforge-tareas>` al principio | «Despertado.» y el prompt: los resultados nunca se leen como guion |
+//! | `<agentforge-tareas>` al principio | «Despertado.» y el prompt: los resultados nunca se leen como guion. Si dicen `espera-despertar`, tarda 4 s |
 //!
 //! En el encargo de un worker:
 //!
@@ -50,6 +50,9 @@ pub enum Next<'a> {
 pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>> {
     // Los resultados son datos: el despertar nunca se lee como un guion.
     if text.trim_start().starts_with("<agentforge-tareas>") {
+        if text.contains("espera-despertar") {
+            thread::sleep(Duration::from_secs(4));
+        }
         return Ok(Next::Reply(format!("Despertado. {text}")));
     }
     Ok(match classify(text) {

@@ -189,6 +189,7 @@ impl Engine {
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
             waiters: Vec::new(),
+            waking: HashMap::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -303,6 +304,11 @@ enum Message {
         conversation: ConversacionId,
         exit: ExitInfo,
     },
+    /// Se creó, o no, el worktree de una tarea.
+    WorktreeReady {
+        task: af_core::model::TareaId,
+        result: Result<String, String>,
+    },
 }
 
 struct ConversationState {
@@ -375,6 +381,8 @@ struct Actor {
     tasks: orchestration::Tasks,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
+    /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.
+    waking: HashMap<ConversacionId, Vec<af_core::model::TareaId>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -440,6 +448,9 @@ impl Actor {
                         }
                         Message::TurnExited { conversation, exit } => {
                             self.finish_turn(&conversation, Some(&exit));
+                        }
+                        Message::WorktreeReady { task, result } => {
+                            self.worktree_ready(&task, result);
                         }
                     }
                 }

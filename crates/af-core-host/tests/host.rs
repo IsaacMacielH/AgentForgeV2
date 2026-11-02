@@ -22,6 +22,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 
 const PATIENCE: Duration = Duration::from_secs(20);
+/// Orquestar encadena varios turnos y sus fotos de Git: con Git lento, 20 s no bastan.
+const ORCHESTRATION_PATIENCE: Duration = Duration::from_secs(90);
 
 /// `fake-agent`, junto al ejecutable del test o compilado si falta.
 fn fake_agent() -> &'static Path {
@@ -3560,13 +3562,19 @@ impl Client {
 
     /// Espera a que las tareas cumplan algo.
     async fn wait_tasks(&mut self, what: &str, done: impl Fn(&[Tarea]) -> bool) -> Vec<Tarea> {
-        let end = Instant::now() + PATIENCE;
+        let end = Instant::now() + ORCHESTRATION_PATIENCE;
         loop {
-            let tasks = self.tasks().await;
+            let snapshot = self.snapshot().await;
+            let tasks = snapshot.tareas;
             if done(&tasks) {
                 return tasks;
             }
-            assert!(Instant::now() < end, "{what}: {tasks:#?}");
+            let turns: Vec<_> = snapshot
+                .conversations
+                .iter()
+                .map(|info| (info.conversacion.titulo.clone(), info.turn.clone()))
+                .collect();
+            assert!(Instant::now() < end, "{what}: {tasks:#?} {turns:#?}");
             self.events.clear();
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
@@ -3574,7 +3582,7 @@ impl Client {
 
     /// Espera a que algún mensaje del agente diga `needle` y su turno acabe, y devuelve su texto.
     async fn wait_text(&mut self, id: &ConversacionId, needle: &str) -> String {
-        let end = Instant::now() + PATIENCE;
+        let end = Instant::now() + ORCHESTRATION_PATIENCE;
         loop {
             let busy = self.turn_of(id).await.is_busy();
             let found = self
@@ -3729,26 +3737,27 @@ async fn two_workers_write_at_once_in_worktrees_and_another_waits_for_the_folder
         .say(
             &boss,
             &orquesta(&serde_json::json!([
-                in_tree("espera 2500 edit a.txt"),
-                in_tree("espera 2500 edit b.txt"),
-                delegate("espera 2500 edit c.txt", "claude"),
+                in_tree("espera 15000 edit a.txt"),
+                in_tree("espera 15000 edit b.txt"),
+                delegate("espera 15000 edit c.txt", "claude"),
                 delegate("edit d.txt", "claude"),
             ])),
         )
         .await;
-    let running = client
-        .wait_tasks(
-            "los dos worktrees y la carpeta escriben a la vez",
-            |tasks| {
-                tasks.len() == 4
-                    && tasks[..3]
-                        .iter()
-                        .all(|task| task.estado == EstadoTarea::EnCurso)
-            },
-        )
+    client
+        .wait_tasks("los dos worktrees escriben a la vez", |tasks| {
+            tasks.len() == 4
+                && tasks[..2]
+                    .iter()
+                    .all(|task| task.estado == EstadoTarea::EnCurso)
+        })
         .await;
-    // La cuarta usa la misma carpeta que la tercera: espera.
-    assert_eq!(running[3].estado, EstadoTarea::EnCola);
+    // La cuarta usa la misma carpeta que la tercera: espera mientras la tercera escribe.
+    let running = client
+        .wait_tasks("la tercera escribe y la cuarta espera", |tasks| {
+            tasks[2].estado == EstadoTarea::EnCurso && tasks[3].estado == EstadoTarea::EnCola
+        })
+        .await;
     assert!(matches!(
         client.turn_of(&running[3].conversacion).await,
         TurnState::Queued { .. }
@@ -4124,4 +4133,60 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
         .await;
     let reply = client.wait_text(&boss, "no es un worker permitido").await;
     assert!(reply.contains("delegate_task (error): codex no es un worker permitido"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_the_core_during_the_wake_delivers_the_results_again() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate(
+                "hola espera-despertar",
+                "codex"
+            )])),
+        )
+        .await;
+    client
+        .wait_tasks("la tarea termina", |tasks| {
+            tasks.len() == 1 && tasks[0].estado == EstadoTarea::Terminada
+        })
+        .await;
+    // El orquestador está en su turno de despertar: aún no consta como entregado.
+    let end = Instant::now() + ORCHESTRATION_PATIENCE;
+    while !(client.turn_of(&boss).await.is_running()
+        && client.messages(&boss).await.iter().any(|message| {
+            message
+                .partes
+                .iter()
+                .any(|part| matches!(part, Parte::Notice { texto } if texto.contains("despierta")))
+        }))
+    {
+        assert!(Instant::now() < end, "no empieza el despertar");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    assert!(!client.tasks().await[0].notificada);
+    drop(client);
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    client
+        .wait_tasks("se entrega de nuevo", |tasks| all_notified(tasks, 1))
+        .await;
+    let woken = client.wait_text(&boss, "Despertado.").await;
+    assert!(woken.contains("hola espera-despertar"));
+    let wakes = client
+        .messages(&boss)
+        .await
+        .iter()
+        .flat_map(|message| message.partes.clone())
+        .filter(|part| matches!(part, Parte::Notice { texto } if texto.contains("despierta")))
+        .count();
+    assert_eq!(wakes, 2);
 }

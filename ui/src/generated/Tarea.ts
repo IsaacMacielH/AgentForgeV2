@@ -58,6 +58,10 @@ depende_de: Array<TareaId>,
  */
 worktree: string | null, 
 /**
+ * La carpeta de la que se está creando su worktree. Mientras tanto, no empieza.
+ */
+worktree_pendiente: string | null, 
+/**
  * Lo que entregó el worker con `submit_result`.
  */
 entregado: string | null, 

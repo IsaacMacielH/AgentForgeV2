@@ -462,6 +462,9 @@ pub struct Tarea {
     /// El worktree que se creó para ella.
     #[serde(default)]
     pub worktree: Option<String>,
+    /// La carpeta de la que se está creando su worktree. Mientras tanto, no empieza.
+    #[serde(default)]
+    pub worktree_pendiente: Option<String>,
     /// Lo que entregó el worker con `submit_result`.
     #[serde(default)]
     pub entregado: Option<String>,
@@ -704,6 +707,7 @@ mod tests {
             orquestador: ConversacionId("o".into()),
             depende_de: vec![TareaId("t0".into())],
             worktree: None,
+            worktree_pendiente: None,
             entregado: None,
             notificada: false,
             nota: None,

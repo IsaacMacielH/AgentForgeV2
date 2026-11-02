@@ -744,6 +744,7 @@ mod tests {
             orquestador: ConversacionId("c1".into()),
             depende_de: Vec::new(),
             worktree: None,
+            worktree_pendiente: None,
             entregado: None,
             notificada: false,
             nota: None,

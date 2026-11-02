@@ -234,6 +234,15 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 
 **Se conservan** de V1 los tokens por tarea, el puente MCP, la entrega no bloqueante y los estados `Partial` para resultados incompletos.
 
+### Cómo quedó en H8 (2026-11-02)
+
+- **Un worker es una conversación hija** de la que delega, con su tarea. Usa los turnos, las tarjetas, la cola de escritores, los snapshots de Git y la TUI que ya existían.
+- **Cómo llega el MCP a cada CLI, sin token en el argv:** Claude por su `mcp.json` del turno; Codex en `config.mcp_servers` de `thread/start`, por stdin, con `default_tools_approval_mode = "approve"`; OpenCode en `mcpServers` de `session/new`; Agy en el `mcp_config.json` de su perfil, sin token, porque el perfil es de todas las conversaciones: el token va en el entorno del proceso de Agy y lo hereda el servidor. Sin token, `af-mcp` no ofrece nada.
+- **Un orquestador y sus workers no se esperan por la carpeta:** si el orquestador espera dentro de su turno, se bloquearían el uno al otro. Dos workers sí se esperan entre ellos (Q18).
+- **El fin del turno de un worker no te avisa ni queda sin ver:** lo recibe su orquestador, y es su turno el que avisa. Sus tarjetas sí llegan al Inbox, con «Worker ·» delante.
+- **Reanudar:** al reiniciar, una tarea a medias vuelve a la cola y su worker continúa su sesión con el encargo de nuevo. No hay estado `Interrupted` propio de la tarea: queda `en_curso` hasta que su turno acaba.
+- **Push (Q24):** la regla `ask` de `git push` se pone salvo que el último mensaje del usuario al orquestador diga «push». Es un indicio, no una garantía: un encargo copiado en tu mensaje también lo contiene.
+
 ## 6. Interfaz
 
 ### Elección: Tauri 2 + WebView2 + React (Q14)

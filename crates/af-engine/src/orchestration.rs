@@ -450,8 +450,9 @@ impl Actor {
             }
         }
         let task_id = TareaId(self.next_id("t"));
-        // Un worktree propio: escribe a la vez que otros sin esperar su carpeta (Q18).
-        let mut worktree = None;
+        // Un worktree propio: escribe a la vez que otros sin esperar su carpeta (Q18). Se crea fuera del
+        // actor, porque Git puede tardar: la tarea empieza cuando esté.
+        let mut worktree_pendiente = None;
         if arguments.get("worktree").and_then(Value::as_bool) == Some(true) {
             let Some(first) = roots.first().cloned() else {
                 return tool_error("Sin carpeta para el worktree.");
@@ -462,15 +463,7 @@ impl Actor {
                     first.ruta
                 ));
             }
-            let folder = format!("{}.worktrees\\{}", first.ruta, task_id.0);
-            let branch = format!("agentforge/{}", task_id.0);
-            match crate::writers::worktree_of(self.git_at(&first.ruta), folder, branch).await {
-                Ok(created) => {
-                    roots[0].ruta.clone_from(&created);
-                    worktree = Some(created);
-                }
-                Err(error) => return tool_error(&format!("No se pudo crear el worktree: {error}")),
-            }
+            worktree_pendiente = Some(first.ruta);
         }
         for root in &mut roots {
             root.id = RaizId(self.next_id("r"));
@@ -537,7 +530,8 @@ impl Actor {
             resultado: None,
             orquestador: id.clone(),
             depende_de: depends,
-            worktree,
+            worktree: None,
+            worktree_pendiente,
             entregado: None,
             notificada: false,
             nota: None,
@@ -552,7 +546,13 @@ impl Actor {
                 tarea: task_id.clone(),
             },
         );
-        if !waiting {
+        if self
+            .tasks
+            .get(&task_id)
+            .is_some_and(|task| task.worktree_pendiente.is_some())
+        {
+            self.prepare_worktree(&task_id);
+        } else if !waiting {
             self.start_task(&task_id, None);
         }
         tool_result(
@@ -623,6 +623,14 @@ impl Actor {
         let Some(mut task) = self.tasks.get(task_id).cloned() else {
             return;
         };
+        // Sin su worktree aún: empezará cuando esté.
+        if task.worktree_pendiente.is_some() {
+            if task.estado == EstadoTarea::Esperando {
+                task.estado = EstadoTarea::EnCola;
+                self.save_task(&task);
+            }
+            return;
+        }
         let resumed = notice.is_some();
         let has_session = self
             .conversations
@@ -703,6 +711,16 @@ impl Actor {
     ) {
         if let Some(task_id) = self.task_of(id) {
             self.finish_task(&task_id, state, message);
+        }
+        // Los resultados constan como entregados cuando acaba el turno que los recibió: si el núcleo se
+        // cierra antes, al volver se entregan otra vez.
+        if let Some(delivered) = self.waking.remove(id) {
+            for task_id in delivered {
+                if let Some(mut task) = self.tasks.get(&task_id).cloned() {
+                    task.notificada = true;
+                    self.save_task(&task);
+                }
+            }
         }
         if self.role_of(id) == Role::Orchestrator {
             self.maybe_wake(id);
@@ -805,7 +823,7 @@ impl Actor {
             .copied()
             .filter(|task| finished(task.estado) && !task.notificada)
             .collect();
-        if pending.is_empty() {
+        if pending.is_empty() || self.waking.contains_key(orchestrator) {
             return;
         }
         let open = mine.iter().any(|task| !finished(task.estado));
@@ -824,14 +842,82 @@ impl Actor {
                 ready.len()
             ),
         };
-        for mut task in ready {
-            task.notificada = true;
-            self.save_task(&task);
-        }
+        self.waking.insert(
+            orchestrator.clone(),
+            ready.into_iter().map(|task| task.id).collect(),
+        );
         let _ = self.request_turn(orchestrator.clone(), vec![notice], prompt);
     }
 
     /// Al arrancar: lo que estaba en marcha vuelve a la cola, y lo pendiente de entregar despierta.
+    /// Crea el worktree de una tarea fuera del actor.
+    fn prepare_worktree(&self, task_id: &TareaId) {
+        let Some(base) = self
+            .tasks
+            .get(task_id)
+            .and_then(|task| task.worktree_pendiente.clone())
+        else {
+            return;
+        };
+        let folder = format!("{base}.worktrees\\{}", task_id.0);
+        let branch = format!("agentforge/{}", task_id.0);
+        let git = self.git_at(&base);
+        let messages = self.messages.clone();
+        let task = task_id.clone();
+        tokio::spawn(async move {
+            let result = crate::writers::worktree_of(git, folder, branch)
+                .await
+                .map_err(|error| error.to_string());
+            let _ = messages
+                .send(crate::Message::WorktreeReady { task, result })
+                .await;
+        });
+    }
+
+    /// Su worktree está listo, o no se pudo crear.
+    pub(crate) fn worktree_ready(&mut self, task_id: &TareaId, result: Result<String, String>) {
+        let Some(mut task) = self.tasks.get(task_id).cloned() else {
+            return;
+        };
+        if finished(task.estado) {
+            return;
+        }
+        task.worktree_pendiente = None;
+        match result {
+            Ok(path) => {
+                if let Some(state) = self.conversations.get_mut(&task.conversacion) {
+                    if let Some(root) = state.info.conversacion.raices.first_mut() {
+                        root.ruta.clone_from(&path);
+                        root.es_git = true;
+                    }
+                    let info = state.info.clone();
+                    self.save_conversation(&task.conversacion);
+                    self.emit(CoreEvent::ConversationChanged { info });
+                }
+                task.worktree = Some(path);
+                let ready = task.depende_de.iter().all(|dep| {
+                    self.tasks
+                        .get(dep)
+                        .is_some_and(|known| known.estado == EstadoTarea::Terminada)
+                });
+                self.save_task(&task);
+                if ready {
+                    self.start_task(task_id, None);
+                }
+            }
+            Err(error) => {
+                task.estado = EstadoTarea::Fallida;
+                task.nota = Some(format!("No se pudo crear su worktree: {error}"));
+                task.resultado = Some(Resultado {
+                    hechos: vec!["No llegó a empezar: sin worktree.".to_owned()],
+                    declarado: String::new(),
+                });
+                self.save_task(&task);
+                self.after_task_change(&task);
+            }
+        }
+    }
+
     pub(crate) fn resume_tasks(&mut self) {
         let unfinished: Vec<TareaId> = self
             .tasks
@@ -839,6 +925,16 @@ impl Actor {
             .filter(|task| matches!(task.estado, EstadoTarea::EnCola | EstadoTarea::EnCurso))
             .map(|task| task.id.clone())
             .collect();
+        // Un worktree a medio crear se vuelve a pedir.
+        let preparing: Vec<TareaId> = self
+            .tasks
+            .values()
+            .filter(|task| task.worktree_pendiente.is_some() && !finished(task.estado))
+            .map(|task| task.id.clone())
+            .collect();
+        for task in preparing {
+            self.prepare_worktree(&task);
+        }
         for task in unfinished {
             self.start_task(
                 &task,
@@ -1211,6 +1307,7 @@ mod tests {
             orquestador: ConversacionId("o".into()),
             depende_de: Vec::new(),
             worktree: None,
+            worktree_pendiente: None,
             entregado: None,
             notificada: false,
             nota: None,

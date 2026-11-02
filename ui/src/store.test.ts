@@ -53,6 +53,7 @@ const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso
   orquestador: "o",
   depende_de: [],
   worktree: null,
+  worktree_pendiente: null,
   entregado: null,
   notificada: false,
   nota: null,
