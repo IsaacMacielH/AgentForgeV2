@@ -1,5 +1,7 @@
 # Informe de H3
 
+> **2026-11-01:** la inestabilidad de la aceptación que cita este informe casi seguro era un fallo de `af-mcp`, corregido en H4: ver [h4-informe.md](h4-informe.md).
+
 Cierre de los permisos (fichas en [h3.md](h3.md)). **Espera tu revisión:** el encargo llegaba hasta aquí, y H4 no ha empezado.
 
 ## Qué se puede usar
