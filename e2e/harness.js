@@ -82,6 +82,8 @@ export class Entorno {
       AF_SHELL: join(target(this.perfil), "fake-agent.exe"),
       AF_SHELL_ARGS: "pty echo",
       FAKE_AGENT_TUI: "1",
+      // Ningún entorno de prueba muestra avisos en el escritorio ni registra nada en Windows.
+      AF_NOTIFY_LOG: join(this.dir, "avisos.log"),
       AF_MCP: join(target(this.perfil), "af-mcp.exe"),
       AF_E2E_FOLDER: this.carpeta,
       FAKE_AGENT_DELTA_MS: "5",

@@ -39,6 +39,7 @@ Datos: [avisos-real.json](h7-datos/avisos-real.json).
 
 ## Riesgos
 
+- **Fallo mío durante el cierre, ya corregido:** las pruebas de aceptación de H5 y H6 no apagaban los avisos, así que en las tres pasadas mostraron avisos reales en tu escritorio, quedaron 3 en su historial, y volvieron a registrar el protocolo. Lo borré y ahora el arnés de pruebas los apaga en todos los entornos.
 - **Registro en tu usuario:** el primer aviso real escribe `HKCU\Software\Classes\agentforge` y `HKCU\Software\Classes\AppUserModelId\AgentForge.App`, apuntando al `af-app.exe` que está junto al núcleo. Si mueves la app, se reescribe al siguiente arranque. **La prueba lo borró al terminar.**
 - **Abrir la ventana marca como vista la conversación más reciente,** porque es la que se selecciona. Si es la que terminó, sale del Inbox sin que la elijas.
 - **Un aviso por conversación cada 3 s como mucho:** varias peticiones seguidas avisan una vez.
