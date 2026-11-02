@@ -1,8 +1,11 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { AgentPicker } from "./AgentPicker";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { Preset } from "./generated/Preset";
+import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
-import { MODES } from "./permissions";
+import { MODES, modeLabel } from "./permissions";
 import { isBusy } from "./store";
 
 const smallButton = "shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50";
@@ -86,6 +89,15 @@ function RootChip({
 
 export function Composer({
   conversation,
+  provider,
+  providers,
+  presets,
+  favorites,
+  onPick,
+  onFavorite,
+  onSavePreset,
+  onRemovePreset,
+  onRefresh,
   disabled,
   onSend,
   onStop,
@@ -96,6 +108,15 @@ export function Composer({
   onRepoConfig,
 }: {
   conversation: ConversationInfo;
+  provider: ProviderInfo | undefined;
+  providers: ProviderInfo[];
+  presets: Preset[];
+  favorites: string[];
+  onPick: (agent: string, model: string | null) => void;
+  onFavorite: (agent: string, model: string, favorite: boolean) => void;
+  onSavePreset: (name: string) => void;
+  onRemovePreset: (preset: string) => void;
+  onRefresh: () => void;
   disabled: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
@@ -111,6 +132,10 @@ export function Composer({
   const queued = conversation.turn.state === "queued";
   const mode = conversation.conversacion.modo_permisos;
   const roots = conversation.conversacion.raices;
+  const agent = provider?.nombre ?? "la CLI";
+  // Solo los modos que tiene esta CLI, con lo que hacen de verdad en ella.
+  const modes = provider?.modos ?? [];
+  const current = modes.find((entry) => entry.modo === mode);
 
   useLayoutEffect(() => {
     const element = input.current;
@@ -135,7 +160,7 @@ export function Composer({
         }}
       >
         <label className="sr-only" htmlFor="composer">
-          Mensaje para Claude
+          Mensaje para {agent}
         </label>
         <textarea
           id="composer"
@@ -146,7 +171,7 @@ export function Composer({
           disabled={disabled}
           data-testid="composer-input"
           placeholder={
-            queued ? "Este turno está en cola" : running ? "Claude está trabajando" : "Escribe a Claude"
+            queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
           }
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -158,13 +183,19 @@ export function Composer({
           className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none! placeholder:text-ink-faint disabled:opacity-50"
         />
         <div className="flex items-center gap-3 px-3 pb-2">
-          <span
-            aria-hidden
-            className="flex size-5 items-center justify-center rounded-[5px] bg-[#c15f3c] text-[11px] font-medium text-white"
-          >
-            C
-          </span>
-          <span className="text-[13px] font-medium">Claude</span>
+          <AgentPicker
+            provider={provider}
+            model={conversation.conversacion.modelo}
+            providers={providers}
+            presets={presets}
+            favorites={favorites}
+            disabled={disabled || running}
+            onPick={onPick}
+            onFavorite={onFavorite}
+            onSavePreset={onSavePreset}
+            onRemovePreset={onRemovePreset}
+            onRefresh={onRefresh}
+          />
           <label className="sr-only" htmlFor="mode">
             Modo de permisos
           </label>
@@ -173,15 +204,21 @@ export function Composer({
             data-testid="mode-select"
             value={mode}
             disabled={disabled}
-            title={MODES.find((m) => m.value === mode)?.description}
+            title={current?.descripcion ?? MODES.find((m) => m.value === mode)?.description}
             onChange={(event) => onMode(event.target.value as ModoPermisos)}
             className="ml-auto rounded-control bg-transparent px-1 py-1 text-xs text-ink-soft hover:bg-hover"
           >
-            {MODES.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
+            {modes.length > 0
+              ? modes.map((entry) => (
+                  <option key={entry.modo} value={entry.modo}>
+                    {modeLabel(entry.modo)}
+                  </option>
+                ))
+              : MODES.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
           </select>
           {running ? (
             <button
@@ -206,6 +243,11 @@ export function Composer({
             </button>
           )}
         </div>
+        {current && !current.barrera && provider?.tarjetas && mode !== "acceso_total" && (
+          <p data-testid="mode-warning" className="px-4 pb-1.5 text-xs text-attention">
+            {current.descripcion}
+          </p>
+        )}
         <div className="flex items-start justify-between gap-3 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
           <div data-testid="roots" className="flex min-w-0 flex-col gap-1">
             {roots.map((root, index) => (

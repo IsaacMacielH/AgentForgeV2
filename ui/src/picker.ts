@@ -1,0 +1,145 @@
+// Lo que muestra el selector de agente y modelo, sin React.
+import type { LimiteUso } from "./generated/LimiteUso";
+import type { ModeloInfo } from "./generated/ModeloInfo";
+import type { OrigenModelos } from "./generated/OrigenModelos";
+import type { Preset } from "./generated/Preset";
+import type { ProviderInfo } from "./generated/ProviderInfo";
+
+export type PickerRow =
+  | { kind: "section"; label: string }
+  | { kind: "preset"; preset: Preset; provider: ProviderInfo }
+  | { kind: "provider"; provider: ProviderInfo }
+  | { kind: "model"; provider: ProviderInfo; model: ModeloInfo | null; favorite: boolean };
+
+export const DEFAULT_MODEL = "Predeterminado";
+
+function matches(query: string, ...texts: (string | null | undefined)[]): boolean {
+  const haystack = texts.join(" ").toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => haystack.includes(word));
+}
+
+export function modelName(provider: ProviderInfo | undefined, model: string | null): string {
+  if (!model) return DEFAULT_MODEL;
+  return provider?.modelos.find((known) => known.id === model)?.nombre ?? model;
+}
+
+/** Las filas del selector: presets, y cada proveedor con sus modelos, los favoritos primero. */
+export function pickerRows(
+  providers: ProviderInfo[],
+  presets: Preset[],
+  favorites: string[],
+  query: string,
+): PickerRow[] {
+  const rows: PickerRow[] = [];
+  const presetRows: PickerRow[] = [];
+  for (const preset of presets) {
+    const provider = providers.find((known) => known.id === preset.proveedor);
+    if (!provider) continue;
+    const model = modelName(provider, preset.modelo);
+    if (matches(query, preset.nombre, provider.nombre, model)) {
+      presetRows.push({ kind: "preset", preset, provider });
+    }
+  }
+  if (presetRows.length > 0) rows.push({ kind: "section", label: "Presets" }, ...presetRows);
+
+  const providerRows: PickerRow[] = [];
+  for (const provider of providers) {
+    const isFavorite = (model: ModeloInfo) => favorites.includes(`${provider.id}/${model.id}`);
+    const headerMatches = matches(query, provider.id, provider.nombre);
+    // Lo que no está instalado no tiene modelos que elegir.
+    const candidates: PickerRow[] =
+      provider.estado === "sin_instalar"
+        ? []
+        : [
+            { kind: "model", provider, model: null, favorite: false },
+            ...[...provider.modelos]
+              .sort((a, b) => Number(isFavorite(b)) - Number(isFavorite(a)))
+              .map(
+                (model): PickerRow => ({
+                  kind: "model",
+                  provider,
+                  model,
+                  favorite: isFavorite(model),
+                }),
+              ),
+          ];
+    const models = headerMatches
+      ? candidates
+      : candidates.filter(
+          (row) =>
+            row.kind === "model" &&
+            matches(query, provider.id, provider.nombre, row.model?.nombre ?? DEFAULT_MODEL, row.model?.id),
+        );
+    if (headerMatches || models.length > 0) {
+      providerRows.push({ kind: "provider", provider }, ...models);
+    }
+  }
+  if (providerRows.length > 0) rows.push({ kind: "section", label: "Proveedores" }, ...providerRows);
+  return rows;
+}
+
+/** El estado en pocas palabras. Lo que no pregunta nunca se presenta como «Disponible». */
+export function stateLabel(provider: ProviderInfo): string {
+  switch (provider.estado) {
+    case "sin_instalar":
+      return "Sin instalar";
+    case "sin_sesion":
+      return "Sin sesión";
+    case "disponible":
+      return provider.tarjetas ? "Disponible" : "Sin preguntas";
+    case "sin_comprobar":
+      return provider.tarjetas ? "Sin comprobar" : "Sin preguntas";
+  }
+}
+
+export function originLabel(origin: OrigenModelos): string {
+  switch (origin) {
+    case "cli":
+      return "Modelos leídos de la CLI";
+    case "ultima":
+      return "Modelos de la última lectura";
+    case "manifiesto":
+      return "Modelos conocidos, sin leer de la CLI";
+  }
+}
+
+/** Lo que hay que hacer para poder usarla, si hace falta algo. */
+export function providerNotice(provider: ProviderInfo | undefined): string | null {
+  if (!provider) return null;
+  if (provider.estado === "sin_instalar") {
+    return provider.detalle ?? `${provider.nombre} no está instalado.`;
+  }
+  if (provider.estado === "sin_sesion" && provider.login) {
+    return `${provider.nombre} no tiene sesión. Inicia sesión en una terminal con: ${provider.login}`;
+  }
+  return null;
+}
+
+function limitText(limit: LimiteUso, now: Date): string {
+  const used = limit.alcanzado
+    ? "alcanzado"
+    : limit.usado_pct === null
+      ? "sin dato"
+      : `${limit.usado_pct} %`;
+  if (limit.reinicia_ms === null) return `${limit.etiqueta}: ${used}`;
+  const reset = new Date(limit.reinicia_ms);
+  const sameDay = reset.toDateString() === now.toDateString();
+  const when = reset.toLocaleString("es", {
+    ...(sameDay ? {} : { day: "numeric", month: "short" }),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${limit.etiqueta}: ${used}, reinicia ${when}`;
+}
+
+/** Los límites en una línea. Quien no informa lo dice: no es un cero. */
+export function limitsLine(provider: ProviderInfo | undefined, now = new Date()): string | null {
+  if (!provider) return null;
+  if (!provider.informa_limites) return `${provider.nombre} no informa de sus límites de uso.`;
+  if (provider.limites.length === 0) return `${provider.nombre}: aún no hay datos de uso.`;
+  return `${provider.nombre}. ${provider.limites.map((limit) => limitText(limit, now)).join(" · ")}`;
+}

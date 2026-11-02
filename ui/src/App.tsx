@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { closeWindow, connect, pickFolder, send } from "./core";
+import { providerNotice } from "./picker";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
@@ -14,6 +15,7 @@ import {
   hasActiveWork,
   initialState,
   isBusy,
+  providerOf,
   reducer,
   type SeqEvent,
   selectedConversation,
@@ -27,14 +29,14 @@ const BATCH_MS = 16;
 const button =
   "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
 
-function turnMessage(turn: TurnState): string | null {
+function turnMessage(turn: TurnState, agent: string): string | null {
   switch (turn.state) {
     case "failed":
       return turn.message;
     case "interrupted":
-      return "El núcleo se cerró durante este turno. Puedes seguir: Claude retoma la conversación.";
+      return `El núcleo se cerró durante este turno. Puedes seguir: ${agent} retoma la conversación.`;
     case "waiting_decision":
-      return "Claude dejó de esperar tu respuesta. Responde a la tarjeta para seguir.";
+      return `${agent} dejó de esperar tu respuesta. Responde a la tarjeta para seguir.`;
     default:
       return null;
   }
@@ -228,7 +230,10 @@ export function App() {
 
   const connected = state.connection.status === "connected";
   const pendingApprovals = approvalsOf(state, selectedId);
-  const problem = current ? turnMessage(current.turn) : null;
+  const provider = providerOf(state, current);
+  const agentName = provider?.nombre ?? "La CLI";
+  const problem = current ? turnMessage(current.turn, agentName) : null;
+  const notice = providerNotice(provider);
   const firstRoot = current?.conversacion.raices[0];
   const removeRoot = useCallback(
     (root: string) => {
@@ -281,6 +286,7 @@ export function App() {
         {settings ? (
           <Settings
             grants={state.grants}
+            providers={state.providers}
             disabled={!connected}
             run={(command) => void run(command)}
             onClose={() => setSettings(false)}
@@ -366,6 +372,31 @@ export function App() {
                 </div>
               </div>
             )}
+            {provider?.aviso && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <p
+                  role="status"
+                  data-testid="agent-warning"
+                  className="flex gap-2 rounded-control border border-attention-line bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  <span aria-hidden className="text-attention">
+                    ⚠
+                  </span>
+                  {provider.aviso}
+                </p>
+              </div>
+            )}
+            {notice && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <p
+                  role="status"
+                  data-testid="provider-notice"
+                  className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  {notice}
+                </p>
+              </div>
+            )}
             {problem && (
               <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
                 <p
@@ -380,6 +411,7 @@ export function App() {
             <ApprovalCard
               key={pendingApprovals[0]?.id}
               approvals={pendingApprovals}
+              agentName={agentName}
               disabled={!connected}
               onResolve={(approvals, decision) =>
                 void run({ type: "resolve_approval", approvals, decision })
@@ -388,6 +420,26 @@ export function App() {
             <Composer
               key={current.conversacion.id}
               conversation={current}
+              provider={provider}
+              providers={state.providers}
+              presets={state.presets}
+              favorites={state.favorites}
+              onPick={(agent, model) =>
+                void run({ type: "set_agent", conversation: current.conversacion.id, agent, model })
+              }
+              onFavorite={(proveedor, modelo, favorito) =>
+                void run({ type: "set_favorite", proveedor, modelo, favorito })
+              }
+              onSavePreset={(nombre) =>
+                void run({
+                  type: "save_preset",
+                  nombre,
+                  proveedor: current.conversacion.agente,
+                  modelo: current.conversacion.modelo,
+                })
+              }
+              onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
+              onRefresh={() => void run({ type: "refresh_providers" })}
               disabled={!connected}
               onSend={(text) =>
                 void run({ type: "send_message", conversation: current.conversacion.id, text })
@@ -442,8 +494,9 @@ export function App() {
               ¿Dar acceso total en esta conversación?
             </h2>
             <p className="mt-2 text-ink-soft">
-              Claude podrá escribir y ejecutar cualquier cosa sin preguntar y sin las barreras de la
-              CLI. Tus reglas de rechazo siguen valiendo. No se guarda como predeterminado.
+              {provider?.modos.find((mode) => mode.modo === "acceso_total")?.descripcion ??
+                `${agentName} podrá escribir y ejecutar cualquier cosa sin preguntar.`}{" "}
+              No se guarda como predeterminado.
             </p>
             <div className="mt-6 flex justify-end gap-2">
               <button

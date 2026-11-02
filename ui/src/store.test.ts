@@ -29,6 +29,9 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   grants: [],
   approvals: [],
   close_behavior: null,
+  providers: [],
+  presets: [],
+  favorites: [],
 });
 const message = (id: string, texto = ""): Mensaje => ({
   id,

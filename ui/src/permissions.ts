@@ -6,7 +6,7 @@ export const MODES: { value: ModoPermisos; label: string; description: string }[
   {
     value: "solo_lectura",
     label: "Solo lectura",
-    description: "Claude planifica y lee. No escribe ni ejecuta.",
+    description: "Planifica y lee. No escribe ni ejecuta.",
   },
   {
     value: "preguntar",
@@ -21,7 +21,7 @@ export const MODES: { value: ModoPermisos; label: string; description: string }[
   {
     value: "automatico",
     label: "Automático",
-    description: "Decide el clasificador de Claude, sin tarjetas. Tus reglas de rechazo siguen valiendo.",
+    description: "Decide el clasificador de la CLI, sin tarjetas. Tus reglas de rechazo siguen valiendo.",
   },
   {
     value: "acceso_total",

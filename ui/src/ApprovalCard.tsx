@@ -29,10 +29,12 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
 /** Justo encima del compositor (D6). Ningún botón tiene el foco: Enter nunca permite por accidente. */
 export function ApprovalCard({
   approvals,
+  agentName,
   disabled,
   onResolve,
 }: {
   approvals: PendingApproval[];
+  agentName: string;
   disabled: boolean;
   onResolve: (ids: string[], decision: ApprovalDecision) => void;
 }) {
@@ -65,7 +67,7 @@ export function ApprovalCard({
         </p>
         {approval.durable && (
           <p className="mt-0.5 pl-4 text-[13px] text-ink-soft" data-testid="approval-durable">
-            Claude dejó de esperar: al responder, retoma la conversación.
+            {agentName} dejó de esperar: al responder, retoma la conversación.
           </p>
         )}
         <Preview preview={approval.preview} />

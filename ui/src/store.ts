@@ -6,6 +6,8 @@ import type { CoreEvent } from "./generated/CoreEvent";
 import type { Espacio } from "./generated/Espacio";
 import type { Mensaje } from "./generated/Mensaje";
 import type { PendingApproval } from "./generated/PendingApproval";
+import type { Preset } from "./generated/Preset";
+import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
@@ -26,6 +28,10 @@ export type State = {
   conversations: ConversationInfo[];
   grants: Concesion[];
   approvals: PendingApproval[];
+  providers: ProviderInfo[];
+  presets: Preset[];
+  /** Los modelos favoritos, como `proveedor/modelo`. */
+  favorites: string[];
   /** Solo las conversaciones que se han abierto. */
   threads: Record<string, Thread>;
   selected: string | null;
@@ -53,6 +59,9 @@ export const initialState: State = {
   conversations: [],
   grants: [],
   approvals: [],
+  providers: [],
+  presets: [],
+  favorites: [],
   threads: {},
   selected: null,
   closeBehavior: null,
@@ -96,6 +105,10 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     }
     case "grants_changed":
       return { ...state, seq, grants: event.grants };
+    case "providers_changed":
+      return { ...state, seq, providers: event.providers };
+    case "choices_changed":
+      return { ...state, seq, presets: event.presets, favorites: event.favorites };
     case "approval_changed": {
       const others = state.approvals.filter((a) => a.id !== event.approval.id);
       const approvals = [...others, event.approval].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -162,6 +175,9 @@ export function reducer(state: State, action: Action): State {
         conversations: action.snapshot.conversations,
         grants: action.snapshot.grants,
         approvals: action.snapshot.approvals,
+        providers: action.snapshot.providers,
+        presets: action.snapshot.presets,
+        favorites: action.snapshot.favorites,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
@@ -214,6 +230,14 @@ export function hasActiveWork(state: State): boolean {
 
 export function approvalsOf(state: State, conversation: string | undefined): PendingApproval[] {
   return state.approvals.filter((a) => a.conversation === conversation);
+}
+
+/** La CLI de una conversación. */
+export function providerOf(
+  state: State,
+  conversation: ConversationInfo | undefined,
+): ProviderInfo | undefined {
+  return state.providers.find((provider) => provider.id === conversation?.conversacion.agente);
 }
 
 export function selectedConversation(state: State): ConversationInfo | undefined {

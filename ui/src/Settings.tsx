@@ -2,58 +2,14 @@ import { useState } from "react";
 import type { Command } from "./generated/Command";
 import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
+import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Sujeto } from "./generated/Sujeto";
 import { grantScope, grantSubject, MODES } from "./permissions";
+import { limitsLine, originLabel, providerNotice, stateLabel } from "./picker";
 
 const cell = "border-b border-line px-3 py-2 text-left align-top text-[13px]";
 const input =
   "rounded-control border border-line-strong bg-surface px-2 py-1.5 text-[13px]";
-
-/** La cobertura real por proveedor (`docs/v2/04-plan.md` §3). Nada se presenta como barrera si no lo es. */
-const COVERAGE: { mode: string; claude: string; codex: string; opencode: string; agy: string }[] = [
-  {
-    mode: "Solo lectura",
-    claude: "plan",
-    codex: "read-only, on-request",
-    opencode: "plan, permisos en ask",
-    agy: "--mode plan, solo por prompt",
-  },
-  {
-    mode: "Preguntar",
-    claude: "manual con tarjetas",
-    codex: "workspace-write, untrusted",
-    opencode: "build, ask",
-    agy: "No pregunta",
-  },
-  {
-    mode: "Aceptar ediciones",
-    claude: "acceptEdits con tarjetas",
-    codex: "workspace-write, on-request",
-    opencode: "edit: allow, resto ask",
-    agy: "accept-edits",
-  },
-  {
-    mode: "Automático",
-    claude: "auto, decide su clasificador",
-    codex: "No aplica",
-    opencode: "No aplica",
-    agy: "No aplica",
-  },
-  {
-    mode: "Acceso total",
-    claude: "bypassPermissions",
-    codex: "danger-full-access, never",
-    opencode: "Permisos en allow",
-    agy: "accept-edits",
-  },
-  {
-    mode: "Tarjetas",
-    claude: "Herramienta approve",
-    codex: "requestApproval",
-    opencode: "session/request_permission",
-    agy: "Ninguna, con aviso permanente",
-  },
-];
 
 type Kind = "comando" | "herramienta" | "ruta_lectura" | "ruta_escritura";
 
@@ -72,11 +28,13 @@ function buildSubject(kind: Kind, value: string): Sujeto {
 
 export function Settings({
   grants,
+  providers,
   disabled,
   run,
   onClose,
 }: {
   grants: Concesion[];
+  providers: ProviderInfo[];
   disabled: boolean;
   run: (command: Command) => void;
   onClose: () => void;
@@ -225,32 +183,71 @@ export function Settings({
 
         <h3 className="mt-8 text-[15px] font-medium">Cobertura por proveedor</h3>
         <p className="mt-1 text-[13px] text-ink-soft">
-          Lo que cada CLI hace de verdad en cada modo. Hoy solo funciona Claude; las demás llegan en H5.
+          Lo que cada CLI hace de verdad en cada modo. Sale de lo que se midió: nada se presenta como
+          barrera si no lo es.
         </p>
         <div className="mt-3 overflow-x-auto">
           <table className="w-full border-collapse" data-testid="coverage">
             <thead>
               <tr className="text-ink-faint">
                 <th className={cell}>Modo</th>
-                <th className={cell}>Claude</th>
-                <th className={cell}>Codex</th>
-                <th className={cell}>OpenCode</th>
-                <th className={cell}>Agy</th>
+                {providers.map((provider) => (
+                  <th key={provider.id} className={cell}>
+                    {provider.nombre}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {COVERAGE.map((row) => (
-                <tr key={row.mode}>
-                  <td className={`${cell} font-medium`}>{row.mode}</td>
-                  <td className={cell}>{row.claude}</td>
-                  <td className={`${cell} text-ink-soft`}>{row.codex}</td>
-                  <td className={`${cell} text-ink-soft`}>{row.opencode}</td>
-                  <td className={`${cell} text-ink-soft`}>{row.agy}</td>
+              {MODES.map((row) => (
+                <tr key={row.value}>
+                  <td className={`${cell} font-medium`}>{row.label}</td>
+                  {providers.map((provider) => {
+                    const entry = provider.modos.find((mode) => mode.modo === row.value);
+                    return (
+                      <td
+                        key={provider.id}
+                        data-testid={`coverage-${provider.id}-${row.value}`}
+                        title={entry?.descripcion}
+                        className={`${cell} ${entry && !entry.barrera ? "text-attention" : "text-ink-soft"}`}
+                      >
+                        {entry?.cobertura ?? "No aplica"}
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
+              <tr>
+                <td className={`${cell} font-medium`}>Tarjetas</td>
+                {providers.map((provider) => (
+                  <td key={provider.id} className={`${cell} text-ink-soft`}>
+                    {provider.tarjetas ? "Sí" : "Ninguna, con aviso permanente"}
+                  </td>
+                ))}
+              </tr>
             </tbody>
           </table>
         </div>
+        <p className="mt-2 text-[12px] text-ink-faint">En naranja, lo que la CLI no hace cumplir.</p>
+
+        <h3 className="mt-8 text-[15px] font-medium">Proveedores y límites de uso</h3>
+        <ul className="mt-2 space-y-3 text-[13px]" data-testid="providers">
+          {providers.map((provider) => (
+            <li key={provider.id} data-testid="provider-detail" data-provider={provider.id}>
+              <p>
+                <span className="font-medium">{provider.nombre}</span>{" "}
+                <span className="text-ink-soft">
+                  {stateLabel(provider)} · {originLabel(provider.origen_modelos)}
+                </span>
+              </p>
+              <p className="text-ink-soft" data-testid="provider-limits">
+                {limitsLine(provider)}
+              </p>
+              {providerNotice(provider) && <p className="text-ink-soft">{providerNotice(provider)}</p>}
+              {provider.aviso && <p className="text-attention">{provider.aviso}</p>}
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
