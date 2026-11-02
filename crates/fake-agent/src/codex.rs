@@ -1,0 +1,294 @@
+//! `fake-agent` hablando como `codex app-server`: JSON-RPC por stdio, sin salir hasta que se cierre stdin.
+//!
+//! El prompt elige el guion, por la primera palabra que contenga:
+//!
+//! | Palabra | Qué hace |
+//! |---|---|
+//! | `edit <archivo>...` | un `fileChange` que pide permiso, y escribe el archivo si se acepta |
+//! | `edit-free <archivo>` | escribe sin preguntar, como `on-request` en Windows |
+//! | `bash <comando>` | un `commandExecution` que pide permiso, sin ejecutarlo |
+//! | `slow` | un trozo de texto cada 200 ms durante un minuto |
+//! | `auth-error` | un turno `failed` con el 401 real |
+//! | `crash` | sale sin `turn/completed` |
+//! | `args` | repite el `thread/start` o `thread/resume` |
+//! | (ninguna) | «Turno N» y el prompt, en trozos |
+
+use std::collections::HashMap;
+use std::env;
+use std::fs;
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// ¿Pide este argv el dialecto de Codex?
+pub fn wanted(args: &[String]) -> bool {
+    args.first().is_some_and(|arg| arg == "app-server")
+}
+
+fn send(value: &Value) -> io::Result<()> {
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, value).map_err(io::Error::from)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+fn notify(method: &str, params: Value) -> io::Result<()> {
+    send(&json!({"method": method, "params": params}))
+}
+
+fn next_turn(thread: &str) -> u32 {
+    let dir: PathBuf = env::temp_dir().join("af-fake-codex");
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join(thread);
+    let turn = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+        + 1;
+    let _ = fs::write(&path, turn.to_string());
+    turn
+}
+
+fn message(item: &str, text: &str, delta_ms: u64) -> io::Result<()> {
+    let chars: Vec<char> = text.chars().collect();
+    for chunk in chars.chunks(6) {
+        notify(
+            "item/agentMessage/delta",
+            json!({"itemId": item, "delta": chunk.iter().collect::<String>()}),
+        )?;
+        thread::sleep(Duration::from_millis(delta_ms));
+    }
+    notify(
+        "item/completed",
+        json!({"item": {"type": "agentMessage", "id": item, "text": text}}),
+    )
+}
+
+fn completed(status: &str, error: Value) -> io::Result<()> {
+    notify(
+        "turn/completed",
+        json!({"turn": {"id": "turno", "status": status, "error": error}}),
+    )
+}
+
+/// Lee hasta recibir la respuesta a la petición `id`, y devuelve su decisión.
+fn wait_decision(id: u64) -> io::Result<String> {
+    let mut line = String::new();
+    while io::stdin().lock().read_line(&mut line)? > 0 {
+        let value: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        line.clear();
+        if value.get("id").and_then(Value::as_u64) == Some(id) && value.get("method").is_none() {
+            let decision = value.pointer("/result/decision").and_then(Value::as_str);
+            return Ok(decision.unwrap_or("").to_owned());
+        }
+    }
+    Ok("eof".to_owned())
+}
+
+fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
+    let changes: Vec<Value> = files
+        .iter()
+        .map(|file| {
+            json!({
+                "path": PathBuf::from(cwd).join(file).to_string_lossy(),
+                "kind": {"type": "add"}, "diff": "x\n",
+            })
+        })
+        .collect();
+    let item = json!({"type": "fileChange", "id": "cambio", "changes": changes, "status": "inProgress"});
+    notify("item/started", json!({"item": item}))?;
+    let denied_by_sandbox = policy == "read-only";
+    let accepted = if denied_by_sandbox {
+        false
+    } else if ask {
+        send(&json!({
+            "id": 900, "method": "item/fileChange/requestApproval",
+            "params": {"itemId": "cambio", "reason": null, "grantRoot": null},
+        }))?;
+        wait_decision(900)? == "accept"
+    } else {
+        true
+    };
+    if accepted {
+        for file in files {
+            let _ = fs::write(PathBuf::from(cwd).join(file), "x\n");
+        }
+    }
+    notify(
+        "item/completed",
+        json!({"item": {
+            "type": "fileChange", "id": "cambio", "changes": changes,
+            "status": if accepted { "completed" } else { "declined" },
+        }}),
+    )?;
+    message(
+        "msg",
+        if accepted { "Hecho." } else { "No pude escribir." },
+        1,
+    )?;
+    completed("completed", Value::Null)
+}
+
+fn bash(command: &str) -> io::Result<()> {
+    let wrapped = format!("powershell.exe -Command '{command}'");
+    let actions = json!([{"type": "unknown", "command": command}]);
+    notify(
+        "item/started",
+        json!({"item": {
+            "type": "commandExecution", "id": "orden", "command": wrapped,
+            "commandActions": actions, "status": "inProgress",
+        }}),
+    )?;
+    send(&json!({
+        "id": 901, "method": "item/commandExecution/requestApproval",
+        "params": {
+            "itemId": "orden", "command": wrapped, "commandActions": actions,
+            "availableDecisions": ["accept", "decline", "cancel"],
+        },
+    }))?;
+    let accepted = wait_decision(901)? == "accept";
+    if accepted {
+        notify(
+            "item/commandExecution/outputDelta",
+            json!({"itemId": "orden", "delta": "salida\n"}),
+        )?;
+    }
+    notify(
+        "item/completed",
+        json!({"item": {
+            "type": "commandExecution", "id": "orden", "command": wrapped,
+            "commandActions": actions, "aggregatedOutput": "salida\n",
+            "exitCode": if accepted { 0 } else { 1 },
+            "status": if accepted { "completed" } else { "declined" },
+        }}),
+    )?;
+    message("msg", "Hecho.", 1)?;
+    completed("completed", Value::Null)
+}
+
+/// Lo que escribió el usuario, sin el bloque de contexto del motor.
+fn user_text(prompt: &str) -> &str {
+    prompt
+        .rsplit_once("</agentforge-contexto>")
+        .map_or(prompt, |(_, rest)| rest)
+        .trim()
+}
+
+fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Result<u8> {
+    let text = user_text(prompt);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let cwd = open.get("cwd").and_then(Value::as_str).unwrap_or(".");
+    let policy = open.get("approvalPolicy").and_then(Value::as_str).unwrap_or("");
+    let sandbox = open.get("sandbox").and_then(Value::as_str).unwrap_or("");
+    notify("turn/started", json!({"turn": {"id": "turno"}}))?;
+    let position = |word: &str| words.iter().position(|candidate| *candidate == word);
+    if let Some(index) = position("edit-free") {
+        edit(&words[index + 1..], cwd, false, sandbox)?;
+    } else if let Some(index) = position("edit") {
+        edit(&words[index + 1..], cwd, policy == "untrusted", sandbox)?;
+    } else if let Some(index) = position("bash") {
+        bash(&words[index + 1..].join(" "))?;
+    } else if position("slow").is_some() {
+        for step in 0..300 {
+            notify(
+                "item/agentMessage/delta",
+                json!({"itemId": "msg", "delta": format!("trozo {step} ")}),
+            )?;
+            thread::sleep(Duration::from_millis(200));
+        }
+        completed("completed", Value::Null)?;
+    } else if position("auth-error").is_some() {
+        notify(
+            "error",
+            json!({"error": {"message": "401 Unauthorized"}, "willRetry": false}),
+        )?;
+        completed("failed", json!({"message": "401 Unauthorized"}))?;
+    } else if position("crash").is_some() {
+        notify("item/agentMessage/delta", json!({"itemId": "msg", "delta": "a medias"}))?;
+        return Ok(3);
+    } else if position("args").is_some() {
+        message("msg", &open.to_string(), 1)?;
+        completed("completed", Value::Null)?;
+    } else {
+        let turn = next_turn(thread);
+        message("msg", &format!("Turno {turn}: {text}"), delta_ms)?;
+        notify(
+            "thread/tokenUsage/updated",
+            json!({"tokenUsage": {"last": {"inputTokens": 12, "outputTokens": 5}}}),
+        )?;
+        completed("completed", Value::Null)?;
+    }
+    Ok(0)
+}
+
+/// Atiende peticiones hasta que se cierre stdin.
+///
+/// # Errors
+///
+/// Si no se puede leer o escribir.
+pub fn run() -> io::Result<u8> {
+    let delta_ms = env::var("FAKE_AGENT_DELTA_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(33);
+    let mut opened = HashMap::new();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if io::stdin().lock().read_line(&mut line)? == 0 {
+            return Ok(0);
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        match value.get("method").and_then(Value::as_str) {
+            Some("initialize") => send(&json!({"id": id, "result": {"userAgent": "fake"}}))?,
+            Some("model/list") => send(&json!({"id": id, "result": {"data": [
+                {"id": "modelo-falso", "displayName": "Modelo falso", "isDefault": true},
+            ]}}))?,
+            Some("thread/start") => {
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.subsec_nanos());
+                let thread = format!("hilo-{}-{nanos}", std::process::id());
+                opened.insert(thread.clone(), params);
+                send(&json!({"id": id, "result": {"thread": {"id": thread}}}))?;
+            }
+            Some("thread/resume") => {
+                let thread = params.get("threadId").and_then(Value::as_str).unwrap_or("");
+                let known = env::temp_dir().join("af-fake-codex").join(thread).is_file();
+                if known {
+                    let thread = thread.to_owned();
+                    opened.insert(thread.clone(), params);
+                    send(&json!({"id": id, "result": {"thread": {"id": thread}}}))?;
+                } else {
+                    send(&json!({"id": id, "error": {"code": -32600, "message": "no rollout found"}}))?;
+                }
+            }
+            Some("turn/start") => {
+                let thread = params
+                    .get("threadId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                let prompt = params
+                    .pointer("/input/0/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                send(&json!({"id": id, "result": {"turn": {"id": "turno", "status": "inProgress"}}}))?;
+                let open = opened.get(&thread).cloned().unwrap_or(Value::Null);
+                let code = run_turn(&prompt, &thread, &open, delta_ms)?;
+                if code != 0 {
+                    return Ok(code);
+                }
+            }
+            _ => {}
+        }
+    }
+}

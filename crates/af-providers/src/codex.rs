@@ -1,0 +1,798 @@
+//! Codex por `app-server`: JSON-RPC por stdio, un proceso por turno. Puro.
+//!
+//! `initialize` → `model/list` si no se eligió modelo → `thread/start` o `thread/resume` → `turn/start`.
+//! El turno lo cierra `turn/completed`, no la respuesta a `turn/start`. El modelo de `config.toml` puede no
+//! valer para la cuenta, así que «predeterminado» es el que marca `model/list`.
+//!
+//! Las peticiones de permiso se traducen al formato de Claude. Solo se responde `accept`, `decline` o
+//! `cancel`: lo que se recuerda vive en AgentForge, no dentro de Codex.
+
+use std::collections::HashMap;
+
+use af_core::agent::{AgentEvent, ProviderErrorKind, StopReason};
+use serde_json::{Value, json};
+
+use crate::classify::classify_error;
+use crate::driver::{Action, Outcome};
+
+/// Lo que necesita un turno.
+#[derive(Debug, Clone, Default)]
+pub struct CodexTurn {
+    /// El prompt.
+    pub prompt: String,
+    /// El directorio de trabajo.
+    pub cwd: String,
+    /// El modelo. Sin valor, el que marque `model/list`.
+    pub model: Option<String>,
+    /// El hilo que se reanuda.
+    pub resume: Option<String>,
+    /// El `sandbox` del modo.
+    pub sandbox: String,
+    /// El `approvalPolicy` del modo.
+    pub approval: String,
+    /// Las raíces añadidas.
+    pub add_dirs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Request {
+    Initialize,
+    ModelList,
+    OpenThread,
+    TurnStart,
+}
+
+/// Una petición de permiso sin responder.
+#[derive(Debug)]
+struct Parked {
+    id: Value,
+    item: Option<String>,
+    can_decline: bool,
+}
+
+/// El estado de un turno con Codex.
+#[derive(Debug)]
+pub struct CodexDriver {
+    turn: CodexTurn,
+    next_id: u64,
+    requests: HashMap<u64, Request>,
+    thread: Option<String>,
+    /// Los archivos de cada `fileChange`: la petición de permiso no los trae.
+    changes: HashMap<String, Vec<(String, String)>>,
+    parked: HashMap<String, Parked>,
+    streamed_text: bool,
+    streamed_reasoning: bool,
+    streamed_output: HashMap<String, bool>,
+    error: Option<String>,
+    outcome: Option<Outcome>,
+    session_gone: bool,
+}
+
+fn string(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn line(value: &Value) -> Action {
+    let mut bytes = value.to_string().into_bytes();
+    bytes.push(b'\n');
+    Action::Write(bytes)
+}
+
+fn event(event: AgentEvent) -> Action {
+    Action::Event(event)
+}
+
+fn unrecognized(raw: &[u8]) -> Action {
+    event(AgentEvent::Unrecognized {
+        raw: String::from_utf8_lossy(raw).into_owned(),
+    })
+}
+
+/// El texto de un error: Codex mete a veces el JSON de la API dentro del mensaje.
+fn error_text(message: &str) -> String {
+    serde_json::from_str::<Value>(message)
+        .ok()
+        .and_then(|inner| string(inner.get("error")?, "message"))
+        .unwrap_or_else(|| message.to_owned())
+}
+
+/// El comando sin el `powershell.exe -Command` con el que lo envuelve Codex, si solo hay uno.
+fn plain_command(params: &Value) -> String {
+    let actions = params
+        .get("commandActions")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice);
+    if let [action] = actions
+        && let Some(command) = string(action, "command")
+    {
+        return command;
+    }
+    string(params, "command").unwrap_or_default()
+}
+
+impl CodexDriver {
+    /// Un turno nuevo.
+    #[must_use]
+    pub fn new(turn: CodexTurn) -> Self {
+        Self {
+            turn,
+            next_id: 0,
+            requests: HashMap::new(),
+            thread: None,
+            changes: HashMap::new(),
+            parked: HashMap::new(),
+            streamed_text: false,
+            streamed_reasoning: false,
+            streamed_output: HashMap::new(),
+            error: None,
+            outcome: None,
+            session_gone: false,
+        }
+    }
+
+    /// Cómo terminó el turno, si ya se sabe.
+    #[must_use]
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.outcome.as_ref()
+    }
+
+    /// El hilo que se quiso reanudar ya no existe.
+    #[must_use]
+    pub const fn session_gone(&self) -> bool {
+        self.session_gone
+    }
+
+    fn call(&mut self, kind: Request, method: &str, params: &Value) -> Action {
+        self.next_id += 1;
+        self.requests.insert(self.next_id, kind);
+        line(&json!({"id": self.next_id, "method": method, "params": params}))
+    }
+
+    /// Lo primero: `initialize`.
+    pub fn start(&mut self) -> Vec<Action> {
+        vec![self.call(
+            Request::Initialize,
+            "initialize",
+            &json!({"clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")}}),
+        )]
+    }
+
+    fn fail(&mut self, message: &str) -> Vec<Action> {
+        let kind = classify_error(message);
+        self.finish(Outcome::Failed {
+            kind,
+            message: message.to_owned(),
+        });
+        vec![
+            event(AgentEvent::ProviderError {
+                kind,
+                message: message.to_owned(),
+            }),
+            Action::CloseStdin,
+            Action::Stop,
+        ]
+    }
+
+    fn finish(&mut self, outcome: Outcome) {
+        if self.outcome.is_none() {
+            self.outcome = Some(outcome);
+        }
+    }
+
+    fn open_thread(&mut self, model: Option<String>) -> Vec<Action> {
+        let mut config = json!({"project_doc_max_bytes": 0});
+        if !self.turn.add_dirs.is_empty() {
+            config["sandbox_workspace_write"] = json!({"writable_roots": self.turn.add_dirs});
+        }
+        let mut params = json!({
+            "cwd": self.turn.cwd,
+            "approvalPolicy": self.turn.approval,
+            "approvalsReviewer": "user",
+            "sandbox": self.turn.sandbox,
+            "config": config,
+        });
+        if let Some(model) = model.or_else(|| self.turn.model.clone()) {
+            params["model"] = json!(model);
+        }
+        let method = if let Some(thread) = &self.turn.resume {
+            params["threadId"] = json!(thread);
+            "thread/resume"
+        } else {
+            params["ephemeral"] = json!(false);
+            "thread/start"
+        };
+        vec![self.call(Request::OpenThread, method, &params)]
+    }
+
+    fn on_response(&mut self, id: u64, value: &Value) -> Vec<Action> {
+        let Some(kind) = self.requests.remove(&id) else {
+            return Vec::new();
+        };
+        if let Some(error) = value.get("error") {
+            let message = string(error, "message").unwrap_or_else(|| error.to_string());
+            if kind == Request::OpenThread && self.turn.resume.is_some() {
+                self.session_gone = true;
+            }
+            return self.fail(&error_text(&message));
+        }
+        let result = value.get("result").unwrap_or(&Value::Null);
+        match kind {
+            Request::Initialize => {
+                let mut actions = vec![line(&json!({"method": "initialized"}))];
+                if self.turn.model.is_none() && self.turn.resume.is_none() {
+                    actions.push(self.call(Request::ModelList, "model/list", &json!({})));
+                } else {
+                    actions.extend(self.open_thread(None));
+                }
+                actions
+            }
+            Request::ModelList => {
+                let models = result
+                    .get("data")
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice);
+                let default = models
+                    .iter()
+                    .find(|model| model.get("isDefault").and_then(Value::as_bool) == Some(true))
+                    .or_else(|| models.first())
+                    .and_then(|model| string(model, "id"));
+                self.open_thread(default)
+            }
+            Request::OpenThread => {
+                let Some(thread) = result.pointer("/thread/id").and_then(Value::as_str) else {
+                    return self.fail("Codex no devolvió el hilo.");
+                };
+                self.thread = Some(thread.to_owned());
+                let prompt = std::mem::take(&mut self.turn.prompt);
+                let start = self.call(
+                    Request::TurnStart,
+                    "turn/start",
+                    &json!({
+                        "threadId": thread,
+                        "input": [{"type": "text", "text": prompt}],
+                    }),
+                );
+                vec![
+                    event(AgentEvent::SessionStarted {
+                        session_id: thread.to_owned(),
+                    }),
+                    start,
+                ]
+            }
+            Request::TurnStart => Vec::new(),
+        }
+    }
+
+    fn on_server_request(&mut self, value: &Value, method: &str, raw: &[u8]) -> Vec<Action> {
+        let Some(id) = value.get("id").cloned() else {
+            return vec![unrecognized(raw)];
+        };
+        let params = value.get("params").unwrap_or(&Value::Null);
+        let asked = match method {
+            "item/commandExecution/requestApproval" => Some((
+                "Bash",
+                json!({"command": plain_command(params), "cwd": params.get("cwd")}),
+            )),
+            "item/fileChange/requestApproval" => Some(self.file_request(params)),
+            _ => None,
+        };
+        let Some((tool, input)) = asked else {
+            // No se declaró soporte para nada más: mejor un error claro que dejarla esperando.
+            return vec![
+                unrecognized(method.as_bytes()),
+                line(&json!({"id": id, "error": {"code": -32601, "message": "no admitido"}})),
+            ];
+        };
+        let key = id.to_string();
+        let can_decline = params
+            .get("availableDecisions")
+            .and_then(Value::as_array)
+            .is_none_or(|list| list.iter().any(|choice| choice == "decline"));
+        self.parked.insert(
+            key.clone(),
+            Parked {
+                id,
+                item: string(params, "itemId"),
+                can_decline,
+            },
+        );
+        vec![Action::Ask {
+            key,
+            tool: tool.to_owned(),
+            input: input.to_string(),
+        }]
+    }
+
+    /// Con un archivo, `Write` con su ruta. Con varios, `files`: se evalúan uno por uno.
+    fn file_request(&self, params: &Value) -> (&'static str, Value) {
+        let changes = string(params, "itemId")
+            .and_then(|item| self.changes.get(&item))
+            .map_or(&[][..], Vec::as_slice);
+        match changes {
+            [(path, diff)] => ("Write", json!({"file_path": path, "content": diff})),
+            [] => ("Write", json!({"reason": params.get("reason")})),
+            many => (
+                "Write",
+                json!({"files": many.iter().map(|(path, _)| path).collect::<Vec<_>>()}),
+            ),
+        }
+    }
+
+    /// La respuesta a una petición de permiso.
+    pub fn answer(&mut self, key: &str, allow: bool, message: Option<&str>) -> Vec<Action> {
+        let Some(parked) = self.parked.remove(key) else {
+            return Vec::new();
+        };
+        if allow {
+            return vec![line(
+                &json!({"id": parked.id, "result": {"decision": "accept"}}),
+            )];
+        }
+        // Algunos comandos no ofrecen `decline`: `cancel` también interrumpe el turno.
+        let decision = if parked.can_decline {
+            "decline"
+        } else {
+            "cancel"
+        };
+        vec![
+            line(&json!({"id": parked.id, "result": {"decision": decision}})),
+            event(AgentEvent::PermissionDenied {
+                call_id: parked.item,
+                tool: "Codex".to_owned(),
+                detail: message.map(str::to_owned),
+            }),
+        ]
+    }
+
+    fn item_started(&mut self, item: &Value) -> Vec<Action> {
+        let id = string(item, "id").unwrap_or_default();
+        let (title, input) = match item.get("type").and_then(Value::as_str) {
+            Some("commandExecution") => {
+                let command = plain_command(item);
+                (format!("Bash: {command}"), json!({"command": command}))
+            }
+            Some("fileChange") => {
+                let list: Vec<(String, String)> = item
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice)
+                    .iter()
+                    .filter_map(|change| {
+                        Some((string(change, "path")?, string(change, "diff").unwrap_or_default()))
+                    })
+                    .collect();
+                let paths: Vec<&str> = list.iter().map(|(path, _)| path.as_str()).collect();
+                let title = format!("Edit: {}", paths.join(", "));
+                let input = json!({"files": paths});
+                self.changes.insert(id.clone(), list);
+                (title, input)
+            }
+            Some("mcpToolCall") => {
+                let server = string(item, "server").unwrap_or_default();
+                let tool = string(item, "tool").unwrap_or_default();
+                (
+                    format!("mcp__{server}__{tool}"),
+                    item.get("arguments").cloned().unwrap_or(Value::Null),
+                )
+            }
+            Some("webSearch") => {
+                let query = string(item, "query").unwrap_or_default();
+                (format!("WebSearch: {query}"), json!({"query": query}))
+            }
+            _ => return Vec::new(),
+        };
+        vec![event(AgentEvent::ToolStarted {
+            call_id: id,
+            title,
+            input: input.to_string(),
+        })]
+    }
+
+    fn item_completed(&mut self, item: &Value) -> Vec<Action> {
+        let id = string(item, "id").unwrap_or_default();
+        let kind = item.get("type").and_then(Value::as_str);
+        match kind {
+            Some("agentMessage") => {
+                if std::mem::take(&mut self.streamed_text) {
+                    return vec![event(AgentEvent::TextEnd)];
+                }
+                string(item, "text")
+                    .filter(|text| !text.is_empty())
+                    .map(|text| vec![event(AgentEvent::Message { text })])
+                    .unwrap_or_default()
+            }
+            Some("reasoning") => {
+                if std::mem::take(&mut self.streamed_reasoning) {
+                    return Vec::new();
+                }
+                ["summary", "content"]
+                    .iter()
+                    .filter_map(|key| item.get(*key).and_then(Value::as_array))
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(|text| {
+                        event(AgentEvent::Reasoning {
+                            text: text.to_owned(),
+                        })
+                    })
+                    .collect()
+            }
+            Some("commandExecution" | "fileChange" | "mcpToolCall" | "webSearch") => {
+                let mut actions = Vec::new();
+                if self.streamed_output.remove(&id).is_none()
+                    && let Some(output) = string(item, "aggregatedOutput").filter(|o| !o.is_empty())
+                {
+                    actions.push(event(AgentEvent::ToolOutput {
+                        call_id: id.clone(),
+                        chunk: output,
+                    }));
+                }
+                let exit_code = item
+                    .get("exitCode")
+                    .and_then(Value::as_i64)
+                    .and_then(|code| i32::try_from(code).ok());
+                let ok = item.get("status").and_then(Value::as_str) == Some("completed")
+                    && exit_code.is_none_or(|code| code == 0)
+                    && item.get("error").is_none_or(Value::is_null);
+                actions.push(event(AgentEvent::ToolFinished {
+                    call_id: id.clone(),
+                    ok,
+                    exit_code,
+                }));
+                if ok && kind == Some("fileChange") {
+                    let files = self.changes.remove(&id).unwrap_or_default();
+                    actions.extend(
+                        files
+                            .into_iter()
+                            .map(|(path, _)| event(AgentEvent::FileTouched { path })),
+                    );
+                }
+                actions
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn turn_completed(&mut self, turn: &Value) -> Vec<Action> {
+        let status = turn.get("status").and_then(Value::as_str);
+        if status == Some("failed") {
+            let message = turn
+                .pointer("/error/message")
+                .and_then(Value::as_str)
+                .map(error_text)
+                .or_else(|| self.error.take())
+                .unwrap_or_else(|| "Codex informó de un error".to_owned());
+            return self.fail(&message);
+        }
+        self.finish(Outcome::Success);
+        vec![
+            event(AgentEvent::TurnCompleted {
+                final_text: None,
+                stop: if status == Some("interrupted") {
+                    StopReason::Cancelled
+                } else {
+                    StopReason::EndTurn
+                },
+            }),
+            Action::CloseStdin,
+            Action::Stop,
+        ]
+    }
+
+    fn on_notification(&mut self, method: &str, params: &Value, raw: &[u8]) -> Vec<Action> {
+        let delta = || string(params, "delta").unwrap_or_default();
+        match method {
+            "item/started" => params
+                .get("item")
+                .map(|item| self.item_started(item))
+                .unwrap_or_default(),
+            "item/completed" => params
+                .get("item")
+                .map(|item| self.item_completed(item))
+                .unwrap_or_default(),
+            "item/agentMessage/delta" => {
+                self.streamed_text = true;
+                vec![event(AgentEvent::TextDelta { text: delta() })]
+            }
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                self.streamed_reasoning = true;
+                vec![event(AgentEvent::Reasoning { text: delta() })]
+            }
+            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+                let call_id = string(params, "itemId").unwrap_or_default();
+                self.streamed_output.insert(call_id.clone(), true);
+                vec![event(AgentEvent::ToolOutput {
+                    call_id,
+                    chunk: delta(),
+                })]
+            }
+            "thread/tokenUsage/updated" => {
+                let last = params.pointer("/tokenUsage/last");
+                let tokens = |key: &str| last.and_then(|usage| usage.get(key)).and_then(Value::as_u64);
+                vec![event(AgentEvent::Usage {
+                    input_tokens: tokens("inputTokens"),
+                    output_tokens: tokens("outputTokens"),
+                    cost_micro_usd: None,
+                })]
+            }
+            "error" => {
+                let retrying = params.get("willRetry").and_then(Value::as_bool) == Some(true);
+                if !retrying
+                    && let Some(message) = params.pointer("/error/message").and_then(Value::as_str)
+                {
+                    self.error = Some(error_text(message));
+                }
+                Vec::new()
+            }
+            "turn/completed" => params
+                .get("turn")
+                .map(|turn| self.turn_completed(turn))
+                .unwrap_or_default(),
+            // Lo que no aporta nada al transcript.
+            "account/rateLimits/updated"
+            | "account/updated"
+            | "remoteControl/status/changed"
+            | "mcpServer/startupStatus/updated"
+            | "warning"
+            | "skills/changed"
+            | "hook/started"
+            | "hook/completed"
+            | "thread/started"
+            | "thread/status/changed"
+            | "turn/started"
+            | "turn/diff/updated"
+            | "serverRequest/resolved" => Vec::new(),
+            _ => vec![unrecognized(raw)],
+        }
+    }
+
+    /// Una línea de su salida.
+    pub fn on_line(&mut self, raw: &[u8]) -> Vec<Action> {
+        let Ok(value) = serde_json::from_slice::<Value>(raw) else {
+            return vec![unrecognized(raw)];
+        };
+        let method = value.get("method").and_then(Value::as_str);
+        match (method, value.get("id")) {
+            (Some(method), Some(_)) => self.on_server_request(&value, method, raw),
+            (Some(method), None) => {
+                let params = value.get("params").unwrap_or(&Value::Null);
+                self.on_notification(method, params, raw)
+            }
+            (None, Some(id)) => id
+                .as_u64()
+                .map(|id| self.on_response(id, &value))
+                .unwrap_or_default(),
+            (None, None) => vec![unrecognized(raw)],
+        }
+    }
+
+    /// Solo para `Debug` y tests: el tipo de un fallo.
+    #[must_use]
+    pub fn failed_kind(&self) -> Option<ProviderErrorKind> {
+        match &self.outcome {
+            Some(Outcome::Failed { kind, .. }) => Some(*kind),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EDIT: &str = include_str!("../../../fixtures/providers/codex/0.164.0/edit.jsonl");
+    const COMMAND: &str = include_str!("../../../fixtures/providers/codex/0.164.0/command.jsonl");
+    const SIMPLE: &str = include_str!("../../../fixtures/providers/codex/0.164.0/simple.jsonl");
+    const FAILED: &str = include_str!("../../../fixtures/providers/codex/0.164.0/failed.jsonl");
+
+    fn turn() -> CodexTurn {
+        CodexTurn {
+            prompt: "hola".to_owned(),
+            cwd: r"C:\t".to_owned(),
+            sandbox: "workspace-write".to_owned(),
+            approval: "untrusted".to_owned(),
+            ..CodexTurn::default()
+        }
+    }
+
+    /// Reproduce un fixture: lo que escribió el driver se compara con lo que se escribió entonces.
+    fn replay(text: &str) -> (CodexDriver, Vec<Action>) {
+        let mut driver = CodexDriver::new(turn());
+        let mut actions = driver.start();
+        for line in text.lines().filter(|line| !line.is_empty()) {
+            let next = driver.on_line(line.as_bytes());
+            let asks: Vec<String> = next
+                .iter()
+                .filter_map(|action| match action {
+                    Action::Ask { key, .. } => Some(key.clone()),
+                    _ => None,
+                })
+                .collect();
+            actions.extend(next);
+            for key in asks {
+                actions.extend(driver.answer(&key, true, None));
+            }
+        }
+        (driver, actions)
+    }
+
+    fn written(actions: &[Action]) -> Vec<Value> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Write(bytes) => serde_json::from_slice(bytes).ok(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn events(actions: &[Action]) -> Vec<&AgentEvent> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Event(event) => Some(event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn asks(actions: &[Action]) -> Vec<(&str, Value)> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Ask { tool, input, .. } => {
+                    Some((tool.as_str(), serde_json::from_str(input).unwrap()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_real_line_goes_unrecognized() {
+        for fixture in [EDIT, COMMAND, SIMPLE, FAILED] {
+            let (_, actions) = replay(fixture);
+            let unknown: Vec<_> = events(&actions)
+                .into_iter()
+                .filter(|event| matches!(event, AgentEvent::Unrecognized { .. }))
+                .collect();
+            assert!(unknown.is_empty(), "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn the_default_model_comes_from_the_list_and_the_turn_ends_the_process() {
+        let (driver, actions) = replay(SIMPLE);
+        let sent = written(&actions);
+        let methods: Vec<&str> = sent
+            .iter()
+            .filter_map(|message| message.get("method").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            methods[..5],
+            ["initialize", "initialized", "model/list", "thread/start", "turn/start"]
+        );
+        let start = sent.iter().find(|m| m["method"] == "thread/start").unwrap();
+        assert_eq!(start["params"]["model"], "gpt-6-luna");
+        assert_eq!(start["params"]["approvalPolicy"], "untrusted");
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
+        assert!(actions.contains(&Action::Stop));
+    }
+
+    #[test]
+    fn an_edit_asks_with_its_file_and_is_reported() {
+        let (_, actions) = replay(EDIT);
+        let asked = asks(&actions);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].0, "Write");
+        assert_eq!(asked[0].1["file_path"], r"<temp>\nota.txt");
+        assert_eq!(asked[0].1["content"], "hola\n");
+        assert!(events(&actions).iter().any(
+            |event| matches!(event, AgentEvent::FileTouched { path } if path == r"<temp>\nota.txt")
+        ));
+        let accepted = written(&actions)
+            .into_iter()
+            .any(|message| message["result"]["decision"] == "accept");
+        assert!(accepted);
+    }
+
+    #[test]
+    fn a_command_asks_without_the_shell_around_it_and_its_output_is_not_repeated() {
+        let (_, actions) = replay(COMMAND);
+        let asked = asks(&actions);
+        assert_eq!(asked[0].0, "Bash");
+        assert_eq!(asked[0].1["command"], "git --version");
+        let output: Vec<_> = events(&actions)
+            .into_iter()
+            .filter(|event| matches!(event, AgentEvent::ToolOutput { .. }))
+            .collect();
+        assert_eq!(output.len(), 1);
+    }
+
+    #[test]
+    fn text_streams_and_is_not_repeated_when_the_item_ends() {
+        let (_, actions) = replay(SIMPLE);
+        let list = events(&actions);
+        assert!(list.iter().any(|event| matches!(event, AgentEvent::TextDelta { .. })));
+        assert!(list.iter().any(|event| matches!(event, AgentEvent::TextEnd)));
+        assert!(!list.iter().any(|event| matches!(event, AgentEvent::Message { .. })));
+    }
+
+    #[test]
+    fn a_failed_turn_says_the_message_inside_the_json() {
+        let (driver, actions) = replay(FAILED);
+        let Some(Outcome::Failed { message, .. }) = driver.outcome() else {
+            panic!("{:?}", driver.outcome());
+        };
+        assert_eq!(
+            message,
+            "The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."
+        );
+        assert!(actions.contains(&Action::Stop));
+    }
+
+    #[test]
+    fn denying_answers_decline_or_cancel_as_offered() {
+        let mut driver = CodexDriver::new(turn());
+        let request = json!({
+            "id": 7, "method": "item/fileChange/requestApproval",
+            "params": {"itemId": "i"},
+        });
+        driver.on_line(request.to_string().as_bytes());
+        let actions = driver.answer("7", false, None);
+        assert_eq!(written(&actions)[0]["result"]["decision"], "decline");
+
+        let request = json!({
+            "id": 8, "method": "item/commandExecution/requestApproval",
+            "params": {"itemId": "i", "command": "x", "availableDecisions": ["accept", "cancel"]},
+        });
+        driver.on_line(request.to_string().as_bytes());
+        let actions = driver.answer("8", false, None);
+        assert_eq!(written(&actions)[0]["result"]["decision"], "cancel");
+        assert!(driver.answer("8", true, None).is_empty(), "solo una respuesta");
+    }
+
+    #[test]
+    fn several_files_ask_as_a_list() {
+        let mut driver = CodexDriver::new(turn());
+        let started = json!({"method": "item/started", "params": {"item": {
+            "type": "fileChange", "id": "i", "status": "inProgress",
+            "changes": [{"path": "a", "diff": ""}, {"path": "b", "diff": ""}],
+        }}});
+        driver.on_line(started.to_string().as_bytes());
+        let request = json!({
+            "id": 1, "method": "item/fileChange/requestApproval", "params": {"itemId": "i"},
+        });
+        let actions = driver.on_line(request.to_string().as_bytes());
+        assert_eq!(asks(&actions)[0].1["files"], json!(["a", "b"]));
+    }
+
+    #[test]
+    fn another_request_is_answered_with_an_error_and_never_left_waiting() {
+        let mut driver = CodexDriver::new(turn());
+        let request = json!({"id": 3, "method": "item/tool/requestUserInput", "params": {}});
+        let actions = driver.on_line(request.to_string().as_bytes());
+        assert_eq!(written(&actions)[0]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn resuming_sends_the_thread_and_a_lost_thread_is_noted() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            resume: Some("t".to_owned()),
+            add_dirs: vec![r"D:\Otra".to_owned()],
+            ..turn()
+        });
+        driver.start();
+        let actions = driver.on_line(br#"{"id":1,"result":{}}"#);
+        let sent = written(&actions);
+        assert_eq!(sent[1]["method"], "thread/resume");
+        assert_eq!(sent[1]["params"]["threadId"], "t");
+        assert_eq!(
+            sent[1]["params"]["config"]["sandbox_workspace_write"]["writable_roots"],
+            json!([r"D:\Otra"])
+        );
+        driver.on_line(br#"{"id":2,"error":{"code":-1,"message":"no rollout found"}}"#);
+        assert!(driver.session_gone());
+        assert_eq!(driver.failed_kind(), Some(ProviderErrorKind::Other));
+    }
+}

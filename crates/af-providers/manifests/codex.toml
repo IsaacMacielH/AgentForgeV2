@@ -1,0 +1,52 @@
+# Codex por `app-server`. Tabla del §3, medida en H3 y H4.
+id = "codex"
+nombre = "Codex"
+letra = "X"
+color = "#10a37f"
+familia = "codex-app-server"
+argumentos = ["app-server", "--listen", "stdio://"]
+login = "codex login"
+instalar = "Instala Codex y comprueba que `codex --version` funciona."
+tarjetas = true
+limites = true
+
+[localizar]
+env = "AF_CODEX"
+programas = ["codex.exe", "codex.cmd", "codex.ps1"]
+local_app_data = ['Programs\OpenAI\Codex\bin\codex.exe']
+app_data = ['npm\node_modules\@openai\codex\bin\codex.exe', 'npm\codex.cmd']
+
+[entorno]
+heredar = ["CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL"]
+
+[[modos]]
+modo = "solo_lectura"
+cobertura = "read-only, on-request"
+descripcion = "Codex lee y planifica. Su sandbox no le deja escribir."
+barrera = true
+sandbox = "read-only"
+aprobacion = "on-request"
+
+[[modos]]
+modo = "preguntar"
+cobertura = "workspace-write, untrusted"
+descripcion = "Pregunta antes de escribir o de ejecutar, también dentro de la carpeta."
+barrera = true
+sandbox = "workspace-write"
+aprobacion = "untrusted"
+
+[[modos]]
+modo = "aceptar_ediciones"
+cobertura = "workspace-write, on-request: sin barrera en Windows"
+descripcion = "Escribe sin preguntar. En Windows, su sandbox no impidió escribir fuera de la carpeta."
+barrera = false
+sandbox = "workspace-write"
+aprobacion = "on-request"
+
+[[modos]]
+modo = "acceso_total"
+cobertura = "danger-full-access, never"
+descripcion = "Sin preguntas y sin sandbox. Pide confirmación en cada conversación. Tus reglas de rechazo no le llegan."
+barrera = false
+sandbox = "danger-full-access"
+aprobacion = "never"
