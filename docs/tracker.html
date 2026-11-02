@@ -59,8 +59,8 @@
 <!-- Datos: edita solo este bloque. Estados: pendiente, en_curso, bloqueada, revision, hecha. -->
 <script type="application/json" id="datos">
 {
-  "actualizado": "2026-10-31",
-  "estado_actual": "H3 en revisión del dueño: docs/roadmap/h3-informe.md. H4 no ha empezado. H1-09 espera la CI, porque no hay remoto. H2 se cerró por delegación y conviene revisarlo.",
+  "actualizado": "2026-11-01",
+  "estado_actual": "H4 en curso: docs/roadmap/h4.md. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -128,10 +128,25 @@
         { "id": "H3-04", "titulo": "Interfaz: tarjeta, modos y Ajustes", "estado": "hecha", "rama": "task/H3-04-interfaz", "fecha": "2026-11-01", "nota": "Tarjeta, lote, selector de modos, Ajustes y cobertura. typecheck y Vitest pasan." },
         { "id": "H3-05", "titulo": "Aceptación con fake-agent", "estado": "hecha", "rama": "task/H3-05-aceptacion", "fecha": "2026-11-01", "nota": "25 tests con la ventana real. Cuatro pasadas seguidas en verde, una compilando a la vez. Antes, 1 test falló en 2 pasadas sin poder identificarlo ni reproducirlo: consta en los datos." },
         { "id": "H3-06", "titulo": "Mediciones reales", "estado": "hecha", "rama": "task/H3-06-mediciones", "fecha": "2026-11-01", "nota": "Claude real: todos los criterios y control sin reglas. Tarjeta abierta 30 minutos reales, sin corte, y escribe al permitir. Codex: Preguntar pasa a untrusted." },
-        { "id": "H3-07", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H3-07-cierre", "fecha": "2026-11-01", "nota": "Informe listo. 500 tests de Rust, 33 de Vitest y 25 de aceptación. Criterios comprobados con Claude real, incluida la espera de 30 minutos. Hay una inestabilidad en la aceptación sin reproducir." }
+        { "id": "H3-07", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H3-07-cierre", "fecha": "2026-11-01", "nota": "Informe listo. 500 tests de Rust, 33 de Vitest y 25 de aceptación. Criterios comprobados con Claude real, incluida la espera de 30 minutos. El dueño pidió seguir con H4 el 2026-11-01. Hay una inestabilidad en la aceptación sin reproducir." }
       ]
     },
-    { "id": "H4", "titulo": "Varias raíces y rutas sin registro", "tareas": [] },
+    {
+      "id": "H4",
+      "titulo": "Varias raíces y rutas sin registro",
+      "ficha": "roadmap/h4.md",
+      "nota": "Fichas en docs/roadmap/h4.md. Sus tokens, solo en H4-07.",
+      "tareas": [
+        { "id": "H4-01", "titulo": "Rutas", "estado": "pendiente", "rama": "task/H4-01-rutas" },
+        { "id": "H4-02", "titulo": "Git, snapshots y configuración", "estado": "pendiente", "rama": "task/H4-02-git" },
+        { "id": "H4-03", "titulo": "Motor: raíces y prompt", "estado": "pendiente", "rama": "task/H4-03-raices" },
+        { "id": "H4-04", "titulo": "Motor: escritores y resultados", "estado": "pendiente", "rama": "task/H4-04-escritores" },
+        { "id": "H4-05", "titulo": "Interfaz", "estado": "pendiente", "rama": "task/H4-05-interfaz" },
+        { "id": "H4-06", "titulo": "Aceptación con fake-agent", "estado": "pendiente", "rama": "task/H4-06-aceptacion" },
+        { "id": "H4-07", "titulo": "Mediciones reales", "estado": "pendiente", "rama": "task/H4-07-mediciones" },
+        { "id": "H4-08", "titulo": "Cierre del hito", "estado": "pendiente", "rama": "task/H4-08-cierre" }
+      ]
+    },
     { "id": "H5", "titulo": "Los cuatro proveedores", "tareas": [] },
     { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [] },
     { "id": "H7", "titulo": "Inbox y atención", "tareas": [] },
