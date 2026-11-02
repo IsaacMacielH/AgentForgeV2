@@ -16,7 +16,7 @@ export const MODES: { value: ModoPermisos; label: string; description: string }[
   {
     value: "aceptar_ediciones",
     label: "Aceptar ediciones",
-    description: "Edita sin preguntar. Pregunta antes de ejecutar comandos.",
+    description: "Edita en sus carpetas sin preguntar. Pregunta fuera de ellas y antes de ejecutar comandos.",
   },
   {
     value: "automatico",
@@ -27,7 +27,7 @@ export const MODES: { value: ModoPermisos; label: string; description: string }[
     value: "acceso_total",
     label: "Acceso total",
     description:
-      "Sin preguntas y sin barreras de la CLI. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo.",
+      "Sin preguntas y sin barreras de la CLI. Pide confirmación en cada conversación. Tus reglas de rechazo llegan a las CLIs que las admiten.",
   },
 ];
 

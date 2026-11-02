@@ -61,7 +61,8 @@ export function Settings({
         <h3 className="mt-6 text-[15px] font-medium">Concesiones</h3>
         <p className="mt-1 text-[13px] text-ink-soft">
           Se evalúan así: rechazar, preguntar, permitir y, si ninguna aplica, lo que diga el modo.
-          Rechazar siempre gana, también en Acceso total.
+          Rechazar siempre gana, también en Acceso total, en las CLIs que preguntan o admiten reglas.
+          Agy no las recibe, y Codex solo cuando pregunta.
         </p>
         <form
           className="mt-3 flex flex-wrap gap-2"

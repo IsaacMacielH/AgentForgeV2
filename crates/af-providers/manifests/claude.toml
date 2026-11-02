@@ -39,7 +39,7 @@ barrera = true
 [[modos]]
 modo = "aceptar_ediciones"
 cobertura = "acceptEdits con tarjetas"
-descripcion = "Edita sin preguntar. Pregunta antes de ejecutar comandos."
+descripcion = "Edita en sus carpetas sin preguntar. Pregunta fuera de ellas y antes de ejecutar comandos."
 barrera = true
 
 [[modos]]
