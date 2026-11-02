@@ -1,12 +1,16 @@
-//! `af-mcp`: servidor MCP por stdio con una sola herramienta, `approve`.
+//! `af-mcp`: servidor MCP por stdio con las herramientas de AgentForge.
 //!
 //! ```text
 //! af-mcp --pipe <nombre>
 //! ```
 //!
-//! El token del turno llega en `AF_BRIDGE_TOKEN`. Cada llamada abre el pipe del núcleo y espera su
-//! decisión sin plazo, porque una tarjeta puede esperar lo que haga falta. Si el núcleo no está o la
-//! petición no es válida, deniega: nunca se concede por un fallo.
+//! El token del turno llega en `AF_BRIDGE_TOKEN`, y qué herramientas sirve en `AF_BRIDGE_TOOLS`:
+//! `approve`, `orquestar` (las del orquestador, §5) y `worker` (`submit_result`), separadas por comas.
+//! Sin token no sirve ninguna: así una CLI con la configuración fija en su perfil no recibe nada en
+//! Directo. El núcleo vuelve a comprobar el papel en cada llamada.
+//!
+//! `approve` espera la decisión sin plazo, porque una tarjeta puede esperar lo que haga falta. Si el
+//! núcleo no está o la petición no es válida, deniega: nunca se concede por un fallo.
 
 use std::env;
 use std::fs::{File, OpenOptions};
@@ -23,9 +27,12 @@ use serde_json::{Value, json};
 
 /// Tamaño máximo de una petición, con la entrada de la herramienta.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
+/// Un encargo puede ser largo.
+const MAX_ORCHESTRATE_BYTES: usize = 256 * 1024;
 const MAX_NAME_BYTES: usize = 128;
 const PROTOCOL: &str = "2024-11-05";
 const TOOL: &str = "approve";
+const UNREACHABLE: &str = "AgentForge no responde.";
 /// Todas las instancias del pipe están ocupadas. Pasa al llegar varias peticiones a la vez.
 const ERROR_PIPE_BUSY: i32 = 231;
 const BUSY_PATIENCE: Duration = Duration::from_secs(10);
@@ -83,19 +90,10 @@ fn open_pipe(pipe: &str) -> Option<File> {
     }
 }
 
-/// Pregunta al núcleo. `None` si no se puede obtener una respuesta.
-fn ask_core(pipe: &str, token: &str, approval: &Approval) -> Option<(bool, Option<String>)> {
+/// Una orden al núcleo y su respuesta. `None` si no se puede obtener.
+fn send(pipe: &str, command: Command) -> Option<CommandResult> {
     let mut connection = open_pipe(pipe)?;
-    let line = encode_line(&ClientMessage {
-        id: 1,
-        command: Command::Approve {
-            token: token.to_owned(),
-            tool_name: approval.tool_name.clone(),
-            input: approval.input.to_string(),
-            tool_use_id: approval.tool_use_id.clone(),
-        },
-    })
-    .ok()?;
+    let line = encode_line(&ClientMessage { id: 1, command }).ok()?;
     connection.write_all(&line).ok()?;
     connection.flush().ok()?;
     let mut answer = Vec::new();
@@ -103,11 +101,40 @@ fn ask_core(pipe: &str, token: &str, approval: &Approval) -> Option<(bool, Optio
         .read_until(b'\n', &mut answer)
         .ok()?;
     match decode_line::<ServerMessage>(&answer).ok()? {
-        ServerMessage::Response {
-            result: CommandResult::ApprovalAnswer { allow, message },
-            ..
-        } => Some((allow, message)),
+        ServerMessage::Response { result, .. } => Some(result),
+        ServerMessage::Event { .. } => None,
+    }
+}
+
+/// Pregunta al núcleo. `None` si no se puede obtener una respuesta.
+fn ask_core(pipe: &str, token: &str, approval: &Approval) -> Option<(bool, Option<String>)> {
+    let command = Command::Approve {
+        token: token.to_owned(),
+        tool_name: approval.tool_name.clone(),
+        input: approval.input.to_string(),
+        tool_use_id: approval.tool_use_id.clone(),
+    };
+    match send(pipe, command)? {
+        CommandResult::ApprovalAnswer { allow, message } => Some((allow, message)),
         _ => None,
+    }
+}
+
+/// Una herramienta de orquestación: la responde el núcleo. El texto y si falló.
+fn orchestrate(pipe: &str, token: &str, tool: &str, arguments: &Value) -> (String, bool) {
+    let arguments = arguments.to_string();
+    if arguments.len() > MAX_ORCHESTRATE_BYTES {
+        return ("La petición es demasiado grande.".to_owned(), true);
+    }
+    let command = Command::Orchestrate {
+        token: token.to_owned(),
+        tool: tool.to_owned(),
+        arguments,
+    };
+    match send(pipe, command) {
+        Some(CommandResult::ToolResult { texto, error }) => (texto, error),
+        Some(CommandResult::Error { message, .. }) => (message, true),
+        _ => (UNREACHABLE.to_owned(), true),
     }
 }
 
@@ -145,6 +172,173 @@ fn tool_definition() -> Value {
     })
 }
 
+/// Qué herramientas sirve este turno.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Roles {
+    approve: bool,
+    orchestrator: bool,
+    worker: bool,
+}
+
+impl Roles {
+    /// Sin token, nada. Sin lista, solo `approve`, como antes de Orquestar.
+    fn parse(token: Option<&str>, list: Option<&str>) -> Self {
+        if token.is_none_or(str::is_empty) {
+            return Self::default();
+        }
+        let Some(list) = list else {
+            return Self {
+                approve: true,
+                ..Self::default()
+            };
+        };
+        let has = |name: &str| list.split(',').any(|item| item.trim() == name);
+        Self {
+            approve: has("approve"),
+            // Profundidad 1 (Q24): un worker nunca recibe las del orquestador.
+            orchestrator: has("orquestar") && !has("worker"),
+            worker: has("worker"),
+        }
+    }
+}
+
+fn define(name: &str, description: &str, properties: &Value, required: &[&str]) -> Value {
+    json!({
+        "name": name,
+        "description": description,
+        "inputSchema": {"type": "object", "properties": properties, "required": required},
+        "ttlMs": 0,
+        "cacheScope": "private",
+    })
+}
+
+const ORCHESTRATOR_TOOLS: [&str; 10] = [
+    "list_agents",
+    "delegate_task",
+    "create_worktree",
+    "get_task_status",
+    "get_task_tail",
+    "wait_for_task_output",
+    "wait_for_tasks",
+    "get_task_result",
+    "cancel_task",
+    "send_message_to_task",
+];
+const WORKER_TOOLS: [&str; 1] = ["submit_result"];
+
+fn orchestrator_definitions() -> Vec<Value> {
+    let id = json!({"type": "string", "description": "El task_id que devolvió delegate_task."});
+    let ids = json!({"type": "array", "items": {"type": "string"}});
+    let timeout =
+        json!({"type": "integer", "description": "Segundos, 120 como mucho. 60 si no se indica."});
+    vec![
+        define(
+            "list_agents",
+            "Las CLIs que pueden trabajar para ti, con sus modelos.",
+            &json!({}),
+            &[],
+        ),
+        define(
+            "delegate_task",
+            "Delega una tarea en un worker. Responde enseguida con su task_id: no esperes dentro del turno; AgentForge te despierta con los resultados cuando terminen todas tus tareas o falle una.",
+            &json!({
+                "prompt": {"type": "string", "description": "El encargo, completo: el worker no ve esta conversación."},
+                "agent": {"type": "string", "description": "La CLI, de list_agents. Sin valor, la tuya si está permitida."},
+                "model": {"type": "string"},
+                "title": {"type": "string", "description": "Un título corto."},
+                "roots": {"type": "array", "items": {"type": "string"}, "description": "Carpetas de esta conversación, o dentro de ellas. Sin valor, todas."},
+                "worktree": {"type": "boolean", "description": "Un worktree de Git propio en la primera carpeta, para escribir a la vez que otros."},
+                "depends_on": {"type": "array", "items": {"type": "string"}, "description": "Tareas que deben terminar bien antes de empezar."},
+            }),
+            &["prompt"],
+        ),
+        define(
+            "create_worktree",
+            "Crea un worktree de Git de una carpeta de esta conversación y lo añade a sus carpetas.",
+            &json!({"root": {"type": "string", "description": "La carpeta. Sin valor, la primera."}}),
+            &[],
+        ),
+        define(
+            "get_task_status",
+            "El estado de tus tareas.",
+            &json!({"task_ids": ids}),
+            &[],
+        ),
+        define(
+            "get_task_tail",
+            "Lo último que escribió el worker de una tarea.",
+            &json!({"task_id": id}),
+            &["task_id"],
+        ),
+        define(
+            "wait_for_task_output",
+            "Espera a que el worker escriba algo nuevo o termine.",
+            &json!({"task_id": id, "timeout_seconds": timeout}),
+            &["task_id"],
+        ),
+        define(
+            "wait_for_tasks",
+            "Espera a que terminen tus tareas, todas o alguna.",
+            &json!({
+                "task_ids": ids,
+                "mode": {"type": "string", "enum": ["all", "any"]},
+                "timeout_seconds": timeout,
+            }),
+            &["task_ids"],
+        ),
+        define(
+            "get_task_result",
+            "El resultado de una tarea: facts lo verificó AgentForge y declared lo dice el worker.",
+            &json!({"task_id": id}),
+            &["task_id"],
+        ),
+        define(
+            "cancel_task",
+            "Cancela una tarea.",
+            &json!({"task_id": id}),
+            &["task_id"],
+        ),
+        define(
+            "send_message_to_task",
+            "Escribe a un worker a mitad de su tarea. Ningún proveedor lo admite todavía.",
+            &json!({"task_id": id, "message": {"type": "string"}}),
+            &["task_id", "message"],
+        ),
+    ]
+}
+
+fn worker_definitions() -> Vec<Value> {
+    vec![define(
+        "submit_result",
+        "Entrega el resultado de tu tarea al orquestador. Llámala una vez, al terminar.",
+        &json!({
+            "summary": {"type": "string", "description": "Qué hiciste y qué queda pendiente."},
+            "status": {"type": "string", "enum": ["completed", "failed"]},
+        }),
+        &["summary"],
+    )]
+}
+
+fn tools_for(roles: Roles) -> Vec<Value> {
+    let mut tools = Vec::new();
+    if roles.approve {
+        tools.push(tool_definition());
+    }
+    if roles.orchestrator {
+        tools.extend(orchestrator_definitions());
+    }
+    if roles.worker {
+        tools.extend(worker_definitions());
+    }
+    tools
+}
+
+/// Si este turno tiene esa herramienta de orquestación.
+fn serves(roles: Roles, name: &str) -> bool {
+    (roles.orchestrator && ORCHESTRATOR_TOOLS.contains(&name))
+        || (roles.worker && WORKER_TOOLS.contains(&name))
+}
+
 fn reply(out: &Mutex<io::Stdout>, id: &Value, result: Value) {
     let message = json!({"jsonrpc": "2.0", "id": id, "result": result});
     if let Ok(mut out) = out.lock() {
@@ -162,7 +356,7 @@ fn reply_error(out: &Mutex<io::Stdout>, id: &Value, code: i64, message: &str) {
     }
 }
 
-fn run(pipe: &str, token: &str) {
+fn run(pipe: &str, token: &str, roles: Roles) {
     let out = Arc::new(Mutex::new(io::stdout()));
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { return };
@@ -187,9 +381,10 @@ fn run(pipe: &str, token: &str) {
                 }),
             ),
             Some("ping") => reply(&out, &id, json!({})),
-            Some("tools/list") => reply(&out, &id, json!({"tools": [tool_definition()]})),
+            Some("tools/list") => reply(&out, &id, json!({"tools": tools_for(roles)})),
             Some("tools/call")
-                if message.pointer("/params/name").and_then(Value::as_str) == Some(TOOL) =>
+                if roles.approve
+                    && message.pointer("/params/name").and_then(Value::as_str) == Some(TOOL) =>
             {
                 // En su propio hilo: una tarjeta no debe bloquear las demás peticiones.
                 let out = Arc::clone(&out);
@@ -204,6 +399,33 @@ fn run(pipe: &str, token: &str) {
                         &out,
                         &id,
                         json!({"content": [{"type": "text", "text": result.to_string()}]}),
+                    );
+                });
+            }
+            Some("tools/call")
+                if message
+                    .pointer("/params/name")
+                    .and_then(Value::as_str)
+                    .is_some_and(|name| serves(roles, name)) =>
+            {
+                // Una espera puede durar 120 s: tampoco bloquea las demás.
+                let out = Arc::clone(&out);
+                let name = message
+                    .pointer("/params/name")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let arguments = message
+                    .pointer("/params/arguments")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                let (pipe, token) = (pipe.to_owned(), token.to_owned());
+                thread::spawn(move || {
+                    let (text, error) = orchestrate(&pipe, &token, &name, &arguments);
+                    reply(
+                        &out,
+                        &id,
+                        json!({"content": [{"type": "text", "text": text}], "isError": error}),
                     );
                 });
             }
@@ -223,11 +445,12 @@ fn main() -> ExitCode {
         eprintln!("af-mcp: falta --pipe");
         return ExitCode::from(2);
     };
-    let Ok(token) = env::var("AF_BRIDGE_TOKEN") else {
-        eprintln!("af-mcp: falta AF_BRIDGE_TOKEN");
-        return ExitCode::from(2);
-    };
-    run(&pipe, &token);
+    let token = env::var("AF_BRIDGE_TOKEN").ok();
+    let roles = Roles::parse(
+        token.as_deref(),
+        env::var("AF_BRIDGE_TOOLS").ok().as_deref(),
+    );
+    run(&pipe, token.as_deref().unwrap_or_default(), roles);
     ExitCode::SUCCESS
 }
 
@@ -278,5 +501,68 @@ mod tests {
         let tool = tool_definition();
         assert_eq!(tool["ttlMs"], 0);
         assert_eq!(tool["cacheScope"], "private");
+        for tool in orchestrator_definitions()
+            .iter()
+            .chain(&worker_definitions())
+        {
+            assert_eq!(tool["ttlMs"], 0, "{}", tool["name"]);
+            assert_eq!(tool["cacheScope"], "private");
+        }
+    }
+
+    fn names(roles: Roles) -> Vec<String> {
+        tools_for(roles)
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn each_role_gets_only_its_tools() {
+        assert!(names(Roles::parse(None, Some("approve,orquestar"))).is_empty());
+        assert!(names(Roles::parse(Some(""), None)).is_empty());
+        assert_eq!(names(Roles::parse(Some("t"), None)), ["approve"]);
+        let orchestrator = names(Roles::parse(Some("t"), Some("approve,orquestar")));
+        assert_eq!(orchestrator.len(), 11);
+        assert!(orchestrator.iter().any(|name| name == "delegate_task"));
+        assert!(!orchestrator.iter().any(|name| name == "submit_result"));
+        assert_eq!(
+            names(Roles::parse(Some("t"), Some("approve,worker"))),
+            ["approve", "submit_result"]
+        );
+        // Aunque se pidan las dos, un worker no delega.
+        let both = Roles::parse(Some("t"), Some("orquestar,worker"));
+        assert!(!serves(both, "delegate_task"));
+        assert!(serves(both, "submit_result"));
+        // Agy y las demás sin tarjetas: sin approve.
+        assert_eq!(
+            names(Roles::parse(Some("t"), Some("worker"))),
+            ["submit_result"]
+        );
+        let names_in_code: Vec<&str> = ORCHESTRATOR_TOOLS.to_vec();
+        let defined: Vec<String> = orchestrator_definitions()
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(defined, names_in_code);
+    }
+
+    #[test]
+    fn without_a_core_a_tool_fails_clearly() {
+        let (text, error) = orchestrate(
+            r"\\.\pipe\af-no-existe-este-pipe",
+            "t",
+            "list_agents",
+            &json!({}),
+        );
+        assert!(error);
+        assert_eq!(text, UNREACHABLE);
+        let (_, error) = orchestrate(
+            r"\\.\pipe\af-no-existe-este-pipe",
+            "t",
+            "delegate_task",
+            &json!({"prompt": "x".repeat(MAX_ORCHESTRATE_BYTES)}),
+        );
+        assert!(error);
     }
 }

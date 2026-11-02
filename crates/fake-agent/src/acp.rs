@@ -131,16 +131,25 @@ fn user_text(prompt: &str) -> &str {
 }
 
 /// `Ok(None)` si el turno sigue su camino; `Ok(Some(code))` si el proceso debe salir.
+#[allow(clippy::too_many_arguments)]
 fn prompt_turn(
     session: &str,
     prompt: &str,
     cwd: &str,
     config: &Value,
     mode: Option<&str>,
+    server: Option<&Value>,
     id: &Value,
     delta_ms: u64,
 ) -> io::Result<Option<u8>> {
-    let text = user_text(prompt);
+    let text = match crate::orquesta::handle(server, user_text(prompt))? {
+        crate::orquesta::Next::Reply(reply) => {
+            chunk(session, &reply)?;
+            send(json!({"id": id, "result": {"stopReason": "end_turn"}}))?;
+            return Ok(None);
+        }
+        crate::orquesta::Next::Go(text) => text,
+    };
     let words: Vec<&str> = text.split_whitespace().collect();
     let position = |word: &str| words.iter().position(|candidate| *candidate == word);
     let done = |stop: &str| {
@@ -279,6 +288,8 @@ pub fn run() -> io::Result<u8> {
         .unwrap_or(Value::Null);
     let mut cwd = String::from(".");
     let mut mode: Option<String> = None;
+    // El servidor de AgentForge que trajo `session/new` o `session/load`.
+    let mut server: Option<Value> = None;
     let _ = fs::create_dir_all(sessions_dir());
     let mut line = String::new();
     loop {
@@ -312,6 +323,7 @@ pub fn run() -> io::Result<u8> {
                     continue;
                 }
                 cwd = text("cwd");
+                server = params.pointer("/mcpServers/0").cloned();
                 let nanos = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.subsec_nanos());
@@ -330,6 +342,7 @@ pub fn run() -> io::Result<u8> {
             }
             Some("session/load") => {
                 cwd = text("cwd");
+                server = params.pointer("/mcpServers/0").cloned();
                 let session = text("sessionId");
                 if sessions_dir().join(&session).is_file() {
                     chunk(&session, "historial que no es de este turno")?;
@@ -359,6 +372,7 @@ pub fn run() -> io::Result<u8> {
                     &cwd,
                     &config,
                     mode.as_deref(),
+                    server.as_ref(),
                     &id,
                     delta_ms,
                 )? {

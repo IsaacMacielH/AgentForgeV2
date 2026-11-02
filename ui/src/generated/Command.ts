@@ -8,12 +8,14 @@ import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
 import type { Efecto } from "./Efecto";
 import type { EspacioId } from "./EspacioId";
+import type { FormaTrabajo } from "./FormaTrabajo";
 import type { MensajeId } from "./MensajeId";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
+import type { TareaId } from "./TareaId";
 import type { TerminalId } from "./TerminalId";
 
 /**
@@ -87,7 +89,35 @@ input: string,
 /**
  * El identificador de la llamada.
  */
-tool_use_id: string | null, } | { "type": "resolve_approval", 
+tool_use_id: string | null, } | { "type": "orchestrate", 
+/**
+ * El token del turno.
+ */
+token: string, 
+/**
+ * La herramienta.
+ */
+tool: string, 
+/**
+ * Sus argumentos, en JSON.
+ */
+arguments: string, } | { "type": "set_work_mode", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La forma de trabajo.
+ */
+forma: FormaTrabajo, 
+/**
+ * Las CLIs que pueden trabajar. Vacío: todas las instaladas.
+ */
+trabajadores: Array<string>, } | { "type": "cancel_task", 
+/**
+ * La tarea.
+ */
+task: TareaId, } | { "type": "resolve_approval", 
 /**
  * Las peticiones.
  */

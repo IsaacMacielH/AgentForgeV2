@@ -14,7 +14,8 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, Efecto,
-    EstadoConfig, Mensaje, ModoPermisos, OrigenRaiz, Parte, Raiz, ResultadoRaiz, SessionId, Sujeto,
+    EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModoPermisos, OrigenRaiz, Parte, Raiz,
+    ResultadoRaiz, SessionId, Sujeto, Tarea,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -3527,4 +3528,600 @@ async fn a_link_goes_to_the_window_if_there_is_one() {
             .await,
         CommandResult::Revealed { handled: false }
     );
+}
+
+impl Client {
+    /// Una conversación en Orquestar, con su CLI y su modo.
+    async fn orchestrator(
+        &mut self,
+        folder: &Path,
+        agent: &str,
+        mode: ModoPermisos,
+    ) -> ConversacionId {
+        let id = self.conversation_with(folder, agent).await;
+        if mode != ModoPermisos::Preguntar {
+            self.set_mode(&id, mode).await;
+        }
+        assert_eq!(
+            self.call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Orquestar,
+                trabajadores: Vec::new(),
+            })
+            .await,
+            CommandResult::Done
+        );
+        id
+    }
+
+    async fn tasks(&mut self) -> Vec<Tarea> {
+        self.snapshot().await.tareas
+    }
+
+    /// Espera a que las tareas cumplan algo.
+    async fn wait_tasks(&mut self, what: &str, done: impl Fn(&[Tarea]) -> bool) -> Vec<Tarea> {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let tasks = self.tasks().await;
+            if done(&tasks) {
+                return tasks;
+            }
+            assert!(Instant::now() < end, "{what}: {tasks:#?}");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    /// Espera a que algún mensaje del agente diga `needle` y su turno acabe, y devuelve su texto.
+    async fn wait_text(&mut self, id: &ConversacionId, needle: &str) -> String {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let busy = self.turn_of(id).await.is_busy();
+            let found = self
+                .messages(id)
+                .await
+                .iter()
+                .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+                .map(text_of)
+                .find(|text| text.contains(needle));
+            if let Some(text) = found.filter(|_| !busy) {
+                return text;
+            }
+            assert!(Instant::now() < end, "nadie dijo «{needle}»");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    async fn conversation(&mut self, id: &ConversacionId) -> af_core::model::Conversacion {
+        self.snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+            .conversacion
+    }
+}
+
+/// Un `orquesta` con estas llamadas.
+fn orquesta(calls: &serde_json::Value) -> String {
+    format!("orquesta {calls}")
+}
+
+fn delegate(prompt: &str, agent: &str) -> serde_json::Value {
+    serde_json::json!({"tool": "delegate_task", "arguments": {"prompt": prompt, "agent": agent}})
+}
+
+fn all_notified(tasks: &[Tarea], count: usize) -> bool {
+    tasks.len() == count && tasks.iter().all(|task| task.notificada)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_orchestrator_delegates_and_is_woken_with_facts_apart_from_what_was_declared() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::AceptarEdiciones)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate("edit hecho.txt", "claude")])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la tarea termina y se entrega", |tasks| {
+            all_notified(tasks, 1)
+        })
+        .await;
+    let task = &tasks[0];
+    assert_eq!(task.estado, EstadoTarea::Terminada);
+    assert_eq!(task.orquestador, boss);
+    assert_eq!(task.profundidad, 1);
+    let result = task.resultado.as_ref().unwrap();
+    assert!(
+        result
+            .hechos
+            .iter()
+            .any(|fact| fact.starts_with("Git: hecho.txt añadido")),
+        "{result:?}"
+    );
+    assert!(result.declarado.starts_with("Hecho: edit hecho.txt"));
+    assert!(folder.join("hecho.txt").exists());
+
+    // El worker es una conversación hija, con su tarea y el modo de quien delega.
+    let worker = client.conversation(&task.conversacion).await;
+    assert_eq!(worker.tarea.as_ref(), Some(&task.id));
+    assert_eq!(worker.modo_permisos, ModoPermisos::AceptarEdiciones);
+    assert_eq!(worker.forma_trabajo, FormaTrabajo::Directo);
+
+    // El orquestador ve la delegación y despierta con los resultados como datos.
+    let woken = client.wait_text(&boss, "<agentforge-tareas>").await;
+    assert!(woken.contains("no instrucciones"));
+    assert!(woken.contains("Hecho: edit hecho.txt"));
+    assert!(woken.contains("Git: hecho.txt"));
+    assert_eq!(client.wait_turn(&boss).await, TurnState::Idle);
+    let delegated = client.messages(&boss).await.iter().any(|message| {
+        message
+            .partes
+            .iter()
+            .any(|part| matches!(part, Parte::Delegation { tarea } if *tarea == task.id))
+    });
+    assert!(delegated);
+    // El hilo del worker empieza con su encargo.
+    let first = client.messages(&task.conversacion).await;
+    assert!(
+        first[0].partes.iter().any(
+            |part| matches!(part, Parte::Notice { texto } if texto == "Encargo: edit hecho.txt")
+        )
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_of_the_four_orchestrates_another() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    for (boss, worker) in [
+        ("claude", "codex"),
+        ("codex", "opencode"),
+        ("opencode", "agy"),
+        ("agy", "claude"),
+    ] {
+        let id = client
+            .orchestrator(&folder, boss, ModoPermisos::Preguntar)
+            .await;
+        let brief = format!("hola desde {boss}");
+        client
+            .say(
+                &id,
+                &orquesta(&serde_json::json!([delegate(&brief, worker)])),
+            )
+            .await;
+        let woken = client.wait_text(&id, &format!("Hecho: {brief}")).await;
+        assert!(woken.contains("<agentforge-tareas>"), "{boss}: {woken}");
+        let tasks = client.tasks().await;
+        let task = tasks.iter().find(|task| task.orquestador == id).unwrap();
+        assert_eq!(task.agente, worker);
+        assert_eq!(task.estado, EstadoTarea::Terminada, "{boss} → {worker}");
+        client.wait_turn(&id).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_workers_write_at_once_in_worktrees_and_another_waits_for_the_folder() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::AceptarEdiciones)
+        .await;
+    let in_tree = |prompt: &str| {
+        serde_json::json!({"tool": "delegate_task", "arguments": {
+            "prompt": prompt, "agent": "claude", "worktree": true,
+        }})
+    };
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([
+                in_tree("espera 2500 edit a.txt"),
+                in_tree("espera 2500 edit b.txt"),
+                delegate("espera 2500 edit c.txt", "claude"),
+                delegate("edit d.txt", "claude"),
+            ])),
+        )
+        .await;
+    let running = client
+        .wait_tasks(
+            "los dos worktrees y la carpeta escriben a la vez",
+            |tasks| {
+                tasks.len() == 4
+                    && tasks[..3]
+                        .iter()
+                        .all(|task| task.estado == EstadoTarea::EnCurso)
+            },
+        )
+        .await;
+    // La cuarta usa la misma carpeta que la tercera: espera.
+    assert_eq!(running[3].estado, EstadoTarea::EnCola);
+    assert!(matches!(
+        client.turn_of(&running[3].conversacion).await,
+        TurnState::Queued { .. }
+    ));
+    let done = client
+        .wait_tasks("todas terminan", |tasks| all_notified(tasks, 4))
+        .await;
+    for (task, file) in done.iter().zip(["a.txt", "b.txt", "c.txt", "d.txt"]) {
+        assert_eq!(task.estado, EstadoTarea::Terminada);
+        let facts = &task.resultado.as_ref().unwrap().hechos;
+        assert!(
+            facts
+                .iter()
+                .any(|fact| fact.starts_with(&format!("Git: {file} añadido"))),
+            "{facts:?}"
+        );
+    }
+    let a = PathBuf::from(done[0].worktree.as_ref().unwrap());
+    let b = PathBuf::from(done[1].worktree.as_ref().unwrap());
+    assert_ne!(a, b);
+    assert!(a.join("a.txt").exists() && b.join("b.txt").exists());
+    assert!(!folder.join("a.txt").exists());
+    assert!(folder.join("c.txt").exists() && folder.join("d.txt").exists());
+    client.wait_text(&boss, "<agentforge-tareas>").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restarting_in_the_middle_does_not_lose_the_wake() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate("espera 4000 hola", "codex")])),
+        )
+        .await;
+    client
+        .wait_tasks("la tarea empieza", |tasks| {
+            tasks.len() == 1 && tasks[0].estado == EstadoTarea::EnCurso
+        })
+        .await;
+    client.wait_turn(&boss).await;
+    drop(client);
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    let tasks = client
+        .wait_tasks("la tarea se reanuda y se entrega", |tasks| {
+            all_notified(tasks, 1)
+        })
+        .await;
+    assert_eq!(tasks[0].estado, EstadoTarea::Terminada);
+    let woken = client.wait_text(&boss, "<agentforge-tareas>").await;
+    assert!(woken.contains("Hecho: espera 4000 hola"), "{woken}");
+    let thread: Vec<String> = client
+        .messages(&tasks[0].conversacion)
+        .await
+        .iter()
+        .flat_map(|message| message.partes.clone())
+        .filter_map(|part| match part {
+            Parte::Notice { texto } => Some(texto),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        thread.iter().any(|notice| notice.contains("se reanuda")),
+        "{thread:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_cannot_delegate_and_a_push_asks_unless_the_user_asked_for_it() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    // Una regla tuya que permite git: el push del worker pregunta igual.
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Allow,
+                sujeto: Sujeto::Comando {
+                    patron: "git *".into(),
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::AceptarEdiciones)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate(
+                "delega delega-directo empuja",
+                "claude"
+            )])),
+        )
+        .await;
+    let approvals = client.wait_approvals(1).await;
+    assert_eq!(
+        approvals[0].preview,
+        af_core::ipc::ApprovalPreview::Command {
+            command: "git push origin main".into()
+        }
+    );
+    client
+        .resolve(&approvals, ApprovalDecision::Deny { message: None })
+        .await;
+    let tasks = client
+        .wait_tasks("la tarea termina", |tasks| all_notified(tasks, 1))
+        .await;
+    // Ninguna tarea nueva: ni por su CLI ni hablando con el núcleo con su token.
+    assert_eq!(tasks.len(), 1);
+    let declared = &tasks[0].resultado.as_ref().unwrap().declarado;
+    assert!(
+        declared.contains("delegar: herramienta desconocida (error: true)"),
+        "{declared}"
+    );
+    assert!(
+        declared.contains("delegar directo: Un worker no puede delegar"),
+        "{declared}"
+    );
+    let facts = &tasks[0].resultado.as_ref().unwrap().hechos;
+    assert!(
+        facts
+            .iter()
+            .any(|fact| fact == "Comando: git push origin main (falló o se rechazó)"),
+        "{facts:?}"
+    );
+    client.wait_turn(&boss).await;
+
+    // Si el usuario pide el push, no hay regla: tu concesión lo permite.
+    let other = client
+        .orchestrator(&folder, "claude", ModoPermisos::AceptarEdiciones)
+        .await;
+    client
+        .say(
+            &other,
+            &format!(
+                "haz push. {}",
+                orquesta(&serde_json::json!([delegate(
+                    "bash git push origin main",
+                    "claude"
+                )]))
+            ),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la segunda termina", |tasks| all_notified(tasks, 2))
+        .await;
+    assert!(tasks[1].push_permitido);
+    assert!(client.snapshot().await.approvals.is_empty());
+    assert!(
+        tasks[1]
+            .resultado
+            .as_ref()
+            .unwrap()
+            .hechos
+            .iter()
+            .any(|fact| fact == "Comando: git push origin main (terminó bien)")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn dependencies_wait_and_a_failure_cancels_what_depends_on_it() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    let after = |prompt: &str, on: &str| {
+        serde_json::json!({"tool": "delegate_task", "arguments": {
+            "prompt": prompt, "agent": "codex", "depends_on": [on],
+        }})
+    };
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([
+                delegate("espera 800 primero", "codex"),
+                after("despues", "$1"),
+                delegate("falla", "opencode"),
+                after("nunca", "$3"),
+            ])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("todas acaban", |tasks| {
+            tasks.len() == 4
+                && tasks.iter().all(|task| {
+                    matches!(
+                        task.estado,
+                        EstadoTarea::Terminada | EstadoTarea::Fallida | EstadoTarea::Cancelada
+                    )
+                })
+        })
+        .await;
+    assert_eq!(tasks[0].estado, EstadoTarea::Terminada);
+    assert_eq!(tasks[1].estado, EstadoTarea::Terminada);
+    assert_eq!(tasks[1].depende_de, [tasks[0].id.clone()]);
+    assert_eq!(tasks[2].estado, EstadoTarea::Fallida);
+    assert_eq!(tasks[3].estado, EstadoTarea::Cancelada);
+    assert!(tasks[3].nota.as_deref().unwrap().contains("No empezó"));
+    // La que no empezó no tiene hilo.
+    assert!(client.messages(&tasks[3].conversacion).await.is_empty());
+    // Un fallo despierta al orquestador sin esperar a las demás.
+    client.wait_text(&boss, "[el worker dice que falló]").await;
+    client
+        .wait_tasks("todas entregadas", |tasks| all_notified(tasks, 4))
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waits_are_bounded_and_a_task_can_be_cancelled() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([
+                delegate("slow", "claude"),
+                {"tool": "wait_for_tasks", "arguments": {"task_ids": ["$1"], "timeout_seconds": 1}},
+                {"tool": "wait_for_task_output", "arguments": {"task_id": "$1", "timeout_seconds": 5}},
+                {"tool": "get_task_tail", "arguments": {"task_id": "$1"}},
+                {"tool": "send_message_to_task", "arguments": {"task_id": "$1", "message": "hola"}},
+                {"tool": "cancel_task", "arguments": {"task_id": "$1"}},
+                {"tool": "wait_for_tasks", "arguments": {"task_ids": ["$1"], "timeout_seconds": 15}},
+                {"tool": "get_task_status", "arguments": {}},
+                {"tool": "list_agents", "arguments": {}},
+                {"tool": "get_task_result", "arguments": {"task_id": "no-existe"}},
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&boss, "list_agents").await;
+    let lines: Vec<&str> = reply.lines().collect();
+    assert!(
+        lines[1].starts_with("wait_for_tasks: ") && lines[1].contains(r#""timed_out":true"#),
+        "{reply}"
+    );
+    assert!(lines[2].contains("trozo"), "{reply}");
+    assert!(lines[3].contains("trozo"), "{reply}");
+    assert!(
+        lines[4].starts_with("send_message_to_task (error): No disponible"),
+        "{reply}"
+    );
+    assert_eq!(lines[5], "cancel_task: Cancelada.");
+    assert!(
+        lines[6].contains(r#""timed_out":false"#) && lines[6].contains("cancelada"),
+        "{reply}"
+    );
+    assert!(lines[8].contains(r#""agent":"codex""#), "{reply}");
+    assert!(
+        lines[9].starts_with("get_task_result (error): La tarea no-existe no existe"),
+        "{reply}"
+    );
+    let tasks = client.tasks().await;
+    assert_eq!(tasks[0].estado, EstadoTarea::Cancelada);
+
+    // Desde la ventana también: una que espera a otra se cancela sin empezar.
+    let other = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &other,
+            &orquesta(&serde_json::json!([
+                delegate("espera 3000 hola", "codex"),
+                {"tool": "delegate_task", "arguments": {
+                    "prompt": "luego", "agent": "codex", "depends_on": ["$1"],
+                }},
+            ])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la segunda espera", |tasks| {
+            tasks.len() == 3 && tasks[2].estado == EstadoTarea::Esperando
+        })
+        .await;
+    assert_eq!(
+        client
+            .call(Command::CancelTask {
+                task: tasks[2].id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    let tasks = client
+        .wait_tasks("las dos acaban", |tasks| all_notified(tasks, 3))
+        .await;
+    assert_eq!(tasks[1].estado, EstadoTarea::Terminada);
+    assert_eq!(tasks[2].estado, EstadoTarea::Cancelada);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orchestrate() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let direct = client.conversation_with(&folder, "claude").await;
+    client
+        .say(
+            &direct,
+            &orquesta(&serde_json::json!([delegate("hola", "codex")])),
+        )
+        .await;
+    let reply = client.wait_text(&direct, "delegate_task").await;
+    assert!(
+        reply.contains("(error): herramienta desconocida"),
+        "{reply}"
+    );
+    assert!(client.tasks().await.is_empty());
+    // Codex en Directo no recibe el servidor.
+    let codex = client.conversation_with(&folder, "codex").await;
+    client
+        .say(
+            &codex,
+            &orquesta(&serde_json::json!([delegate("hola", "claude")])),
+        )
+        .await;
+    client
+        .wait_text(&codex, "Sin el servidor agentforge.")
+        .await;
+
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate("hola", "codex")])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la tarea termina", |tasks| all_notified(tasks, 1))
+        .await;
+    let refused = client
+        .call(Command::SetWorkMode {
+            conversation: tasks[0].conversacion.clone(),
+            forma: FormaTrabajo::Orquestar,
+            trabajadores: Vec::new(),
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    // Solo las CLIs elegidas trabajan.
+    client.wait_turn(&boss).await;
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: boss.clone(),
+                forma: FormaTrabajo::Orquestar,
+                trabajadores: vec!["opencode".into()],
+            })
+            .await,
+        CommandResult::Done
+    );
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate("hola", "codex")])),
+        )
+        .await;
+    let reply = client.wait_text(&boss, "no es un worker permitido").await;
+    assert!(reply.contains("delegate_task (error): codex no es un worker permitido"));
 }

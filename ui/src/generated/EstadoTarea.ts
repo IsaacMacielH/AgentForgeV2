@@ -3,4 +3,4 @@
 /**
  * Estado de una tarea.
  */
-export type EstadoTarea = "en_cola" | "en_curso" | "terminada" | "fallida" | "cancelada";
+export type EstadoTarea = "esperando" | "en_cola" | "en_curso" | "terminada" | "fallida" | "cancelada";

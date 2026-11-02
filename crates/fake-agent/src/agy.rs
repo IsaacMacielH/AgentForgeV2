@@ -10,6 +10,9 @@
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
 //! | `args` | repite su argv y su `USERPROFILE` | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
+//!
+//! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `mcp_config.json` en su perfil, que
+//! hereda su entorno, como Agy.
 
 use std::env;
 use std::fs;
@@ -103,6 +106,10 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         .rsplit_once("</agentforge-contexto>")
         .map_or(prompt, |(_, rest)| rest)
         .trim();
+    let server = env::var("USERPROFILE").ok().and_then(|home| {
+        let path = PathBuf::from(home).join(r".gemini\config\mcp_config.json");
+        crate::mcp_client::server_in(&path.to_string_lossy()).ok()
+    });
     let session = args
         .windows(2)
         .find(|pair| pair[0] == "--conversation")
@@ -117,6 +124,14 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         );
     send(&json!({"event": "init", "conversation_id": session, "init": {"tools": []}}))?;
     step(&session, 0, "DONE", "user_input", &json!({}))?;
+    let body = match crate::orquesta::handle(server.as_ref(), body)? {
+        crate::orquesta::Next::Reply(reply) => {
+            text(&session, 1, &reply, 0)?;
+            result(&session, "SUCCESS", None)?;
+            return Ok(0);
+        }
+        crate::orquesta::Next::Go(body) => body,
+    };
     let words: Vec<&str> = body.split_whitespace().collect();
     let position = |word: &str| words.iter().position(|candidate| *candidate == word);
     if let Some(index) = position("edit") {

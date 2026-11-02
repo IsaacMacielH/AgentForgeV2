@@ -18,6 +18,7 @@ mod agy;
 mod claude;
 mod codex;
 mod mcp_client;
+mod orquesta;
 mod pty;
 mod record;
 mod scenarios;

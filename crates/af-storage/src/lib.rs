@@ -8,7 +8,7 @@ use af_core::ipc::{
 };
 use af_core::model::{
     AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
-    MensajeId, SessionId,
+    MensajeId, SessionId, Tarea,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -68,6 +68,12 @@ const MIGRATIONS: &[M<'_>] = &[
         id TEXT PRIMARY KEY,
         data TEXT NOT NULL,
         input TEXT NOT NULL
+    ) STRICT;",
+    ),
+    M::up(
+        "CREATE TABLE tareas (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
     ) STRICT;",
     ),
 ];
@@ -492,6 +498,37 @@ impl Storage {
         Ok(grants)
     }
 
+    /// Guarda una tarea delegada.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_task(&self, task: &Tarea) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO tareas (id, data) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![task.id.0, serde_json::to_string(task)?],
+        )?;
+        Ok(())
+    }
+
+    /// Las tareas guardadas.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn tasks(&self) -> Result<Vec<Tarea>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM tareas ORDER BY id")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut tasks = Vec::new();
+        for row in rows {
+            tasks.push(serde_json::from_str(&row?)?);
+        }
+        Ok(tasks)
+    }
+
     /// Guarda una petición sin responder, con la entrada original de la herramienta.
     ///
     /// # Errors
@@ -625,6 +662,8 @@ mod tests {
                 agente: "claude".into(),
                 modelo: None,
                 sin_ver: false,
+                tarea: None,
+                trabajadores: Vec::new(),
             },
             turn,
             updated_at_ms: updated,
@@ -685,6 +724,44 @@ mod tests {
         assert!(!storage.remove_grant(&grant.id).unwrap());
         storage.remove_approval(&approval.id).unwrap();
         assert!(storage.approvals().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_task_survives_reopening_and_is_updated_in_place() {
+        use af_core::model::{EstadoTarea, Resultado, TareaId};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let mut task = Tarea {
+            id: TareaId("t1".into()),
+            conversacion: ConversacionId("c2".into()),
+            padre: None,
+            profundidad: 1,
+            agente: "codex".into(),
+            raices: vec![RaizId("r".into())],
+            estado: EstadoTarea::EnCurso,
+            encargo: "haz x".into(),
+            resultado: None,
+            orquestador: ConversacionId("c1".into()),
+            depende_de: Vec::new(),
+            worktree: None,
+            entregado: None,
+            notificada: false,
+            nota: None,
+            push_permitido: false,
+            creada_ms: 5,
+        };
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_task(&task).unwrap();
+            task.estado = EstadoTarea::Terminada;
+            task.resultado = Some(Resultado {
+                hechos: vec!["Git: a añadido".into()],
+                declarado: "listo".into(),
+            });
+            storage.save_task(&task).unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.tasks().unwrap(), [task]);
     }
 
     #[test]

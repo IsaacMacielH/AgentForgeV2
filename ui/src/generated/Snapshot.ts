@@ -8,6 +8,7 @@ import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionSnapshot } from "./SessionSnapshot";
+import type { Tarea } from "./Tarea";
 import type { TerminalInfo } from "./TerminalInfo";
 
 /**
@@ -61,4 +62,8 @@ terminals: Array<TerminalInfo>,
 /**
  * Cómo se quieren los avisos.
  */
-avisos: Avisos, };
+avisos: Avisos, 
+/**
+ * Las tareas delegadas, de la más antigua a la más reciente.
+ */
+tareas: Array<Tarea>, };

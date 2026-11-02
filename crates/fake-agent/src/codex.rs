@@ -12,6 +12,8 @@
 //! | `crash` | sale sin `turn/completed` |
 //! | `args` | repite el `thread/start` o `thread/resume` |
 //! | (ninguna) | «Turno N» y el prompt, en trozos |
+//!
+//! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `config.mcp_servers`.
 
 use std::collections::HashMap;
 use std::env;
@@ -183,7 +185,16 @@ fn user_text(prompt: &str) -> &str {
 }
 
 fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Result<u8> {
-    let text = user_text(prompt);
+    let server = open.pointer("/config/mcp_servers/agentforge");
+    let text = match crate::orquesta::handle(server, user_text(prompt))? {
+        crate::orquesta::Next::Reply(reply) => {
+            notify("turn/started", json!({"turn": {"id": "turno"}}))?;
+            message("msg", &reply, 1)?;
+            completed("completed", Value::Null)?;
+            return Ok(0);
+        }
+        crate::orquesta::Next::Go(text) => text,
+    };
     let words: Vec<&str> = text.split_whitespace().collect();
     let cwd = open.get("cwd").and_then(Value::as_str).unwrap_or(".");
     let policy = open

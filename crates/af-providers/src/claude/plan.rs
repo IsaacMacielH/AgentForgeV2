@@ -12,6 +12,8 @@ pub struct TurnRequest<'a> {
     pub mode: ModoPermisos,
     /// El `mcp.json` con el puente de permisos, como lo ve la CLI.
     pub mcp_config: Option<&'a str>,
+    /// Si el puente trae herramientas de orquestación: se permiten sin preguntar.
+    pub bridge_tools: bool,
     /// Reglas `deny` para la CLI: hacen falta donde no llega a preguntar.
     pub disallowed: &'a [String],
     /// El id de sesión que se reanuda.
@@ -86,6 +88,10 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
             ]
             .map(OsString::from),
         );
+        if request.bridge_tools {
+            args.push("--allowedTools".into());
+            args.push("mcp__agentforge".into());
+        }
     }
     if !request.disallowed.is_empty() {
         args.push("--disallowedTools".into());
@@ -175,7 +181,19 @@ mod tests {
                 args.windows(2)
                     .any(|w| w == ["--permission-prompt-tool", "mcp__agentforge__approve"])
             );
+            assert!(!args.contains(&"--allowedTools"));
         }
+        let orchestrating = args(&TurnRequest {
+            mcp_config: Some("/mnt/c/mcp.json"),
+            bridge_tools: true,
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        assert!(
+            text(&orchestrating)
+                .windows(2)
+                .any(|w| w == ["--allowedTools", "mcp__agentforge"])
+        );
     }
 
     #[test]

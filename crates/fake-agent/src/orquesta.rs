@@ -1,0 +1,179 @@
+//! Orquestar y trabajar, igual en los cuatro dialectos: cada uno solo dice dónde está su servidor MCP.
+//!
+//! | En el prompt | Qué hace |
+//! |---|---|
+//! | `orquesta [<json>]` | una lista de llamadas `{"tool": …, "arguments": …}` a AgentForge, en orden. `"$N"` es el `task_id` que devolvió la llamada `N`, empezando en 1. Responde con lo que devolvió cada una |
+//! | el prompt de un worker | entrega `submit_result` y sigue con el encargo como si fuera el prompt |
+//! | `<agentforge-tareas>` al principio | «Despertado.» y el prompt: los resultados nunca se leen como guion |
+//!
+//! En el encargo de un worker:
+//!
+//! | Palabra | Qué hace |
+//! |---|---|
+//! | `no-entrega` | no llama a `submit_result` |
+//! | `falla` | entrega con `status: failed` |
+//! | `delega` | intenta antes `delegate_task` por su CLI |
+//! | `delega-directo` | lee su token y pide `delegate_task` al núcleo por el pipe, como un agente que se salta su CLI |
+//! | `espera <ms>` | espera antes de entregar |
+
+use std::fs::OpenOptions;
+use std::io::{self, BufRead, BufReader, Write};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::mcp_client::{Mcp, env_of};
+
+const WORKER: &str = "Eres un worker de AgentForge";
+const BRIEF: &str = "Encargo:\n";
+
+/// Qué pide el prompt.
+enum Turn<'a> {
+    /// Lo de siempre.
+    Plain(&'a str),
+    /// Llamadas a AgentForge, en JSON.
+    Orchestrate(&'a str),
+    /// El encargo de un worker.
+    Worker(&'a str),
+}
+
+/// Lo que sigue tras mirar el prompt.
+pub enum Next<'a> {
+    /// Responder esto y terminar el turno.
+    Reply(String),
+    /// Seguir con este texto, como siempre.
+    Go(&'a str),
+}
+
+/// Orquesta, trabaja o despierta. Lo demás sigue su guion de siempre.
+pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>> {
+    // Los resultados son datos: el despertar nunca se lee como un guion.
+    if text.trim_start().starts_with("<agentforge-tareas>") {
+        return Ok(Next::Reply(format!("Despertado. {text}")));
+    }
+    Ok(match classify(text) {
+        Turn::Orchestrate(calls) => Next::Reply(orchestrate(server, calls)?),
+        Turn::Worker(brief) => {
+            work(server, brief)?;
+            Next::Go(brief)
+        }
+        Turn::Plain(text) => Next::Go(text),
+    })
+}
+
+/// Lo que pide un prompt, ya sin el bloque de contexto.
+fn classify(text: &str) -> Turn<'_> {
+    if text.contains(WORKER)
+        && let Some((_, brief)) = text.split_once(BRIEF)
+    {
+        return Turn::Worker(brief.trim());
+    }
+    if let Some((_, rest)) = text.split_once("orquesta [") {
+        return Turn::Orchestrate(text[text.len() - rest.len() - 1..].trim());
+    }
+    Turn::Plain(text)
+}
+
+/// Sustituye `"$N"` por el `task_id` de la llamada `N`.
+fn resolve(value: &Value, ids: &[String]) -> Value {
+    match value {
+        Value::String(text) => text
+            .strip_prefix('$')
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| ids.get(n.checked_sub(1)?))
+            .map_or_else(|| value.clone(), |id| json!(id)),
+        Value::Array(list) => Value::Array(list.iter().map(|item| resolve(item, ids)).collect()),
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), resolve(item, ids)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
+/// Hace las llamadas y devuelve lo que respondió cada una, una por línea.
+fn orchestrate(server: Option<&Value>, calls: &str) -> io::Result<String> {
+    let Some(server) = server.filter(|server| !server.is_null()) else {
+        return Ok("Sin el servidor agentforge.".to_owned());
+    };
+    let calls: Vec<Value> = serde_json::from_str(calls).map_err(io::Error::other)?;
+    let mut mcp = Mcp::spawn(server)?;
+    let mut ids = Vec::new();
+    let mut lines = Vec::new();
+    for call in &calls {
+        let tool = call.get("tool").and_then(Value::as_str).unwrap_or_default();
+        let arguments = resolve(call.get("arguments").unwrap_or(&json!({})), &ids);
+        let (text, failed) = mcp.call(tool, &arguments)?;
+        let id = serde_json::from_str::<Value>(&text)
+            .ok()
+            .and_then(|value| value.get("task_id")?.as_str().map(str::to_owned))
+            .unwrap_or_default();
+        ids.push(id);
+        lines.push(format!(
+            "{tool}{}: {text}",
+            if failed { " (error)" } else { "" }
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+/// Pide `delegate_task` al núcleo con el token del servidor, sin pasar por `af-mcp`.
+fn delegate_directly(server: &Value) -> io::Result<String> {
+    let token = env_of(server, "AF_BRIDGE_TOKEN").unwrap_or_default();
+    let pipe = server
+        .pointer("/args/1")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut connection = OpenOptions::new().read(true).write(true).open(pipe)?;
+    let request = json!({"id": 1, "command": {
+        "type": "orchestrate", "token": token, "tool": "delegate_task",
+        "arguments": json!({"prompt": "una tarea de un worker"}).to_string(),
+    }});
+    writeln!(connection, "{request}")?;
+    connection.flush()?;
+    let mut answer = String::new();
+    BufReader::new(connection).read_line(&mut answer)?;
+    let answer: Value = serde_json::from_str(&answer).map_err(io::Error::other)?;
+    Ok(answer
+        .pointer("/result/texto")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned())
+}
+
+/// Lo que hace un worker antes de su encargo. Devuelve lo que anota.
+fn work(server: Option<&Value>, brief: &str) -> io::Result<String> {
+    let Some(server) = server.filter(|server| !server.is_null()) else {
+        return Ok("Sin el servidor agentforge.".to_owned());
+    };
+    let words: Vec<&str> = brief.split_whitespace().collect();
+    let has = |word: &str| words.contains(&word);
+    let mut notes = Vec::new();
+    if has("delega-directo") {
+        notes.push(format!("delegar directo: {}", delegate_directly(server)?));
+    }
+    let mut mcp = Mcp::spawn(server)?;
+    if has("delega") {
+        let (text, failed) = mcp.call("delegate_task", &json!({"prompt": "otra tarea"}))?;
+        notes.push(format!("delegar: {text} (error: {failed})"));
+    }
+    if let Some(ms) = words
+        .windows(2)
+        .find(|pair| pair[0] == "espera")
+        .and_then(|pair| pair[1].parse().ok())
+    {
+        thread::sleep(Duration::from_millis(ms));
+    }
+    if !has("no-entrega") {
+        let status = if has("falla") { "failed" } else { "completed" };
+        let summary = format!("Hecho: {brief}. {}", notes.join(" "));
+        let (text, _) = mcp.call(
+            "submit_result",
+            &json!({"summary": summary.trim(), "status": status}),
+        )?;
+        notes.push(format!("entrega: {text}"));
+    }
+    Ok(notes.join("\n"))
+}

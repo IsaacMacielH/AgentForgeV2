@@ -7,6 +7,7 @@
 mod approvals;
 mod attention;
 mod context;
+mod orchestration;
 mod providers;
 mod results;
 mod roots;
@@ -37,7 +38,7 @@ use af_process::{
     ProcessSpec, StdinMode, StdinSender, Stream, Supervisor, TargetOs,
 };
 use af_providers::{
-    Action, Driver, Familia, Manifest, Outcome, Registry, TurnSpec, classify_error,
+    Action, Driver, Familia, Manifest, McpBridge, Outcome, Registry, TurnSpec, classify_error,
 };
 use af_storage::{Storage, StorageError};
 use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
@@ -65,6 +66,8 @@ const NO_CONVERSATION: &str = "No conversation found";
 const RECENT_MESSAGES: usize = 50;
 /// Cada cuánto se comprueba si una CLI dejó de esperar una tarjeta.
 const BRIDGE_CHECK_EVERY: Duration = Duration::from_secs(1);
+/// Cada cuánto se miran las esperas de las herramientas de orquestación.
+const WAIT_CHECK_EVERY: Duration = Duration::from_millis(250);
 
 /// Dónde vive lo que necesita el motor.
 #[derive(Debug, Clone)]
@@ -184,6 +187,8 @@ impl Engine {
             providers: providers::Providers::default(),
             terminals: terminals::Terminals::new(),
             attention: attention::Attention::default(),
+            tasks: HashMap::new(),
+            waiters: Vec::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -192,10 +197,12 @@ impl Engine {
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
+        actor.load_tasks();
         let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
         for id in ids {
             actor.refresh_config(&id);
         }
+        actor.resume_tasks();
         actor.start_discovery(false);
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
@@ -364,6 +371,10 @@ struct Actor {
     providers: providers::Providers,
     terminals: terminals::Terminals,
     attention: attention::Attention,
+    /// Las tareas delegadas.
+    tasks: orchestration::Tasks,
+    /// Las herramientas que esperan a que pase algo.
+    waiters: Vec<orchestration::Waiter>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -373,6 +384,7 @@ impl Actor {
     async fn run(mut self, mut inbox: mpsc::Receiver<Message>, stopped: watch::Sender<bool>) {
         let mut flush = tokio::time::interval(FLUSH_EVERY);
         let mut bridges = tokio::time::interval(BRIDGE_CHECK_EVERY);
+        let mut waits = tokio::time::interval(WAIT_CHECK_EVERY);
         loop {
             tokio::select! {
                 message = inbox.recv() => {
@@ -387,6 +399,10 @@ impl Actor {
                             Command::Approve { token, tool_name, input, .. },
                             reply,
                         ) => self.on_approve(&token, &tool_name, input, reply),
+                        Message::Command(
+                            Command::Orchestrate { token, tool, arguments },
+                            reply,
+                        ) => self.on_orchestrate(&token, &tool, &arguments, reply).await,
                         Message::Command(
                             Command::OpenTui { conversation, cols, rows },
                             reply,
@@ -430,6 +446,7 @@ impl Actor {
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
                 _ = flush.tick(), if self.has_unsaved() => self.flush(),
                 _ = bridges.tick(), if self.has_waiting_bridge() => self.check_bridges(),
+                _ = waits.tick(), if self.has_waiters() => self.check_waiters(),
             }
         }
         let _ = stopped.send(true);
@@ -512,6 +529,12 @@ impl Actor {
             Command::GitInit { conversation, root } => self.git_init(&conversation, &root).await,
             Command::UseWorktree { conversation } => self.use_worktree(&conversation).await,
             Command::CancelTurn { conversation } => self.cancel_turn(&conversation),
+            Command::SetWorkMode {
+                conversation,
+                forma,
+                trabajadores,
+            } => self.set_work_mode(&conversation, forma, trabajadores),
+            Command::CancelTask { task } => self.cancel_task(&task),
             Command::GetMessages {
                 conversation,
                 before,
@@ -593,6 +616,7 @@ impl Actor {
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
+            | Command::Orchestrate { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -645,6 +669,7 @@ impl Actor {
                 favorites: self.providers.favorites.clone(),
                 terminals: self.terminal_infos(),
                 avisos: self.attention.avisos,
+                tareas: self.task_list(),
             })
         };
         match read() {
@@ -852,6 +877,12 @@ impl Actor {
         reply: oneshot::Sender<CommandResult>,
     ) {
         let id = id.clone();
+        // Las herramientas de AgentForge son del propio motor: lo que hacen se ve en el transcript, y el
+        // núcleo comprueba el papel en cada llamada.
+        if tool.starts_with("mcp__agentforge__") && !tool.ends_with("__approve") {
+            let _ = reply.send(answer(true, None));
+            return;
+        }
         let Some((mode, root, agent)) = self.conversations.get(&id).and_then(|state| {
             let root = state.info.conversacion.raices.first()?.ruta.clone();
             Some((
@@ -1399,55 +1430,92 @@ impl Actor {
         CommandResult::Done
     }
 
-    /// El `mcp.json` y el token de un turno. Devuelve la ruta tal como la debe ver la CLI.
+    /// El servidor de AgentForge de un turno, con su token. Claude lo necesita siempre, para preguntar; las
+    /// demás, solo al orquestar o trabajar. Sin puente configurado, no hay.
     fn prepare_bridge(
         &mut self,
         id: &ConversacionId,
         executable: &Executable,
-    ) -> Result<String, String> {
-        let bridge = self
-            .config
-            .bridge
-            .clone()
-            .ok_or_else(|| "falta el puente de permisos".to_owned())?;
+        manifest: &Manifest,
+        state_dir: &Path,
+    ) -> Result<Option<McpBridge>, String> {
+        let Some(bridge) = self.config.bridge.clone() else {
+            return Ok(None);
+        };
+        let is_claude = manifest.familia == Familia::ClaudeStreamJson;
+        let role = self.role_of(id);
+        if !is_claude && role == orchestration::Role::Direct {
+            return Ok(None);
+        }
         let token = new_token().ok_or_else(|| "no se pudo generar el token".to_owned())?;
-        std::fs::create_dir_all(&bridge.turn_dir).map_err(|error| error.to_string())?;
+        let tools = match (is_claude, role.tools()) {
+            (true, "") => "approve".to_owned(),
+            (true, tools) => format!("approve,{tools}"),
+            (false, tools) => tools.to_owned(),
+        };
+        let mut env = vec![
+            ("AF_BRIDGE_TOKEN".to_owned(), token.clone()),
+            ("AF_BRIDGE_TOOLS".to_owned(), tools),
+        ];
         let file = bridge.turn_dir.join(format!("{}.json", id.0));
-        let (command, config_path, env) = match executable.wsl() {
-            Some(target) => (
-                target
-                    .linux_path(&bridge.exe)
-                    .map_err(|error| error.to_string())?
-                    .to_string_lossy()
-                    .into_owned(),
-                target
-                    .linux_path(&file)
-                    .map_err(|error| error.to_string())?
-                    .to_string_lossy()
-                    .into_owned(),
-                serde_json::json!({"AF_BRIDGE_TOKEN": token, "WSLENV": "AF_BRIDGE_TOKEN"}),
-            ),
+        let (command, config_path) = match executable.wsl() {
+            Some(target) => {
+                env.push((
+                    "WSLENV".to_owned(),
+                    "AF_BRIDGE_TOKEN:AF_BRIDGE_TOOLS".to_owned(),
+                ));
+                (
+                    target
+                        .linux_path(&bridge.exe)
+                        .map_err(|error| error.to_string())?
+                        .to_string_lossy()
+                        .into_owned(),
+                    target
+                        .linux_path(&file)
+                        .map_err(|error| error.to_string())?
+                        .to_string_lossy()
+                        .into_owned(),
+                )
+            }
             None => (
                 bridge.exe.to_string_lossy().into_owned(),
                 file.to_string_lossy().into_owned(),
-                serde_json::json!({"AF_BRIDGE_TOKEN": token}),
             ),
         };
-        let config = serde_json::json!({
-            "mcpServers": {
-                "agentforge": {
-                    "type": "stdio",
-                    "command": command,
-                    "args": ["--pipe", bridge.pipe],
-                    "env": env,
-                    // Una tarjeta puede esperar lo que haga falta.
-                    "timeout": 2_147_483_647_u64,
+        let mut server = McpBridge {
+            command,
+            args: vec!["--pipe".to_owned(), bridge.pipe.clone()],
+            env,
+            config_file: None,
+            tools: role != orchestration::Role::Direct,
+        };
+        if is_claude {
+            let env: serde_json::Map<String, serde_json::Value> = server
+                .env
+                .iter()
+                .map(|(name, value)| (name.clone(), serde_json::json!(value)))
+                .collect();
+            let config = serde_json::json!({
+                "mcpServers": {
+                    "agentforge": {
+                        "type": "stdio",
+                        "command": server.command,
+                        "args": server.args,
+                        "env": env,
+                        // Una tarjeta puede esperar lo que haga falta.
+                        "timeout": 2_147_483_647_u64,
+                    },
                 },
-            },
-        });
-        std::fs::write(&file, config.to_string()).map_err(|error| error.to_string())?;
+            });
+            std::fs::create_dir_all(&bridge.turn_dir).map_err(|error| error.to_string())?;
+            std::fs::write(&file, config.to_string()).map_err(|error| error.to_string())?;
+            server.config_file = Some(config_path);
+        }
+        af_providers::install_profile_mcp(manifest, state_dir, &server).map_err(|error| {
+            format!("no se pudo preparar el MCP de {}: {error}", manifest.nombre)
+        })?;
         self.turn_tokens.insert(token, id.clone());
-        Ok(config_path)
+        Ok(Some(server))
     }
 
     /// Revoca el token del turno y borra su `mcp.json`.
@@ -1590,6 +1658,8 @@ impl Actor {
                 agente: choice.0,
                 modelo: choice.1,
                 sin_ver: false,
+                tarea: None,
+                trabajadores: Vec::new(),
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1720,6 +1790,7 @@ impl Actor {
                 closing: false,
             },
         );
+        self.task_started(&id);
         // Localizar una CLI, sobre todo en WSL, puede tardar: no debe parar al actor.
         let located = Arc::clone(self.located.entry(provider.clone()).or_default());
         let registry = Arc::clone(&self.registry);
@@ -1846,16 +1917,13 @@ impl Actor {
             executable.wsl().is_some(),
             manifest.acp.config_env.is_some(),
         );
-        let mcp_config = if is_claude && self.config.bridge.is_some() {
-            match self.prepare_bridge(&id, &executable) {
-                Ok(path) => Some(path),
-                Err(message) => {
-                    self.fail_turn(&id, ProviderErrorKind::Other, message);
-                    return;
-                }
+        let state_dir = self.state_dir_of(&manifest, &id);
+        let bridge = match self.prepare_bridge(&id, &executable, &manifest, &state_dir) {
+            Ok(bridge) => bridge,
+            Err(message) => {
+                self.fail_turn(&id, ProviderErrorKind::Other, message);
+                return;
             }
-        } else {
-            None
         };
         if untranslated > 0 {
             self.push_part(
@@ -1878,7 +1946,6 @@ impl Actor {
             .get_mut(&id)
             .map(|turn| std::mem::take(&mut turn.prompt))
             .unwrap_or_default();
-        let state_dir = self.state_dir_of(&manifest, &id);
         if !is_claude && let Err(error) = std::fs::create_dir_all(&state_dir) {
             self.fail_turn(&id, ProviderErrorKind::Other, error.to_string());
             return;
@@ -1892,7 +1959,7 @@ impl Actor {
             prompt: context::prompt(&manifest_roots, &instructions, &text),
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
-            mcp_config: mcp_config.as_deref(),
+            bridge: bridge.as_ref(),
             disallowed: &disallowed,
             denials: &denials,
             max_budget_usd: budget.as_deref(),
@@ -2246,6 +2313,7 @@ impl Actor {
                 .is_some_and(|state| state.info.turn == TurnState::WaitingDecision);
             if waiting {
                 self.set_turn(id, TurnState::Cancelled);
+                self.after_turn(id, &TurnState::Cancelled, None);
                 return CommandResult::Done;
             }
             return CommandResult::Error {

@@ -143,13 +143,16 @@ impl Actor {
         CommandResult::Done
     }
 
-    /// Las raíces de este turno que chocan con lo que escribe o con lo que espera delante.
-    fn blocked_roots(&self, roots: &[Raiz], ahead: &[String]) -> Vec<Raiz> {
+    /// Las raíces de este turno que chocan con lo que escribe o con lo que espera delante. Un orquestador y
+    /// sus workers no se esperan: si el orquestador espera dentro de su turno, se bloquearían el uno al otro.
+    /// Dos workers sí se esperan entre ellos.
+    fn blocked_roots(&self, id: &ConversacionId, roots: &[Raiz], ahead: &[String]) -> Vec<Raiz> {
         roots
             .iter()
             .filter(|root| {
                 self.writers
                     .iter()
+                    .filter(|(_, owner)| !self.same_team(id, owner))
                     .map(|(ruta, _)| ruta)
                     .chain(ahead)
                     .any(|busy| overlap(busy, &root.ruta))
@@ -164,7 +167,7 @@ impl Actor {
         let mut waiting = VecDeque::new();
         while let Some(queued) = self.queue.pop_front() {
             let roots = self.write_roots(&queued.id);
-            let blocked = self.blocked_roots(&roots, &ahead);
+            let blocked = self.blocked_roots(&queued.id, &roots, &ahead);
             if blocked.is_empty() {
                 for root in &roots {
                     self.writers.push((root.ruta.clone(), queued.id.clone()));
@@ -206,6 +209,7 @@ impl Actor {
         };
         self.queue.remove(position);
         self.set_turn(id, TurnState::Cancelled);
+        self.after_turn(id, &TurnState::Cancelled, None);
         self.drain_queue();
         true
     }
@@ -266,7 +270,7 @@ impl Actor {
             self.push_part(id, part);
         }
         self.flush_turn(id);
-        self.turns.remove(id);
+        let message = self.turns.remove(id).map(|turn| turn.message);
         self.release_bridge(id);
         // Lo que sigue sin responder ya no tiene quién espere.
         let pending = self.pending_of(id);
@@ -279,8 +283,9 @@ impl Actor {
             TurnState::WaitingDecision
         };
         self.note_turn_end(id, &state);
-        self.set_turn(id, state);
+        self.set_turn(id, state.clone());
         self.release_writers(id);
+        self.after_turn(id, &state, message.as_ref());
     }
 
     /// Sustituye por un worktree las raíces ocupadas de un turno en cola.
@@ -299,7 +304,7 @@ impl Actor {
             .map(|root| root.ruta)
             .collect();
         let roots = self.write_roots(id);
-        let blocked = self.blocked_roots(&roots, &ahead);
+        let blocked = self.blocked_roots(id, &roots, &ahead);
         if blocked.is_empty() || !blocked.iter().all(|root| root.es_git) {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
@@ -357,7 +362,7 @@ impl Actor {
 }
 
 /// Crea el worktree. Si la raíz es una subcarpeta del repositorio, devuelve esa misma subcarpeta dentro.
-async fn worktree_of(
+pub(crate) async fn worktree_of(
     git: Result<Git, GitError>,
     folder: String,
     branch: String,

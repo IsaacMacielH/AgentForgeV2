@@ -4,6 +4,7 @@ import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { Raiz } from "./Raiz";
+import type { TareaId } from "./TareaId";
 
 /**
  * Una conversación.
@@ -44,4 +45,12 @@ modelo: string | null,
 /**
  * Terminó o falló sin que la estuvieras mirando.
  */
-sin_ver: boolean, };
+sin_ver: boolean, 
+/**
+ * Si es el hilo de un worker, su tarea. Su orquestador es quien la delegó.
+ */
+tarea: TareaId | null, 
+/**
+ * En Orquestar, las CLIs que pueden trabajar. Vacío: todas las instaladas.
+ */
+trabajadores: Array<string>, };

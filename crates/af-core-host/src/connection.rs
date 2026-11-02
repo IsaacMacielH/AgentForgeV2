@@ -60,8 +60,8 @@ fn error(code: ErrorCode, message: &str) -> CommandResult {
     }
 }
 
-/// Una petición de `af-mcp`: se autentica con el token del turno, que comprueba el motor. Espera sin
-/// plazo; si la CLI corta antes, soltar `call` avisa al motor.
+/// Una petición de `af-mcp`, de permiso o de orquestación: se autentica con el token del turno, que
+/// comprueba el motor. Espera sin plazo; si la CLI corta antes, soltar `call` avisa al motor.
 async fn serve_approve(
     command: Command,
     id: u64,
@@ -93,7 +93,10 @@ async fn authenticate(
         respond(write, 0, error(ErrorCode::BadRequest, "línea no válida")).await;
         return false;
     };
-    if matches!(message.command, Command::Approve { .. }) {
+    if matches!(
+        message.command,
+        Command::Approve { .. } | Command::Orchestrate { .. }
+    ) {
         serve_approve(message.command, message.id, lines, write, engine).await;
         return false;
     }

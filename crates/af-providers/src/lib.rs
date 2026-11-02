@@ -13,5 +13,8 @@ pub mod ndjson;
 pub mod tui;
 
 pub use classify::classify_error;
-pub use driver::{Action, Denials, Driver, Outcome, TurnPlan, TurnSpec, plan_turn};
+pub use driver::{
+    Action, BRIDGE_TOOL_TIMEOUT_SECS, Denials, Driver, McpBridge, Outcome, TurnPlan, TurnSpec,
+    install_profile_mcp, plan_turn,
+};
 pub use manifest::{Familia, Manifest, Registry};

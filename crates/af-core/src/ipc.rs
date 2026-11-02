@@ -12,12 +12,12 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
-    Espacio, EspacioId, EstadoProveedor, LimiteUso, Mensaje, MensajeId, ModeloInfo, ModoPermisos,
-    OrigenModelos, Preset, PresetId, RaizId, SessionId, Sujeto,
+    Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso, Mensaje, MensajeId, ModeloInfo,
+    ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, SessionId, Sujeto, Tarea, TareaId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 8;
+pub const PROTOCOL_VERSION: u32 = 9;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -116,6 +116,29 @@ pub enum Command {
         input: String,
         /// El identificador de la llamada.
         tool_use_id: Option<String>,
+    },
+    /// Una herramienta de orquestación desde `af-mcp`. Se autentica con el token del turno, sin `Hello`.
+    Orchestrate {
+        /// El token del turno.
+        token: String,
+        /// La herramienta.
+        tool: String,
+        /// Sus argumentos, en JSON.
+        arguments: String,
+    },
+    /// Directo u Orquestar, con las CLIs que pueden trabajar. Entre turnos.
+    SetWorkMode {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La forma de trabajo.
+        forma: FormaTrabajo,
+        /// Las CLIs que pueden trabajar. Vacío: todas las instaladas.
+        trabajadores: Vec<String>,
+    },
+    /// Cancela una tarea delegada: si corre, se detiene, y si espera, no empieza.
+    CancelTask {
+        /// La tarea.
+        task: TareaId,
     },
     /// Responde a peticiones de permiso, una o un lote.
     ResolveApproval {
@@ -426,6 +449,13 @@ pub enum CommandResult {
         /// El texto.
         texto: String,
     },
+    /// La respuesta a `Orchestrate`, para la CLI.
+    ToolResult {
+        /// El texto, casi siempre JSON.
+        texto: String,
+        /// Si la herramienta falló.
+        error: bool,
+    },
     /// La respuesta a `Approve`.
     ApprovalAnswer {
         /// Si se permite.
@@ -511,6 +541,8 @@ pub struct Snapshot {
     pub terminals: Vec<TerminalInfo>,
     /// Cómo se quieren los avisos.
     pub avisos: Avisos,
+    /// Las tareas delegadas, de la más antigua a la más reciente.
+    pub tareas: Vec<Tarea>,
 }
 
 /// Cómo se quieren los avisos.
@@ -966,6 +998,11 @@ pub enum CoreEvent {
         /// La petición.
         id: AprobacionId,
     },
+    /// Una tarea nueva o cambiada.
+    TaskChanged {
+        /// La tarea.
+        tarea: Tarea,
+    },
     /// Cambiaron las concesiones.
     GrantsChanged {
         /// Todas.
@@ -1093,6 +1130,19 @@ mod tests {
                 input: "{}".into(),
                 tool_use_id: None,
             },
+            Command::Orchestrate {
+                token: "t".into(),
+                tool: "delegate_task".into(),
+                arguments: "{}".into(),
+            },
+            Command::SetWorkMode {
+                conversation: ConversacionId("c".into()),
+                forma: FormaTrabajo::Orquestar,
+                trabajadores: vec!["codex".into()],
+            },
+            Command::CancelTask {
+                task: TareaId("t".into()),
+            },
             Command::ResolveApproval {
                 approvals: vec![AprobacionId("a".into())],
                 decision: ApprovalDecision::Allow {
@@ -1163,6 +1213,7 @@ mod tests {
                         favorites: vec![],
                         terminals: vec![],
                         avisos: Avisos::default(),
+                        tareas: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

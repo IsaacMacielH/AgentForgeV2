@@ -14,14 +14,38 @@ pub struct Mcp {
     next_id: u64,
 }
 
+/// El servidor `agentforge` de un `mcp.json`.
+pub fn server_in(config: &str) -> io::Result<Value> {
+    let text = fs::read_to_string(config)?;
+    let value: Value = serde_json::from_str(&text).map_err(io::Error::other)?;
+    value
+        .pointer("/mcpServers/agentforge")
+        .cloned()
+        .ok_or_else(|| io::Error::other("mcp.json sin el servidor agentforge"))
+}
+
+/// Una variable del `env` de un servidor, sea un objeto o una lista de `{name, value}` (ACP).
+pub fn env_of(server: &Value, name: &str) -> Option<String> {
+    match server.get("env")? {
+        Value::Object(map) => map.get(name)?.as_str().map(str::to_owned),
+        Value::Array(list) => list
+            .iter()
+            .find(|item| item.get("name").and_then(Value::as_str) == Some(name))?
+            .get("value")?
+            .as_str()
+            .map(str::to_owned),
+        _ => None,
+    }
+}
+
 impl Mcp {
     /// Lanza el servidor `agentforge` de un `mcp.json`.
     pub fn start(config: &str) -> io::Result<Self> {
-        let text = fs::read_to_string(config)?;
-        let value: Value = serde_json::from_str(&text).map_err(io::Error::other)?;
-        let server = value
-            .pointer("/mcpServers/agentforge")
-            .ok_or_else(|| io::Error::other("mcp.json sin el servidor agentforge"))?;
+        Self::spawn(&server_in(config)?)
+    }
+
+    /// Lanza un servidor descrito como en `mcpServers`. Sin `env`, hereda el de este proceso, como Agy.
+    pub fn spawn(server: &Value) -> io::Result<Self> {
         let program = server
             .get("command")
             .and_then(Value::as_str)
@@ -34,10 +58,20 @@ impl Mcp {
         {
             command.arg(arg.as_str().unwrap_or_default());
         }
-        if let Some(env) = server.get("env").and_then(Value::as_object) {
-            for (name, value) in env {
-                command.env(name, value.as_str().unwrap_or_default());
+        match server.get("env") {
+            Some(Value::Object(env)) => {
+                for (name, value) in env {
+                    command.env(name, value.as_str().unwrap_or_default());
+                }
             }
+            Some(Value::Array(env)) => {
+                for item in env {
+                    let field =
+                        |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
+                    command.env(field("name"), field("value"));
+                }
+            }
+            _ => {}
         }
         let mut child = command
             .stdin(Stdio::piped())
@@ -105,6 +139,35 @@ impl Mcp {
             .and_then(Value::as_str)
             .map(str::to_owned);
         Ok((id, allow, reason))
+    }
+
+    /// Llama a una herramienta y espera su respuesta: el texto y si falló.
+    pub fn call(&mut self, name: &str, arguments: &Value) -> io::Result<(String, bool)> {
+        self.send("tools/call", &json!({"name": name, "arguments": arguments}))?;
+        let id = self.next_id;
+        loop {
+            let message = self.receive()?;
+            if message.get("id").and_then(Value::as_u64) != Some(id) {
+                continue;
+            }
+            if let Some(error) = message.get("error") {
+                let text = error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("error");
+                return Ok((text.to_owned(), true));
+            }
+            let text = message
+                .pointer("/result/content/0/text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let failed = message
+                .pointer("/result/isError")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            return Ok((text, failed));
+        }
     }
 
     /// El id que tendrá la siguiente petición.

@@ -114,8 +114,12 @@ impl Actor {
         CommandResult::Done
     }
 
-    /// Un turno terminó: si no la estabas mirando, queda sin ver y se avisa.
+    /// Un turno terminó: si no la estabas mirando, queda sin ver y se avisa. El de un worker no: su
+    /// resultado lo recibe el orquestador, y es ese turno el que te avisa.
     pub(crate) fn note_turn_end(&mut self, id: &ConversacionId, state: &TurnState) {
+        if self.role_of(id) == crate::orchestration::Role::Worker {
+            return;
+        }
         let (kind, body) = match state {
             TurnState::Idle => ("terminado", "Terminó su turno."),
             TurnState::Failed { .. } => ("fallo", "Su turno falló."),

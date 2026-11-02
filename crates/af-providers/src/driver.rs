@@ -51,6 +51,24 @@ pub enum Action {
     Stop,
 }
 
+/// El servidor MCP de AgentForge en un turno, como lo ve la CLI. El token nunca va en el argv.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct McpBridge {
+    /// El binario de `af-mcp`.
+    pub command: String,
+    /// Sus argumentos: el pipe del núcleo.
+    pub args: Vec<String>,
+    /// Su entorno: el token del turno, sus herramientas y, en WSL, `WSLENV`.
+    pub env: Vec<(String, String)>,
+    /// El `mcp.json` del turno, para las CLIs que lo leen de un archivo.
+    pub config_file: Option<String>,
+    /// Si el turno recibe herramientas de orquestación, además de `approve`.
+    pub tools: bool,
+}
+
+/// El plazo de una llamada a AgentForge: una espera dura 120 s como mucho, y crear un worktree es rápido.
+pub const BRIDGE_TOOL_TIMEOUT_SECS: u64 = 600;
+
 /// Lo que varía de un turno a otro.
 #[derive(Debug, Clone)]
 pub struct TurnSpec<'a> {
@@ -68,8 +86,8 @@ pub struct TurnSpec<'a> {
     pub cwd: &'a str,
     /// Las raíces añadidas, como las ve la CLI.
     pub add_dirs: &'a [String],
-    /// El `mcp.json` con el puente de permisos, como lo ve la CLI.
-    pub mcp_config: Option<&'a str>,
+    /// El servidor MCP de AgentForge. Sin él, la CLI no lo recibe.
+    pub bridge: Option<&'a McpBridge>,
     /// Reglas `deny` en el formato de esta CLI.
     pub disallowed: &'a [String],
     /// Reglas `deny` para las CLIs que las aceptan en su configuración.
@@ -226,6 +244,13 @@ fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueR
     if ajustes.perfil_privado {
         env = private_profile(env, spec.state_dir);
     }
+    // Su configuración MCP está en el perfil, que es de todas las conversaciones: el token llega por el
+    // entorno de la CLI, que hereda el servidor. Sin token, el servidor no ofrece nada.
+    if let Some(bridge) = spec.bridge.filter(|_| ajustes.mcp.is_some()) {
+        for (name, value) in &bridge.env {
+            env = env.set(name, value);
+        }
+    }
     let prompt = match entry.and_then(|entry| entry.prompt.as_deref()) {
         Some(extra) => format!("{extra}\n\n{}", spec.prompt),
         None => spec.prompt,
@@ -235,6 +260,40 @@ fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueR
         env,
         driver: Driver::Ndjson(NdjsonDriver::new(&prompt)),
     })
+}
+
+/// Escribe el servidor de AgentForge en la configuración MCP del perfil privado, sin el token y sin tocar
+/// los demás servidores. No hace nada si la CLI no la tiene ahí.
+///
+/// # Errors
+///
+/// Si no se puede leer o escribir el archivo.
+pub fn install_profile_mcp(
+    manifest: &Manifest,
+    profile: &Path,
+    bridge: &McpBridge,
+) -> std::io::Result<()> {
+    let Some(mcp) = &manifest.headless.mcp else {
+        return Ok(());
+    };
+    let path = profile.join(&mcp.config);
+    let mut config = std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}));
+    let mut server = json!({"command": bridge.command, "args": bridge.args});
+    if let Some(key) = &mcp.plazo {
+        server[key] = json!(BRIDGE_TOOL_TIMEOUT_SECS);
+    }
+    if !config.get("mcpServers").is_some_and(Value::is_object) {
+        config["mcpServers"] = json!({});
+    }
+    config["mcpServers"]["agentforge"] = server;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_vec_pretty(&config)?)
 }
 
 /// El perfil vive en `~`, y `~` sale de `USERPROFILE`. La sesión del usuario no está ahí (V1).
@@ -306,7 +365,8 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
         Familia::ClaudeStreamJson => {
             let args = claude::args(&claude::TurnRequest {
                 mode: spec.mode,
-                mcp_config: spec.mcp_config,
+                mcp_config: spec.bridge.and_then(|bridge| bridge.config_file.as_deref()),
+                bridge_tools: spec.bridge.is_some_and(|bridge| bridge.tools),
                 disallowed: spec.disallowed,
                 resume: spec.resume,
                 model: spec.model,
@@ -353,6 +413,8 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     sandbox: setting(|entry| &entry.sandbox),
                     approval: setting(|entry| &entry.aprobacion),
                     add_dirs: spec.add_dirs.to_vec(),
+                    // Codex pregunta por su protocolo: el servidor solo hace falta para orquestar.
+                    mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
                 })),
             })
         }
@@ -394,6 +456,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     model: spec.model.map(str::to_owned),
                     resume: spec.resume.map(str::to_owned),
                     session_mode,
+                    mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
                 })),
             })
         }
@@ -478,5 +541,166 @@ mod env_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod bridge_tests {
+    use af_process::{EnvSpec, TargetOs};
+
+    use super::*;
+    use crate::manifest::Registry;
+
+    const TOKEN: &str = "token-secreto-del-turno";
+
+    fn bridge() -> McpBridge {
+        McpBridge {
+            command: r"C:\app\af-mcp.exe".to_owned(),
+            args: vec!["--pipe".to_owned(), r"\\.\pipe\agentforge-x".to_owned()],
+            env: vec![
+                ("AF_BRIDGE_TOKEN".to_owned(), TOKEN.to_owned()),
+                ("AF_BRIDGE_TOOLS".to_owned(), "approve,orquestar".to_owned()),
+            ],
+            config_file: Some(r"C:\turnos\c.json".to_owned()),
+            tools: true,
+        }
+    }
+
+    fn plan(id: &str, bridge: &McpBridge, state_dir: &Path) -> TurnPlan {
+        let registry = Registry::load(None);
+        plan_turn(TurnSpec {
+            manifest: registry.get(id).unwrap(),
+            mode: ModoPermisos::Preguntar,
+            model: Some("m"),
+            resume: None,
+            prompt: "hola".to_owned(),
+            cwd: r"D:\p",
+            add_dirs: &[],
+            bridge: Some(bridge),
+            disallowed: &[],
+            denials: &Denials::default(),
+            max_budget_usd: None,
+            repo_settings: false,
+            repo_mcp: false,
+            state_dir,
+        })
+        .unwrap()
+    }
+
+    /// Todo lo que escribe el driver por stdin hasta abrir la sesión.
+    fn stdin_of(driver: &mut Driver, replies: &[&[u8]]) -> String {
+        let mut written = String::new();
+        let mut collect = |actions: Vec<Action>| {
+            for action in actions {
+                if let Action::Write(bytes) = action {
+                    written.push_str(&String::from_utf8_lossy(&bytes));
+                }
+            }
+        };
+        collect(driver.start());
+        for reply in replies {
+            collect(driver.on_line(reply));
+        }
+        written
+    }
+
+    fn argv(plan: &TurnPlan) -> String {
+        plan.args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    #[test]
+    fn each_family_gets_the_server_and_the_token_never_goes_in_the_argv() {
+        let dir = std::env::temp_dir();
+        let bridge = bridge();
+
+        let claude = plan("claude", &bridge, &dir);
+        assert!(argv(&claude).contains(r"--mcp-config C:\turnos\c.json"));
+        assert!(argv(&claude).contains("--allowedTools mcp__agentforge"));
+
+        let mut codex = plan("codex", &bridge, &dir);
+        let sent = stdin_of(&mut codex.driver, &[br#"{"id":1,"result":{}}"#]);
+        let thread: Value = serde_json::from_str(sent.lines().nth(2).unwrap()).unwrap();
+        assert_eq!(thread["method"], "thread/start");
+        let server = &thread["params"]["config"]["mcp_servers"]["agentforge"];
+        assert_eq!(server["command"], r"C:\app\af-mcp.exe");
+        assert_eq!(server["env"]["AF_BRIDGE_TOKEN"], TOKEN);
+        assert_eq!(server["default_tools_approval_mode"], "approve");
+
+        let mut opencode = plan("opencode", &bridge, &dir);
+        let sent = stdin_of(
+            &mut opencode.driver,
+            &[br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#],
+        );
+        let session: Value = serde_json::from_str(sent.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(session["method"], "session/new");
+        let server = &session["params"]["mcpServers"][0];
+        assert_eq!(server["name"], "agentforge");
+        assert_eq!(server["args"][1], r"\\.\pipe\agentforge-x");
+        assert_eq!(
+            server["env"][0],
+            json!({"name": "AF_BRIDGE_TOKEN", "value": TOKEN})
+        );
+
+        let agy = plan("agy", &bridge, &dir);
+        let names: Vec<String> =
+            EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
+                .plus(agy.env)
+                .effective_names()
+                .into_iter()
+                .map(|name| name.to_string_lossy().into_owned())
+                .collect();
+        assert!(names.iter().any(|name| name == "AF_BRIDGE_TOKEN"));
+        assert!(names.iter().any(|name| name == "AF_BRIDGE_TOOLS"));
+
+        for plan in [claude, codex, opencode] {
+            assert!(!argv(&plan).contains(TOKEN));
+        }
+    }
+
+    #[test]
+    fn without_orchestration_codex_and_acp_get_no_server() {
+        let dir = std::env::temp_dir();
+        let direct = McpBridge {
+            tools: false,
+            ..bridge()
+        };
+        let mut codex = plan("codex", &direct, &dir);
+        let sent = stdin_of(&mut codex.driver, &[br#"{"id":1,"result":{}}"#]);
+        assert!(!sent.contains("mcp_servers"));
+        let mut opencode = plan("opencode", &direct, &dir);
+        let sent = stdin_of(
+            &mut opencode.driver,
+            &[br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#],
+        );
+        assert!(sent.contains(r#""mcpServers":[]"#));
+    }
+
+    #[test]
+    fn the_profile_keeps_other_servers_and_never_the_token() {
+        let profile = std::env::temp_dir().join(format!("af-perfil-mcp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&profile);
+        let registry = Registry::load(None);
+        let agy = registry.get("agy").unwrap();
+        let file = profile.join(&agy.headless.mcp.as_ref().unwrap().config);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, r#"{"mcpServers":{"otro":{"command":"x"}}}"#).unwrap();
+        install_profile_mcp(agy, &profile, &bridge()).unwrap();
+        install_profile_mcp(agy, &profile, &bridge()).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        let config: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(config["mcpServers"]["otro"]["command"], "x");
+        assert_eq!(config["mcpServers"]["agentforge"]["args"][0], "--pipe");
+        assert_eq!(
+            config["mcpServers"]["agentforge"]["timeoutSeconds"],
+            BRIDGE_TOOL_TIMEOUT_SECS
+        );
+        assert!(!text.contains(TOKEN));
+        // Las que no lo leen del perfil no escriben nada.
+        install_profile_mcp(registry.get("codex").unwrap(), &profile, &bridge()).unwrap();
+        let _ = std::fs::remove_dir_all(&profile);
     }
 }

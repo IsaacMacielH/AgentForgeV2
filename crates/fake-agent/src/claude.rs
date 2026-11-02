@@ -8,6 +8,7 @@
 //! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
 //! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
+//! | `empuja` | un `Bash` con `git push origin main`, sin que el prompt diga «push» | 0 |
 //! | `cut` | pide permiso y mata el servidor MCP, como si la CLI cortara | 1 |
 //! | `mention` | lee `nota.txt`, que cita una ruta, e intenta escribir en esa ruta | 0 |
 //! | `context` | repite el bloque de contexto y el `CLAUDE.md` que carga por su cuenta | 0 |
@@ -19,6 +20,8 @@
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
 //! | `stream <n>` | `n` mensajes de Markdown en trozos, cada `FAKE_AGENT_DELTA_MS` ms (33) | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
+//!
+//! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `--mcp-config`.
 //!
 //! El contador de turnos se guarda por sesión en la carpeta temporal: es lo que simula la memoria.
 //! El bloque `<agentforge-contexto>` no cuenta para elegir el guion. Con `--setting-sources` que incluya
@@ -34,6 +37,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::mcp_client::Mcp;
+use crate::orquesta;
 
 /// ¿Pide este argv el formato de Claude?
 pub fn wanted(args: &[String]) -> bool {
@@ -469,6 +473,16 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     };
     stream.init()?;
     let turn = next_turn(&session);
+    let server =
+        option(args, "--mcp-config").and_then(|path| crate::mcp_client::server_in(path).ok());
+    let prompt = match orquesta::handle(server.as_ref(), prompt)? {
+        orquesta::Next::Reply(reply) => {
+            stream.text(&reply, 64)?;
+            stream.result(&reply, &json!([]))?;
+            return Ok(0);
+        }
+        orquesta::Next::Go(prompt) => prompt,
+    };
     let words: Vec<&str> = prompt.split_whitespace().collect();
     let has = |word: &str| words.contains(&word);
     let edits: Vec<_> = words
@@ -513,6 +527,16 @@ pub fn run(args: &[String]) -> io::Result<u8> {
             &mut stream,
             args,
             &[("toolu_bash".to_owned(), "Bash", json!({"command": command}))],
+        )
+    } else if has("empuja") {
+        run_tools(
+            &mut stream,
+            args,
+            &[(
+                "toolu_push".to_owned(),
+                "Bash",
+                json!({"command": "git push origin main"}),
+            )],
         )
     } else if has("cut") {
         cut(&mut stream, args)

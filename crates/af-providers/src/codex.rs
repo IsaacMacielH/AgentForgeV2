@@ -35,6 +35,8 @@ pub struct CodexTurn {
     pub approval: String,
     /// Las raíces añadidas.
     pub add_dirs: Vec<String>,
+    /// El servidor de AgentForge, al orquestar o trabajar.
+    pub mcp: Option<crate::driver::McpBridge>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,6 +188,24 @@ impl CodexDriver {
         let mut config = json!({"project_doc_max_bytes": 0});
         if !self.turn.add_dirs.is_empty() {
             config["sandbox_workspace_write"] = json!({"writable_roots": self.turn.add_dirs});
+        }
+        // Va por stdin, así que el token no queda en el argv. Sus herramientas no piden permiso: son de
+        // AgentForge, y lo que hacen se ve en el transcript.
+        if let Some(bridge) = &self.turn.mcp {
+            let env: serde_json::Map<String, Value> = bridge
+                .env
+                .iter()
+                .map(|(name, value)| (name.clone(), json!(value)))
+                .collect();
+            config["mcp_servers"] = json!({
+                "agentforge": {
+                    "command": bridge.command,
+                    "args": bridge.args,
+                    "env": env,
+                    "tool_timeout_sec": crate::driver::BRIDGE_TOOL_TIMEOUT_SECS,
+                    "default_tools_approval_mode": "approve",
+                },
+            });
         }
         let mut params = json!({
             "cwd": self.turn.cwd,

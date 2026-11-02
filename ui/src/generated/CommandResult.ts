@@ -70,7 +70,15 @@ recortado: boolean, } | { "type": "file_text",
 /**
  * El texto.
  */
-texto: string, } | { "type": "approval_answer", 
+texto: string, } | { "type": "tool_result", 
+/**
+ * El texto, casi siempre JSON.
+ */
+texto: string, 
+/**
+ * Si la herramienta falló.
+ */
+error: boolean, } | { "type": "approval_answer", 
 /**
  * Si se permite.
  */

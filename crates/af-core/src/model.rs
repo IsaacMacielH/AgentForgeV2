@@ -100,6 +100,12 @@ pub struct Conversacion {
     /// Terminó o falló sin que la estuvieras mirando.
     #[serde(default)]
     pub sin_ver: bool,
+    /// Si es el hilo de un worker, su tarea. Su orquestador es quien la delegó.
+    #[serde(default)]
+    pub tarea: Option<TareaId>,
+    /// En Orquestar, las CLIs que pueden trabajar. Vacío: todas las instaladas.
+    #[serde(default)]
+    pub trabajadores: Vec<String>,
 }
 
 /// Un límite de uso, tal como lo informa la CLI.
@@ -412,6 +418,8 @@ pub enum Parte {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum EstadoTarea {
+    /// Espera a las tareas de las que depende.
+    Esperando,
     /// En cola.
     EnCola,
     /// En marcha.
@@ -446,6 +454,29 @@ pub struct Tarea {
     pub encargo: String,
     /// Resultado, al terminar.
     pub resultado: Option<Resultado>,
+    /// La conversación que la delegó.
+    pub orquestador: ConversacionId,
+    /// Las tareas que deben terminar bien antes de empezar.
+    #[serde(default)]
+    pub depende_de: Vec<TareaId>,
+    /// El worktree que se creó para ella.
+    #[serde(default)]
+    pub worktree: Option<String>,
+    /// Lo que entregó el worker con `submit_result`.
+    #[serde(default)]
+    pub entregado: Option<String>,
+    /// Si su orquestador ya recibió el resultado.
+    #[serde(default)]
+    pub notificada: bool,
+    /// Por qué está así, si no es lo normal.
+    #[serde(default)]
+    pub nota: Option<String>,
+    /// Si el usuario pidió push en su mensaje al orquestador (Q24).
+    #[serde(default)]
+    pub push_permitido: bool,
+    /// Creación, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub creada_ms: u64,
 }
 
 /// Resultado de una tarea: lo verificado, separado de lo que dice el agente.
@@ -633,6 +664,8 @@ mod tests {
             agente: "claude".into(),
             modelo: None,
             sin_ver: false,
+            tarea: None,
+            trabajadores: Vec::new(),
         };
         assert_eq!(ida_y_vuelta(&conversacion)["modo_permisos"], "preguntar");
     }
@@ -668,6 +701,14 @@ mod tests {
                 hechos: vec!["1 archivo cambiado".into()],
                 declarado: "listo".into(),
             }),
+            orquestador: ConversacionId("o".into()),
+            depende_de: vec![TareaId("t0".into())],
+            worktree: None,
+            entregado: None,
+            notificada: false,
+            nota: None,
+            push_permitido: false,
+            creada_ms: 1,
         };
         assert_eq!(ida_y_vuelta(&tarea)["resultado"]["declarado"], "listo");
     }

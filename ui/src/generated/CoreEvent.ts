@@ -14,6 +14,7 @@ import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
+import type { Tarea } from "./Tarea";
 import type { TerminalId } from "./TerminalId";
 import type { TerminalInfo } from "./TerminalInfo";
 
@@ -108,7 +109,11 @@ approval: PendingApproval, } | { "type": "approval_resolved",
 /**
  * La petición.
  */
-id: AprobacionId, } | { "type": "grants_changed", 
+id: AprobacionId, } | { "type": "task_changed", 
+/**
+ * La tarea.
+ */
+tarea: Tarea, } | { "type": "grants_changed", 
 /**
  * Todas.
  */

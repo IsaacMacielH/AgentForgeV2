@@ -29,6 +29,12 @@ perfil_privado = true
 sesion = "--conversation"
 modelo = "--model"
 
+# Sin --mcp-config: solo lee los servidores de su perfil (V1, docs/providers/agy.md §7). Por defecto
+# corta cada llamada a los 180 s.
+[headless.mcp]
+config = '.gemini\config\mcp_config.json'
+plazo = "timeoutSeconds"
+
 [[modos]]
 modo = "solo_lectura"
 cobertura = "--mode plan, solo por prompt"

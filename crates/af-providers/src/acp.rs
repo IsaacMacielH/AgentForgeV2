@@ -29,6 +29,8 @@ pub struct AcpTurn {
     pub resume: Option<String>,
     /// La opción `mode` de la sesión.
     pub session_mode: Option<String>,
+    /// El servidor de AgentForge, al orquestar o trabajar.
+    pub mcp: Option<crate::driver::McpBridge>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,6 +221,19 @@ impl AcpDriver {
         ]
     }
 
+    /// Los `mcpServers` de la sesión. Viajan por stdin: el token no queda en el argv.
+    fn mcp_servers(&self) -> Value {
+        let Some(bridge) = &self.turn.mcp else {
+            return json!([]);
+        };
+        let env: Vec<Value> = bridge
+            .env
+            .iter()
+            .map(|(name, value)| json!({"name": name, "value": value}))
+            .collect();
+        json!([{"name": "agentforge", "command": bridge.command, "args": bridge.args, "env": env}])
+    }
+
     fn on_initialized(&mut self, result: &Value) -> Vec<Action> {
         if result.get("protocolVersion").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
             return self.fail(
@@ -242,13 +257,13 @@ impl AcpDriver {
             return vec![self.call(
                 Request::Open,
                 "session/load",
-                json!({"sessionId": session, "cwd": self.turn.cwd, "mcpServers": []}),
+                json!({"sessionId": session, "cwd": self.turn.cwd, "mcpServers": self.mcp_servers()}),
             )];
         }
         vec![self.call(
             Request::Open,
             "session/new",
-            json!({"cwd": self.turn.cwd, "mcpServers": []}),
+            json!({"cwd": self.turn.cwd, "mcpServers": self.mcp_servers()}),
         )]
     }
 

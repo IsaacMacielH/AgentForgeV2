@@ -44,4 +44,36 @@ encargo: string,
 /**
  * Resultado, al terminar.
  */
-resultado: Resultado | null, };
+resultado: Resultado | null, 
+/**
+ * La conversación que la delegó.
+ */
+orquestador: ConversacionId, 
+/**
+ * Las tareas que deben terminar bien antes de empezar.
+ */
+depende_de: Array<TareaId>, 
+/**
+ * El worktree que se creó para ella.
+ */
+worktree: string | null, 
+/**
+ * Lo que entregó el worker con `submit_result`.
+ */
+entregado: string | null, 
+/**
+ * Si su orquestador ya recibió el resultado.
+ */
+notificada: boolean, 
+/**
+ * Por qué está así, si no es lo normal.
+ */
+nota: string | null, 
+/**
+ * Si el usuario pidió push en su mensaje al orquestador (Q24).
+ */
+push_permitido: boolean, 
+/**
+ * Creación, en milisegundos desde 1970.
+ */
+creada_ms: number, };

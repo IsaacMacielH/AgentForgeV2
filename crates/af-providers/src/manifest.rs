@@ -127,6 +127,18 @@ pub struct AjustesHeadless {
     pub sesion: Option<String>,
     /// La opción que elige el modelo.
     pub modelo: Option<String>,
+    /// Dónde lee sus servidores MCP, dentro del perfil privado.
+    pub mcp: Option<McpPerfil>,
+}
+
+/// La configuración MCP de una CLI que solo la lee de su perfil.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpPerfil {
+    /// El archivo con `mcpServers`, relativo al perfil.
+    pub config: String,
+    /// La clave del plazo de cada llamada, en segundos.
+    pub plazo: Option<String>,
 }
 
 /// Cómo se abre su TUI.
