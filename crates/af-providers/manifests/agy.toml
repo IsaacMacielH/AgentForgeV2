@@ -1,0 +1,56 @@
+# Agy: como en V1 (Q11). Siempre --dangerously-skip-permissions. No se mide nada de esta tabla.
+id = "agy"
+nombre = "Agy"
+letra = "A"
+color = "#d97706"
+familia = "headless-ndjson"
+argumentos = ["-p=", "--output-format", "stream-json", "--input-format", "stream-json", "--dangerously-skip-permissions"]
+login = "agy"
+instalar = "Instala Antigravity CLI y comprueba que `agy --version` funciona."
+aviso = "Agy no pregunta antes de actuar: siempre se lanza con --dangerously-skip-permissions. Ningún modo es una barrera y tus reglas de rechazo no le llegan."
+tarjetas = false
+
+[localizar]
+env = "AF_AGY"
+programas = ["agy.exe"]
+local_app_data = ['agy\bin\agy.exe']
+
+[entorno]
+heredar = ["GEMINI_API_KEY", "GOOGLE_API_KEY"]
+
+[entorno.fijar]
+AGY_CLI_DISABLE_AUTO_UPDATE = "1"
+
+[headless]
+perfil_privado = true
+sesion = "--conversation"
+modelo = "--model"
+
+[[modos]]
+modo = "solo_lectura"
+cobertura = "--mode plan, solo por prompt"
+descripcion = "Se le pide que solo lea y planifique. Es una petición, no una barrera."
+barrera = false
+argumentos = ["--mode", "plan"]
+prompt = "Modo solo lectura: lee y planifica. No escribas archivos ni ejecutes comandos que cambien nada."
+
+[[modos]]
+modo = "preguntar"
+cobertura = "No pregunta"
+descripcion = "Agy no sabe preguntar: actúa sin tarjetas."
+barrera = false
+argumentos = ["--mode", "accept-edits"]
+
+[[modos]]
+modo = "aceptar_ediciones"
+cobertura = "accept-edits"
+descripcion = "Actúa sin tarjetas."
+barrera = false
+argumentos = ["--mode", "accept-edits"]
+
+[[modos]]
+modo = "acceso_total"
+cobertura = "accept-edits"
+descripcion = "Actúa sin tarjetas, igual que en los demás modos. Pide confirmación en cada conversación."
+barrera = false
+argumentos = ["--mode", "accept-edits"]

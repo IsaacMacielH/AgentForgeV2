@@ -80,6 +80,7 @@ impl Core {
             .env("AF_CLAUDE", fake_agent())
             .env("AF_CODEX", fake_agent())
             .env("AF_OPENCODE", fake_agent())
+            .env("AF_AGY", fake_agent())
             .env("AF_AGENTE_DE_PRUEBA", fake_agent())
             .env(
                 "AF_PROVIDERS_DIR",
@@ -2520,4 +2521,116 @@ async fn a_provider_added_with_only_a_manifest_works() {
         panic!("debía fallar");
     };
     assert!(message.contains("agente-de-prueba login"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agy_converses_and_resumes_in_its_own_profile() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agy").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    client.say(&id, "otra").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(text_of(&messages[1]), "Turno 1: hola");
+    assert_eq!(text_of(&messages[3]), "Turno 2: otra");
+
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert_eq!(
+        args.matches("--dangerously-skip-permissions").count(),
+        1,
+        "{args}"
+    );
+    assert!(args.contains("--conversation"), "{args}");
+    assert!(
+        args.contains(&id.0),
+        "el perfil es de esta conversación: {args}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agy_writes_without_a_card_and_says_so_of_the_rules_it_cannot_receive() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agy").await;
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Comando {
+                    patron: "rm *".to_owned(),
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "edit uno.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+    assert!(client.snapshot().await.approvals.is_empty());
+    let all = format!("{:?}", client.messages(&id).await);
+    assert!(all.contains("no se aplican, porque no pregunta"), "{all}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_in_agy_is_only_a_request_in_the_prompt() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agy").await;
+    assert_eq!(
+        client
+            .call(Command::SetMode {
+                conversation: id.clone(),
+                mode: ModoPermisos::SoloLectura,
+                confirmed: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(args.contains("plan"), "{args}");
+    assert!(args.contains("Modo solo lectura"), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agy_failures_and_cancelling_are_told() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agy").await;
+    client.say(&id, "auth-error").await;
+    let TurnState::Failed { kind, message } = client.wait_turn(&id).await else {
+        panic!("debía fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::Auth);
+    assert!(message.contains("con: agy"), "{message}");
+
+    let id = client.conversation_with(&folder, "agy").await;
+    client.say(&id, "crash").await;
+    let TurnState::Failed { message, .. } = client.wait_turn(&id).await else {
+        panic!("debía fallar");
+    };
+    assert!(message.contains("Agy terminó sin responder"), "{message}");
+
+    let id = client.conversation_with(&folder, "agy").await;
+    client.say(&id, "slow").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
 }

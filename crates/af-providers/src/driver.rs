@@ -13,6 +13,7 @@ use crate::acp::{AcpDriver, AcpTurn};
 use crate::claude;
 use crate::codex::{CodexDriver, CodexTurn};
 use crate::manifest::{Familia, Manifest};
+use crate::ndjson::NdjsonDriver;
 
 /// Cómo terminó un turno, según lo que dijo la CLI.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +115,8 @@ pub enum Driver {
     Codex(CodexDriver),
     /// Un agente ACP.
     Acp(AcpDriver),
+    /// Agy.
+    Ndjson(NdjsonDriver),
 }
 
 /// Claude: el prompt por stdin, y `stream-json` por stdout.
@@ -137,6 +140,7 @@ impl Driver {
             ],
             Self::Codex(driver) => driver.start(),
             Self::Acp(driver) => driver.start(),
+            Self::Ndjson(driver) => driver.start(),
         }
     }
 
@@ -146,14 +150,15 @@ impl Driver {
             Self::Claude(driver) => events(driver.decoder.on_line(line)),
             Self::Codex(driver) => driver.on_line(line),
             Self::Acp(driver) => driver.on_line(line),
+            Self::Ndjson(driver) => driver.on_line(line),
         }
     }
 
     /// La respuesta a una petición de permiso.
     pub fn answer(&mut self, key: &str, allow: bool, message: Option<&str>) -> Vec<Action> {
         match self {
-            // Claude pregunta por el puente, que responde por su cuenta.
-            Self::Claude(_) => Vec::new(),
+            // Claude pregunta por el puente, y Agy no pregunta.
+            Self::Claude(_) | Self::Ndjson(_) => Vec::new(),
             Self::Codex(driver) => driver.answer(key, allow, message),
             Self::Acp(driver) => driver.answer(key, allow, message),
         }
@@ -166,6 +171,7 @@ impl Driver {
             Self::Claude(driver) => driver.decoder.outcome(),
             Self::Codex(driver) => driver.outcome(),
             Self::Acp(driver) => driver.outcome(),
+            Self::Ndjson(driver) => driver.outcome(),
         }
     }
 
@@ -173,7 +179,7 @@ impl Driver {
     #[must_use]
     pub const fn session_gone(&self) -> bool {
         match self {
-            Self::Claude(_) => false,
+            Self::Claude(_) | Self::Ndjson(_) => false,
             Self::Codex(driver) => driver.session_gone(),
             Self::Acp(driver) => driver.session_gone(),
         }
@@ -192,6 +198,58 @@ fn base_env(manifest: &Manifest) -> EnvAdditions {
         env = env.set(name, value);
     }
     env
+}
+
+fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueRejected> {
+    let mut args: Vec<OsString> = spec
+        .manifest
+        .argumentos
+        .iter()
+        .map(OsString::from)
+        .collect();
+    let entry = spec.manifest.mode(spec.mode);
+    if let Some(entry) = entry {
+        args.extend(entry.argumentos.iter().map(OsString::from));
+    }
+    let ajustes = &spec.manifest.headless;
+    if let (Some(flag), Some(model)) = (&ajustes.modelo, spec.model) {
+        safe_value(model, Charset::Model)?;
+        args.push(flag.into());
+        args.push(model.into());
+    }
+    if let (Some(flag), Some(resume)) = (&ajustes.sesion, spec.resume) {
+        safe_value(resume, Charset::Id)?;
+        args.push(flag.into());
+        args.push(resume.into());
+    }
+    let mut env = env;
+    if ajustes.perfil_privado {
+        env = private_profile(env, spec.state_dir);
+    }
+    let prompt = match entry.and_then(|entry| entry.prompt.as_deref()) {
+        Some(extra) => format!("{extra}\n\n{}", spec.prompt),
+        None => spec.prompt,
+    };
+    Ok(TurnPlan {
+        args,
+        env,
+        driver: Driver::Ndjson(NdjsonDriver::new(&prompt)),
+    })
+}
+
+/// El perfil vive en `~`, y `~` sale de `USERPROFILE`. La sesión del usuario no está ahí (V1).
+fn private_profile(env: EnvAdditions, home: &Path) -> EnvAdditions {
+    let text = home.to_string_lossy();
+    let (drive, path) = match text.as_bytes() {
+        [letter, b':', ..] if letter.is_ascii_alphabetic() => text.split_at(2),
+        _ => ("", &*text),
+    };
+    env.set("USERPROFILE", home)
+        .set("HOME", home)
+        .set("APPDATA", home)
+        .set("LOCALAPPDATA", home)
+        .set("HOMEDRIVE", drive)
+        .set("HOMEPATH", path)
 }
 
 /// Añade `patron: efecto` a una clave de `permission`, sea un valor o ya un mapa.
@@ -339,8 +397,6 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 })),
             })
         }
-        Familia::HeadlessNdjson => {
-            unreachable!("sus drivers llegan en las fichas siguientes")
-        }
+        Familia::HeadlessNdjson => plan_ndjson(spec, env),
     }
 }

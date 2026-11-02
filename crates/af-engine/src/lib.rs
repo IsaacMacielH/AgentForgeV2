@@ -1684,8 +1684,13 @@ impl Actor {
                 &id,
                 Parte::Notice {
                     texto: format!(
-                        "{untranslated} regla(s) de rechazo no se pudieron pasar a {}: solo se aplican cuando pregunta.",
-                        manifest.nombre
+                        "{untranslated} regla(s) de rechazo no se pudieron pasar a {}: {}.",
+                        manifest.nombre,
+                        if manifest.tarjetas {
+                            "solo se aplican cuando pregunta"
+                        } else {
+                            "no se aplican, porque no pregunta"
+                        }
                     ),
                 },
             );

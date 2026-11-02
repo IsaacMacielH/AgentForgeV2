@@ -15,6 +15,7 @@ const BUILT_IN: &[(&str, &str)] = &[
     ("claude", include_str!("../manifests/claude.toml")),
     ("codex", include_str!("../manifests/codex.toml")),
     ("opencode", include_str!("../manifests/opencode.toml")),
+    ("agy", include_str!("../manifests/agy.toml")),
 ];
 
 /// Cómo se habla con la CLI.
@@ -96,6 +97,8 @@ pub struct ModoCli {
     pub modo_sesion: Option<String>,
     /// La sección `permission` de su configuración (`acp`).
     pub permisos: Option<Value>,
+    /// Lo que se le pide en el prompt, donde el modo no es una barrera (`headless-ndjson`).
+    pub prompt: Option<String>,
 }
 
 /// Los ajustes de la familia ACP que dependen de cada agente.
@@ -111,6 +114,19 @@ pub struct AjustesAcp {
     /// Variables que apagan la configuración del repositorio hasta que se acepte (Q23).
     #[serde(default)]
     pub sin_config_repo: BTreeMap<String, String>,
+}
+
+/// Los ajustes de la familia `headless-ndjson`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AjustesHeadless {
+    /// Si cada conversación lleva su propio perfil: ahí vive su historial.
+    #[serde(default)]
+    pub perfil_privado: bool,
+    /// La opción que reanuda.
+    pub sesion: Option<String>,
+    /// La opción que elige el modelo.
+    pub modelo: Option<String>,
 }
 
 /// Lo que dice un manifiesto.
@@ -153,6 +169,9 @@ pub struct Manifest {
     /// Ajustes de ACP.
     #[serde(default)]
     pub acp: AjustesAcp,
+    /// Ajustes de `headless-ndjson`.
+    #[serde(default)]
+    pub headless: AjustesHeadless,
     /// Sus modos.
     pub modos: Vec<ModoCli>,
 }

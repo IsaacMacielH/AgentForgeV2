@@ -10,9 +10,13 @@ pub fn classify_error(message: &str) -> ProviderErrorKind {
     if any(&[
         "authentication",
         "not logged in",
+        "not signed in",
         "/login",
         "unauthorized",
+        "unauthenticated",
         "invalid api key",
+        "api key not valid",
+        "api_key_invalid",
     ]) {
         ProviderErrorKind::Auth
     } else if any(&[

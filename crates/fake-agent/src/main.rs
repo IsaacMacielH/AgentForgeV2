@@ -14,6 +14,7 @@
 //! en el hito de su driver.
 
 mod acp;
+mod agy;
 mod claude;
 mod codex;
 mod mcp_client;
@@ -115,6 +116,15 @@ fn main() -> ExitCode {
             Err(error) => {
                 eprintln!("fake-agent: {error}");
                 ExitCode::from(2)
+            }
+        };
+    }
+    if agy::wanted(&args) {
+        return match agy::run(&args) {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("fake-agent: {error}");
+                ExitCode::from(1)
             }
         };
     }

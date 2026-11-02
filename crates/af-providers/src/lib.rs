@@ -7,6 +7,7 @@ pub mod codex;
 pub mod driver;
 pub mod locate;
 pub mod manifest;
+pub mod ndjson;
 
 pub use classify::classify_error;
 pub use driver::{Action, Denials, Driver, Outcome, TurnPlan, TurnSpec, plan_turn};
