@@ -6,7 +6,8 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 use af_core::agent::{AgentEvent, ProviderErrorKind};
-use af_providers::claude::{Decoder, Outcome};
+use af_providers::Outcome;
+use af_providers::claude::Decoder;
 
 fn turn(prompt: &str, extra: &[&str]) -> (Decoder, Vec<AgentEvent>, Option<i32>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_fake-agent"))

@@ -473,6 +473,11 @@ impl Actor {
                 mode,
                 confirmed,
             } => self.set_mode(&conversation, mode, confirmed),
+            Command::SetAgent {
+                conversation,
+                agent,
+                model,
+            } => self.set_agent(&conversation, agent, model),
             Command::AddGrant {
                 efecto,
                 sujeto,
@@ -756,6 +761,32 @@ impl Actor {
             return;
         }
         let name = self.agent_name(&agent);
+        // Con varios archivos, cada uno cuenta: sin tarjeta solo si todos lo permiten.
+        if let Some(files) = approvals::files_of(&input) {
+            let decisions: Vec<Decision> = files
+                .iter()
+                .map(|file| {
+                    let single = serde_json::json!({"file_path": file}).to_string();
+                    let mut facts = approvals::describe(tool, &single, &root, &name);
+                    facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
+                    approvals::evaluate(&self.grants, mode, &facts, &id, &agent)
+                })
+                .collect();
+            if decisions.contains(&Decision::Deny) {
+                let _ = reply.send(answer(
+                    false,
+                    Some("Una regla o el modo lo impide.".to_owned()),
+                ));
+                return;
+            }
+            if decisions
+                .iter()
+                .all(|decision| *decision == Decision::Allow)
+            {
+                let _ = reply.send(answer(true, None));
+                return;
+            }
+        }
         let mut facts = approvals::describe(tool, &input, &root, &name);
         // Un enlace dentro de una raíz que apunta fuera no entra por la concesión de esa raíz.
         facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
@@ -1067,6 +1098,14 @@ impl Actor {
                 message: "Acceso total exige confirmarlo en esta conversación".to_owned(),
             };
         }
+        if let Some(manifest) = self.manifest_of(id)
+            && manifest.mode(mode).is_none()
+        {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: format!("{} no tiene ese modo", manifest.nombre),
+            };
+        }
         let Some(state) = self.conversations.get_mut(id) else {
             return CommandResult::Error {
                 code: ErrorCode::NotFound,
@@ -1078,6 +1117,96 @@ impl Actor {
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
         CommandResult::Done
+    }
+
+    /// Otra CLI no ve lo anterior, así que no se reutiliza su sesión y el transcript lo dice. Un modo que
+    /// no tiene pasa a Preguntar: un permiso nunca se amplía solo.
+    fn set_agent(
+        &mut self,
+        id: &ConversacionId,
+        agent: String,
+        model: Option<String>,
+    ) -> CommandResult {
+        let Some(manifest) = self.registry.get(&agent).cloned() else {
+            return CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: format!("el proveedor {agent} no existe"),
+            };
+        };
+        let Some(state) = self.conversations.get_mut(id) else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "la conversación no existe".to_owned(),
+            };
+        };
+        if state.info.turn.is_busy() {
+            return CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "el proveedor se cambia entre turnos".to_owned(),
+            };
+        }
+        let conversation = &mut state.info.conversacion;
+        let changed = conversation.agente != agent;
+        conversation.agente = agent;
+        conversation.modelo = model;
+        let mut notes = Vec::new();
+        if changed {
+            let started = state.last_message.is_some();
+            state.provider_session = None;
+            if started {
+                notes.push(format!(
+                    "Ahora con {}. Empieza sin el historial de esta conversación.",
+                    manifest.nombre
+                ));
+            }
+            if manifest.mode(conversation.modo_permisos).is_none() {
+                conversation.modo_permisos = ModoPermisos::Preguntar;
+                notes.push(format!(
+                    "{} no tiene ese modo: la conversación pasa a Preguntar.",
+                    manifest.nombre
+                ));
+            } else if conversation.modo_permisos == ModoPermisos::AccesoTotal {
+                // La confirmación era para otra CLI.
+                conversation.modo_permisos = ModoPermisos::Preguntar;
+                notes.push(
+                    "Acceso total se confirma para cada CLI: la conversación pasa a Preguntar."
+                        .to_owned(),
+                );
+            }
+        }
+        let info = state.info.clone();
+        self.instructions_sent.remove(id);
+        self.save_conversation(id);
+        self.emit(CoreEvent::ConversationChanged { info });
+        for texto in notes {
+            self.add_notice(id, &manifest.id, texto);
+        }
+        CommandResult::Done
+    }
+
+    /// Una línea en el transcript, fuera de cualquier turno.
+    fn add_notice(&mut self, id: &ConversacionId, provider: &str, texto: String) {
+        let message = Mensaje {
+            id: MensajeId(self.next_id("m")),
+            parent_id: self
+                .conversations
+                .get(id)
+                .and_then(|state| state.last_message.clone()),
+            autor: Autor::Agente {
+                proveedor: provider.to_owned(),
+                modelo: String::new(),
+            },
+            partes: vec![Parte::Notice { texto }],
+            creado_ms: now_ms(),
+        };
+        self.save_message(id, &message);
+        if let Some(state) = self.conversations.get_mut(id) {
+            state.last_message = Some(message.id.clone());
+        }
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message,
+        });
     }
 
     fn add_grant(&mut self, efecto: Efecto, sujeto: Sujeto, ambito: Ambito) -> CommandResult {
@@ -1677,7 +1806,14 @@ impl Actor {
         allow: bool,
         message: Option<&str>,
     ) {
-        let Some(driver) = self.turns.get_mut(id).and_then(|turn| turn.driver.as_mut()) else {
+        let Some(turn) = self.turns.get_mut(id) else {
+            return;
+        };
+        // Cancelando, el proceso ya va a morir: no debe seguir por un rechazo.
+        if turn.cancelling {
+            return;
+        }
+        let Some(driver) = turn.driver.as_mut() else {
             return;
         };
         let actions = driver.answer(key, allow, message);
@@ -1840,6 +1976,7 @@ impl Actor {
             return;
         };
         let outcome = turn.driver.as_ref().and_then(Driver::outcome).cloned();
+        let session_gone = turn.driver.as_ref().is_some_and(Driver::session_gone);
         let cancelling = turn.cancelling;
         let stderr = turn.stderr.trim().to_owned();
         let distro = turn.wsl_distro.clone();
@@ -1848,8 +1985,11 @@ impl Actor {
             .as_ref()
             .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
         let login = manifest.and_then(|manifest| manifest.login);
+        if session_gone && let Some(state) = self.conversations.get_mut(id) {
+            state.provider_session = None;
+        }
         match outcome {
-            Some(Outcome::Success) => self.close_turn(id, TurnState::Idle),
+            Some(Outcome::Success) if !cancelling => self.close_turn(id, TurnState::Idle),
             Some(Outcome::Failed { kind, message }) if !cancelling => {
                 let message = explain(kind, message, login.as_deref(), distro.as_deref());
                 self.close_turn(id, TurnState::Failed { kind, message });

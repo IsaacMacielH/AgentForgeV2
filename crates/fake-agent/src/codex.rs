@@ -98,7 +98,8 @@ fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
             })
         })
         .collect();
-    let item = json!({"type": "fileChange", "id": "cambio", "changes": changes, "status": "inProgress"});
+    let item =
+        json!({"type": "fileChange", "id": "cambio", "changes": changes, "status": "inProgress"});
     notify("item/started", json!({"item": item}))?;
     let denied_by_sandbox = policy == "read-only";
     let accepted = if denied_by_sandbox {
@@ -126,7 +127,11 @@ fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
     )?;
     message(
         "msg",
-        if accepted { "Hecho." } else { "No pude escribir." },
+        if accepted {
+            "Hecho."
+        } else {
+            "No pude escribir."
+        },
         1,
     )?;
     completed("completed", Value::Null)
@@ -181,7 +186,10 @@ fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Resu
     let text = user_text(prompt);
     let words: Vec<&str> = text.split_whitespace().collect();
     let cwd = open.get("cwd").and_then(Value::as_str).unwrap_or(".");
-    let policy = open.get("approvalPolicy").and_then(Value::as_str).unwrap_or("");
+    let policy = open
+        .get("approvalPolicy")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let sandbox = open.get("sandbox").and_then(Value::as_str).unwrap_or("");
     notify("turn/started", json!({"turn": {"id": "turno"}}))?;
     let position = |word: &str| words.iter().position(|candidate| *candidate == word);
@@ -207,7 +215,10 @@ fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Resu
         )?;
         completed("failed", json!({"message": "401 Unauthorized"}))?;
     } else if position("crash").is_some() {
-        notify("item/agentMessage/delta", json!({"itemId": "msg", "delta": "a medias"}))?;
+        notify(
+            "item/agentMessage/delta",
+            json!({"itemId": "msg", "delta": "a medias"}),
+        )?;
         return Ok(3);
     } else if position("args").is_some() {
         message("msg", &open.to_string(), 1)?;
@@ -256,6 +267,9 @@ pub fn run() -> io::Result<u8> {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.subsec_nanos());
                 let thread = format!("hilo-{}-{nanos}", std::process::id());
+                let dir = env::temp_dir().join("af-fake-codex");
+                let _ = fs::create_dir_all(&dir);
+                let _ = fs::write(dir.join(&thread), "0");
                 opened.insert(thread.clone(), params);
                 send(&json!({"id": id, "result": {"thread": {"id": thread}}}))?;
             }
@@ -267,7 +281,9 @@ pub fn run() -> io::Result<u8> {
                     opened.insert(thread.clone(), params);
                     send(&json!({"id": id, "result": {"thread": {"id": thread}}}))?;
                 } else {
-                    send(&json!({"id": id, "error": {"code": -32600, "message": "no rollout found"}}))?;
+                    send(
+                        &json!({"id": id, "error": {"code": -32600, "message": "no rollout found"}}),
+                    )?;
                 }
             }
             Some("turn/start") => {
@@ -281,7 +297,9 @@ pub fn run() -> io::Result<u8> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                send(&json!({"id": id, "result": {"turn": {"id": "turno", "status": "inProgress"}}}))?;
+                send(
+                    &json!({"id": id, "result": {"turn": {"id": "turno", "status": "inProgress"}}}),
+                )?;
                 let open = opened.get(&thread).cloned().unwrap_or(Value::Null);
                 let code = run_turn(&prompt, &thread, &open, delta_ms)?;
                 if code != 0 {

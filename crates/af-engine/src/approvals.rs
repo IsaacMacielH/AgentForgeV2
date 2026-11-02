@@ -251,6 +251,19 @@ pub fn disallowed_rules(
     (rules, untranslated)
 }
 
+/// Los archivos de una petición con varios a la vez.
+#[must_use]
+pub fn files_of(input: &str) -> Option<Vec<String>> {
+    let value: Value = serde_json::from_str(input).ok()?;
+    let files = value.get("files")?.as_array()?;
+    Some(
+        files
+            .iter()
+            .filter_map(|file| file.as_str().map(str::to_owned))
+            .collect(),
+    )
+}
+
 /// La evaluación de una petición ya analizada.
 #[must_use]
 pub fn evaluate(

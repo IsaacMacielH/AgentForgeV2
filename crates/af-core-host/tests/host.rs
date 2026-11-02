@@ -78,6 +78,7 @@ impl Core {
             .env("FAKE_AGENT_TICK_MS", "20")
             .env("FAKE_AGENT_DELTA_MS", "1")
             .env("AF_CLAUDE", fake_agent())
+            .env("AF_CODEX", fake_agent())
             .env("AF_MCP", af_mcp())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -2025,4 +2026,280 @@ async fn a_worktree_needs_git_and_a_queued_turn() {
     client.cancel(&second).await;
     client.cancel(&first).await;
     client.wait_turn(&first).await;
+}
+
+impl Client {
+    /// Una conversación con otra CLI.
+    async fn conversation_with(&mut self, folder: &Path, agent: &str) -> ConversacionId {
+        let id = self.new_conversation(folder).await;
+        assert_eq!(
+            self.call(Command::SetAgent {
+                conversation: id.clone(),
+                agent: agent.to_owned(),
+                model: None,
+            })
+            .await,
+            CommandResult::Done
+        );
+        id
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_converses_and_resumes_its_thread() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    client.say(&id, "otra").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(text_of(&messages[1]), "Turno 1: hola");
+    assert_eq!(text_of(&messages[3]), "Turno 2: otra");
+    assert!(matches!(
+        &messages[1].autor,
+        Autor::Agente { proveedor, .. } if proveedor == "codex"
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_edit_asks_writes_when_allowed_and_a_decline_writes_nothing() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    assert!(
+        pending[0].summary.starts_with("Codex quiere escribir"),
+        "{}",
+        pending[0].summary
+    );
+    assert!(!folder.join("uno.txt").exists());
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+
+    client.say(&id, "edit dos.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!folder.join("dos.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_command_shows_the_command_without_its_shell() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "bash git --version").await;
+    let pending = client.wait_approvals(1).await;
+    assert_eq!(
+        pending[0].preview,
+        af_core::ipc::ApprovalPreview::Command {
+            command: "git --version".to_owned()
+        }
+    );
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_path_in_the_message_reaches_codex_without_a_card() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    // Fuera de la raíz, porque el guion escribe en el directorio de trabajo: lo que cuenta es la concesión.
+    assert_eq!(client.roots(&id).await.len(), 1);
+    client
+        .say(&id, &format!("mira {} y dime algo", other.display()))
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.roots(&id).await.len(), 2);
+    let grants = client.snapshot().await.grants;
+    assert!(grants.iter().any(|grant| matches!(
+        &grant.sujeto,
+        Sujeto::Ruta { ruta, .. } if Path::new(ruta) == other
+    )));
+    // Un `allow` de esa ruta responde sin tarjeta cuando Codex pregunta por ella.
+    let args = {
+        client.say(&id, "args").await;
+        client.wait_turn(&id).await;
+        client.last_text(&id).await
+    };
+    assert!(
+        args.contains("writable_roots") && args.contains("otra"),
+        "{args}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_grant_answers_without_a_card_and_deny_wins() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(
+            &pending,
+            ApprovalDecision::Allow {
+                remember: Some(Alcance::Conversacion),
+            },
+        )
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+
+    client.say(&id, "edit dos.txt tres.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("dos.txt").exists() && folder.join("tres.txt").exists());
+    assert!(client.snapshot().await.approvals.is_empty());
+
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Ruta {
+                    ruta: folder.join("sub").to_string_lossy().into_owned(),
+                    acceso: Acceso::LecturaEscritura,
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    std::fs::create_dir_all(folder.join("sub")).unwrap();
+    client.say(&id, r"edit cuatro.txt sub\cinco.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.snapshot().await.approvals.is_empty());
+    assert!(!folder.join("cuatro.txt").exists(), "un deny rechaza todo");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancelling_a_codex_card_stops_the_turn() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "edit uno.txt").await;
+    client.wait_approvals(1).await;
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    assert!(client.snapshot().await.approvals.is_empty());
+    assert!(!folder.join("uno.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_without_a_session_says_what_to_run() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "auth-error").await;
+    let TurnState::Failed { kind, message } = client.wait_turn(&id).await else {
+        panic!("debía fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::Auth);
+    assert!(message.contains("codex login"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_codex_crash_is_told_and_the_lost_thread_starts_again() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "crash").await;
+    let TurnState::Failed { message, .. } = client.wait_turn(&id).await else {
+        panic!("debía fallar");
+    };
+    assert!(message.contains("Codex terminó sin responder"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    client.wait_turn(&id).await;
+    assert_eq!(
+        client
+            .call(Command::SetMode {
+                conversation: id.clone(),
+                mode: ModoPermisos::Automatico,
+                confirmed: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetAgent {
+                conversation: id.clone(),
+                agent: "codex".to_owned(),
+                model: Some("modelo-falso".to_owned()),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let info = client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == id)
+        .unwrap();
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::Preguntar);
+    assert_eq!(info.conversacion.modelo.as_deref(), Some("modelo-falso"));
+    let all = format!("{:?}", client.messages(&id).await);
+    assert!(all.contains("Empieza sin el historial"), "{all}");
+    assert!(all.contains("pasa a Preguntar"), "{all}");
+
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.last_text(&id).await, "Turno 1: hola");
+    assert!(matches!(
+        client
+            .call(Command::SetAgent {
+                conversation: id.clone(),
+                agent: "no-existe".to_owned(),
+                model: None,
+            })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::ProviderMissing,
+            ..
+        }
+    ));
+    assert!(matches!(
+        client
+            .call(Command::SetMode {
+                conversation: id.clone(),
+                mode: ModoPermisos::Automatico,
+                confirmed: false,
+            })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            ..
+        }
+    ));
 }

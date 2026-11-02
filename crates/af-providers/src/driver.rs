@@ -6,9 +6,10 @@ use std::path::Path;
 use af_core::agent::{AgentEvent, ProviderErrorKind};
 use af_core::model::ModoPermisos;
 use af_process::EnvAdditions;
-use af_process::argval::ValueRejected;
+use af_process::argval::{Charset, ValueRejected, safe_value};
 
 use crate::claude;
+use crate::codex::{CodexDriver, CodexTurn};
 use crate::manifest::{Familia, Manifest};
 
 /// Cómo terminó un turno, según lo que dijo la CLI.
@@ -94,6 +95,8 @@ pub struct TurnPlan {
 pub enum Driver {
     /// Claude Code.
     Claude(ClaudeDriver),
+    /// Codex.
+    Codex(CodexDriver),
 }
 
 /// Claude: el prompt por stdin, y `stream-json` por stdout.
@@ -115,6 +118,7 @@ impl Driver {
                 Action::Write(std::mem::take(&mut driver.prompt)),
                 Action::CloseStdin,
             ],
+            Self::Codex(driver) => driver.start(),
         }
     }
 
@@ -122,15 +126,16 @@ impl Driver {
     pub fn on_line(&mut self, line: &[u8]) -> Vec<Action> {
         match self {
             Self::Claude(driver) => events(driver.decoder.on_line(line)),
+            Self::Codex(driver) => driver.on_line(line),
         }
     }
 
     /// La respuesta a una petición de permiso.
     pub fn answer(&mut self, key: &str, allow: bool, message: Option<&str>) -> Vec<Action> {
-        let _ = (key, allow, message);
         match self {
             // Claude pregunta por el puente, que responde por su cuenta.
             Self::Claude(_) => Vec::new(),
+            Self::Codex(driver) => driver.answer(key, allow, message),
         }
     }
 
@@ -139,6 +144,16 @@ impl Driver {
     pub fn outcome(&self) -> Option<&Outcome> {
         match self {
             Self::Claude(driver) => driver.decoder.outcome(),
+            Self::Codex(driver) => driver.outcome(),
+        }
+    }
+
+    /// La sesión que se quiso reanudar ya no existe: el siguiente turno empieza una nueva.
+    #[must_use]
+    pub const fn session_gone(&self) -> bool {
+        match self {
+            Self::Claude(_) => false,
+            Self::Codex(driver) => driver.session_gone(),
         }
     }
 }
@@ -186,7 +201,39 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 }),
             })
         }
-        Familia::CodexAppServer | Familia::Acp | Familia::HeadlessNdjson => {
+        Familia::CodexAppServer => {
+            let entry = spec.manifest.mode(spec.mode);
+            let setting = |pick: fn(&crate::manifest::ModoCli) -> &Option<String>| {
+                entry
+                    .and_then(|entry| pick(entry).clone())
+                    .unwrap_or_default()
+            };
+            if let Some(model) = spec.model {
+                safe_value(model, Charset::Id)?;
+            }
+            if let Some(resume) = spec.resume {
+                safe_value(resume, Charset::Id)?;
+            }
+            Ok(TurnPlan {
+                args: spec
+                    .manifest
+                    .argumentos
+                    .iter()
+                    .map(OsString::from)
+                    .collect(),
+                env,
+                driver: Driver::Codex(CodexDriver::new(CodexTurn {
+                    prompt: spec.prompt,
+                    cwd: spec.cwd.to_owned(),
+                    model: spec.model.map(str::to_owned),
+                    resume: spec.resume.map(str::to_owned),
+                    sandbox: setting(|entry| &entry.sandbox),
+                    approval: setting(|entry| &entry.aprobacion),
+                    add_dirs: spec.add_dirs.to_vec(),
+                })),
+            })
+        }
+        Familia::Acp | Familia::HeadlessNdjson => {
             unreachable!("sus drivers llegan en las fichas siguientes")
         }
     }

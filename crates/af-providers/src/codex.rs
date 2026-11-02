@@ -358,7 +358,10 @@ impl CodexDriver {
                     .map_or(&[][..], Vec::as_slice)
                     .iter()
                     .filter_map(|change| {
-                        Some((string(change, "path")?, string(change, "diff").unwrap_or_default()))
+                        Some((
+                            string(change, "path")?,
+                            string(change, "diff").unwrap_or_default(),
+                        ))
                     })
                     .collect();
                 let paths: Vec<&str> = list.iter().map(|(path, _)| path.as_str()).collect();
@@ -508,7 +511,10 @@ impl CodexDriver {
             }
             "thread/tokenUsage/updated" => {
                 let last = params.pointer("/tokenUsage/last");
-                let tokens = |key: &str| last.and_then(|usage| usage.get(key)).and_then(Value::as_u64);
+                let tokens = |key: &str| {
+                    last.and_then(|usage| usage.get(key))
+                        .and_then(Value::as_u64)
+                };
                 vec![event(AgentEvent::Usage {
                     input_tokens: tokens("inputTokens"),
                     output_tokens: tokens("outputTokens"),
@@ -670,7 +676,13 @@ mod tests {
             .collect();
         assert_eq!(
             methods[..5],
-            ["initialize", "initialized", "model/list", "thread/start", "turn/start"]
+            [
+                "initialize",
+                "initialized",
+                "model/list",
+                "thread/start",
+                "turn/start"
+            ]
         );
         let start = sent.iter().find(|m| m["method"] == "thread/start").unwrap();
         assert_eq!(start["params"]["model"], "gpt-6-luna");
@@ -713,9 +725,19 @@ mod tests {
     fn text_streams_and_is_not_repeated_when_the_item_ends() {
         let (_, actions) = replay(SIMPLE);
         let list = events(&actions);
-        assert!(list.iter().any(|event| matches!(event, AgentEvent::TextDelta { .. })));
-        assert!(list.iter().any(|event| matches!(event, AgentEvent::TextEnd)));
-        assert!(!list.iter().any(|event| matches!(event, AgentEvent::Message { .. })));
+        assert!(
+            list.iter()
+                .any(|event| matches!(event, AgentEvent::TextDelta { .. }))
+        );
+        assert!(
+            list.iter()
+                .any(|event| matches!(event, AgentEvent::TextEnd))
+        );
+        assert!(
+            !list
+                .iter()
+                .any(|event| matches!(event, AgentEvent::Message { .. }))
+        );
     }
 
     #[test]
@@ -749,7 +771,10 @@ mod tests {
         driver.on_line(request.to_string().as_bytes());
         let actions = driver.answer("8", false, None);
         assert_eq!(written(&actions)[0]["result"]["decision"], "cancel");
-        assert!(driver.answer("8", true, None).is_empty(), "solo una respuesta");
+        assert!(
+            driver.answer("8", true, None).is_empty(),
+            "solo una respuesta"
+        );
     }
 
     #[test]

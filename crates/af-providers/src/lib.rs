@@ -2,6 +2,7 @@
 
 pub mod classify;
 pub mod claude;
+pub mod codex;
 pub mod driver;
 pub mod locate;
 pub mod manifest;

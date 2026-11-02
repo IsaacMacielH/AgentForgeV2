@@ -14,6 +14,7 @@
 //! en el hito de su driver.
 
 mod claude;
+mod codex;
 mod mcp_client;
 mod pty;
 mod record;
@@ -113,6 +114,15 @@ fn main() -> ExitCode {
             Err(error) => {
                 eprintln!("fake-agent: {error}");
                 ExitCode::from(2)
+            }
+        };
+    }
+    if codex::wanted(&args) {
+        return match codex::run() {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("fake-agent: {error}");
+                ExitCode::from(1)
             }
         };
     }

@@ -16,7 +16,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -131,6 +131,15 @@ pub enum Command {
         mode: ModoPermisos,
         /// Acceso total exige confirmarlo por conversación.
         confirmed: bool,
+    },
+    /// Elige proveedor y modelo. Entre turnos.
+    SetAgent {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El identificador de su manifiesto.
+        agent: String,
+        /// El modelo. Sin valor, el predeterminado de la CLI.
+        model: Option<String>,
     },
     /// Añade una concesión a mano.
     AddGrant {

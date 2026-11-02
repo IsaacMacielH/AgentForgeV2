@@ -1,0 +1,8 @@
+{"id":1,"result":{"userAgent":"agentforge/0.164.0","codexHome":"<home>\\.codex","platformFamily":"windows","platformOs":"windows"}}
+{"id":2,"result":{"data":[{"id":"gpt-6-luna","displayName":"GPT-6-Luna","isDefault":true}]}}
+{"id":3,"result":{"thread":{"id":"01a19a80-0f8e-7553-b0df-cfc0abe93c16","model":"gpt-6.1-sol"}}}
+{"id":4,"result":{"turn":{"id":"01a19a80-13c9-77c3-a474-a9dc3811aff6","status":"inProgress","error":null}}}
+{"method":"warning","params":{"threadId":"01a19a80-0f8e-7553-b0df-cfc0abe93c16","message":"Model metadata for `gpt-6.1-sol` not found. Defaulting to fallback metadata; this can degrade performance and cause issues."}}
+{"method":"thread/status/changed","params":{"threadId":"01a19a80-0f8e-7553-b0df-cfc0abe93c16","status":{"type":"systemError"}}}
+{"method":"error","params":{"error":{"message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\"}}","codexErrorInfo":"other","additionalDetails":null},"willRetry":false}}
+{"method":"turn/completed","params":{"turn":{"id":"01a19a80-13c9-77c3-a474-a9dc3811aff6","status":"failed","error":{"message":"{\"type\":\"error\",\"status\":400,\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account.\",\"code\":\"model_not_found\"}}"}}}}

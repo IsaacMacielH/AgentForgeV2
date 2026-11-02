@@ -11,7 +11,10 @@ use af_core::model::ModoPermisos;
 use serde::Deserialize;
 use serde_json::Value;
 
-const BUILT_IN: &[(&str, &str)] = &[("claude", include_str!("../manifests/claude.toml"))];
+const BUILT_IN: &[(&str, &str)] = &[
+    ("claude", include_str!("../manifests/claude.toml")),
+    ("codex", include_str!("../manifests/codex.toml")),
+];
 
 /// Cómo se habla con la CLI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
