@@ -114,7 +114,15 @@ fn main() -> ExitCode {
         && !args.iter().any(|arg| {
             matches!(
                 arg.as_str(),
-                "pty" | "-p" | "-p=" | "app-server" | "acp" | "auth" | "models" | "--scenario"
+                "pty"
+                    | "-p"
+                    | "-p="
+                    | "app-server"
+                    | "acp"
+                    | "auth"
+                    | "models"
+                    | "--scenario"
+                    | "--strict-mcp-config"
             ) || arg.starts_with("--scenario=")
         })
     {

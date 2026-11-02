@@ -2551,8 +2551,8 @@ async fn agy_converses_and_resumes_in_its_own_profile() {
     );
     assert!(args.contains("--conversation"), "{args}");
     assert!(
-        args.contains(&id.0),
-        "el perfil es de esta conversación: {args}"
+        args.contains("perfil"),
+        "un perfil propio, no el del usuario: {args}"
     );
 }
 

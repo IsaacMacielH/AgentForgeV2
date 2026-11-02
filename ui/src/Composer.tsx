@@ -89,6 +89,7 @@ function RootChip({
 
 export function Composer({
   conversation,
+  locked,
   provider,
   providers,
   presets,
@@ -108,6 +109,8 @@ export function Composer({
   onRepoConfig,
 }: {
   conversation: ConversationInfo;
+  /** Su TUI está abierta: no se puede escribir aquí. */
+  locked: boolean;
   provider: ProviderInfo | undefined;
   providers: ProviderInfo[];
   presets: Preset[];
@@ -145,7 +148,7 @@ export function Composer({
   });
 
   const submit = () => {
-    if (disabled || running || !text.trim()) return;
+    if (disabled || running || locked || !text.trim()) return;
     onSend(text);
     setText("");
   };
@@ -171,7 +174,7 @@ export function Composer({
           disabled={disabled}
           data-testid="composer-input"
           placeholder={
-            queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
+            locked ? "Esta conversación sigue en su terminal" : queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
           }
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
@@ -236,7 +239,7 @@ export function Composer({
               type="submit"
               aria-label="Enviar"
               data-testid="send"
-              disabled={disabled || !text.trim()}
+              disabled={disabled || locked || !text.trim()}
               className="flex size-8 items-center justify-center rounded-full bg-ink text-sidebar disabled:opacity-30"
             >
               <span aria-hidden>↑</span>

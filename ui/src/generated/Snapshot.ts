@@ -7,6 +7,7 @@ import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionSnapshot } from "./SessionSnapshot";
+import type { TerminalInfo } from "./TerminalInfo";
 
 /**
  * El estado completo que necesita un cliente.
@@ -51,4 +52,8 @@ presets: Array<Preset>,
 /**
  * Los modelos favoritos, como `proveedor/modelo`.
  */
-favorites: Array<string>, };
+favorites: Array<string>, 
+/**
+ * Las terminales abiertas.
+ */
+terminals: Array<TerminalInfo>, };

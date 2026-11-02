@@ -283,7 +283,8 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 **Un botón «Abrir en terminal»** abre un panel con la TUI de esa conversación.
 
 - **Es una terminal normal,** bajo tu autoridad: sin presupuestos, sin token MCP y sin escribir permisos.
-- **Comando:** `claude --resume <id>`, `codex resume <id>`, y el de OpenCode y Agy, que se confirman en H6. Si no puede reanudar, abre sin reanudar y lo avisa.
+- **Comando:** `claude --resume <id>`, `codex resume <id>`, `opencode --standalone --session <id>` y `agy --conversation <id>`, confirmados en H6 (2026-11-02). OpenCode necesita `--standalone`: sin él se queda con el servicio de fondo del usuario. Si no puede reanudar, abre sin reanudar y lo avisa.
+- **Mientras esté abierta, su conversación no acepta mensajes:** dos procesos sobre la misma sesión se pisarían.
 - **Condición única:** esa conversación no tiene un turno en curso. Si lo tiene, se ofrece detenerlo.
 - **Al salir,** la conversación sigue en el transcript si la CLI conserva el id. Si no, se avisa y lo hecho queda en la terminal.
 - **Se prueba con las cuatro CLIs y con Claude en WSL,** porque en V1 solo existía para Claude y lo bloqueaban condiciones de todo el proyecto.

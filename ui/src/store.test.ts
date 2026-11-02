@@ -32,6 +32,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   providers: [],
   presets: [],
   favorites: [],
+  terminals: [],
 });
 const message = (id: string, texto = ""): Mensaje => ({
   id,

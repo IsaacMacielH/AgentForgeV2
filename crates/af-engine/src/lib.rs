@@ -563,7 +563,7 @@ impl Actor {
             Command::SetLayout { espacio, diseno } => self.set_layout(&espacio, diseno),
             Command::GetDiff { conversation, root } => match self.diff_job(&conversation, &root) {
                 Ok(job) => viewer::run_diff(job).await,
-                Err(result) => result,
+                Err(result) => *result,
             },
             Command::ListDir {
                 conversation,
@@ -1459,6 +1459,17 @@ impl Actor {
         self.registry.get(agent).cloned()
     }
 
+    /// Dónde guarda su estado una CLI. Un perfil privado es uno solo: sus diálogos de la primera vez, entre
+    /// ellos los términos de servicio, los contesta el usuario una vez y no en cada conversación.
+    fn state_dir_of(&self, manifest: &Manifest, id: &ConversacionId) -> PathBuf {
+        let base = self.config.data_dir.join("proveedores").join(&manifest.id);
+        if manifest.headless.perfil_privado {
+            base.join("perfil")
+        } else {
+            base.join(&id.0)
+        }
+    }
+
     /// Cómo se llama una CLI. Si ya no hay manifiesto, su identificador.
     fn agent_name(&self, agent: &str) -> String {
         self.registry
@@ -1848,12 +1859,7 @@ impl Actor {
             .get_mut(&id)
             .map(|turn| std::mem::take(&mut turn.prompt))
             .unwrap_or_default();
-        let state_dir = self
-            .config
-            .data_dir
-            .join("proveedores")
-            .join(&manifest.id)
-            .join(&id.0);
+        let state_dir = self.state_dir_of(&manifest, &id);
         if !is_claude && let Err(error) = std::fs::create_dir_all(&state_dir) {
             self.fail_turn(&id, ProviderErrorKind::Other, error.to_string());
             return;

@@ -13,11 +13,29 @@ import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
+import type { TerminalId } from "./TerminalId";
+import type { TerminalInfo } from "./TerminalInfo";
 
 /**
  * Un cambio de estado.
  */
-export type CoreEvent = { "type": "providers_changed", 
+export type CoreEvent = { "type": "terminal_output", 
+/**
+ * La terminal.
+ */
+terminal: TerminalId, 
+/**
+ * Los bytes.
+ */
+data: string, } | { "type": "terminal_changed", 
+/**
+ * La terminal.
+ */
+info: TerminalInfo, } | { "type": "terminal_removed", 
+/**
+ * La terminal.
+ */
+id: TerminalId, } | { "type": "providers_changed", 
 /**
  * Todos.
  */

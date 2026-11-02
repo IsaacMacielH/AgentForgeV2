@@ -89,7 +89,7 @@ mod tests {
         for (id, expected) in [
             ("claude", vec!["--resume", "abc"]),
             ("codex", vec!["resume", "abc"]),
-            ("opencode", vec!["--session", "abc"]),
+            ("opencode", vec!["--standalone", "--session", "abc"]),
             ("agy", vec!["--conversation", "abc"]),
         ] {
             assert_eq!(
@@ -104,7 +104,12 @@ mod tests {
     fn without_a_session_it_opens_without_resuming() {
         for id in ["claude", "codex", "opencode", "agy"] {
             let (list, resumed) = args(id, None);
-            assert!(list.is_empty(), "{id}: {list:?}");
+            assert!(
+                !list
+                    .iter()
+                    .any(|arg| arg.contains("session") || arg == "resume"),
+                "{id}: {list:?}"
+            );
             assert!(!resumed);
         }
     }

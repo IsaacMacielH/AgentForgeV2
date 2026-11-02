@@ -10,6 +10,7 @@ import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
+import type { TerminalInfo } from "./generated/TerminalInfo";
 import type { TurnState } from "./generated/TurnState";
 
 export type Connection =
@@ -32,6 +33,7 @@ export type State = {
   presets: Preset[];
   /** Los modelos favoritos, como `proveedor/modelo`. */
   favorites: string[];
+  terminals: TerminalInfo[];
   /** Solo las conversaciones que se han abierto. */
   threads: Record<string, Thread>;
   selected: string | null;
@@ -62,6 +64,7 @@ export const initialState: State = {
   providers: [],
   presets: [],
   favorites: [],
+  terminals: [],
   threads: {},
   selected: null,
   closeBehavior: null,
@@ -105,6 +108,15 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     }
     case "grants_changed":
       return { ...state, seq, grants: event.grants };
+    // La salida va directa a su terminal: no pasa por aquí para no repintar la ventana.
+    case "terminal_output":
+      return { ...state, seq };
+    case "terminal_changed": {
+      const others = state.terminals.filter((t) => t.id !== event.info.id);
+      return { ...state, seq, terminals: [...others, event.info] };
+    }
+    case "terminal_removed":
+      return { ...state, seq, terminals: state.terminals.filter((t) => t.id !== event.id) };
     case "providers_changed":
       return { ...state, seq, providers: event.providers };
     case "choices_changed":
@@ -162,6 +174,7 @@ export function reducer(state: State, action: Action): State {
         ...state,
         connection: { status: "lost", reason: action.reason },
         sessions: state.sessions.filter((s) => s.state.state !== "running"),
+        terminals: [],
         conversations: state.conversations.map((c) =>
           isBusy(c.turn) ? { ...c, turn: { state: "interrupted" } } : c,
         ),
@@ -178,6 +191,7 @@ export function reducer(state: State, action: Action): State {
         providers: action.snapshot.providers,
         presets: action.snapshot.presets,
         favorites: action.snapshot.favorites,
+        terminals: action.snapshot.terminals,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
@@ -224,12 +238,23 @@ export function isBusy(turn: TurnState): boolean {
 export function hasActiveWork(state: State): boolean {
   return (
     state.sessions.some((s) => s.state.state === "running") ||
+    state.terminals.some((t) => t.state.estado === "running") ||
     state.conversations.some((c) => isBusy(c.turn))
   );
 }
 
 export function approvalsOf(state: State, conversation: string | undefined): PendingApproval[] {
   return state.approvals.filter((a) => a.conversation === conversation);
+}
+
+/** La TUI abierta de una conversación. */
+export function tuiOf(state: State, conversation: string | undefined): TerminalInfo | undefined {
+  return state.terminals.find(
+    (t) =>
+      t.state.estado === "running" &&
+      t.kind.tipo === "tui" &&
+      t.kind.conversation === conversation,
+  );
 }
 
 /** La CLI de una conversación. */

@@ -302,12 +302,7 @@ impl Actor {
         );
         let session = state.provider_session.clone();
         let espacio = state.info.conversacion.espacio.clone();
-        let state_dir = self
-            .config
-            .data_dir
-            .join("proveedores")
-            .join(&manifest.id)
-            .join(&id.0);
+        let state_dir = self.state_dir_of(&manifest, &id);
         let plan =
             af_providers::tui::plan_tui(&manifest, session.as_deref(), &state_dir, repo_settings);
         let plan = match plan {

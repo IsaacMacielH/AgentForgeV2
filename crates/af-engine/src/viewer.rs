@@ -145,20 +145,20 @@ impl Actor {
         &self,
         id: &ConversacionId,
         root: &RaizId,
-    ) -> Result<DiffJob, CommandResult> {
+    ) -> Result<DiffJob, Box<CommandResult>> {
         let Some(raiz) = self.root_of(id, root) else {
-            return Err(denied("esa carpeta no es de esta conversación"));
+            return Err(Box::new(denied("esa carpeta no es de esta conversación")));
         };
         if !raiz.es_git {
-            return Err(CommandResult::Diff {
+            return Err(Box::new(CommandResult::Diff {
                 texto: String::new(),
                 origen: "Sin Git: no hay diff verificado.".to_owned(),
                 recortado: false,
-            });
+            }));
         }
         let git = self
             .git_at(&raiz.ruta)
-            .map_err(|error| internal(&error.to_string()))?;
+            .map_err(|error| Box::new(internal(&error.to_string())))?;
         Ok(DiffJob {
             git,
             store: Snapshots::new(&self.config.data_dir),

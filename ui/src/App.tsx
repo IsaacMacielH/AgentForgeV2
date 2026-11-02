@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard";
+import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
 import { closeWindow, connect, pickFolder, send } from "./core";
+import {
+  allPanels,
+  closePanel,
+  defaultLayout,
+  type Layout,
+  newId,
+  openBeside,
+  type Panel,
+  type PanelKind,
+  parseLayout,
+  setActive,
+} from "./layout";
 import { providerNotice } from "./picker";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { TerminalInfo } from "./generated/TerminalInfo";
 import type { TurnState } from "./generated/TurnState";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
@@ -17,14 +31,52 @@ import {
   isBusy,
   providerOf,
   reducer,
+  tuiOf,
   type SeqEvent,
   selectedConversation,
 } from "./store";
+import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { RootsContext, Transcript } from "./Transcript";
+import { DiffPanel, FilesPanel } from "./ViewerPanels";
 
 const PAGE = 100;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
 const BATCH_MS = 16;
+
+const headerButton =
+  "rounded-control px-2 py-1 text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50";
+
+/** El tamaño de una terminal nueva, a media ventana: la TUI no debe pintarse dos veces al abrir. */
+function guessTerminalSize(): { cols: number; rows: number } {
+  const main = document.querySelector("main");
+  const width = (main?.clientWidth ?? 900) / 2;
+  const height = (main?.clientHeight ?? 700) - 40;
+  return {
+    cols: Math.max(40, Math.floor((width - 24) / 7.6)),
+    rows: Math.max(10, Math.floor(height / 17)),
+  };
+}
+
+function allOf(layout: Layout): Panel[] {
+  return allPanels(layout);
+}
+
+function setActiveOf(layout: Layout, panel: string): Layout {
+  return setActive(layout, panel);
+}
+
+function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): string {
+  switch (panel.kind) {
+    case "chat":
+      return chat;
+    case "diff":
+      return "Cambios";
+    case "files":
+      return "Archivos";
+    case "terminal":
+      return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
+  }
+}
 
 const button =
   "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
@@ -49,6 +101,12 @@ export function App() {
   const [commandError, setCommandError] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
+  const [confirmTui, setConfirmTui] = useState(false);
+  /** Lo último de cada espacio, sin esperar a que vuelva del núcleo. */
+  const [layouts, setLayouts] = useState<Record<string, Layout>>({});
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Se abre la terminal en cuanto el turno que se detuvo termine. */
+  const openTuiWhenIdle = useRef<string | null>(null);
 
   // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
   const latest = useRef(state);
@@ -108,7 +166,9 @@ export function App() {
     (event: BridgeEvent) => {
       switch (event.type) {
         case "server":
-          if (event.message.kind === "event") {
+          if (event.message.kind === "event" && event.message.event.type === "terminal_output") {
+            writeTerminal(event.message.event.terminal, event.message.event.data);
+          } else if (event.message.kind === "event") {
             pending.current.push({ seq: event.message.seq, event: event.message.event });
             timer.current ??= setTimeout(flushEvents, BATCH_MS);
           }
@@ -222,6 +282,73 @@ export function App() {
     void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false });
   };
 
+  const espacioId = current?.conversacion.espacio;
+  const espacio = state.espacios.find((candidate) => candidate.id === espacioId);
+  const layout: Layout = espacioId
+    ? (layouts[espacioId] ?? parseLayout(espacio?.diseno_paneles))
+    : defaultLayout();
+
+  const changeLayout = (next: Layout) => {
+    if (!espacioId) return;
+    setLayouts((known) => ({ ...known, [espacioId]: next }));
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      void send({ type: "set_layout", espacio: espacioId, diseno: JSON.stringify(next) });
+    }, 300);
+  };
+
+  const openPanel = (kind: PanelKind, terminal?: string) => {
+    const existing = !terminal
+      ? allOf(layout).find((panel) => panel.kind === kind)
+      : allOf(layout).find((panel) => panel.terminal === terminal);
+    if (existing) {
+      changeLayout(setActiveOf(layout, existing.id));
+      return;
+    }
+    changeLayout(openBeside(layout, { id: newId("panel"), kind, terminal }));
+  };
+
+  const openTerminal = async () => {
+    if (!espacioId || !current) return;
+    const result = await run({
+      type: "open_terminal",
+      espacio: espacioId,
+      cwd: current.conversacion.raices[0].ruta,
+      ...guessTerminalSize(),
+    });
+    if (result.type === "terminal") openPanel("terminal", result.info.id);
+  };
+
+  const openTui = async (conversation: string) => {
+    const result = await run({ type: "open_tui", conversation, ...guessTerminalSize() });
+    if (result.type === "terminal") openPanel("terminal", result.info.id);
+  };
+
+  const requestTui = () => {
+    if (!current) return;
+    if (isBusy(current.turn)) setConfirmTui(true);
+    else void openTui(current.conversacion.id);
+  };
+
+  // «Detener y abrir»: la terminal se abre cuando el turno ya no está en curso.
+  const busyNow = current ? isBusy(current.turn) : false;
+  // biome-ignore lint: solo debe mirar cuando cambia si está ocupada.
+  useEffect(() => {
+    const waiting = openTuiWhenIdle.current;
+    if (waiting && waiting === selectedId && !busyNow) {
+      openTuiWhenIdle.current = null;
+      void openTui(waiting);
+    }
+  }, [busyNow, selectedId]);
+
+  const closeTerminalOf = (panel: Panel) => {
+    changeLayout(closePanel(layout, panel.id));
+    if (panel.terminal) {
+      disposeTerminal(panel.terminal);
+      void run({ type: "close_terminal", terminal: panel.terminal });
+    }
+  };
+
   const addRoot = async () => {
     if (!selectedId) return;
     const folder = await pickFolder(true);
@@ -234,6 +361,7 @@ export function App() {
   const agentName = provider?.nombre ?? "La CLI";
   const problem = current ? turnMessage(current.turn, agentName) : null;
   const notice = providerNotice(provider);
+  const tui = tuiOf(state, selectedId);
   const firstRoot = current?.conversacion.raices[0];
   const removeRoot = useCallback(
     (root: string) => {
@@ -292,11 +420,69 @@ export function App() {
             onClose={() => setSettings(false)}
           />
         ) : current ? (
+          <Canvas
+            layout={layout}
+            onChange={changeLayout}
+            onClose={closeTerminalOf}
+            title={(panel) => panelTitle(panel, state.terminals, current.conversacion.titulo)}
+            render={(panel) => {
+              if (panel.kind === "terminal") {
+                return (
+                  <TerminalPanel
+                    id={panel.terminal}
+                    info={state.terminals.find((terminal) => terminal.id === panel.terminal)}
+                    onReopen={() => {
+                      changeLayout(closePanel(layout, panel.id));
+                      void openTerminal();
+                    }}
+                  />
+                );
+              }
+              if (panel.kind === "diff") return <DiffPanel conversation={current} />;
+              if (panel.kind === "files") return <FilesPanel conversation={current} />;
+              return (
           <>
-            <header className="flex h-11 shrink-0 items-center border-b border-line px-5">
-              <h2 className="truncate text-[13px] font-medium" data-testid="title">
+            <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-5">
+              <h2 className="min-w-0 flex-1 truncate text-[13px] font-medium" data-testid="title">
                 {current.conversacion.titulo}
               </h2>
+              <span className="flex min-w-0 items-center gap-1 overflow-hidden text-[12px] whitespace-nowrap">
+                <button
+                  type="button"
+                  className={headerButton}
+                  data-testid="open-tui"
+                  disabled={!connected}
+                  title="Abre la interfaz propia de esta CLI, en esta conversación"
+                  onClick={requestTui}
+                >
+                  Abrir en terminal
+                </button>
+                <button
+                  type="button"
+                  className={headerButton}
+                  data-testid="open-terminal"
+                  disabled={!connected}
+                  onClick={() => void openTerminal()}
+                >
+                  Terminal
+                </button>
+                <button
+                  type="button"
+                  className={headerButton}
+                  data-testid="open-diff"
+                  onClick={() => openPanel("diff")}
+                >
+                  Cambios
+                </button>
+                <button
+                  type="button"
+                  className={headerButton}
+                  data-testid="open-files"
+                  onClick={() => openPanel("files")}
+                >
+                  Archivos
+                </button>
+              </span>
             </header>
             <RootsContext.Provider value={roots}>
               <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
@@ -417,8 +603,34 @@ export function App() {
                 void run({ type: "resolve_approval", approvals, decision })
               }
             />
+            {tui && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <div
+                  role="status"
+                  data-testid="tui-open"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  <span className="min-w-0">
+                    Esta conversación sigue en su terminal. Ciérrala para volver a escribir aquí.
+                  </span>
+                  <button
+                    type="button"
+                    className={button}
+                    data-testid="tui-close"
+                    onClick={() => {
+                      const panel = allOf(layout).find((candidate) => candidate.terminal === tui.id);
+                      if (panel) closeTerminalOf(panel);
+                      else void run({ type: "close_terminal", terminal: tui.id });
+                    }}
+                  >
+                    Cerrar la terminal
+                  </button>
+                </div>
+              </div>
+            )}
             <Composer
               key={current.conversacion.id}
+              locked={tui !== undefined}
               conversation={current}
               provider={provider}
               providers={state.providers}
@@ -458,6 +670,9 @@ export function App() {
               }
             />
           </>
+              );
+            }}
+          />
         ) : (
           <div className="flex flex-1 items-center justify-center p-8 text-center" data-testid="empty">
             <div>
@@ -480,6 +695,49 @@ export function App() {
           </div>
         )}
       </main>
+
+      {confirmTui && selectedId && (
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="tui-title"
+            data-testid="tui-dialog"
+            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+          >
+            <h2 id="tui-title" className="text-[15px] font-medium">
+              Esta conversación tiene un turno en curso
+            </h2>
+            <p className="mt-2 text-ink-soft">
+              Dos procesos sobre la misma sesión se pisarían. Para abrir su terminal, hay que detener el
+              turno.
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                autoFocus
+                className={button}
+                data-testid="tui-keep"
+                onClick={() => setConfirmTui(false)}
+              >
+                Seguir con el turno
+              </button>
+              <button
+                type="button"
+                className={button}
+                data-testid="tui-stop"
+                onClick={() => {
+                  setConfirmTui(false);
+                  openTuiWhenIdle.current = selectedId;
+                  void run({ type: "cancel_turn", conversation: selectedId });
+                }}
+              >
+                Detener y abrir
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {confirmFull && selectedId && (
         <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">

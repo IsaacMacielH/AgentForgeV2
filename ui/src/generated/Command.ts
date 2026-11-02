@@ -6,12 +6,14 @@ import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
 import type { Efecto } from "./Efecto";
+import type { EspacioId } from "./EspacioId";
 import type { MensajeId } from "./MensajeId";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
+import type { TerminalId } from "./TerminalId";
 
 /**
  * Una orden al núcleo.
@@ -144,7 +146,103 @@ modelo: string,
 /**
  * Si lo es.
  */
-favorito: boolean, } | { "type": "refresh_providers" } | { "type": "add_grant", 
+favorito: boolean, } | { "type": "refresh_providers" } | { "type": "open_terminal", 
+/**
+ * El espacio.
+ */
+espacio: EspacioId, 
+/**
+ * La carpeta.
+ */
+cwd: string, 
+/**
+ * Columnas.
+ */
+cols: number, 
+/**
+ * Filas.
+ */
+rows: number, } | { "type": "open_tui", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * Columnas.
+ */
+cols: number, 
+/**
+ * Filas.
+ */
+rows: number, } | { "type": "terminal_input", 
+/**
+ * La terminal.
+ */
+terminal: TerminalId, 
+/**
+ * Lo escrito.
+ */
+data: string, } | { "type": "resize_terminal", 
+/**
+ * La terminal.
+ */
+terminal: TerminalId, 
+/**
+ * Columnas.
+ */
+cols: number, 
+/**
+ * Filas.
+ */
+rows: number, } | { "type": "close_terminal", 
+/**
+ * La terminal.
+ */
+terminal: TerminalId, } | { "type": "get_terminal_output", 
+/**
+ * La terminal.
+ */
+terminal: TerminalId, } | { "type": "set_layout", 
+/**
+ * El espacio.
+ */
+espacio: EspacioId, 
+/**
+ * El diseño, en JSON. Lo interpreta la interfaz.
+ */
+diseno: string | null, } | { "type": "get_diff", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz.
+ */
+root: RaizId, } | { "type": "list_dir", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz.
+ */
+root: RaizId, 
+/**
+ * Relativa a la raíz.
+ */
+path: string, } | { "type": "read_file", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz.
+ */
+root: RaizId, 
+/**
+ * Relativa a la raíz.
+ */
+path: string, } | { "type": "add_grant", 
 /**
  * Efecto.
  */

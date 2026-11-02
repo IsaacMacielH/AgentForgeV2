@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H6 en curso: docs/roadmap/h6.md. H5 espera la revisión del dueño, que delegó seguir. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H7 en curso: docs/roadmap/h7.md. H5 y H6 esperan la revisión del dueño, que delegó seguir. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -164,10 +164,10 @@
     { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [
         { "id": "H6-01", "titulo": "Terminales en el núcleo", "estado": "hecha", "rama": "2026-11-02", "fecha": "Terminales sobre ConPTY en el núcleo, con su salida recuperable. Host: eco, tamaño, cerrar y reconectar.", "nota": "" },
         { "id": "H6-02", "titulo": "TUI nativa", "estado": "hecha", "rama": "task/H6-01-terminales", "fecha": "2026-11-02", "nota": "TUI desde el manifiesto, con condición de Q15 y bloqueo de su conversación. Comprobación real en H6-05." },
-        { "id": "H6-03", "titulo": "Diseño de paneles, diff y archivos", "estado": "en_curso", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "" },
-        { "id": "H6-04", "titulo": "Interfaz", "estado": "en_curso", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "" },
-        { "id": "H6-05", "titulo": "Comprobaciones reales", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
-        { "id": "H6-06", "titulo": "Cierre del hito", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" }
+        { "id": "H6-03", "titulo": "Diseño de paneles, diff y archivos", "estado": "hecha", "rama": "2026-11-02", "fecha": "Árbol de paneles puro con Vitest, y diff y archivos solo dentro de las raíces.", "nota": "" },
+        { "id": "H6-04", "titulo": "Interfaz", "estado": "hecha", "rama": "2026-11-02", "fecha": "Lienzo con pestañas y arrastre, xterm.js con WebGL, TUI y paneles de cambios y archivos. 8 pruebas de aceptación nuevas.", "nota": "" },
+        { "id": "H6-05", "titulo": "Comprobaciones reales", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Las cuatro TUI abren de verdad. Reanudar visto en OpenCode y Codex. Claude y Agy esperan un diálogo suyo, que no se contesta. Paginador real a tamaños cambiantes." },
+        { "id": "H6-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Informe listo. 685 tests de Rust, 56 de Vitest y 55 de aceptación. El dueño delegó seguir con H7." }
       ] },
     { "id": "H7", "titulo": "Inbox y atención", "tareas": [] },
     { "id": "H8", "titulo": "Orquestar", "tareas": [] },

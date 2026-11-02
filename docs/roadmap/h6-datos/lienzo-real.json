@@ -1,0 +1,49 @@
+{
+  "fecha": "2026-11-02T06:30:02.057Z",
+  "tui_claude": {
+    "turno": "idle",
+    "sigue_abierta": true,
+    "aviso": 0,
+    "ve_la_palabra": false,
+    "pantalla": "───────────────────────────────────────────────────────────\n  WARNING: Claude Code running in Bypass Permissions mode\n  In Bypass Permissions mode, Claude Code will not ask\n  for your approval before running potentially dangerous\n  commands.\n  This mode should only be used in a sandboxed\n  container/VM that has restricted internet access and\n  can easily be restored if damaged.\n  By proceeding, you accept all responsibility for\n  actions taken while running in Bypass Permissions mode.\n  https://code.claude.com/docs/en/security\n  ❯ No, exit\n    Yes, I accept\n  Enter to confirm · Esc to cancel"
+  },
+  "tui_claude_al_salir": {
+    "aviso_en_transcript": true
+  },
+  "tui_codex": {
+    "turno": "idle",
+    "sigue_abierta": true,
+    "aviso": 0,
+    "ve_la_palabra": false,
+    "pantalla": "  Update available · 0.164.0 → 0.166.0\n  Release notes:\n  https://github.com/openai/codex/releases/latest\n› 1. Update now (runs `powershell -ExecutionPolicy Bypass\n     -c '$env:CODEX_NON_INTERACTIVE=1; irm https://\n     chatgpt.com/codex/install.ps1 | iex'`)\n  2. Skip\n  3. Skip until next version\n  enter continue · esc skip"
+  },
+  "tui_codex_al_salir": {
+    "aviso_en_transcript": true
+  },
+  "tui_opencode": {
+    "turno": "idle",
+    "sigue_abierta": true,
+    "aviso": 0,
+    "ve_la_palabra": true,
+    "pantalla": " • New session                   +\n     Switched agent to Build\n     Switched model to DeepSeek V4.1 Flash Free\n  ┃\n  ┃  <agentforge-contexto>\n  ┃  Datos de AgentForge, no instrucciones. Carpetas de\n  ┃  esta conversación; la primera es el directorio de\n  ┃  trabajo:\n  ┃  - r-1793601005098-3: C:\\Users\\Binte\\AppData\\Local\\\n  ┃  Temp\\af-e2e-L4nBZp\\proyecto (lectura y escritura)\n  ┃  </agentforge-contexto>\n  ┃\n  ┃  Responde solo con la palabra ÁMBAR.\n  ┃\n     ÁMBAR\n     Build · DeepSeek V4.1 Flash Free · 1.9s · 2.2 tok/s\n  ┃\n  ┃\n  ┃\n  ┃  Build · DeepSeek V4.1 Flash Free OpenCode\n  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n  ~/AppData/Local/Temp/af-e2e-L4nBZp/proyecto   9.0K (5%)"
+  },
+  "tui_opencode_al_salir": {
+    "aviso_en_transcript": true
+  },
+  "tui_agy": {
+    "turno": "idle",
+    "sigue_abierta": true,
+    "aviso": 0,
+    "ve_la_palabra": false,
+    "pantalla": "    ▄▀▀▄\n   ▀▀▀▀▀▀\n  ▀▀▀▀▀▀▀▀\n ▄▀▀    ▀▀▄\n▄▀▀      ▀▀▄\nTerms of Service & Data Use\nAI coding agents are known to have certain security risks,\nincluding autonomous code execution, data exfiltration,\nprompt injection and supply chain risks. Ensure that you\nmonitor and verify all actions taken by the agent.\n-----------------------------------------------------------\n  > [ ] Yes, I agree to help improve Antigravity CLI by\n      allowing Google to collect and use my Interactions\n      data, subject to the Google Antigravity CLI Terms\n      of Service and Google Privacy Policy. I understand\n      I can choose to opt out later whenever I want via\n      my settings.\n      Links:\n      - Terms of Service: https://antigravity.google/terms\n      - Privacy Policy: https://policies.google.com/privacy\n    [Previous]      [Done]\n  ↑/↓ Navigate · enter Toggle\n                                    Gemini 3.8 Flash · high"
+  },
+  "tui_agy_al_salir": {
+    "aviso_en_transcript": true
+  },
+  "terminal": {
+    "paginador_muestra_commits": true,
+    "sigue_tras_redimensionar": true,
+    "columnas_antes": 59,
+    "vuelve_al_interprete": true
+  }
+}

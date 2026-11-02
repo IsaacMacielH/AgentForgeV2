@@ -9,8 +9,10 @@ login = "opencode auth login"
 instalar = "Instala OpenCode y comprueba que `opencode --version` funciona."
 tarjetas = true
 
+# Sin --standalone se queda con el servicio de fondo del usuario, que no ve el estado de esta conversación.
 [tui]
-reanudar = ["--session", "{id}"]
+nuevo = ["--standalone"]
+reanudar = ["--standalone", "--session", "{id}"]
 
 [localizar]
 env = "AF_OPENCODE"

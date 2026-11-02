@@ -37,6 +37,9 @@ function entornoReal(extra = {}) {
       if (!(name in extra)) delete env[name];
     }
     delete env.AF_NO_DISCOVERY;
+    delete env.AF_SHELL;
+    delete env.AF_SHELL_ARGS;
+    delete env.FAKE_AGENT_TUI;
     env.AF_CLAUDE_MODEL = "claude-haiku-5-5";
     env.AF_CLAUDE_MAX_BUDGET_USD = "0.10";
     return env;
