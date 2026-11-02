@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H5, H6 y H7 esperan la revisión del dueño: docs/roadmap/h7-informe.md. H8 no ha empezado. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H8 en curso: docs/roadmap/h8.md. H5, H6 y H7 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -151,32 +151,39 @@
       "id": "H5",
       "titulo": "Los cuatro proveedores",
       "tareas": [
-        { "id": "H5-01", "titulo": "Contrato y manifiestos", "estado": "hecha", "rama": "2026-11-01", "fecha": "Manifiesto en TOML, Driver sans-IO y motor sin nombrar a Claude. Los 56 tests del host pasan sin tocar lo que comprueban.", "nota": "" },
-        { "id": "H5-02", "titulo": "Codex", "estado": "hecha", "rama": "2026-11-01", "fecha": "Driver y fixtures reales de Codex 0.164. Tarjetas por protocolo, concesiones y deny con la misma evaluación. Predeterminado de model/list porque el de config.toml no vale para la cuenta. Host con fake-agent: 9 tests nuevos.", "nota": "" },
-        { "id": "H5-03", "titulo": "ACP y OpenCode", "estado": "hecha", "rama": "2026-11-01", "fecha": "Driver ACP genérico y OpenCode con fixtures reales. Permisos, raíces y deny en su configuración, desde el manifiesto. Un agente de prueba funciona con solo un manifiesto.", "nota": "" },
-        { "id": "H5-04", "titulo": "Agy", "estado": "hecha", "rama": "2026-11-01", "fecha": "Driver de Agy con los fixtures de V1, perfil privado y siempre --dangerously-skip-permissions (Q11). Solo lectura es una petición en el prompt. Host con fake-agent: 77 tests.", "nota": "" },
-        { "id": "H5-05", "titulo": "Disponibilidad, modelos, límites y presets", "estado": "hecha", "rama": "2026-11-01", "fecha": "Estado, modelos y límites de cada CLI sin gastar tokens, con caché. Presets, favoritos y última elección. Ninguna CLI recibe credenciales ajenas, con test. Claude usa de momento los modelos del manifiesto.", "nota": "" },
-        { "id": "H5-06", "titulo": "Interfaz", "estado": "hecha", "rama": "2026-11-01", "fecha": "Selector con presets, búsqueda, favoritos y lista virtual; modos según la CLI; aviso permanente de Agy; cobertura y límites desde los manifiestos. 47 pruebas de aceptación y 46 de Vitest.", "nota": "" },
-        { "id": "H5-07", "titulo": "Mediciones reales", "estado": "hecha", "rama": "2026-11-02", "fecha": "Conversación real con las cuatro, cobertura de Codex y OpenCode por modo, R3 con ambas, sin sesión con Codex y proveedor por manifiesto sobre OpenCode real. Corrige que Aceptar ediciones no preguntara fuera de las carpetas. Modelos de Claude bloqueados por un diálogo suyo, que no se contesta.", "nota": "" },
+        { "id": "H5-01", "titulo": "Contrato y manifiestos", "estado": "hecha", "rama": "task/H5-01-fichas", "fecha": "2026-11-01", "nota": "Manifiesto en TOML, Driver sans-IO y motor sin nombrar a Claude. Los 56 tests del host pasan sin tocar lo que comprueban." },
+        { "id": "H5-02", "titulo": "Codex", "estado": "hecha", "rama": "task/H5-02-codex", "fecha": "2026-11-01", "nota": "Driver y fixtures reales de Codex 0.164. Tarjetas por protocolo, concesiones y deny con la misma evaluación. Predeterminado de model/list porque el de config.toml no vale para la cuenta. Host con fake-agent: 9 tests nuevos." },
+        { "id": "H5-03", "titulo": "ACP y OpenCode", "estado": "hecha", "rama": "task/H5-03-acp", "fecha": "2026-11-01", "nota": "Driver ACP genérico y OpenCode con fixtures reales. Permisos, raíces y deny en su configuración, desde el manifiesto. Un agente de prueba funciona con solo un manifiesto." },
+        { "id": "H5-04", "titulo": "Agy", "estado": "hecha", "rama": "task/H5-04-agy", "fecha": "2026-11-01", "nota": "Driver de Agy con los fixtures de V1, perfil privado y siempre --dangerously-skip-permissions (Q11). Solo lectura es una petición en el prompt. Host con fake-agent: 77 tests." },
+        { "id": "H5-05", "titulo": "Disponibilidad, modelos, límites y presets", "estado": "hecha", "rama": "task/H5-05-disponibilidad", "fecha": "2026-11-01", "nota": "Estado, modelos y límites de cada CLI sin gastar tokens, con caché. Presets, favoritos y última elección. Ninguna CLI recibe credenciales ajenas, con test. Claude usa de momento los modelos del manifiesto." },
+        { "id": "H5-06", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H5-06-interfaz", "fecha": "2026-11-01", "nota": "Selector con presets, búsqueda, favoritos y lista virtual; modos según la CLI; aviso permanente de Agy; cobertura y límites desde los manifiestos. 47 pruebas de aceptación y 46 de Vitest." },
+        { "id": "H5-07", "titulo": "Mediciones reales", "estado": "hecha", "rama": "task/H5-07-mediciones", "fecha": "2026-11-02", "nota": "Conversación real con las cuatro, cobertura de Codex y OpenCode por modo, R3 con ambas, sin sesión con Codex y proveedor por manifiesto sobre OpenCode real. Corrige que Aceptar ediciones no preguntara fuera de las carpetas. Modelos de Claude bloqueados por un diálogo suyo, que no se contesta." },
         { "id": "H5-08", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H5-08-cierre", "fecha": "2026-11-02", "nota": "Informe listo. 666 tests de Rust, 46 de Vitest y 47 de aceptación, tres pasadas. Las cuatro CLIs conversan de verdad. El dueño lo revisa cuando vuelva: delegó seguir con H6 y H7." }
       ]
     },
     { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [
-        { "id": "H6-01", "titulo": "Terminales en el núcleo", "estado": "hecha", "rama": "2026-11-02", "fecha": "Terminales sobre ConPTY en el núcleo, con su salida recuperable. Host: eco, tamaño, cerrar y reconectar.", "nota": "" },
+        { "id": "H6-01", "titulo": "Terminales en el núcleo", "estado": "hecha", "rama": "task/H6-01-terminales", "fecha": "2026-11-02", "nota": "Terminales sobre ConPTY en el núcleo, con su salida recuperable. Host: eco, tamaño, cerrar y reconectar." },
         { "id": "H6-02", "titulo": "TUI nativa", "estado": "hecha", "rama": "task/H6-01-terminales", "fecha": "2026-11-02", "nota": "TUI desde el manifiesto, con condición de Q15 y bloqueo de su conversación. Comprobación real en H6-05." },
-        { "id": "H6-03", "titulo": "Diseño de paneles, diff y archivos", "estado": "hecha", "rama": "2026-11-02", "fecha": "Árbol de paneles puro con Vitest, y diff y archivos solo dentro de las raíces.", "nota": "" },
-        { "id": "H6-04", "titulo": "Interfaz", "estado": "hecha", "rama": "2026-11-02", "fecha": "Lienzo con pestañas y arrastre, xterm.js con WebGL, TUI y paneles de cambios y archivos. 8 pruebas de aceptación nuevas.", "nota": "" },
+        { "id": "H6-03", "titulo": "Diseño de paneles, diff y archivos", "estado": "hecha", "rama": "task/H6-01-terminales", "fecha": "2026-11-02", "nota": "Árbol de paneles puro con Vitest, y diff y archivos solo dentro de las raíces." },
+        { "id": "H6-04", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Lienzo con pestañas y arrastre, xterm.js con WebGL, TUI y paneles de cambios y archivos. 8 pruebas de aceptación nuevas." },
         { "id": "H6-05", "titulo": "Comprobaciones reales", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Las cuatro TUI abren de verdad. Reanudar visto en OpenCode y Codex. Claude y Agy esperan un diálogo suyo, que no se contesta. Paginador real a tamaños cambiantes." },
         { "id": "H6-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Informe listo. 685 tests de Rust, 56 de Vitest y 55 de aceptación. El dueño delegó seguir con H7." }
       ] },
     { "id": "H7", "titulo": "Inbox y atención", "tareas": [
-        { "id": "H7-01", "titulo": "Atención en el núcleo", "estado": "hecha", "rama": "2026-11-02", "fecha": "Sin ver en el núcleo, qué mira cada ventana y cuándo avisar. Host: 6 tests nuevos.", "nota": "" },
-        { "id": "H7-02", "titulo": "Avisos de escritorio y enlace", "estado": "hecha", "rama": "2026-11-02", "fecha": "Avisos de Windows desde el núcleo y enlace agentforge:// en la ventana, con tests del XML y del enlace.", "nota": "" },
+        { "id": "H7-01", "titulo": "Atención en el núcleo", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Sin ver en el núcleo, qué mira cada ventana y cuándo avisar. Host: 6 tests nuevos." },
+        { "id": "H7-02", "titulo": "Avisos de escritorio y enlace", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Avisos de Windows desde el núcleo y enlace agentforge:// en la ventana, con tests del XML y del enlace." },
         { "id": "H7-03", "titulo": "Inbox", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Inbox, estados propagados, Ctrl+J y Ajustes de avisos. 8 pruebas de aceptación nuevas." },
         { "id": "H7-04", "titulo": "Comprobación real", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Aviso real en el historial de Windows y enlace por el protocolo hasta la tarjeta. Sin pulsarlo con el ratón. Registro borrado." },
         { "id": "H7-05", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Informe listo. 695 tests de Rust, 62 de Vitest y 63 de aceptación, tres pasadas seguidas. El dueño decide si se pasa a H8." }
       ] },
-    { "id": "H8", "titulo": "Orquestar", "tareas": [] },
+    { "id": "H8", "titulo": "Orquestar", "tareas": [
+        { "id": "H8-01", "titulo": "MCP del orquestador en las cuatro", "estado": "en_curso", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "" },
+        { "id": "H8-02", "titulo": "Tareas en el núcleo", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H8-03", "titulo": "Interfaz", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H8-04", "titulo": "Aceptación con la ventana", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H8-05", "titulo": "Comprobaciones reales", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H8-06", "titulo": "Cierre del hito", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" }
+      ] },
     { "id": "H9", "titulo": "Navegador", "tareas": [] },
     { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
   ]
