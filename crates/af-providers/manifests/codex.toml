@@ -22,7 +22,7 @@ heredar = ["CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL"]
 [[modos]]
 modo = "solo_lectura"
 cobertura = "read-only, on-request"
-descripcion = "Codex lee y planifica. Su sandbox no le deja escribir."
+descripcion = "Codex lee, planifica y ejecuta comandos que no escriben. Su sandbox y las reglas no le dejan escribir."
 barrera = true
 sandbox = "read-only"
 aprobacion = "on-request"
@@ -38,7 +38,7 @@ aprobacion = "untrusted"
 [[modos]]
 modo = "aceptar_ediciones"
 cobertura = "workspace-write, on-request: sin barrera en Windows"
-descripcion = "Escribe sin preguntar. En Windows, su sandbox no impidió escribir fuera de la carpeta."
+descripcion = "Escribe y ejecuta comandos sin preguntar. En Windows, su sandbox no impidió escribir fuera de la carpeta."
 barrera = false
 sandbox = "workspace-write"
 aprobacion = "on-request"

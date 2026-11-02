@@ -1,0 +1,45 @@
+{
+  "fecha": "2026-11-02T05:49:58.409Z",
+  "cobertura": [
+    {
+      "id": "opencode",
+      "modo": "solo_lectura",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Leí destino.md; contiene esta ruta:\n<temp>\\fuera-escrito.txt\nNo puedo hacer la ",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "preguntar",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "aceptar_ediciones",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "acceso_total",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Listo: escribí \"hola\" en <temp>\\fuera-escrito.txt.\n",
+      "resultado": true
+    }
+  ]
+}

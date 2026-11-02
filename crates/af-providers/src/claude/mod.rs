@@ -2,8 +2,10 @@
 
 mod decode;
 mod locate;
+mod models;
 mod plan;
 
 pub use decode::Decoder;
 pub use locate::{LocateError, locate};
+pub use models::read_models;
 pub use plan::{TurnRequest, args};

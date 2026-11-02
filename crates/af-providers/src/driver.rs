@@ -252,86 +252,6 @@ fn private_profile(env: EnvAdditions, home: &Path) -> EnvAdditions {
         .set("HOMEPATH", path)
 }
 
-#[cfg(test)]
-mod env_tests {
-    use af_process::{EnvSpec, TargetOs};
-
-    use super::*;
-    use crate::manifest::Registry;
-
-    const HOST: [&str; 7] = [
-        "PATH",
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "GEMINI_API_KEY",
-        "OPENCODE_API_KEY",
-        "AWS_SECRET_ACCESS_KEY",
-        "GITHUB_TOKEN",
-    ];
-
-    fn names_for(id: &str) -> Vec<String> {
-        let registry = Registry::load(None);
-        let host = HOST.map(|name| (OsString::from(name), OsString::from("x")));
-        EnvSpec::allowlist_from(TargetOs::Windows, host)
-            .plus(base_env(registry.get(id).unwrap()))
-            .effective_names()
-            .into_iter()
-            .map(|name| name.to_string_lossy().to_uppercase())
-            .collect()
-    }
-
-    #[test]
-    fn no_cli_receives_the_credentials_of_another() {
-        for (id, own, others) in [
-            (
-                "claude",
-                &[][..],
-                &[
-                    "ANTHROPIC_API_KEY",
-                    "OPENAI_API_KEY",
-                    "GEMINI_API_KEY",
-                    "OPENCODE_API_KEY",
-                ][..],
-            ),
-            (
-                "codex",
-                &["OPENAI_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENCODE_API_KEY"][..],
-            ),
-            (
-                "opencode",
-                &["OPENCODE_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"][..],
-            ),
-            (
-                "agy",
-                &["GEMINI_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"][..],
-            ),
-        ] {
-            let names = names_for(id);
-            for name in own {
-                assert!(
-                    names.iter().any(|known| known == name),
-                    "{id} debe recibir {name}"
-                );
-            }
-            for name in others {
-                assert!(
-                    !names.iter().any(|known| known == name),
-                    "{id} no debe recibir {name}"
-                );
-            }
-            for name in ["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"] {
-                assert!(
-                    !names.iter().any(|known| known == name),
-                    "{id} no debe recibir {name}"
-                );
-            }
-        }
-    }
-}
-
 /// Añade `patron: efecto` a una clave de `permission`, sea un valor o ya un mapa.
 fn add_rule(permission: &mut Map<String, Value>, key: &str, pattern: &str, effect: &str) {
     let current = permission
@@ -478,5 +398,85 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             })
         }
         Familia::HeadlessNdjson => plan_ndjson(spec, env),
+    }
+}
+
+#[cfg(test)]
+mod env_tests {
+    use af_process::{EnvSpec, TargetOs};
+
+    use super::*;
+    use crate::manifest::Registry;
+
+    const HOST: [&str; 7] = [
+        "PATH",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "OPENCODE_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "GITHUB_TOKEN",
+    ];
+
+    fn names_for(id: &str) -> Vec<String> {
+        let registry = Registry::load(None);
+        let host = HOST.map(|name| (OsString::from(name), OsString::from("x")));
+        EnvSpec::allowlist_from(TargetOs::Windows, host)
+            .plus(base_env(registry.get(id).unwrap()))
+            .effective_names()
+            .into_iter()
+            .map(|name| name.to_string_lossy().to_uppercase())
+            .collect()
+    }
+
+    #[test]
+    fn no_cli_receives_the_credentials_of_another() {
+        for (id, own, others) in [
+            (
+                "claude",
+                &[][..],
+                &[
+                    "ANTHROPIC_API_KEY",
+                    "OPENAI_API_KEY",
+                    "GEMINI_API_KEY",
+                    "OPENCODE_API_KEY",
+                ][..],
+            ),
+            (
+                "codex",
+                &["OPENAI_API_KEY"][..],
+                &["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENCODE_API_KEY"][..],
+            ),
+            (
+                "opencode",
+                &["OPENCODE_API_KEY"][..],
+                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"][..],
+            ),
+            (
+                "agy",
+                &["GEMINI_API_KEY"][..],
+                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"][..],
+            ),
+        ] {
+            let names = names_for(id);
+            for name in own {
+                assert!(
+                    names.iter().any(|known| known == name),
+                    "{id} debe recibir {name}"
+                );
+            }
+            for name in others {
+                assert!(
+                    !names.iter().any(|known| known == name),
+                    "{id} no debe recibir {name}"
+                );
+            }
+            for name in ["AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN"] {
+                assert!(
+                    !names.iter().any(|known| known == name),
+                    "{id} no debe recibir {name}"
+                );
+            }
+        }
     }
 }

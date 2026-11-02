@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use crate::classify::classify_error;
 use crate::driver::{Action, Outcome};
 
+/// Una concesión de ruta solo puede responder sin tarjeta si sabe qué archivo se toca, y un comando no lo dice.
+const EDIT_TOOL_HINT: &str = "Para crear o editar archivos usa tu herramienta de edición (apply_patch), también fuera del directorio de trabajo. No escribas archivos con comandos de shell: cada comando pide permiso al usuario.";
+
 /// Lo que necesita un turno.
 #[derive(Debug, Clone, Default)]
 pub struct CodexTurn {
@@ -189,6 +192,7 @@ impl CodexDriver {
             "approvalPolicy": self.turn.approval,
             "approvalsReviewer": "user",
             "sandbox": self.turn.sandbox,
+            "developerInstructions": EDIT_TOOL_HINT,
             "config": config,
         });
         if let Some(model) = model.or_else(|| self.turn.model.clone()) {

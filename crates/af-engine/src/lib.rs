@@ -186,7 +186,7 @@ impl Engine {
         for id in ids {
             actor.refresh_config(&id);
         }
-        actor.start_discovery();
+        actor.start_discovery(false);
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -506,7 +506,7 @@ impl Actor {
                 favorito,
             } => self.set_favorite(&proveedor, &modelo, favorito),
             Command::RefreshProviders => {
-                self.start_discovery();
+                self.start_discovery(true);
                 CommandResult::Done
             }
             Command::AddGrant {
@@ -795,6 +795,19 @@ impl Actor {
             return;
         }
         let name = self.agent_name(&agent);
+        let roots: Vec<String> = self
+            .conversations
+            .get(&id)
+            .map(|state| {
+                state
+                    .info
+                    .conversacion
+                    .raices
+                    .iter()
+                    .map(|root| af_workspace::paths::real_path(&root.ruta))
+                    .collect()
+            })
+            .unwrap_or_default();
         // Con varios archivos, cada uno cuenta: sin tarjeta solo si todos lo permiten.
         if let Some(files) = approvals::files_of(&input) {
             let decisions: Vec<Decision> = files
@@ -803,7 +816,7 @@ impl Actor {
                     let single = serde_json::json!({"file_path": file}).to_string();
                     let mut facts = approvals::describe(tool, &single, &root, &name);
                     facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
-                    approvals::evaluate(&self.grants, mode, &facts, &id, &agent)
+                    approvals::evaluate(&self.grants, mode, &facts, &id, &agent, &roots)
                 })
                 .collect();
             if decisions.contains(&Decision::Deny) {
@@ -824,7 +837,7 @@ impl Actor {
         let mut facts = approvals::describe(tool, &input, &root, &name);
         // Un enlace dentro de una raíz que apunta fuera no entra por la concesión de esa raíz.
         facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
-        match approvals::evaluate(&self.grants, mode, &facts, &id, &agent) {
+        match approvals::evaluate(&self.grants, mode, &facts, &id, &agent, &roots) {
             Decision::Allow => {
                 let _ = reply.send(answer(true, None));
             }

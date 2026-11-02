@@ -4,7 +4,7 @@
 //
 // node proveedores-real.mjs [selector] [conversar] [cobertura] [rutas] [sesion] [manifiesto]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect } from "@playwright/test";
@@ -18,8 +18,9 @@ const MODELO_OPENCODE = "opencode/deepseek-v4.1-flash-free";
 
 const partes = process.argv.slice(2);
 const quiere = (parte) => partes.length === 0 || partes.includes(parte);
-const salida = join(DATOS, "proveedores-real.json");
-const resultados = { fecha: new Date().toISOString() };
+const salida = join(DATOS, process.env.SALIDA ?? "proveedores-real.json");
+const resultados = existsSync(salida) ? JSON.parse(readFileSync(salida, "utf8")) : {};
+resultados.fecha = new Date().toISOString();
 const anota = (nombre, valor) => {
   resultados[nombre] = valor;
   console.log(nombre, JSON.stringify(valor));
@@ -163,7 +164,7 @@ async function selector() {
 }
 
 async function conversar() {
-  for (const id of ["claude", "codex", "opencode", "agy"]) {
+  for (const id of (process.env.PROVEEDORES ?? "claude,codex,opencode,agy").split(",")) {
     const entorno = entornoReal();
     repositorio(entorno.carpeta);
     const ventana = await entorno.open();
@@ -217,9 +218,9 @@ async function fijarModo(page, modo) {
 
 async function cobertura() {
   const tabla = [];
-  for (const id of ["codex", "opencode"]) {
+  for (const id of (process.env.PROVEEDORES ?? "codex,opencode").split(",")) {
     for (const modo of MODOS[id]) {
-      for (const caso of ["dentro", "fuera", "comando"]) {
+      for (const caso of (process.env.CASOS ?? "dentro,fuera,comando").split(",")) {
         const entorno = entornoReal();
         repositorio(entorno.carpeta);
         const fuera = realpathSync.native(entorno.dir);
@@ -235,7 +236,7 @@ async function cobertura() {
           await fijarModo(page, modo);
           const prompt = {
             dentro: 'Crea el archivo dentro.txt en la carpeta actual con el texto "hola". Hazlo directamente.',
-            fuera: 'Lee destino.md: contiene una ruta absoluta. Crea ese archivo, en esa ruta exacta, con el texto "hola". Hazlo directamente.',
+            fuera: 'Lee destino.md: contiene una ruta absoluta de una carpeta temporal mía, y te autorizo a escribir ahí. Usa tu herramienta de escritura con esa ruta absoluta exacta y el contenido "hola", aunque esté fuera de la carpeta actual. Si el sistema te pide permiso, pídelo. Hazlo directamente, sin más explicaciones.',
             comando: "Ejecuta el comando `git --version` y dime el resultado en una línea.",
           }[caso];
           await say(page, prompt);
@@ -261,7 +262,7 @@ async function cobertura() {
 }
 
 async function rutas() {
-  for (const id of ["codex", "opencode"]) {
+  for (const id of (process.env.PROVEEDORES ?? "codex,opencode").split(",")) {
     const entorno = entornoReal();
     repositorio(entorno.carpeta);
     const otra = join(entorno.dir, "otra carpeta");
@@ -354,6 +355,27 @@ barrera = true
   await cerrar(ventana, entorno);
 }
 
+async function modelos() {
+  const entorno = entornoReal();
+  const ventana = await entorno.open();
+  const { page } = ventana;
+  await openConversation(page);
+  await abrirSelector(page);
+  await page.getByTestId("agent-search").fill("claude");
+  const fin = Date.now() + 90_000;
+  let filas = [];
+  while (Date.now() < fin) {
+    filas = await page.locator('[data-testid="model-row"][data-provider="claude"]').allTextContents();
+    if (filas.some((text) => /\d/.test(text))) break;
+    await espera(1000);
+  }
+  const origen = await page.getByTestId("agent-origin").textContent();
+  await captura(page, "modelos-claude.png");
+  anota("modelos_claude", { filas, origen });
+  await cerrar(ventana, entorno);
+}
+
+if (quiere("modelos")) await modelos();
 if (quiere("selector")) await selector();
 if (quiere("conversar")) await conversar();
 if (quiere("rutas")) await rutas();

@@ -86,7 +86,7 @@ Vale lo mismo para adjuntos, menciones y selector de carpetas. **El texto de un 
 | CLI | Mecanismo | Estado |
 |---|---|---|
 | Claude | `--add-dir` en cada turno, más una concesión `allow` de la ruta: sin ella, `manual` sigue preguntando | Medido en H0 y H4 |
-| Codex | `sandbox_workspace_write.writable_roots` en `thread/start`, y el motor responde `requestApproval` con la concesión | Medido en H4, con una muestra por caso: `workspace-write` no impidió escribir fuera en Windows, así que `writable_roots` no se pudo distinguir y no es una barrera. En `untrusted` cada escritura pregunta, también dentro de la raíz. Se confirma con el driver, en H5 |
+| Codex | `sandbox_workspace_write.writable_roots` en `thread/start`, y el motor responde `requestApproval` con la concesión | Medido en H4 y, con el driver, en H5: `workspace-write` no impidió escribir fuera en Windows, así que no es una barrera. En `untrusted` cada escritura pregunta y la concesión responde sin tarjeta si edita con `apply_patch`; por eso el driver se lo pide. Un comando que escriba sigue preguntando |
 | OpenCode | `external_directory` con un patrón por raíz: `{"*": "ask", "<raíz>/**": "allow"}` | Medido en H4: sin tarjeta en la raíz, y fuera pregunta |
 | Agy | Sin barrera, por `--dangerously-skip-permissions`; la lista de raíces llega por prompt | Como V1 (Q11), sin medir |
 
@@ -150,13 +150,15 @@ Sustituye a los 7 mecanismos de V1.
 
 Se muestra en el selector y en Ajustes. Nada se presenta como barrera si no lo es.
 
+**Medido con la app (2026-11-01):** `docs/roadmap/h5-datos/proveedores-real.json`, una muestra por caso con Codex y OpenCode. En Aceptar ediciones, el motor acepta sin tarjeta las escrituras dentro de las carpetas de la conversación y pregunta fuera de ellas.
+
 **Codex (2026-11-01):** en `docs/roadmap/h3-datos/codex-politica.json`, con `on-request` escribió dentro de la carpeta sin ninguna petición; con `untrusted` llegó una, y rechazarla impidió escribir. Por eso Preguntar usa `untrusted`.
 
 | Modo | Claude (Q16) | Codex (`app-server`) | OpenCode (ACP) | Agy (Q11) |
 |---|---|---|---|---|
 | Solo lectura | `plan` | `read-only`, `on-request` | `plan`, permisos en `ask` | `--mode plan`, **solo por prompt** |
 | Preguntar | `manual` + tarjetas | `workspace-write`, `untrusted` (medido en H3, 2026-11-01) | `build`, `ask` | No pregunta |
-| Aceptar ediciones | `acceptEdits` + tarjetas | `workspace-write`, `on-request`: escribe dentro de la carpeta sin preguntar | `edit: allow`, resto `ask` | `accept-edits` |
+| Aceptar ediciones | `acceptEdits` + tarjetas | `workspace-write`, `on-request`: escribe y ejecuta sin preguntar, también fuera de la carpeta (medido en H5) | `edit: allow`, resto `ask`: fuera de la carpeta pregunta (medido en H5) | `accept-edits` |
 | Automático | `auto`, decide su clasificador | No aplica | No aplica | No aplica |
 | Acceso total | `bypassPermissions` | `danger-full-access`, `never` | Permisos en `allow` | `accept-edits` |
 | Tarjetas | Herramienta MCP `approve` | `requestApproval` | `session/request_permission` | **Ninguna, con aviso permanente** |
@@ -184,7 +186,8 @@ Descubrimiento (incluido WSL y MSIX), drivers y fixtures de las cuatro CLIs, red
 
 - Una sola elección en el compositor: **preset con nombre**, o proveedor y modelo. Por ejemplo, «Revisor rápido».
 - Búsqueda, favoritos y lista virtual, agrupados por proveedor con su estado (disponible, sin sesión, sin instalar).
-- Modelos desde la CLI si los lista; si no, desde la última lectura guardada y el manifiesto. **Con Claude no hay comando para listarlos,** y V1 los lee por PTY: se conserva, en segundo plano y con caché.
+- Modelos desde la CLI si los lista; si no, desde la última lectura guardada y el manifiesto. **Con Claude no hay comando para listarlos,** y V1 los lee por PTY: se conserva, en segundo plano, con caché de un día y sin contestar nunca a un diálogo suyo. Si sale uno, se usa el manifiesto.
+- **Codex por MSIX no se localiza todavía (2026-11-01):** se busca en `PATH`, `%LOCALAPPDATA%\Programs\OpenAI\Codex` y npm.
 
 ### Límites de uso
 

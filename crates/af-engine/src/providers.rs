@@ -17,6 +17,8 @@ const PROVIDERS_KEY: &str = "proveedores";
 const PRESETS_KEY: &str = "presets";
 const FAVORITES_KEY: &str = "favoritos";
 const LAST_CHOICE_KEY: &str = "ultima_eleccion";
+/// Abrir una TUI para leer modelos pesa: una vez al día, salvo que se pida.
+const MODELS_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Lo que se recuerda de un proveedor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -26,6 +28,9 @@ pub(crate) struct Known {
     modelos: Vec<ModeloInfo>,
     /// Si esos modelos los dijo la CLI.
     leidos: bool,
+    /// Cuándo se leyeron.
+    #[serde(default)]
+    modelos_ms: Option<u64>,
     limites: Vec<LimiteUso>,
     limites_ms: Option<u64>,
 }
@@ -37,6 +42,7 @@ impl Default for Known {
             detalle: None,
             modelos: Vec::new(),
             leidos: false,
+            modelos_ms: None,
             limites: Vec::new(),
             limites_ms: None,
         }
@@ -159,17 +165,31 @@ impl Actor {
     }
 
     /// Sondea en segundo plano, de uno en uno: lanzar cuatro CLIs a la vez pesa demasiado.
-    pub(crate) fn start_discovery(&mut self) {
+    pub(crate) fn start_discovery(&mut self, force: bool) {
         if self.providers.probing || !self.config.discover {
             return;
         }
         self.providers.probing = true;
+        let now = now_ms();
+        let recent: Vec<String> = self
+            .providers
+            .known
+            .iter()
+            .filter(|(_, known)| {
+                !force
+                    && known
+                        .modelos_ms
+                        .is_some_and(|read| now.saturating_sub(read) < MODELS_MAX_AGE_MS)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
         let registry = Arc::clone(&self.registry);
         let messages: mpsc::Sender<Message> = self.messages.clone();
         let base = self.config.data_dir.join("sondeos");
         tokio::spawn(async move {
             for manifest in registry.all() {
-                let probe = discover::probe(manifest, &base.join(&manifest.id)).await;
+                let recent = recent.contains(&manifest.id);
+                let probe = discover::probe(manifest, &base.join(&manifest.id), recent).await;
                 let message = Message::ProviderProbed {
                     id: manifest.id.clone(),
                     probe,
@@ -199,6 +219,7 @@ impl Actor {
         if let Some(modelos) = probe.modelos {
             known.modelos = modelos;
             known.leidos = true;
+            known.modelos_ms = Some(now_ms());
             self.providers.fresh.push(id.to_owned());
         }
         if let Some(limites) = probe.limites {

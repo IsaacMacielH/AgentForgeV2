@@ -41,8 +41,9 @@ impl Probe {
     }
 }
 
-/// Averigua lo que pueda. `work` es una carpeta propia para sondear.
-pub async fn probe(manifest: &Manifest, work: &Path) -> Probe {
+/// Averigua lo que pueda. `work` es una carpeta propia para sondear. Con `models_recent`, no se vuelve a
+/// abrir una TUI solo para leer los modelos.
+pub async fn probe(manifest: &Manifest, work: &Path, models_recent: bool) -> Probe {
     let executable = match locate(manifest).await {
         Ok(executable) => executable,
         Err(error) => {
@@ -54,24 +55,38 @@ pub async fn probe(manifest: &Manifest, work: &Path) -> Probe {
     };
     let _ = std::fs::create_dir_all(work);
     match manifest.familia {
-        Familia::ClaudeStreamJson => probe_claude(manifest, executable, work).await,
+        Familia::ClaudeStreamJson => probe_claude(manifest, executable, work, models_recent).await,
         Familia::CodexAppServer => probe_codex(manifest, executable, work).await,
         Familia::Acp => probe_acp(manifest, executable, work).await,
         Familia::HeadlessNdjson => probe_ndjson(manifest, executable, work).await,
     }
 }
 
-async fn probe_claude(manifest: &Manifest, executable: Executable, work: &Path) -> Probe {
+async fn probe_claude(
+    manifest: &Manifest,
+    executable: Executable,
+    work: &Path,
+    models_recent: bool,
+) -> Probe {
     let output = run_once(
         manifest,
-        executable,
+        executable.clone(),
         work,
         &["auth", "status", "--json"],
         Vec::new(),
     )
     .await;
+    let estado = claude_state(output.as_deref());
+    let modelos = if estado == EstadoProveedor::Disponible && !models_recent {
+        let folder = work.join("model-probe");
+        let _ = std::fs::create_dir_all(&folder);
+        crate::claude::read_models(executable, &folder, base_env(manifest)).await
+    } else {
+        None
+    };
     Probe {
-        ..Probe::state(claude_state(output.as_deref()))
+        modelos,
+        ..Probe::state(estado)
     }
 }
 

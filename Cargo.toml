@@ -27,6 +27,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", default-features = false }
 toml = "1.1.8"
 tracing = "0.1.44"
+vt100 = "0.16.2"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 windows = "0.62.2"

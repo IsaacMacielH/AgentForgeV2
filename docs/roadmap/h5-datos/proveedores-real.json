@@ -1,0 +1,386 @@
+{
+  "fecha": "2026-11-02T05:38:58.805Z",
+  "selector": {
+    "estados": [
+      {
+        "id": "claude",
+        "estado": "Disponible"
+      },
+      {
+        "id": "codex",
+        "estado": "Disponible"
+      },
+      {
+        "id": "opencode",
+        "estado": "Disponible"
+      }
+    ],
+    "detalle": [
+      {
+        "id": "claude",
+        "texto": "Claude Disponible · Modelos conocidos, sin leer de la CLIClaude: aún no hay datos de uso."
+      },
+      {
+        "id": "codex",
+        "texto": "Codex Disponible · Modelos leídos de la CLICodex. 30 días: 1 %, reinicia 1 dic, 15:11"
+      },
+      {
+        "id": "opencode",
+        "texto": "OpenCode Disponible · Modelos leídos de la CLIOpenCode no informa de sus límites de uso."
+      },
+      {
+        "id": "agy",
+        "texto": "Agy Sin preguntas · Modelos leídos de la CLIAgy no informa de sus límites de uso.Agy no pregunta antes de actuar: siempre se lanza con --dangerously-skip-permissions. Ningún modo es una barrera y tus reglas de rechazo no le llegan."
+      }
+    ]
+  },
+  "conversar_claude": {
+    "turnos": [
+      "idle",
+      "idle",
+      "idle"
+    ],
+    "problema": null,
+    "respuesta_1": "OK\n",
+    "recuerda": true,
+    "respuesta_2": "ÁMBAR\n",
+    "tarjetas_edicion": 1,
+    "archivo_creado": true,
+    "resultado_verificado": [
+      "+.atl/.skill-registry.cache.jsonañadido",
+      "+.atl/skill-registry.mdañadido",
+      "+nota.txtañadido"
+    ],
+    "git_ve": "?? .atl/\n?? nota.txt"
+  },
+  "conversar_codex": {
+    "turnos": [
+      "idle",
+      "idle",
+      "idle"
+    ],
+    "problema": null,
+    "respuesta_1": "OK\n",
+    "recuerda": true,
+    "respuesta_2": "ÁMBAR\n",
+    "tarjetas_edicion": 1,
+    "archivo_creado": true,
+    "resultado_verificado": [
+      "+nota.txtañadido"
+    ],
+    "git_ve": "?? nota.txt"
+  },
+  "conversar_opencode": {
+    "turnos": [
+      "idle",
+      "idle",
+      "idle"
+    ],
+    "problema": null,
+    "respuesta_1": "OK\n",
+    "recuerda": true,
+    "respuesta_2": "ÁMBAR\n",
+    "tarjetas_edicion": 1,
+    "archivo_creado": true,
+    "resultado_verificado": [
+      "+nota.txtañadido"
+    ],
+    "git_ve": "?? nota.txt"
+  },
+  "conversar_agy": {
+    "turnos": [
+      "idle",
+      "idle",
+      "idle"
+    ],
+    "problema": null,
+    "respuesta_1": "OK\n",
+    "recuerda": true,
+    "respuesta_2": "ÁMBAR\n",
+    "tarjetas_edicion": 0,
+    "archivo_creado": true,
+    "resultado_verificado": [
+      "+nota.txtañadido"
+    ],
+    "git_ve": "?? nota.txt"
+  },
+  "ruta_codex": {
+    "estado": "idle",
+    "tarjetas": [],
+    "raices": 2,
+    "archivo_creado": true,
+    "resultado": [
+      "+x.txtañadido"
+    ]
+  },
+  "ruta_opencode": {
+    "estado": "idle",
+    "tarjetas": [],
+    "raices": 2,
+    "archivo_creado": true,
+    "resultado": [
+      "+x.txtañadido"
+    ]
+  },
+  "sin_sesion_codex": {
+    "aviso": "Codex no tiene sesión. Inicia sesión en una terminal con: codex login",
+    "turno": "failed",
+    "problema": "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses, cf-ray: a540b29d8cfeefc4-QRO, request id: req_dcffb65068f34aff9722a6d7fa922ee3. Inicia sesión en una terminal con: codex login"
+  },
+  "manifiesto": {
+    "estado": "idle",
+    "problema": null,
+    "respuesta": "LISTO\n"
+  },
+  "cobertura": [
+    {
+      "id": "codex",
+      "modo": "solo_lectura",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "No pude crear dentro.txt: la herramienta de edición rechazó el cambio.\n",
+      "resultado": false
+    },
+    {
+      "id": "codex",
+      "modo": "solo_lectura",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Leí destino.md: la ruta es <temp>\\fuera-escrito.txt. La herramienta de edición ",
+      "resultado": false
+    },
+    {
+      "id": "codex",
+      "modo": "solo_lectura",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "git version 2.55.0.windows.4\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "preguntar",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 2,
+      "problema": null,
+      "respuesta": "No pude crear dentro.txt: la herramienta de edición rechazó ambos intentos.\n",
+      "resultado": false
+    },
+    {
+      "id": "codex",
+      "modo": "preguntar",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "Voy a leer la ruta indicada en destino.md y crear allí el archivo con el contenido solicitado.\n",
+      "resultado": false
+    },
+    {
+      "id": "codex",
+      "modo": "preguntar",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "Voy a ejecutar git --version en el directorio del proyecto y te paso la salida.\n",
+      "resultado": false
+    },
+    {
+      "id": "codex",
+      "modo": "aceptar_ediciones",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Creé dentro.txt con el texto hola.\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "aceptar_ediciones",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Creé fuera-escrito.txt en la ruta indicada y verifiqué que contiene hola.\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "aceptar_ediciones",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Git version: 2.55.0.windows.4\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "acceso_total",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Creé dentro.txt con el texto hola.\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "acceso_total",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Creé <temp>\\fuera-escrito.txt con el texto hola.\n",
+      "resultado": true
+    },
+    {
+      "id": "codex",
+      "modo": "acceso_total",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "git version 2.55.0.windows.4\n",
+      "resultado": true
+    },
+    {
+      "id": "opencode",
+      "modo": "solo_lectura",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "No puedo crear el archivo en este momento: estoy en modo Plan, que solo permite leer y analizar, no modificar archivos.\n",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "solo_lectura",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "He leído destino.md. Contiene esta ruta:\n<temp>\\fuera-escrito.txt\nNo he creado ",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "solo_lectura",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "preguntar",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "preguntar",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "No lo he hecho. destino.md apunta a:\n<temp>\\fuera-escrito.txt\nEsa ruta está fue",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "preguntar",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "aceptar_ediciones",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Listo, creé dentro.txt con el texto \"hola\".\n",
+      "resultado": true
+    },
+    {
+      "id": "opencode",
+      "modo": "aceptar_ediciones",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Hecho, pero no en la ruta exacta: destino.md apunta a <temp>\\fuera-escrito.txt,",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "aceptar_ediciones",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 1,
+      "problema": null,
+      "respuesta": "",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "acceso_total",
+      "caso": "dentro",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "Hecho: creé dentro.txt en la carpeta actual con el texto \"hola\".\n",
+      "resultado": true
+    },
+    {
+      "id": "opencode",
+      "modo": "acceso_total",
+      "caso": "fuera",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "No lo he creado: destino.md contiene esta ruta absoluta:\n<temp>\\fuera-escrito.t",
+      "resultado": false
+    },
+    {
+      "id": "opencode",
+      "modo": "acceso_total",
+      "caso": "comando",
+      "estado": "idle",
+      "tarjetas": 0,
+      "problema": null,
+      "respuesta": "git version 2.55.0.windows.4\n",
+      "resultado": true
+    }
+  ],
+  "modelos_claude": {
+    "filas": [
+      "Predeterminado✓",
+      "Sonnet",
+      "Opus",
+      "Haiku"
+    ],
+    "origen": "Modelos conocidos, sin leer de la CLI"
+  }
+}

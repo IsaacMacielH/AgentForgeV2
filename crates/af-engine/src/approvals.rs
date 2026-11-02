@@ -159,7 +159,7 @@ pub const fn reason(mode: ModoPermisos) -> &'static str {
         ModoPermisos::Preguntar => "Pregunta porque estás en modo Preguntar.",
         ModoPermisos::SoloLectura => "Pregunta porque estás en modo Solo lectura.",
         ModoPermisos::AceptarEdiciones => {
-            "Pregunta porque Aceptar ediciones solo permite los archivos."
+            "Pregunta porque Aceptar ediciones solo permite los archivos de sus carpetas."
         }
         ModoPermisos::Automatico | ModoPermisos::AccesoTotal => {
             "Pregunta porque una regla tuya lo pide."
@@ -314,7 +314,8 @@ pub fn files_of(input: &str) -> Option<Vec<String>> {
     )
 }
 
-/// La evaluación de una petición ya analizada.
+/// La evaluación de una petición ya analizada. Aceptar ediciones acepta las de las carpetas de la
+/// conversación: fuera de ellas pregunta, salvo que una concesión diga otra cosa.
 #[must_use]
 pub fn evaluate(
     all: &[Concesion],
@@ -322,19 +323,26 @@ pub fn evaluate(
     facts: &Facts,
     conversation: &ConversacionId,
     cli: &str,
+    roots: &[String],
 ) -> grants::Decision {
-    grants::evaluate(
-        all,
-        mode,
-        &grants::Request {
-            tool: &facts.tool,
-            command: facts.command.as_deref(),
-            path: facts.path.as_deref(),
-            access: facts.access,
-            cli,
-            conversation,
-        },
-    )
+    let request = grants::Request {
+        tool: &facts.tool,
+        command: facts.command.as_deref(),
+        path: facts.path.as_deref(),
+        access: facts.access,
+        cli,
+        conversation,
+    };
+    let decision = grants::evaluate(all, mode, &request);
+    if mode == ModoPermisos::AceptarEdiciones
+        && decision == grants::Decision::Allow
+        && grants::evaluate(all, ModoPermisos::Preguntar, &request) == grants::Decision::Ask
+        && let Some(path) = facts.path.as_deref()
+        && !roots.iter().any(|root| path_within(root, path))
+    {
+        return grants::Decision::Ask;
+    }
+    decision
 }
 
 /// Las reglas de un turno según la familia: las de Claude, las de configuración y cuántas se quedan fuera.
@@ -463,6 +471,41 @@ mod tests {
             Sujeto::Herramienta {
                 patron: "mcp:srv:leer".into()
             }
+        );
+    }
+
+    #[test]
+    fn accept_edits_asks_outside_its_folders_unless_a_grant_allows_it() {
+        let conv = ConversacionId("c".into());
+        let roots = [ROOT.to_owned(), r"D:\Otra".to_owned()];
+        let write = |path: &str| {
+            let input = serde_json::json!({"file_path": path}).to_string();
+            describe("Write", &input, ROOT, "Codex")
+        };
+        let decide = |grants: &[Concesion], path: &str| {
+            evaluate(
+                grants,
+                ModoPermisos::AceptarEdiciones,
+                &write(path),
+                &conv,
+                "codex",
+                &roots,
+            )
+        };
+        assert_eq!(decide(&[], r"D:\Apps\a.txt"), grants::Decision::Allow);
+        assert_eq!(decide(&[], r"D:\Otra\a.txt"), grants::Decision::Allow);
+        assert_eq!(decide(&[], r"E:\Fuera\a.txt"), grants::Decision::Ask);
+
+        let ruta = Sujeto::Ruta {
+            ruta: r"E:\Fuera".into(),
+            acceso: Acceso::LecturaEscritura,
+        };
+        let mut allow = deny(ruta.clone());
+        allow.efecto = Efecto::Allow;
+        assert_eq!(decide(&[allow], r"E:\Fuera\a.txt"), grants::Decision::Allow);
+        assert_eq!(
+            decide(&[deny(ruta)], r"E:\Fuera\a.txt"),
+            grants::Decision::Deny
         );
     }
 
