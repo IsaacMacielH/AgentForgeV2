@@ -7,7 +7,7 @@ import { corePid, Entorno, forceKill, say, waitDead } from "../harness.js";
 
 // Orquestar encadena varios turnos, cada uno con su foto de Git: con Git lento, 5 s no bastan.
 const expect = base.configure({ timeout: 90_000 });
-test.describe.configure({ timeout: 300_000 });
+test.describe.configure({ timeout: 480_000 });
 
 let entorno;
 
@@ -124,7 +124,10 @@ test("dos workers escriben a la vez en dos worktrees y otro espera por la carpet
   await expect(card(page).nth(2)).toHaveAttribute("data-state", "en_curso");
   await expect(card(page).nth(3)).toHaveAttribute("data-state", "en_cola", { timeout: 1_000 });
   await expect(card(page).nth(0)).toContainText("Worktree:");
-  await expect(page.locator('[data-testid="delegation"][data-state="terminada"]')).toHaveCount(4);
+  // Con Git lento en Windows, la última puede tardar: lo que se comprueba es que acaben todas.
+  await expect(page.locator('[data-testid="delegation"][data-state="terminada"]')).toHaveCount(4, {
+    timeout: 240_000,
+  });
   for (const [index, file] of ["a.txt", "b.txt", "c.txt", "d.txt"].entries()) {
     await expect(page.getByTestId("delegation-facts").nth(index)).toContainText(`Git: ${file} añadido`);
   }
