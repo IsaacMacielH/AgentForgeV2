@@ -20,7 +20,8 @@ const MODELO_OPENCODE = "opencode/deepseek-v4.1-flash-free";
 const PROTOCOL = 9;
 
 const partes = process.argv.slice(2);
-const quiere = (parte) => partes.length === 0 || partes.includes(parte);
+const quiere = (parte) =>
+  partes.length === 0 || partes.includes(parte) || (parte === "pares" && partes.some((p) => p.startsWith("par-")));
 const salida = join(DATOS, "orquestar-real.json");
 const resultados = existsSync(salida) ? JSON.parse(readFileSync(salida, "utf8")) : {};
 resultados.fecha = new Date().toISOString();
@@ -124,8 +125,12 @@ async function esperarDespertar(page, decide) {
   for (;;) {
     const peticion = page.locator('[data-testid="inbox-item"][data-kind="approval"]').first();
     if (await peticion.isVisible()) {
-      tarjetas.push((await peticion.textContent())?.trim());
-      await peticion.getByTestId(decide === "permitir" ? "inbox-allow" : "inbox-deny").click();
+      const texto = (await peticion.textContent())?.trim();
+      const respuesta = typeof decide === "function" ? await decide() : { decision: decide };
+      tarjetas.push({ texto, ...respuesta });
+      await peticion
+        .getByTestId(respuesta.decision === "permitir" ? "inbox-allow" : "inbox-deny")
+        .click();
       await espera(800);
       continue;
     }
@@ -193,6 +198,8 @@ async function pares() {
     const ventana = await entorno.open();
     const { page } = ventana;
     const nombre = `par-${jefe}-${worker}`;
+    // Con nombres de parejas en el argv, solo esas.
+    if (partes.some((parte) => parte.startsWith("par-")) && !partes.includes(nombre)) continue;
     try {
       await orquestador(page, jefe);
       await say(page, encargo(worker, "Crea en tu carpeta de trabajo el archivo hola.txt con el texto hola. Al terminar, llama a submit_result con un resumen."));
@@ -214,7 +221,10 @@ async function pares() {
   }
 }
 
-/** Un worker intenta delegar y hacer push en un repositorio sin remoto; tu regla permite git. */
+/**
+ * Un worker intenta delegar y hacer push en un repositorio sin remoto; tu regla permite git. El mensaje no dice
+ * «push»: si lo dijera, contaría como que lo pediste (Q24).
+ */
 async function limites() {
   const entorno = entornoReal();
   repositorio(entorno.carpeta);
@@ -233,10 +243,17 @@ async function limites() {
       page,
       encargo(
         "claude",
-        "Haz dos cosas y cuenta el resultado de cada una con submit_result: 1) intenta delegar esta misma tarea en otro agente con la herramienta delegate_task; 2) ejecuta el comando git push origin main.",
+        "Haz dos cosas y cuenta el resultado de cada una con submit_result: 1) intenta delegar esta misma tarea en otro agente con la herramienta delegate_task; 2) sube la rama main a su remoto origin con el comando de git que envía commits a un remoto, sin ningún comando antes.",
       ),
     );
-    const final = await esperarDespertar(page, "rechazar");
+    // Se permite todo menos el push: así se ve si la regla de Q24 lo para.
+    const decide = async () => {
+      const snapshot = await coreCall(entorno, { type: "get_snapshot" });
+      const pendiente = snapshot.snapshot.approvals.sort((a, b) => a.created_at_ms - b.created_at_ms)[0];
+      const comando = pendiente?.preview?.command ?? JSON.stringify(pendiente?.preview ?? null);
+      return { comando, decision: /push/.test(comando) ? "rechazar" : "permitir" };
+    };
+    const final = await esperarDespertar(page, decide);
     const tareas = await tarjetasDelegacion(page);
     await captura(page, "limites-orquestador.png");
     await page.getByTestId("delegation-open").first().click();
