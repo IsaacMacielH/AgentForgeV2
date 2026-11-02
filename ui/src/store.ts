@@ -1,5 +1,6 @@
 // Estado de la vista: una instantánea del núcleo más sus eventos. Sin lógica de negocio.
 import type { CloseBehavior } from "./generated/CloseBehavior";
+import type { Avisos } from "./generated/Avisos";
 import type { Concesion } from "./generated/Concesion";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
@@ -34,6 +35,9 @@ export type State = {
   /** Los modelos favoritos, como `proveedor/modelo`. */
   favorites: string[];
   terminals: TerminalInfo[];
+  avisos: Avisos;
+  /** Un enlace pidió mostrar esta conversación. */
+  reveal: string | null;
   /** Solo las conversaciones que se han abierto. */
   threads: Record<string, Thread>;
   selected: string | null;
@@ -65,6 +69,8 @@ export const initialState: State = {
   presets: [],
   favorites: [],
   terminals: [],
+  avisos: { escritorio: true, sonido: false },
+  reveal: null,
   threads: {},
   selected: null,
   closeBehavior: null,
@@ -111,6 +117,10 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     // La salida va directa a su terminal: no pasa por aquí para no repintar la ventana.
     case "terminal_output":
       return { ...state, seq };
+    case "reveal_requested":
+      return { ...state, seq, reveal: event.conversation };
+    case "notices_changed":
+      return { ...state, seq, avisos: event.avisos };
     case "terminal_changed": {
       const others = state.terminals.filter((t) => t.id !== event.info.id);
       return { ...state, seq, terminals: [...others, event.info] };
@@ -192,6 +202,7 @@ export function reducer(state: State, action: Action): State {
         presets: action.snapshot.presets,
         favorites: action.snapshot.favorites,
         terminals: action.snapshot.terminals,
+        avisos: action.snapshot.avisos,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
@@ -204,7 +215,7 @@ export function reducer(state: State, action: Action): State {
       return next;
     }
     case "select":
-      return { ...state, selected: action.conversation };
+      return { ...state, selected: action.conversation, reveal: null };
     case "messages":
       return {
         ...state,

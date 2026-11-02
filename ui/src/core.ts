@@ -14,6 +14,16 @@ export function send(command: Command): Promise<CommandResult> {
   return invoke<CommandResult>("core_send", { command });
 }
 
+/** Pone la ventana delante. */
+export async function focusWindow(): Promise<void> {
+  await invoke("window_focus");
+}
+
+/** La conversación que pidió un enlace al abrir esta ventana. */
+export async function initialLink(): Promise<string | null> {
+  return invoke<string | null>("initial_link");
+}
+
 export function closeWindow(): Promise<void> {
   return invoke("window_close");
 }

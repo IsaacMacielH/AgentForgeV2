@@ -9,6 +9,7 @@
 
 mod connection;
 mod pipe;
+mod toast;
 mod token;
 
 use std::env;
@@ -86,6 +87,7 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from),
         discover: env::var_os("AF_NO_DISCOVERY").is_none(),
+        notices: Some(toast::spawn()),
         shell: env::var_os("AF_SHELL")
             .filter(|path| !path.is_empty())
             .map(|path| {

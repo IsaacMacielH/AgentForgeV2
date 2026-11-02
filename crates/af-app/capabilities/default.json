@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "La interfaz solo puede hablar con el núcleo, cerrar su ventana y abrir el selector de carpetas.",
+  "description": "La interfaz solo puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió y abrir el selector de carpetas.",
   "windows": ["main"],
-  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-pick-folder"]
+  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder"]
 }

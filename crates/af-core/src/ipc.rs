@@ -17,7 +17,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -245,6 +245,38 @@ pub enum Command {
         /// Relativa a la raíz.
         path: String,
     },
+    /// Qué mira esta ventana. El núcleo pone `client`: lo que mande la ventana no cuenta.
+    SetFocus {
+        /// La conexión.
+        #[serde(default)]
+        #[ts(type = "number")]
+        client: u64,
+        /// La conversación seleccionada.
+        conversation: Option<ConversacionId>,
+        /// Si la ventana tiene el foco.
+        focused: bool,
+    },
+    /// Una ventana se fue. Lo manda el núcleo al cerrarse su conexión.
+    ClientGone {
+        /// La conexión.
+        #[ts(type = "number")]
+        client: u64,
+    },
+    /// Marca una conversación como vista.
+    MarkSeen {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Un enlace pide esta conversación.
+    Reveal {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Cambia los avisos.
+    SetNotices {
+        /// Los avisos.
+        avisos: Avisos,
+    },
     /// Añade una concesión a mano.
     AddGrant {
         /// Efecto.
@@ -357,6 +389,11 @@ pub enum CommandResult {
         messages: Vec<Mensaje>,
         /// Si hay anteriores.
         has_more: bool,
+    },
+    /// Si había una ventana para mostrar la conversación.
+    Revealed {
+        /// Si la hay.
+        handled: bool,
     },
     /// Una terminal.
     Terminal {
@@ -472,6 +509,40 @@ pub struct Snapshot {
     pub favorites: Vec<String>,
     /// Las terminales abiertas.
     pub terminals: Vec<TerminalInfo>,
+    /// Cómo se quieren los avisos.
+    pub avisos: Avisos,
+}
+
+/// Cómo se quieren los avisos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Avisos {
+    /// De escritorio, con la ventana sin foco.
+    pub escritorio: bool,
+    /// Con sonido.
+    pub sonido: bool,
+}
+
+impl Default for Avisos {
+    fn default() -> Self {
+        Self {
+            escritorio: true,
+            sonido: false,
+        }
+    }
+}
+
+/// Un aviso de escritorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Aviso {
+    /// La conversación a la que lleva.
+    pub conversation: ConversacionId,
+    /// Su título.
+    pub titulo: String,
+    /// Qué pasa.
+    pub cuerpo: String,
+    /// Si suena.
+    pub sonido: bool,
 }
 
 /// Identificador de una terminal.
@@ -806,6 +877,16 @@ pub struct OutputLine {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum CoreEvent {
+    /// Un enlace pide mostrar esta conversación.
+    RevealRequested {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Cambiaron los avisos.
+    NoticesChanged {
+        /// Los avisos.
+        avisos: Avisos,
+    },
     /// Salió algo por una terminal, en base64.
     TerminalOutput {
         /// La terminal.
@@ -1081,6 +1162,7 @@ mod tests {
                         presets: vec![],
                         favorites: vec![],
                         terminals: vec![],
+                        avisos: Avisos::default(),
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

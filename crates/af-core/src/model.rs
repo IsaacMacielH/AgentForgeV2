@@ -97,6 +97,9 @@ pub struct Conversacion {
     /// Modelo. Sin valor, el predeterminado de la CLI.
     #[serde(default)]
     pub modelo: Option<String>,
+    /// Terminó o falló sin que la estuvieras mirando.
+    #[serde(default)]
+    pub sin_ver: bool,
 }
 
 /// Un límite de uso, tal como lo informa la CLI.
@@ -629,6 +632,7 @@ mod tests {
             modo_permisos: ModoPermisos::default(),
             agente: "claude".into(),
             modelo: None,
+            sin_ver: false,
         };
         assert_eq!(ida_y_vuelta(&conversacion)["modo_permisos"], "preguntar");
     }

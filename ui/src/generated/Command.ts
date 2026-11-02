@@ -2,6 +2,7 @@
 import type { Ambito } from "./Ambito";
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { AprobacionId } from "./AprobacionId";
+import type { Avisos } from "./Avisos";
 import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
@@ -242,7 +243,35 @@ root: RaizId,
 /**
  * Relativa a la raíz.
  */
-path: string, } | { "type": "add_grant", 
+path: string, } | { "type": "set_focus", 
+/**
+ * La conexión.
+ */
+client: number, 
+/**
+ * La conversación seleccionada.
+ */
+conversation: ConversacionId | null, 
+/**
+ * Si la ventana tiene el foco.
+ */
+focused: boolean, } | { "type": "client_gone", 
+/**
+ * La conexión.
+ */
+client: number, } | { "type": "mark_seen", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "reveal", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "set_notices", 
+/**
+ * Los avisos.
+ */
+avisos: Avisos, } | { "type": "add_grant", 
 /**
  * Efecto.
  */

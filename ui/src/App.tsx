@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { ApprovalCard } from "./ApprovalCard";
 import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
-import { closeWindow, connect, pickFolder, send } from "./core";
+import { inboxItems, nextConversation } from "./attention";
+import { closeWindow, connect, focusWindow, initialLink, pickFolder, send } from "./core";
 import {
   allPanels,
   closePanel,
@@ -191,7 +192,9 @@ export function App() {
       const corePid = await connect(onEvent);
       dispatch({ type: "connected", corePid });
       await refresh();
-      const selected = latest.current.selected;
+      const link = await initialLink();
+      if (link) dispatch({ type: "select", conversation: link });
+      const selected = link ?? latest.current.selected;
       if (selected) await loadThread(selected);
       performance.mark("core-connected");
     } catch (error) {
@@ -233,6 +236,62 @@ export function App() {
     setCommandError(null);
     setSettings(false);
     dispatch({ type: "select", conversation });
+    void send({ type: "mark_seen", conversation });
+  }, []);
+
+  // Qué mira esta ventana: de eso depende qué queda sin ver y si se avisa.
+  const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
+  useEffect(() => {
+    const focus = () => setWindowFocused(true);
+    const blur = () => setWindowFocused(false);
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+  const isConnected = state.connection.status === "connected";
+  useEffect(() => {
+    if (!isConnected) return;
+    void send({
+      type: "set_focus",
+      client: 0,
+      conversation: selectedId ?? null,
+      focused: windowFocused,
+    });
+    // Volver a la ventana sobre una conversación que terminó también es haberla visto.
+    if (windowFocused && selectedId) void send({ type: "mark_seen", conversation: selectedId });
+  }, [isConnected, selectedId, windowFocused]);
+
+  // Un enlace, con la ventana ya abierta.
+  const revealed = state.reveal;
+  useEffect(() => {
+    if (!revealed) return;
+    select(revealed);
+    void focusWindow();
+  }, [revealed, select]);
+
+  const inbox = useMemo(
+    () => inboxItems(state.conversations, state.approvals),
+    [state.conversations, state.approvals],
+  );
+
+  // Ctrl+J: lo siguiente que te necesita.
+  const jump = useRef(() => {});
+  jump.current = () => {
+    const next = nextConversation(inbox, selectedId ?? null);
+    if (next) select(next);
+  };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "j") {
+        event.preventDefault();
+        jump.current();
+      }
+    };
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => window.removeEventListener("keydown", onKey, { capture: true });
   }, []);
 
   // Al abrir la ventana, se vuelve a la conversación más reciente.
@@ -380,6 +439,22 @@ export function App() {
     <div className="flex h-full bg-canvas">
       <Sidebar
         state={state}
+        inbox={inbox}
+        onAllow={(approval) =>
+          void run({
+            type: "resolve_approval",
+            approvals: [approval],
+            decision: { type: "allow", remember: null },
+          })
+        }
+        onDeny={(approval) =>
+          void run({
+            type: "resolve_approval",
+            approvals: [approval],
+            decision: { type: "deny", message: null },
+          })
+        }
+        onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
         onNew={() => void newConversation()}
         onSelect={select}
         onStopAll={() => void run({ type: "stop_all" })}
@@ -415,6 +490,7 @@ export function App() {
           <Settings
             grants={state.grants}
             providers={state.providers}
+            avisos={state.avisos}
             disabled={!connected}
             run={(command) => void run(command)}
             onClose={() => setSettings(false)}

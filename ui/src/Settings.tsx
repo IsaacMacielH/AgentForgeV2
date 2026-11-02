@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
 import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
@@ -29,12 +30,14 @@ function buildSubject(kind: Kind, value: string): Sujeto {
 export function Settings({
   grants,
   providers,
+  avisos,
   disabled,
   run,
   onClose,
 }: {
   grants: Concesion[];
   providers: ProviderInfo[];
+  avisos: Avisos;
   disabled: boolean;
   run: (command: Command) => void;
   onClose: () => void;
@@ -171,6 +174,38 @@ export function Settings({
             </tbody>
           </table>
         )}
+
+        <h3 className="mt-8 text-[15px] font-medium">Avisos</h3>
+        <p className="mt-1 text-[13px] text-ink-soft">
+          Con la ventana sin foco o cerrada: una petición, un fallo o un turno terminado. Al pulsar un aviso,
+          vas a esa conversación.
+        </p>
+        <div className="mt-2 space-y-1 text-[13px]">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              data-testid="notices-desktop"
+              disabled={disabled}
+              checked={avisos.escritorio}
+              onChange={(event) =>
+                run({ type: "set_notices", avisos: { ...avisos, escritorio: event.target.checked } })
+              }
+            />
+            Avisos de escritorio
+          </label>
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              data-testid="notices-sound"
+              disabled={disabled || !avisos.escritorio}
+              checked={avisos.sonido}
+              onChange={(event) =>
+                run({ type: "set_notices", avisos: { ...avisos, sonido: event.target.checked } })
+              }
+            />
+            Con sonido
+          </label>
+        </div>
 
         <h3 className="mt-8 text-[15px] font-medium">Modos</h3>
         <dl className="mt-2 space-y-1 text-[13px]">

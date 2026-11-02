@@ -624,6 +624,7 @@ mod tests {
                 modo_permisos: ModoPermisos::Preguntar,
                 agente: "claude".into(),
                 modelo: None,
+                sin_ver: false,
             },
             turn,
             updated_at_ms: updated,

@@ -40,4 +40,8 @@ agente: string,
 /**
  * Modelo. Sin valor, el predeterminado de la CLI.
  */
-modelo: string | null, };
+modelo: string | null, 
+/**
+ * Terminó o falló sin que la estuvieras mirando.
+ */
+sin_ver: boolean, };

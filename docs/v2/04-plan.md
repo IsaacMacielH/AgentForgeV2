@@ -276,7 +276,7 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 - **Estados:** `blocked`, `working`, `done` (hasta que lo veas), `idle` y `unknown`, propagados hacia arriba.
 - **Contenido:** aprobaciones, preguntas, workers terminados y errores, con acción directa.
 - **Teclado:** `Ctrl+J` salta a lo siguiente.
-- **Avisos:** de escritorio y sonoros opcionales, solo con la ventana sin foco.
+- **Avisos:** de escritorio y sonoros opcionales, solo con la ventana sin foco. Los da el núcleo, que sigue vivo con la ventana cerrada. Pulsarlo abre `agentforge://conversacion/<id>`: si hay ventana, va a esa conversación; si no, abre una. Al primer aviso, el núcleo registra el protocolo en `HKCU` (H7, 2026-11-02).
 
 ### TUI nativa (Q15)
 

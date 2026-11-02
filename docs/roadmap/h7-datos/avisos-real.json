@@ -1,0 +1,10 @@
+{
+  "fecha": "2026-11-02T07:15:09.488Z",
+  "peticion": 1,
+  "avisos_en_historial": 1,
+  "lleva_al_enlace": true,
+  "texto": "edit uno.txt Claude quiere escribir uno.txt",
+  "registro": "<target>\\debug\\af-app.exe\" \"%1\"",
+  "tarjeta_al_abrir": true,
+  "registro_borrado": true
+}

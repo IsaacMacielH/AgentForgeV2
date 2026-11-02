@@ -278,6 +278,7 @@ impl Actor {
         } else {
             TurnState::WaitingDecision
         };
+        self.note_turn_end(id, &state);
         self.set_turn(id, state);
         self.release_writers(id);
     }

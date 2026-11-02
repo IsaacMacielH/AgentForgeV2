@@ -104,6 +104,60 @@ async fn open_pipe(name: &str) -> Result<NamedPipeClient, String> {
     }
 }
 
+/// Pide al núcleo que muestre una conversación. Devuelve si hay una ventana que lo haga. Sin respuesta, se
+/// abre otra.
+pub fn reveal(conversation: &str) -> bool {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return false;
+    };
+    // El plazo se crea dentro del runtime: fuera no hay reloj.
+    runtime
+        .block_on(async { tokio::time::timeout(CONNECT_TIMEOUT, reveal_inner(conversation)).await })
+        .ok()
+        .flatten()
+        .unwrap_or(false)
+}
+
+async fn reveal_inner(conversation: &str) -> Option<bool> {
+    let pipe = open_pipe(&pipe_name()).await.ok()?;
+    let token = read_token().await.ok()?;
+    let (read, mut write) = tokio::io::split(pipe);
+    let mut reader = BufReader::new(read);
+    let commands = [
+        Command::Hello {
+            token,
+            protocol_version: PROTOCOL_VERSION,
+        },
+        Command::Reveal {
+            conversation: af_core::model::ConversacionId(conversation.to_owned()),
+        },
+    ];
+    let mut handled = None;
+    for (id, command) in (1_u64..).zip(commands) {
+        let line = encode_line(&ClientMessage { id, command }).ok()?;
+        write.write_all(&line).await.ok()?;
+        loop {
+            let mut text = Vec::new();
+            if reader.read_until(b'\n', &mut text).await.ok()? == 0 {
+                return None;
+            }
+            if let Ok(ServerMessage::Response { id: got, result }) =
+                decode_line::<ServerMessage>(&text)
+                && got == id
+            {
+                if let CommandResult::Revealed { handled: value } = result {
+                    handled = Some(value);
+                }
+                break;
+            }
+        }
+    }
+    handled
+}
+
 /// Lee el token, que el núcleo crea al arrancar.
 async fn read_token() -> Result<String, String> {
     let path = data_dir()?.join("ipc-token");

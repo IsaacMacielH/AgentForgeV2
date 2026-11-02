@@ -6,6 +6,8 @@ fn main() {
             "core_connect",
             "core_send",
             "window_close",
+            "window_focus",
+            "initial_link",
             "pick_folder",
         ]),
     ))

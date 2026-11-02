@@ -5,6 +5,7 @@
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
 mod approvals;
+mod attention;
 mod context;
 mod providers;
 mod results;
@@ -88,6 +89,8 @@ pub struct EngineConfig {
     pub discover: bool,
     /// El intérprete de las terminales. Sin valor, PowerShell.
     pub shell: Option<(PathBuf, Vec<String>)>,
+    /// A dónde van los avisos de escritorio.
+    pub notices: Option<mpsc::UnboundedSender<af_core::ipc::Aviso>>,
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -180,11 +183,13 @@ impl Engine {
             located: HashMap::new(),
             providers: providers::Providers::default(),
             terminals: terminals::Terminals::new(),
+            attention: attention::Attention::default(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
         };
         actor.load_providers();
+        actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
         let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
@@ -358,6 +363,7 @@ struct Actor {
     located: HashMap<String, Arc<OnceCell<Executable>>>,
     providers: providers::Providers,
     terminals: terminals::Terminals,
+    attention: attention::Attention,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -546,6 +552,15 @@ impl Actor {
                 ambito,
             } => self.add_grant(efecto, sujeto, ambito),
             Command::RemoveGrant { grant } => self.remove_grant(&grant),
+            Command::SetFocus {
+                client,
+                conversation,
+                focused,
+            } => self.set_focus(client, conversation, focused),
+            Command::ClientGone { client } => self.client_gone(client),
+            Command::MarkSeen { conversation } => self.mark_seen(&conversation),
+            Command::Reveal { conversation } => self.reveal(conversation),
+            Command::SetNotices { avisos } => self.set_notices(avisos),
             Command::OpenTerminal {
                 espacio,
                 cwd,
@@ -629,6 +644,7 @@ impl Actor {
                 presets: self.providers.presets.clone(),
                 favorites: self.providers.favorites.clone(),
                 terminals: self.terminal_infos(),
+                avisos: self.attention.avisos,
             })
         };
         match read() {
@@ -936,6 +952,7 @@ impl Actor {
                 self.emit(CoreEvent::ApprovalChanged {
                     approval: info.clone(),
                 });
+                self.notify(&id, "peticion", info.summary.clone());
                 self.approvals.insert(
                     info.id.clone(),
                     PendingEntry {
@@ -1572,6 +1589,7 @@ impl Actor {
                 modo_permisos: ModoPermisos::default(),
                 agente: choice.0,
                 modelo: choice.1,
+                sin_ver: false,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1637,6 +1655,7 @@ impl Actor {
         state.last_message = Some(new_id);
         // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
         self.drop_pending(&id, "El usuario siguió con otra cosa.");
+        self.seen_by_writing(&id);
         self.flush();
         self.save_message(&id, &user);
         self.emit(CoreEvent::MessageChanged {
@@ -2497,6 +2516,7 @@ mod tests {
             providers_dir: None,
             discover: false,
             shell: None,
+            notices: None,
         })
         .unwrap();
         let session = SessionId("no".into());

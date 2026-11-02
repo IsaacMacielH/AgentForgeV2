@@ -34,7 +34,11 @@ messages: Array<Mensaje>,
 /**
  * Si hay anteriores.
  */
-has_more: boolean, } | { "type": "terminal", 
+has_more: boolean, } | { "type": "revealed", 
+/**
+ * Si la hay.
+ */
+handled: boolean, } | { "type": "terminal", 
 /**
  * La terminal.
  */

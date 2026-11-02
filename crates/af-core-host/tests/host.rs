@@ -86,6 +86,7 @@ impl Core {
             .env("AF_SHELL", fake_agent())
             .env("AF_SHELL_ARGS", "pty echo")
             .env("FAKE_AGENT_TUI", "1")
+            .env("AF_NOTIFY_LOG", dir.join("avisos.log"))
             .env(
                 "AF_PROVIDERS_DIR",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
@@ -3314,4 +3315,216 @@ async fn the_diff_of_a_turn_comes_from_its_snapshots() {
     assert_eq!(origen, "Último turno");
     assert!(texto.contains("uno.txt"), "{texto}");
     assert!(!texto.contains("base.txt"), "{texto}");
+}
+
+impl Client {
+    async fn info_of(&mut self, id: &ConversacionId) -> af_core::ipc::ConversationInfo {
+        self.snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+    }
+
+    async fn watch(&mut self, id: Option<&ConversacionId>, focused: bool) {
+        assert_eq!(
+            self.call(Command::SetFocus {
+                client: 0,
+                conversation: id.cloned(),
+                focused,
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+}
+
+impl Core {
+    fn notices(&self) -> Vec<af_core::ipc::Aviso> {
+        std::fs::read_to_string(self.dir.path().join("avisos.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    async fn wait_notice(&self, text: &str) -> Vec<af_core::ipc::Aviso> {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let list = self.notices();
+            if list.iter().any(|aviso| aviso.cuerpo.contains(text)) {
+                return list;
+            }
+            assert!(Instant::now() < end, "no llega el aviso {text}: {list:?}");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_nobody_watched_stays_unseen_even_after_a_restart() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+    assert_eq!(
+        client
+            .call(Command::MarkSeen {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(!client.info_of(&id).await.conversacion.sin_ver);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn watching_it_with_focus_leaves_nothing_to_see_and_no_notice() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.watch(Some(&id), true).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!client.info_of(&id).await.conversacion.sin_ver);
+    assert!(core.notices().is_empty());
+
+    // Seleccionada, pero con la ventana sin foco: no la estás mirando.
+    client.watch(Some(&id), false).await;
+    client.say(&id, "otra").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+    core.wait_notice("Terminó").await;
+
+    // Escribir algo nuevo es haberla visto.
+    client.say(&id, "slow").await;
+    assert!(!client.info_of(&id).await.conversacion.sin_ver);
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    assert!(
+        !client.info_of(&id).await.conversacion.sin_ver,
+        "cancelar lo hiciste tú"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_window_that_leaves_stops_watching() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut watcher = core.client().await;
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    watcher.watch(Some(&id), true).await;
+    drop(watcher);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+    core.wait_notice("Terminó").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_request_or_a_failure_notifies_and_the_notice_says_which_conversation() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    let list = core.wait_notice("quiere escribir").await;
+    assert_eq!(list[0].conversation, id);
+    assert_eq!(list[0].titulo, "edit uno.txt");
+    assert!(!list[0].sonido);
+    client.resolve(&pending, ALLOW).await;
+    client.wait_turn(&id).await;
+
+    client.say(&id, "auth-error").await;
+    client.wait_turn(&id).await;
+    core.wait_notice("falló").await;
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notices_can_be_turned_off_and_that_is_remembered() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let off = af_core::ipc::Avisos {
+        escritorio: false,
+        sonido: true,
+    };
+    assert_eq!(
+        client.call(Command::SetNotices { avisos: off }).await,
+        CommandResult::Done
+    );
+    client.say(&id, "hola").await;
+    client.wait_turn(&id).await;
+    assert!(core.notices().is_empty());
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.snapshot().await.avisos, off);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_link_goes_to_the_window_if_there_is_one() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    // Nadie mira: la abrirá quien pregunta.
+    assert_eq!(
+        client
+            .call(Command::Reveal {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Revealed { handled: false }
+    );
+    client.watch(None, false).await;
+    assert_eq!(
+        client
+            .call(Command::Reveal {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Revealed { handled: true }
+    );
+    let end = Instant::now() + PATIENCE;
+    let seen = |event: &CoreEvent| matches!(event, CoreEvent::RevealRequested { conversation } if *conversation == id);
+    while !client.events.iter().any(|(_, event)| seen(event)) {
+        assert!(Instant::now() < end, "no llega el aviso a la ventana");
+        if let Some(ServerMessage::Event { seq, event }) = client.next().await {
+            client.events.push((seq, event));
+        }
+    }
+    // Lo que no existe no se muestra.
+    assert_eq!(
+        client
+            .call(Command::Reveal {
+                conversation: ConversacionId("no-existe".into())
+            })
+            .await,
+        CommandResult::Revealed { handled: false }
+    );
 }

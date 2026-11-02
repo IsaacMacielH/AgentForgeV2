@@ -17,6 +17,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     modo_permisos: "preguntar",
     agente: "claude",
     modelo: null,
+    sin_ver: false,
   },
   turn,
   updated_at_ms: 1,
@@ -33,6 +34,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   presets: [],
   favorites: [],
   terminals: [],
+  avisos: { escritorio: true, sonido: false },
 });
 const message = (id: string, texto = ""): Mensaje => ({
   id,

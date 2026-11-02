@@ -1,42 +1,57 @@
+import { type Attention, attentionOf, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
-import type { TurnState } from "./generated/TurnState";
+import { Inbox } from "./Inbox";
 import { hasActiveWork, type State } from "./store";
 
-function dotClass(turn: TurnState): string {
-  switch (turn.state) {
-    case "running":
-      return "bg-ink-soft animate-pulse";
-    case "queued":
-      return "bg-ink-faint";
+function dotClass(attention: Attention): string {
+  switch (attention) {
+    case "blocked":
+      return "bg-attention";
     case "failed":
       return "bg-danger";
-    case "waiting_decision":
-    case "interrupted":
-      return "bg-attention";
-    default:
+    case "working":
+      return "bg-ink-soft animate-pulse";
+    case "done":
+      return "bg-ok";
+    case "unknown":
+      return "border border-ink-faint";
+    case "idle":
       return "";
   }
 }
+
+const ATTENTION_LABEL: Record<Attention, string> = {
+  blocked: "Te necesita",
+  failed: "Falló",
+  working: "Trabajando",
+  done: "Terminó, sin ver",
+  unknown: "Estado desconocido",
+  idle: "En reposo",
+};
 
 function ConversationButton({
   info,
   current,
   waiting,
+  attention,
   onSelect,
 }: {
   info: ConversationInfo;
   current: boolean;
   waiting: boolean;
+  attention: Attention;
   onSelect: () => void;
 }) {
   // Ámbar solo para lo que requiere atención.
-  const dot = waiting ? "bg-attention" : dotClass(info.turn);
+  const dot = dotClass(attention);
   return (
     <button
       type="button"
       data-testid="conversation"
       data-turn={info.turn.state}
       data-waiting={waiting}
+      data-attention={attention}
+      title={ATTENTION_LABEL[attention]}
       aria-current={current}
       onClick={onSelect}
       className="flex w-full items-center gap-2 rounded-control py-1.5 pr-3 pl-7 text-left text-[13px] hover:bg-hover aria-[current=true]:bg-raised"
@@ -49,6 +64,10 @@ function ConversationButton({
 
 export function Sidebar({
   state,
+  inbox,
+  onAllow,
+  onDeny,
+  onDismiss,
   onNew,
   onSelect,
   onStopAll,
@@ -56,6 +75,10 @@ export function Sidebar({
   onSettings,
 }: {
   state: State;
+  inbox: InboxItem[];
+  onAllow: (approval: string) => void;
+  onDeny: (approval: string) => void;
+  onDismiss: (conversation: string) => void;
   onNew: () => void;
   onSelect: (id: string) => void;
   onStopAll: () => void;
@@ -78,19 +101,34 @@ export function Sidebar({
           + Nueva conversación
         </button>
       </header>
+      <Inbox
+        items={inbox}
+        disabled={!connected}
+        onOpen={onSelect}
+        onAllow={onAllow}
+        onDeny={onDeny}
+        onDismiss={onDismiss}
+      />
       <nav aria-label="Conversaciones" className="min-h-0 flex-1 overflow-y-auto px-2">
         {espacios.map((espacio) => {
           const conversations = state.conversations.filter(
             (c) => c.conversacion.espacio === espacio.id,
           );
           if (conversations.length === 0) return null;
+          const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
           return (
             <section key={espacio.id} className="mb-3">
               <h2
-                className="truncate px-3 py-1 text-[13px] font-medium"
+                className="flex items-center gap-2 px-3 py-1 text-[13px] font-medium"
                 title={espacio.carpeta_identidad ?? undefined}
               >
-                {espacio.nombre}
+                <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
+                <span
+                  data-testid="espacio-state"
+                  data-attention={worst}
+                  aria-label={ATTENTION_LABEL[worst]}
+                  className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
+                />
               </h2>
               {conversations.map((info) => (
                 <ConversationButton
@@ -98,6 +136,7 @@ export function Sidebar({
                   info={info}
                   current={info.conversacion.id === state.selected}
                   waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
+                  attention={attentionOf(info, state.approvals)}
                   onSelect={() => onSelect(info.conversacion.id)}
                 />
               ))}

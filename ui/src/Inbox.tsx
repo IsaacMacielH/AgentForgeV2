@@ -1,0 +1,118 @@
+import type { InboxItem } from "./attention";
+
+const action = "text-[12px] text-ink-soft underline hover:text-ink disabled:opacity-50";
+
+function dotOf(kind: InboxItem["kind"]): string {
+  switch (kind) {
+    case "approval":
+      return "bg-attention";
+    case "failed":
+      return "bg-danger";
+    case "done":
+      return "bg-ok";
+  }
+}
+
+function detailOf(item: InboxItem): string {
+  switch (item.kind) {
+    case "approval":
+      return item.approval.summary;
+    case "failed":
+      return item.detail;
+    case "done":
+      return "Terminó, sin ver";
+  }
+}
+
+export function Inbox({
+  items,
+  disabled,
+  onOpen,
+  onAllow,
+  onDeny,
+  onDismiss,
+}: {
+  items: InboxItem[];
+  disabled: boolean;
+  onOpen: (conversation: string) => void;
+  onAllow: (approval: string) => void;
+  onDeny: (approval: string) => void;
+  onDismiss: (conversation: string) => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <section aria-label="Inbox" data-testid="inbox" className="max-h-[45%] shrink-0 overflow-y-auto px-2 pb-3">
+      <h2 className="flex items-center justify-between px-3 py-1 text-[13px] font-medium">
+        Inbox
+        <span
+          data-testid="inbox-count"
+          aria-label={`${items.length} pendientes`}
+          className="rounded-full bg-raised px-2 text-[12px] text-ink-soft"
+        >
+          {items.length}
+        </span>
+      </h2>
+      <ul className="space-y-0.5">
+        {items.map((item) => (
+          <li
+            key={item.kind === "approval" ? item.approval.id : `${item.kind}-${item.conversation}`}
+            data-testid="inbox-item"
+            data-kind={item.kind}
+            data-conversation={item.conversation}
+            className="rounded-control px-3 py-1.5 hover:bg-hover"
+          >
+            <button
+              type="button"
+              data-testid="inbox-open"
+              className="block w-full text-left"
+              onClick={() => onOpen(item.conversation)}
+            >
+              <span className="flex items-center gap-2 text-[13px]">
+                <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotOf(item.kind)}`} />
+                <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              </span>
+              <span className="mt-0.5 block truncate pl-4 text-[12px] text-ink-soft" title={detailOf(item)}>
+                {detailOf(item)}
+              </span>
+            </button>
+            {item.kind === "approval" && (
+              <span className="mt-1 flex gap-3 pl-4">
+                <button
+                  type="button"
+                  data-testid="inbox-allow"
+                  disabled={disabled}
+                  className={action}
+                  onClick={() => onAllow(item.approval.id)}
+                >
+                  Permitir
+                </button>
+                <button
+                  type="button"
+                  data-testid="inbox-deny"
+                  disabled={disabled}
+                  className={action}
+                  onClick={() => onDeny(item.approval.id)}
+                >
+                  Rechazar
+                </button>
+              </span>
+            )}
+            {item.kind !== "approval" && (
+              <span className="mt-1 flex pl-4">
+                <button
+                  type="button"
+                  data-testid="inbox-dismiss"
+                  disabled={disabled}
+                  className={action}
+                  onClick={() => onDismiss(item.conversation)}
+                >
+                  Marcar como visto
+                </button>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod link;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -24,6 +25,8 @@ struct WindowState {
     channel: Mutex<Option<Channel<BridgeEvent>>>,
     /// La interfaz ya decidió cerrar.
     closing: AtomicBool,
+    /// La conversación que pidió un enlace al abrir esta ventana.
+    initial: std::sync::Mutex<Option<String>>,
 }
 
 #[tauri::command]
@@ -39,6 +42,20 @@ async fn core_connect(
 #[tauri::command]
 async fn core_send(command: Command, bridge: State<'_, Bridge>) -> Result<CommandResult, String> {
     Ok(bridge.send(command).await)
+}
+
+/// La conversación que pidió un enlace al abrir esta ventana, una sola vez.
+#[tauri::command]
+fn initial_link(state: State<'_, WindowState>) -> Option<String> {
+    state.initial.lock().ok()?.take()
+}
+
+/// Pone la ventana delante.
+#[tauri::command]
+fn window_focus(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.unminimize().map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -112,14 +129,26 @@ fn open_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    // Un enlace: si ya hay una ventana, ella lo atiende y este proceso no hace falta.
+    let requested = std::env::args().nth(1).as_deref().and_then(link::parse);
+    if let Some(conversation) = &requested
+        && bridge::reveal(conversation)
+    {
+        return;
+    }
     // Cerrar la ventana termina este proceso, no el núcleo.
     tauri::Builder::default()
         .manage(Bridge::default())
-        .manage(WindowState::default())
+        .manage(WindowState {
+            initial: std::sync::Mutex::new(requested),
+            ..WindowState::default()
+        })
         .invoke_handler(tauri::generate_handler![
             core_connect,
             core_send,
             window_close,
+            window_focus,
+            initial_link,
             pick_folder
         ])
         .setup(|app| open_window(app))

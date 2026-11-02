@@ -1,5 +1,6 @@
 //! Una conexión de cliente: autenticación, órdenes y eventos.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use af_core::ipc::{
@@ -134,7 +135,21 @@ pub async fn serve(pipe: NamedPipeServer, engine: Engine, expected_token: String
     reader.abort();
 }
 
+/// Numera las conexiones: cada ventana dice qué mira.
+static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
+
 async fn attend(
+    lines: &mut mpsc::Receiver<Result<Vec<u8>, ()>>,
+    write: &mut WriteHalf<NamedPipeServer>,
+    engine: &Engine,
+) {
+    let client = NEXT_CLIENT.fetch_add(1, Ordering::Relaxed);
+    attend_client(client, lines, write, engine).await;
+    engine.call(Command::ClientGone { client }).await;
+}
+
+async fn attend_client(
+    client: u64,
     lines: &mut mpsc::Receiver<Result<Vec<u8>, ()>>,
     write: &mut WriteHalf<NamedPipeServer>,
     engine: &Engine,
@@ -145,7 +160,10 @@ async fn attend(
             line = lines.recv() => {
                 let Some(line) = line else { return };
                 let result = match line.as_deref().map(decode_line::<ClientMessage>) {
-                    Ok(Ok(message)) => {
+                    Ok(Ok(mut message)) => {
+                        if let Command::SetFocus { client: claimed, .. } = &mut message.command {
+                            *claimed = client;
+                        }
                         let result = engine.call(message.command).await;
                         (message.id, result)
                     }
