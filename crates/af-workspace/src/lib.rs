@@ -1,0 +1,5 @@
+//! Raíces de una conversación: rutas, configuración del repositorio, Git y snapshots.
+//!
+//! Sin motor ni interfaz: `docs/v2/04-plan.md` §2.
+
+pub mod paths;
