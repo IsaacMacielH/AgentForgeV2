@@ -9,7 +9,9 @@ mod context;
 mod providers;
 mod results;
 mod roots;
+mod terminals;
 mod transcript;
+mod viewer;
 mod writers;
 
 use std::collections::{HashMap, VecDeque};
@@ -84,6 +86,8 @@ pub struct EngineConfig {
     pub providers_dir: Option<PathBuf>,
     /// Si se sondean las CLIs al arrancar y al pedirlo.
     pub discover: bool,
+    /// El intérprete de las terminales. Sin valor, PowerShell.
+    pub shell: Option<(PathBuf, Vec<String>)>,
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -175,6 +179,7 @@ impl Engine {
             registry: Arc::new(registry),
             located: HashMap::new(),
             providers: providers::Providers::default(),
+            terminals: terminals::Terminals::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -249,6 +254,21 @@ enum Message {
         conversation: ConversacionId,
         line: Vec<u8>,
     },
+    TerminalChunk {
+        id: af_core::ipc::TerminalId,
+        bytes: Vec<u8>,
+    },
+    TerminalExited {
+        id: af_core::ipc::TerminalId,
+        code: Option<i32>,
+    },
+    TuiLocated {
+        conversation: ConversacionId,
+        executable: Result<Executable, String>,
+        cols: u16,
+        rows: u16,
+        reply: oneshot::Sender<CommandResult>,
+    },
     /// Lo que se averiguó de un proveedor.
     ProviderProbed {
         id: String,
@@ -301,7 +321,7 @@ struct LiveTurn {
     closing: bool,
 }
 
-enum StdinOp {
+pub(crate) enum StdinOp {
     Write(Vec<u8>),
     Close,
 }
@@ -337,6 +357,7 @@ struct Actor {
     /// Lo localizado de cada proveedor.
     located: HashMap<String, Arc<OnceCell<Executable>>>,
     providers: providers::Providers,
+    terminals: terminals::Terminals,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -360,6 +381,16 @@ impl Actor {
                             Command::Approve { token, tool_name, input, .. },
                             reply,
                         ) => self.on_approve(&token, &tool_name, input, reply),
+                        Message::Command(
+                            Command::OpenTui { conversation, cols, rows },
+                            reply,
+                        ) => self.open_tui(conversation, cols, rows, reply),
+                        Message::TuiLocated { conversation, executable, cols, rows, reply } => {
+                            let result = self.tui_located(conversation, executable, cols, rows).await;
+                            let _ = reply.send(result);
+                        }
+                        Message::TerminalChunk { id, bytes } => self.on_terminal_chunk(&id, &bytes),
+                        Message::TerminalExited { id, code } => self.on_terminal_exited(&id, code),
                         Message::Command(command, reply) => {
                             let result = self.handle(command).await;
                             let _ = reply.send(result);
@@ -515,12 +546,42 @@ impl Actor {
                 ambito,
             } => self.add_grant(efecto, sujeto, ambito),
             Command::RemoveGrant { grant } => self.remove_grant(&grant),
-            Command::Hello { .. } | Command::Approve { .. } | Command::Shutdown => {
-                CommandResult::Error {
-                    code: ErrorCode::BadRequest,
-                    message: "esta orden no llega al motor por aquí".to_owned(),
-                }
-            }
+            Command::OpenTerminal {
+                espacio,
+                cwd,
+                cols,
+                rows,
+            } => self.open_terminal(espacio, cwd, cols, rows).await,
+            Command::ResizeTerminal {
+                terminal,
+                cols,
+                rows,
+            } => self.resize_terminal(&terminal, cols, rows).await,
+            command @ (Command::TerminalInput { .. }
+            | Command::CloseTerminal { .. }
+            | Command::GetTerminalOutput { .. }) => self.terminal_command(command),
+            Command::SetLayout { espacio, diseno } => self.set_layout(&espacio, diseno),
+            Command::GetDiff { conversation, root } => match self.diff_job(&conversation, &root) {
+                Ok(job) => viewer::run_diff(job).await,
+                Err(result) => result,
+            },
+            Command::ListDir {
+                conversation,
+                root,
+                path,
+            } => self.list_dir(&conversation, &root, &path),
+            Command::ReadFile {
+                conversation,
+                root,
+                path,
+            } => self.read_file(&conversation, &root, &path),
+            Command::OpenTui { .. }
+            | Command::Hello { .. }
+            | Command::Approve { .. }
+            | Command::Shutdown => CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "esta orden no llega al motor por aquí".to_owned(),
+            },
         }
     }
 
@@ -567,6 +628,7 @@ impl Actor {
                 providers: self.provider_infos(),
                 presets: self.providers.presets.clone(),
                 favorites: self.providers.favorites.clone(),
+                terminals: self.terminal_infos(),
             })
         };
         match read() {
@@ -1233,6 +1295,27 @@ impl Actor {
         CommandResult::Done
     }
 
+    fn set_layout(&mut self, id: &EspacioId, diseno: Option<String>) -> CommandResult {
+        let mut espacio = match self.storage.espacios() {
+            Ok(list) => match list.into_iter().find(|espacio| espacio.id == *id) {
+                Some(espacio) => espacio,
+                None => {
+                    return CommandResult::Error {
+                        code: ErrorCode::NotFound,
+                        message: "ese espacio no existe".to_owned(),
+                    };
+                }
+            },
+            Err(error) => return internal(&error.to_string()),
+        };
+        espacio.diseno_paneles = diseno;
+        if let Err(error) = self.storage.save_espacio(&espacio) {
+            return internal(&error.to_string());
+        }
+        self.emit(CoreEvent::EspacioChanged { espacio });
+        CommandResult::Done
+    }
+
     /// Una línea en el transcript, fuera de cualquier turno.
     fn add_notice(&mut self, id: &ConversacionId, provider: &str, texto: String) {
         let message = Mensaje {
@@ -1507,6 +1590,12 @@ impl Actor {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "el mensaje está vacío".to_owned(),
+            };
+        }
+        if self.tui_of(&id).is_some() {
+            return CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "su terminal está abierta: ciérrala para seguir aquí".to_owned(),
             };
         }
         let new_id = MensajeId(self.next_id("m"));
@@ -2401,6 +2490,7 @@ mod tests {
             bridge: None,
             providers_dir: None,
             discover: false,
+            shell: None,
         })
         .unwrap();
         let session = SessionId("no".into());

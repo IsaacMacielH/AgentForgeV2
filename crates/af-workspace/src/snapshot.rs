@@ -119,6 +119,51 @@ impl Snapshots {
     }
 }
 
+impl Snapshots {
+    /// El parche de un turno, con rutas relativas a la raíz.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla.
+    pub async fn turn_patch(&self, git: &Git, turn: &str) -> Result<Vec<u8>> {
+        let before = format!("refs/agentforge/turnos/{turn}/antes");
+        let after = format!("refs/agentforge/turnos/{turn}/despues");
+        git.run(
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--relative",
+                &before,
+                &after,
+            ],
+            None,
+        )
+        .await
+    }
+
+    /// Lo que no se ha confirmado, contra `HEAD`.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla.
+    pub async fn head_patch(&self, git: &Git) -> Result<Vec<u8>> {
+        git.run(
+            &[
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--relative",
+                "HEAD",
+            ],
+            None,
+        )
+        .await
+    }
+}
+
 fn is_object_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }

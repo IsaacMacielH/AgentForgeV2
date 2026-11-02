@@ -109,6 +109,24 @@ fn main() -> ExitCode {
         eprintln!("fake-agent: {message}");
         return ExitCode::from(2);
     }
+    // La TUI de cualquier CLI: repite su argv y se comporta como una terminal.
+    if env::var_os("FAKE_AGENT_TUI").is_some()
+        && !args.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "pty" | "-p" | "-p=" | "app-server" | "acp" | "auth" | "models" | "--scenario"
+            ) || arg.starts_with("--scenario=")
+        })
+    {
+        print!("<tui:{}>", args.join(" "));
+        return match pty::run("echo") {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("fake-agent: {error}");
+                ExitCode::from(2)
+            }
+        };
+    }
     if args.first().is_some_and(|arg| arg == "pty") {
         let probe = args.get(1).map_or("echo", String::as_str);
         return match pty::run(probe) {

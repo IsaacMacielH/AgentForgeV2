@@ -10,6 +10,7 @@ pub mod limits;
 pub mod locate;
 pub mod manifest;
 pub mod ndjson;
+pub mod tui;
 
 pub use classify::classify_error;
 pub use driver::{Action, Denials, Driver, Outcome, TurnPlan, TurnSpec, plan_turn};

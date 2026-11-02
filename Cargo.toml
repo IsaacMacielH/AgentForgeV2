@@ -9,6 +9,7 @@ rust-version = "1.99"
 publish = false
 
 [workspace.dependencies]
+base64 = "0.23.1"
 ctrlc = { version = "3.5.2", features = ["termination"] }
 getrandom = "0.4.3"
 libc = "0.2"

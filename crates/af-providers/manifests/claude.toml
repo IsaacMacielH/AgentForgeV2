@@ -9,6 +9,9 @@ instalar = "Instala Claude Code en Windows o en WSL y comprueba que `claude --ve
 tarjetas = true
 limites = true
 
+[tui]
+reanudar = ["--resume", "{id}"]
+
 [localizar]
 env = "AF_CLAUDE"
 

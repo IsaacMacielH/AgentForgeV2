@@ -9,6 +9,9 @@ login = "opencode auth login"
 instalar = "Instala OpenCode y comprueba que `opencode --version` funciona."
 tarjetas = true
 
+[tui]
+reanudar = ["--session", "{id}"]
+
 [localizar]
 env = "AF_OPENCODE"
 programas = ["opencode.exe", "opencode.cmd", "opencode.ps1"]

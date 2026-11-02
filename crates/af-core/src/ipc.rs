@@ -12,12 +12,12 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
-    Espacio, EstadoProveedor, LimiteUso, Mensaje, MensajeId, ModeloInfo, ModoPermisos,
+    Espacio, EspacioId, EstadoProveedor, LimiteUso, Mensaje, MensajeId, ModeloInfo, ModoPermisos,
     OrigenModelos, Preset, PresetId, RaizId, SessionId, Sujeto,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -167,6 +167,84 @@ pub enum Command {
     },
     /// Vuelve a comprobar los proveedores.
     RefreshProviders,
+    /// Abre una terminal normal en una carpeta del espacio.
+    OpenTerminal {
+        /// El espacio.
+        espacio: EspacioId,
+        /// La carpeta.
+        cwd: String,
+        /// Columnas.
+        cols: u16,
+        /// Filas.
+        rows: u16,
+    },
+    /// Abre la TUI de una conversación (Q15).
+    OpenTui {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Columnas.
+        cols: u16,
+        /// Filas.
+        rows: u16,
+    },
+    /// Escribe en una terminal.
+    TerminalInput {
+        /// La terminal.
+        terminal: TerminalId,
+        /// Lo escrito.
+        data: String,
+    },
+    /// Cambia el tamaño de una terminal.
+    ResizeTerminal {
+        /// La terminal.
+        terminal: TerminalId,
+        /// Columnas.
+        cols: u16,
+        /// Filas.
+        rows: u16,
+    },
+    /// Cierra una terminal, y mata lo que corra en ella.
+    CloseTerminal {
+        /// La terminal.
+        terminal: TerminalId,
+    },
+    /// La salida guardada de una terminal.
+    GetTerminalOutput {
+        /// La terminal.
+        terminal: TerminalId,
+    },
+    /// Guarda el diseño de paneles de un espacio.
+    SetLayout {
+        /// El espacio.
+        espacio: EspacioId,
+        /// El diseño, en JSON. Lo interpreta la interfaz.
+        diseno: Option<String>,
+    },
+    /// El diff del último turno de una raíz.
+    GetDiff {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz.
+        root: RaizId,
+    },
+    /// Lista una carpeta dentro de una raíz.
+    ListDir {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz.
+        root: RaizId,
+        /// Relativa a la raíz.
+        path: String,
+    },
+    /// Lee un archivo de texto dentro de una raíz.
+    ReadFile {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz.
+        root: RaizId,
+        /// Relativa a la raíz.
+        path: String,
+    },
     /// Añade una concesión a mano.
     AddGrant {
         /// Efecto.
@@ -280,6 +358,37 @@ pub enum CommandResult {
         /// Si hay anteriores.
         has_more: bool,
     },
+    /// Una terminal.
+    Terminal {
+        /// La terminal.
+        info: TerminalInfo,
+    },
+    /// La salida guardada de una terminal, en base64.
+    TerminalOutput {
+        /// Los bytes.
+        data: String,
+    },
+    /// Un diff.
+    Diff {
+        /// El parche.
+        texto: String,
+        /// De dónde sale.
+        origen: String,
+        /// Si se recortó.
+        recortado: bool,
+    },
+    /// El contenido de una carpeta.
+    Entries {
+        /// Las entradas: carpetas primero.
+        entries: Vec<DirEntry>,
+        /// Si hay más.
+        recortado: bool,
+    },
+    /// El contenido de un archivo de texto.
+    FileText {
+        /// El texto.
+        texto: String,
+    },
     /// La respuesta a `Approve`.
     ApprovalAnswer {
         /// Si se permite.
@@ -361,6 +470,76 @@ pub struct Snapshot {
     pub presets: Vec<Preset>,
     /// Los modelos favoritos, como `proveedor/modelo`.
     pub favorites: Vec<String>,
+    /// Las terminales abiertas.
+    pub terminals: Vec<TerminalInfo>,
+}
+
+/// Identificador de una terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TerminalId(pub String);
+
+/// Qué corre en una terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum TerminalKind {
+    /// Un intérprete de comandos.
+    Shell,
+    /// La TUI de una conversación.
+    Tui {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La CLI.
+        provider: String,
+        /// Si reanudó su sesión.
+        resumed: bool,
+    },
+}
+
+/// Cómo está una terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "estado", rename_all = "snake_case")]
+#[ts(export)]
+pub enum TerminalState {
+    /// Corriendo.
+    Running,
+    /// Terminó.
+    Exited {
+        /// Su código de salida.
+        code: Option<i32>,
+    },
+}
+
+/// Una terminal, para mostrarla.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TerminalInfo {
+    /// Identificador.
+    pub id: TerminalId,
+    /// Su espacio.
+    pub espacio: EspacioId,
+    /// Título.
+    pub titulo: String,
+    /// Qué corre en ella.
+    pub kind: TerminalKind,
+    /// Cómo está.
+    pub state: TerminalState,
+    /// Lo que hay que saber al abrirla.
+    pub aviso: Option<String>,
+}
+
+/// Una entrada de una carpeta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DirEntry {
+    /// Su nombre.
+    pub nombre: String,
+    /// Si es una carpeta.
+    pub carpeta: bool,
+    /// Su tamaño.
+    #[ts(type = "number")]
+    pub bytes: u64,
 }
 
 /// Un modo de permisos en una CLI: lo que hace de verdad.
@@ -627,6 +806,23 @@ pub struct OutputLine {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum CoreEvent {
+    /// Salió algo por una terminal, en base64.
+    TerminalOutput {
+        /// La terminal.
+        terminal: TerminalId,
+        /// Los bytes.
+        data: String,
+    },
+    /// Se abrió una terminal o cambió de estado.
+    TerminalChanged {
+        /// La terminal.
+        info: TerminalInfo,
+    },
+    /// Se cerró una terminal.
+    TerminalRemoved {
+        /// La terminal.
+        id: TerminalId,
+    },
     /// Cambió lo que se sabe de los proveedores.
     ProvidersChanged {
         /// Todos.
@@ -884,6 +1080,7 @@ mod tests {
                         providers: vec![],
                         presets: vec![],
                         favorites: vec![],
+                        terminals: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

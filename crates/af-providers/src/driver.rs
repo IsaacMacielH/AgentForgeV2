@@ -238,7 +238,7 @@ fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueR
 }
 
 /// El perfil vive en `~`, y `~` sale de `USERPROFILE`. La sesión del usuario no está ahí (V1).
-fn private_profile(env: EnvAdditions, home: &Path) -> EnvAdditions {
+pub(crate) fn private_profile(env: EnvAdditions, home: &Path) -> EnvAdditions {
     let text = home.to_string_lossy();
     let (drive, path) = match text.as_bytes() {
         [letter, b':', ..] if letter.is_ascii_alphabetic() => text.split_at(2),

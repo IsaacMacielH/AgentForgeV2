@@ -129,6 +129,17 @@ pub struct AjustesHeadless {
     pub modelo: Option<String>,
 }
 
+/// Cómo se abre su TUI.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AjustesTui {
+    /// Sin sesión.
+    #[serde(default)]
+    pub nuevo: Vec<String>,
+    /// Con sesión: `{id}` es su identificador.
+    pub reanudar: Vec<String>,
+}
+
 /// Lo que dice un manifiesto.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -172,6 +183,8 @@ pub struct Manifest {
     /// Ajustes de `headless-ndjson`.
     #[serde(default)]
     pub headless: AjustesHeadless,
+    /// Su TUI, si tiene.
+    pub tui: Option<AjustesTui>,
     /// Sus modos.
     pub modos: Vec<ModoCli>,
 }

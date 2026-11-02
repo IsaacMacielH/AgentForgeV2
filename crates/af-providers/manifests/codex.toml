@@ -10,6 +10,9 @@ instalar = "Instala Codex y comprueba que `codex --version` funciona."
 tarjetas = true
 limites = true
 
+[tui]
+reanudar = ["resume", "{id}"]
+
 [localizar]
 env = "AF_CODEX"
 programas = ["codex.exe", "codex.cmd", "codex.ps1"]

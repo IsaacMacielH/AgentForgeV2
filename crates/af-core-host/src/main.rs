@@ -86,6 +86,15 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
             .filter(|dir| !dir.is_empty())
             .map(PathBuf::from),
         discover: env::var_os("AF_NO_DISCOVERY").is_none(),
+        shell: env::var_os("AF_SHELL")
+            .filter(|path| !path.is_empty())
+            .map(|path| {
+                let args = env::var("AF_SHELL_ARGS").unwrap_or_default();
+                (
+                    PathBuf::from(path),
+                    args.split_whitespace().map(str::to_owned).collect(),
+                )
+            }),
     })
     .map_err(|e| format!("no se pudo abrir la base de datos: {e}"))?;
     tracing::info!(pid = std::process::id(), "núcleo listo");

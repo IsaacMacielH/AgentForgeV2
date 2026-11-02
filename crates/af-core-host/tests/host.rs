@@ -83,6 +83,9 @@ impl Core {
             .env("AF_AGY", fake_agent())
             .env("AF_AGENTE_DE_PRUEBA", fake_agent())
             .env("AF_NO_DISCOVERY", "1")
+            .env("AF_SHELL", fake_agent())
+            .env("AF_SHELL_ARGS", "pty echo")
+            .env("FAKE_AGENT_TUI", "1")
             .env(
                 "AF_PROVIDERS_DIR",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
@@ -2889,4 +2892,426 @@ async fn presets_favorites_and_what_was_read_survive_a_restart() {
         CommandResult::Done
     );
     assert!(client.snapshot().await.presets.is_empty());
+}
+
+impl Client {
+    async fn diff_of(
+        &mut self,
+        id: &ConversacionId,
+        root: &af_core::model::RaizId,
+    ) -> (String, String) {
+        match self
+            .call(Command::GetDiff {
+                conversation: id.clone(),
+                root: root.clone(),
+            })
+            .await
+        {
+            CommandResult::Diff { texto, origen, .. } => (texto, origen),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn espacio_of(&mut self, id: &ConversacionId) -> af_core::model::EspacioId {
+        self.snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+            .conversacion
+            .espacio
+    }
+
+    /// Espera a que la salida guardada de una terminal contenga `text`.
+    async fn wait_terminal(&mut self, terminal: &af_core::ipc::TerminalId, text: &str) -> String {
+        use base64::Engine as _;
+        let end = Instant::now() + PATIENCE;
+        loop {
+            let CommandResult::TerminalOutput { data } = self
+                .call(Command::GetTerminalOutput {
+                    terminal: terminal.clone(),
+                })
+                .await
+            else {
+                panic!("sin salida");
+            };
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .unwrap();
+            let output = String::from_utf8_lossy(&bytes).into_owned();
+            if output.contains(text) {
+                return output;
+            }
+            assert!(Instant::now() < end, "no llega {text}: {output}");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+    }
+
+    async fn open_terminal(
+        &mut self,
+        id: &ConversacionId,
+        folder: &Path,
+    ) -> af_core::ipc::TerminalInfo {
+        let espacio = self.espacio_of(id).await;
+        match self
+            .call(Command::OpenTerminal {
+                espacio,
+                cwd: folder.to_string_lossy().into_owned(),
+                cols: 90,
+                rows: 30,
+            })
+            .await
+        {
+            CommandResult::Terminal { info } => info,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn write_terminal(&mut self, terminal: &af_core::ipc::TerminalId, data: &str) {
+        assert_eq!(
+            self.call(Command::TerminalInput {
+                terminal: terminal.clone(),
+                data: data.to_owned(),
+            })
+            .await,
+            CommandResult::Done
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_terminal_echoes_resizes_and_keeps_its_output_for_the_next_client() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let info = client.open_terminal(&id, &folder).await;
+    let output = client.wait_terminal(&info.id, "<ready>").await;
+    assert!(output.contains("<size:90x30>"), "{output}");
+    assert!(output.contains("<term:xterm-256color>"), "{output}");
+    // Nada de lo del núcleo llega a una terminal normal.
+    assert!(!output.contains("<env:AF_"), "{output}");
+
+    client.write_terminal(&info.id, "hola\r").await;
+    client.wait_terminal(&info.id, "<echo:hola>").await;
+    assert_eq!(
+        client
+            .call(Command::ResizeTerminal {
+                terminal: info.id.clone(),
+                cols: 120,
+                rows: 40,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.write_terminal(&info.id, "size\r").await;
+    client.wait_terminal(&info.id, "<size:120x40>").await;
+
+    // Otro cliente, como una ventana que se vuelve a abrir, recupera lo que hubo.
+    let mut other = core.client().await;
+    assert_eq!(other.snapshot().await.terminals.len(), 1);
+    other.wait_terminal(&info.id, "<echo:hola>").await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_a_terminal_kills_it_and_an_exit_is_told() {
+    use af_core::ipc::TerminalState;
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let first = client.open_terminal(&id, &folder).await;
+    client.wait_terminal(&first.id, "<ready>").await;
+    client.write_terminal(&first.id, "exit\r").await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let snapshot = client.snapshot().await;
+        let info = snapshot
+            .terminals
+            .iter()
+            .find(|t| t.id == first.id)
+            .unwrap();
+        if matches!(info.state, TerminalState::Exited { code: Some(0) }) {
+            break;
+        }
+        assert!(Instant::now() < end, "{:?}", info.state);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let second = client.open_terminal(&id, &folder).await;
+    client.wait_terminal(&second.id, "<ready>").await;
+    for terminal in [first.id, second.id] {
+        assert_eq!(
+            client
+                .call(Command::CloseTerminal {
+                    terminal: terminal.clone()
+                })
+                .await,
+            CommandResult::Done
+        );
+        assert!(matches!(
+            client.call(Command::GetTerminalOutput { terminal }).await,
+            CommandResult::Error {
+                code: ErrorCode::NotFound,
+                ..
+            }
+        ));
+    }
+    assert!(client.snapshot().await.terminals.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tui_resumes_blocks_its_conversation_and_not_the_others() {
+    use af_core::ipc::TerminalKind;
+    let core = Core::start();
+    let folder = project(&core);
+    let other_folder = outside(&core, "otra");
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // Otra conversación trabajando no impide abrirla.
+    let busy = client.new_conversation(&other_folder).await;
+    client.say(&busy, "slow").await;
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 100,
+            rows: 30,
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(
+        &info.kind,
+        TerminalKind::Tui { resumed: true, provider, .. } if provider == "codex"
+    ));
+    let output = client.wait_terminal(&info.id, "<ready>").await;
+    assert!(output.contains("<tui:resume hilo-"), "{output}");
+
+    // Mientras esté abierta, esta conversación no acepta mensajes.
+    assert!(matches!(
+        client
+            .call(Command::SendMessage {
+                conversation: id.clone(),
+                text: "otra".to_owned(),
+            })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::TurnInProgress,
+            ..
+        }
+    ));
+
+    client.write_terminal(&info.id, "exit\r").await;
+    let end = Instant::now() + PATIENCE;
+    while client
+        .snapshot()
+        .await
+        .terminals
+        .iter()
+        .any(|t| t.id == info.id && t.state == af_core::ipc::TerminalState::Running)
+    {
+        assert!(Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let all = format!("{:?}", client.messages(&id).await);
+    assert!(all.contains("Se cerró la terminal de Codex"), "{all}");
+    client.say(&id, "sigo").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.last_text(&id).await, "Turno 2: sigo");
+    assert_eq!(
+        client
+            .call(Command::CancelTurn { conversation: busy })
+            .await,
+        CommandResult::Done
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tui_needs_no_turn_in_progress_and_without_a_session_it_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "slow").await;
+    assert!(matches!(
+        client
+            .call(Command::OpenTui {
+                conversation: id.clone(),
+                cols: 80,
+                rows: 24,
+            })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::TurnInProgress,
+            ..
+        }
+    ));
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.wait_turn(&id).await;
+
+    let fresh = client.conversation_with(&folder, "agy").await;
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: fresh.clone(),
+            cols: 80,
+            rows: 24,
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert!(info.aviso.unwrap().contains("abre sin reanudar"));
+    client.wait_terminal(&info.id, "<ready>").await;
+
+    let manifest_only = client.conversation_with(&folder, "agente-de-prueba").await;
+    assert!(matches!(
+        client
+            .call(Command::OpenTui {
+                conversation: manifest_only,
+                cols: 80,
+                rows: 24,
+            })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            ..
+        }
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_layout_survives_a_restart() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+    assert_eq!(
+        client
+            .call(Command::SetLayout {
+                espacio: espacio.clone(),
+                diseno: Some("{\"x\":1}".to_owned()),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    let found = snapshot.espacios.iter().find(|e| e.id == espacio).unwrap();
+    assert_eq!(found.diseno_paneles.as_deref(), Some("{\"x\":1}"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn files_and_diffs_read_only_inside_the_roots() {
+    let core = Core::start();
+    let folder = project(&core);
+    let outside_file = core.dir.path().join("secreto.txt");
+    std::fs::write(&outside_file, "secreto").unwrap();
+    std::fs::write(folder.join("a.txt"), "hola").unwrap();
+    std::fs::create_dir(folder.join("sub")).unwrap();
+    std::fs::write(folder.join("binario.bin"), [0xff, 0xfe, 0x00]).unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let root = client.roots(&id).await[0].id.clone();
+    let CommandResult::Entries { entries, .. } = client
+        .call(Command::ListDir {
+            conversation: id.clone(),
+            root: root.clone(),
+            path: String::new(),
+        })
+        .await
+    else {
+        panic!("sin entradas");
+    };
+    assert_eq!(entries[0].nombre, "sub", "carpetas primero");
+    assert_eq!(
+        client
+            .call(Command::ReadFile {
+                conversation: id.clone(),
+                root: root.clone(),
+                path: "a.txt".to_owned(),
+            })
+            .await,
+        CommandResult::FileText {
+            texto: "hola".to_owned()
+        }
+    );
+    for path in [r"..\secreto.txt", "binario.bin", "no-existe.txt"] {
+        assert!(
+            matches!(
+                client
+                    .call(Command::ReadFile {
+                        conversation: id.clone(),
+                        root: root.clone(),
+                        path: path.to_owned(),
+                    })
+                    .await,
+                CommandResult::Error { .. }
+            ),
+            "{path}"
+        );
+    }
+    let CommandResult::Diff { origen, .. } = client
+        .call(Command::GetDiff {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await
+    else {
+        panic!("sin diff");
+    };
+    assert!(origen.contains("Sin Git"), "{origen}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_diff_of_a_turn_comes_from_its_snapshots() {
+    let core = Core::start();
+    let folder = project(&core);
+    let run = |args: &[&str]| {
+        let status = Process::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(args)
+            .current_dir(&folder)
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    run(&["init", "-q"]);
+    std::fs::write(folder.join("base.txt"), "1\n").unwrap();
+    run(&["add", "-A"]);
+    run(&["commit", "-qm", "inicio"]);
+    std::fs::write(folder.join("base.txt"), "2\n").unwrap();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let root = client.roots(&id).await[0].id.clone();
+    let (texto, origen) = client.diff_of(&id, &root).await;
+    assert!(origen.contains("HEAD"), "{origen}");
+    assert!(texto.contains("+2"), "{texto}");
+
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let (texto, origen) = client.diff_of(&id, &root).await;
+    assert_eq!(origen, "Último turno");
+    assert!(texto.contains("uno.txt"), "{texto}");
+    assert!(!texto.contains("base.txt"), "{texto}");
 }
