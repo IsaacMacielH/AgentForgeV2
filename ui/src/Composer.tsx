@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { AgentPicker } from "./AgentPicker";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
 import { MODES, modeLabel } from "./permissions";
 import { isBusy } from "./store";
+import { canWork, toggleWorker, workerChoices } from "./tasks";
 
 const smallButton = "shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50";
 
@@ -87,6 +89,108 @@ function RootChip({
   );
 }
 
+/** Directo u Orquestar, con las CLIs que pueden trabajar. */
+function WorkMode({
+  conversation,
+  providers,
+  disabled,
+  onChange,
+}: {
+  conversation: ConversationInfo;
+  providers: ProviderInfo[];
+  disabled: boolean;
+  onChange: (forma: FormaTrabajo, trabajadores: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const forma = conversation.conversacion.forma_trabajo;
+  const chosen = conversation.conversacion.trabajadores;
+  const choices = workerChoices(providers);
+  const all = choices.map((provider) => provider.id);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!panel.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  return (
+    <div ref={panel} className="relative shrink-0">
+      <button
+        type="button"
+        data-testid="work-mode"
+        data-forma={forma}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        disabled={disabled}
+        title="Directo: la CLI trabaja sola. Orquestar: reparte el trabajo entre otras."
+        onClick={() => setOpen(!open)}
+        className={`${smallButton} no-underline`}
+      >
+        {forma === "orquestar" ? "Orquestar" : "Directo"} <span aria-hidden>▾</span>
+      </button>
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Forma de trabajo"
+          data-testid="work-mode-panel"
+          className="absolute right-0 bottom-full z-20 mb-2 w-72 rounded-card border border-line-strong bg-surface p-3 text-[13px] text-ink shadow-lg"
+        >
+          <fieldset className="space-y-1.5">
+            <legend className="sr-only">Forma de trabajo</legend>
+            {(
+              [
+                ["directo", "Directo", "La CLI trabaja sola en esta conversación."],
+                ["orquestar", "Orquestar", "Reparte tareas entre workers y recibe sus resultados."],
+              ] as const
+            ).map(([value, label, description]) => (
+              <label key={value} className="flex cursor-pointer gap-2">
+                <input
+                  type="radio"
+                  name="forma"
+                  data-testid={`work-mode-${value}`}
+                  checked={forma === value}
+                  onChange={() => onChange(value, chosen)}
+                  className="mt-0.5"
+                />
+                <span>
+                  <span className="font-medium">{label}</span>
+                  <span className="block text-[12px] text-ink-soft">{description}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          {forma === "orquestar" && (
+            <fieldset className="mt-3 border-t border-line pt-2">
+              <legend className="text-[12px] text-ink-soft">Pueden trabajar</legend>
+              {choices.map((provider) => (
+                <label key={provider.id} className="flex cursor-pointer items-center gap-2 py-0.5">
+                  <input
+                    type="checkbox"
+                    data-testid="worker-option"
+                    data-agent={provider.id}
+                    checked={canWork(chosen, provider.id)}
+                    onChange={() => onChange("orquestar", toggleWorker(chosen, all, provider.id))}
+                  />
+                  {provider.nombre}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Composer({
   conversation,
   locked,
@@ -107,6 +211,7 @@ export function Composer({
   onRemoveRoot,
   onGitInit,
   onRepoConfig,
+  onWorkMode,
 }: {
   conversation: ConversationInfo;
   /** Su TUI está abierta: no se puede escribir aquí. */
@@ -128,6 +233,7 @@ export function Composer({
   onRemoveRoot: (root: string) => void;
   onGitInit: (root: string) => void;
   onRepoConfig: (load: boolean) => void;
+  onWorkMode: (forma: FormaTrabajo, trabajadores: string[]) => void;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -276,7 +382,12 @@ export function Composer({
             >
               Añadir carpeta
             </button>
-            <span>Directo</span>
+            <WorkMode
+              conversation={conversation}
+              providers={providers}
+              disabled={disabled || running}
+              onChange={onWorkMode}
+            />
           </div>
         </div>
       </form>

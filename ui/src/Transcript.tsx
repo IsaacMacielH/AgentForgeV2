@@ -2,9 +2,11 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CambioArchivo } from "./generated/CambioArchivo";
 import type { Parte } from "./generated/Parte";
+import type { Tarea } from "./generated/Tarea";
 import { IncrementalMarkdown } from "./markdown";
 import { buildRows, type Row, type ToolPart } from "./rows";
 import type { Thread } from "./store";
+import { isFinished, TASK_STATE } from "./tasks";
 
 const Markdown = memo(function Markdown({ text }: { text: string }) {
   const parser = useRef<IncrementalMarkdown | null>(null);
@@ -51,6 +53,104 @@ function RootAdded({ row }: { row: Extract<Row, { kind: "root_added" }> }) {
         </button>
       )}
     </p>
+  );
+}
+
+/** Las tareas, para las tarjetas de delegación. */
+export const TasksContext = createContext<{
+  tasks: Tarea[];
+  titleOf: (conversation: string) => string;
+  agentName: (agent: string) => string;
+  disabled: boolean;
+  onOpen: (conversation: string) => void;
+  onCancel: (task: string) => void;
+}>({
+  tasks: [],
+  titleOf: () => "",
+  agentName: (agent) => agent,
+  disabled: true,
+  onOpen: () => {},
+  onCancel: () => {},
+});
+
+function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
+  const { tasks, titleOf, agentName, disabled, onOpen, onCancel } = useContext(TasksContext);
+  const task = tasks.find((candidate) => candidate.id === row.task);
+  if (!task) {
+    return (
+      <p data-testid="delegation" className="text-[13px] text-ink-faint">
+        Tarea delegada
+      </p>
+    );
+  }
+  const result = task.resultado;
+  return (
+    <div
+      data-testid="delegation"
+      data-task={task.id}
+      data-state={task.estado}
+      className="rounded-card border border-line bg-surface px-3 py-2"
+    >
+      <p className="flex items-center gap-2 text-[13px]">
+        <span className="min-w-0 flex-1 truncate font-medium">{titleOf(task.conversacion)}</span>
+        <span className="shrink-0 text-ink-faint">{agentName(task.agente)}</span>
+        <span
+          data-testid="delegation-state"
+          className={`shrink-0 ${task.estado === "fallida" ? "text-danger" : "text-ink-soft"}`}
+        >
+          {TASK_STATE[task.estado]}
+        </span>
+      </p>
+      {task.worktree && (
+        <p className="truncate font-mono text-[12px] text-ink-faint" title={task.worktree}>
+          Worktree: {task.worktree}
+        </p>
+      )}
+      {task.nota && <p className="text-[12px] text-ink-faint">{task.nota}</p>}
+      {result && (
+        <div className="mt-2 space-y-2">
+          <div>
+            <p className="text-[12px] text-ink-soft">Lo comprobó AgentForge</p>
+            <ul data-testid="delegation-facts" className="mt-0.5">
+              {result.hechos.map((fact) => (
+                <li key={fact} className="text-[13px] break-words">
+                  {fact}
+                </li>
+              ))}
+            </ul>
+          </div>
+          {result.declarado && (
+            <div>
+              <p className="text-[12px] text-ink-soft">Lo dice el worker</p>
+              <p data-testid="delegation-declared" className="text-[13px] whitespace-pre-wrap break-words">
+                {result.declarado}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+      <p className="mt-2 flex gap-3 text-[13px]">
+        <button
+          type="button"
+          data-testid="delegation-open"
+          onClick={() => onOpen(task.conversacion)}
+          className="text-ink-soft underline hover:text-ink"
+        >
+          Ver su hilo
+        </button>
+        {!isFinished(task.estado) && (
+          <button
+            type="button"
+            data-testid="delegation-cancel"
+            disabled={disabled}
+            onClick={() => onCancel(task.id)}
+            className="text-ink-soft underline hover:text-ink disabled:opacity-50"
+          >
+            Detener
+          </button>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -217,6 +317,8 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
       return <RootAdded row={row} />;
     case "result":
       return <TurnResult row={row} />;
+    case "delegation":
+      return <Delegation row={row} />;
   }
 });
 

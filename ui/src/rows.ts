@@ -13,6 +13,7 @@ export type Row =
   | { kind: "notice"; key: string; text: string }
   | { kind: "root_added"; key: string; root: string; path: string }
   | { kind: "result"; key: string; roots: ResultadoRaiz[]; outside: string[] }
+  | { kind: "delegation"; key: string; task: string }
   | { kind: "error"; key: string; text: string }
   | { kind: "question"; key: string; text: string };
 
@@ -43,7 +44,7 @@ export function summarize(parts: Parte[]): string {
 }
 
 function isActivity(part: Parte): boolean {
-  if (part.tipo === "thinking" || part.tipo === "file_change" || part.tipo === "delegation") {
+  if (part.tipo === "thinking" || part.tipo === "file_change") {
     return true;
   }
   return part.tipo === "tool_call" && part.aprobacion !== "rechazada";
@@ -102,6 +103,10 @@ export function buildRows(messages: Mensaje[]): Row[] {
           break;
         case "turn_result":
           rows.push({ kind: "result", key, roots: part.raices, outside: part.fuera });
+          break;
+        // Una tarea delegada se ve siempre: su estado y su resultado cambian con ella.
+        case "delegation":
+          rows.push({ kind: "delegation", key, task: part.tarea });
           break;
         case "approval":
           // Mientras está pendiente, la pregunta es la tarjeta.

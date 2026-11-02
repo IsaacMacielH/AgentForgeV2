@@ -33,8 +33,12 @@ export function inboxItems(
   conversations: ConversationInfo[],
   approvals: PendingApproval[],
 ): InboxItem[] {
-  const title = (id: string) =>
-    conversations.find((info) => info.conversacion.id === id)?.conversacion.titulo ?? "Conversación";
+  // La petición de un worker dice que lo es: su hilo no es una conversación tuya.
+  const title = (id: string) => {
+    const conversation = conversations.find((info) => info.conversacion.id === id)?.conversacion;
+    if (!conversation) return "Conversación";
+    return conversation.tarea ? `Worker · ${conversation.titulo}` : conversation.titulo;
+  };
   const items: InboxItem[] = [...approvals]
     .sort((a, b) => a.created_at_ms - b.created_at_ms)
     .map((approval) => ({

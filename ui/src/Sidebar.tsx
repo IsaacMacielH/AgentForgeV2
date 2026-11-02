@@ -34,12 +34,15 @@ function ConversationButton({
   current,
   waiting,
   attention,
+  worker,
   onSelect,
 }: {
   info: ConversationInfo;
   current: boolean;
   waiting: boolean;
   attention: Attention;
+  /** El nombre de su CLI, si es el hilo de un worker. */
+  worker?: string;
   onSelect: () => void;
 }) {
   // Ámbar solo para lo que requiere atención.
@@ -51,11 +54,13 @@ function ConversationButton({
       data-turn={info.turn.state}
       data-waiting={waiting}
       data-attention={attention}
-      title={ATTENTION_LABEL[attention]}
+      data-worker={worker !== undefined}
+      title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
       aria-current={current}
       onClick={onSelect}
-      className="flex w-full items-center gap-2 rounded-control py-1.5 pr-3 pl-7 text-left text-[13px] hover:bg-hover aria-[current=true]:bg-raised"
+      className={`flex w-full items-center gap-2 rounded-control py-1.5 pr-3 text-left text-[13px] hover:bg-hover aria-[current=true]:bg-raised ${worker ? "pl-11 text-ink-soft" : "pl-7"}`}
     >
+      {worker && <span className="sr-only">Worker de {worker}: </span>}
       <span className="min-w-0 flex-1 truncate">{info.conversacion.titulo}</span>
       {dot && <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />}
     </button>
@@ -116,6 +121,25 @@ export function Sidebar({
           );
           if (conversations.length === 0) return null;
           const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
+          // Los workers van debajo de su orquestador.
+          const known = new Set(conversations.map((info) => info.conversacion.id));
+          const orchestratorOf = (info: ConversationInfo) =>
+            state.tareas.find((task) => task.id === info.conversacion.tarea)?.orquestador;
+          const top = conversations.filter((info) => {
+            const orchestrator = orchestratorOf(info);
+            return !orchestrator || !known.has(orchestrator);
+          });
+          const button = (info: ConversationInfo, worker?: string) => (
+            <ConversationButton
+              key={info.conversacion.id}
+              info={info}
+              current={info.conversacion.id === state.selected}
+              waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
+              attention={attentionOf(info, state.approvals)}
+              worker={worker}
+              onSelect={() => onSelect(info.conversacion.id)}
+            />
+          );
           return (
             <section key={espacio.id} className="mb-3">
               <h2
@@ -130,16 +154,18 @@ export function Sidebar({
                   className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
                 />
               </h2>
-              {conversations.map((info) => (
-                <ConversationButton
-                  key={info.conversacion.id}
-                  info={info}
-                  current={info.conversacion.id === state.selected}
-                  waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
-                  attention={attentionOf(info, state.approvals)}
-                  onSelect={() => onSelect(info.conversacion.id)}
-                />
-              ))}
+              {top.map((info) => [
+                button(info),
+                ...conversations
+                  .filter((worker) => orchestratorOf(worker) === info.conversacion.id)
+                  .map((worker) =>
+                    button(
+                      worker,
+                      state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ??
+                        worker.conversacion.agente,
+                    ),
+                  ),
+              ])}
             </section>
           );
         })}

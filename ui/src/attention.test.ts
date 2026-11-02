@@ -15,6 +15,8 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     agente: "claude",
     modelo: null,
     sin_ver: sinVer,
+    tarea: null,
+    trabajadores: [],
   },
   turn,
   updated_at_ms: updated,

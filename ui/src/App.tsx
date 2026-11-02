@@ -37,7 +37,8 @@ import {
   selectedConversation,
 } from "./store";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
-import { RootsContext, Transcript } from "./Transcript";
+import { isFinished, taskOfConversation } from "./tasks";
+import { RootsContext, TasksContext, Transcript } from "./Transcript";
 import { DiffPanel, FilesPanel } from "./ViewerPanels";
 
 const PAGE = 100;
@@ -434,6 +435,26 @@ export function App() {
     () => ({ roots: rootIds.split("|"), locked, onRemove: removeRoot }),
     [rootIds, locked, removeRoot],
   );
+  const conversations = state.conversations;
+  const providers = state.providers;
+  const tasks = useMemo(
+    () => ({
+      tasks: state.tareas,
+      titleOf: (id: string) =>
+        conversations.find((info) => info.conversacion.id === id)?.conversacion.titulo ?? "Worker",
+      agentName: (agent: string) =>
+        providers.find((provider) => provider.id === agent)?.nombre ?? agent,
+      disabled: !connected,
+      onOpen: select,
+      onCancel: (task: string) => void run({ type: "cancel_task", task }),
+    }),
+    [state.tareas, conversations, providers, connected, select, run],
+  );
+  // El hilo de un worker lo escribe su orquestador: aquí solo se mira.
+  const workerTask = taskOfConversation(state.tareas, selectedId);
+  const orchestrator = workerTask
+    ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
+    : undefined;
 
   return (
     <div className="flex h-full bg-canvas">
@@ -561,7 +582,9 @@ export function App() {
               </span>
             </header>
             <RootsContext.Provider value={roots}>
-              <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
+              <TasksContext.Provider value={tasks}>
+                <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
+              </TasksContext.Provider>
             </RootsContext.Provider>
             {current.turn.state === "queued" && (
               <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
@@ -704,6 +727,43 @@ export function App() {
                 </div>
               </div>
             )}
+            {workerTask ? (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
+                <div
+                  role="status"
+                  data-testid="worker-thread"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-strong bg-surface px-4 py-3 text-[13px] text-ink-soft"
+                >
+                  <span className="min-w-0">
+                    Hilo de un worker: lo lleva{" "}
+                    {orchestrator ? (
+                      <button
+                        type="button"
+                        data-testid="worker-orchestrator"
+                        onClick={() => select(orchestrator.conversacion.id)}
+                        className="text-ink underline"
+                      >
+                        {orchestrator.conversacion.titulo}
+                      </button>
+                    ) : (
+                      "su orquestador"
+                    )}
+                    , y aquí solo se mira.
+                  </span>
+                  {!isFinished(workerTask.estado) && (
+                    <button
+                      type="button"
+                      className={button}
+                      data-testid="worker-stop"
+                      disabled={!connected}
+                      onClick={() => void run({ type: "cancel_task", task: workerTask.id })}
+                    >
+                      Detener
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
             <Composer
               key={current.conversacion.id}
               locked={tui !== undefined}
@@ -744,7 +804,16 @@ export function App() {
               onRepoConfig={(load) =>
                 void run({ type: "set_repo_config", conversation: current.conversacion.id, load })
               }
+              onWorkMode={(forma, trabajadores) =>
+                void run({
+                  type: "set_work_mode",
+                  conversation: current.conversacion.id,
+                  forma,
+                  trabajadores,
+                })
+              }
             />
+            )}
           </>
               );
             }}

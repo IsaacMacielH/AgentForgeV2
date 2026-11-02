@@ -5,6 +5,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
 import type { PendingApproval } from "./generated/PendingApproval";
+import type { Tarea } from "./generated/Tarea";
 import { approvalsOf, hasActiveWork, initialState, reducer, type State } from "./store";
 
 const conversation = (id: string, turn: TurnState = { state: "idle" }): ConversationInfo => ({
@@ -18,6 +19,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     agente: "claude",
     modelo: null,
     sin_ver: false,
+    tarea: null,
+    trabajadores: [],
   },
   turn,
   updated_at_ms: 1,
@@ -35,6 +38,26 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   favorites: [],
   terminals: [],
   avisos: { escritorio: true, sonido: false },
+  tareas: [],
+});
+const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
+  id,
+  conversacion: `w-${id}`,
+  padre: null,
+  profundidad: 1,
+  agente: "codex",
+  raices: [],
+  estado,
+  encargo: "x",
+  resultado: null,
+  orquestador: "o",
+  depende_de: [],
+  worktree: null,
+  entregado: null,
+  notificada: false,
+  nota: null,
+  push_permitido: false,
+  creada_ms,
 });
 const message = (id: string, texto = ""): Mensaje => ({
   id,
@@ -238,5 +261,22 @@ describe("núcleo perdido", () => {
     const lost = reducer(initialState, { type: "lost", reason: "x" });
     const state = reducer(reducer(lost, { type: "connecting" }), { type: "connected", corePid: 7 });
     expect(state.connection).toEqual({ status: "connected", corePid: 7 });
+  });
+});
+
+describe("tareas", () => {
+  it("llegan en la instantánea y cada cambio la sustituye en su sitio, de la más antigua a la más reciente", () => {
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), tareas: [task("b", 2)] } });
+    state = reducer(state, {
+      type: "events",
+      events: [
+        { seq: 2, event: { type: "task_changed", tarea: task("a", 1) } },
+        { seq: 3, event: { type: "task_changed", tarea: task("b", 2, "terminada") } },
+      ],
+    });
+    expect(state.tareas.map((t) => [t.id, t.estado])).toEqual([
+      ["a", "en_curso"],
+      ["b", "terminada"],
+    ]);
   });
 });

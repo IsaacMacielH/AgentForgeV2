@@ -119,3 +119,9 @@ describe("resumen", () => {
     expect(summarize([{ tipo: "thinking", texto: "x" }])).toBe("razonó");
   });
 });
+
+it("una delegación es una fila propia, fuera de la actividad", () => {
+  const rows = buildRows([agent(tool("Read"), { tipo: "delegation", tarea: "t1" }, text("Delegado."))]);
+  expect(rows.map((row) => row.kind)).toEqual(["activity", "delegation", "text"]);
+  expect(rows[1]).toMatchObject({ kind: "delegation", task: "t1" });
+});

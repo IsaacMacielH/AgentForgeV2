@@ -11,6 +11,7 @@ import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
+import type { Tarea } from "./generated/Tarea";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import type { TurnState } from "./generated/TurnState";
 
@@ -36,6 +37,8 @@ export type State = {
   favorites: string[];
   terminals: TerminalInfo[];
   avisos: Avisos;
+  /** Las tareas delegadas, de la más antigua a la más reciente. */
+  tareas: Tarea[];
   /** Un enlace pidió mostrar esta conversación. */
   reveal: string | null;
   /** Solo las conversaciones que se han abierto. */
@@ -70,6 +73,7 @@ export const initialState: State = {
   favorites: [],
   terminals: [],
   avisos: { escritorio: true, sonido: false },
+  tareas: [],
   reveal: null,
   threads: {},
   selected: null,
@@ -114,6 +118,12 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     }
     case "grants_changed":
       return { ...state, seq, grants: event.grants };
+    case "task_changed": {
+      const tareas = state.tareas.filter((task) => task.id !== event.tarea.id);
+      tareas.push(event.tarea);
+      tareas.sort((a, b) => a.creada_ms - b.creada_ms);
+      return { ...state, seq, tareas };
+    }
     // La salida va directa a su terminal: no pasa por aquí para no repintar la ventana.
     case "terminal_output":
       return { ...state, seq };
@@ -203,6 +213,7 @@ export function reducer(state: State, action: Action): State {
         favorites: action.snapshot.favorites,
         terminals: action.snapshot.terminals,
         avisos: action.snapshot.avisos,
+        tareas: action.snapshot.tareas,
         closeBehavior: action.snapshot.close_behavior,
         needsSnapshot: false,
       };
