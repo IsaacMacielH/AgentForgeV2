@@ -16,6 +16,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
     agente: "claude",
+    modelo: null,
   },
   turn,
   updated_at_ms: 1,

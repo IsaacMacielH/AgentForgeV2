@@ -1,7 +1,7 @@
 //! El motor: un actor único que posee las sesiones y el almacenamiento.
 //!
 //! Numera cada cambio con un `seq` creciente y lo publica por un `broadcast`. Los eventos de salida se
-//! guardan por lotes. Las conversaciones hablan con Claude Code, un proceso por turno. Las sesiones de
+//! guardan por lotes. Las conversaciones hablan con una CLI, un proceso por turno. Las sesiones de
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
 mod approvals;
@@ -32,7 +32,9 @@ use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
     ProcessSpec, StdinMode, StdinSender, Stream, Supervisor, TargetOs,
 };
-use af_providers::claude::{self, Decoder, Outcome};
+use af_providers::{
+    Action, Driver, Familia, Manifest, Outcome, Registry, TurnSpec, classify_error,
+};
 use af_storage::{Storage, StorageError};
 use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
 use transcript::Change;
@@ -71,12 +73,14 @@ pub struct EngineConfig {
     pub fake_agent: PathBuf,
     /// El directorio de trabajo de las sesiones.
     pub work_dir: PathBuf,
-    /// El modelo de Claude. Sin valor, el predeterminado de la CLI.
+    /// El modelo de Claude si la conversación no elige otro. Sin valor, el predeterminado de la CLI.
     pub claude_model: Option<String>,
     /// Tope de gasto por turno, en dólares.
     pub claude_max_budget_usd: Option<String>,
     /// El puente de permisos. Sin él, lo que necesite permiso se deniega.
     pub bridge: Option<BridgeConfig>,
+    /// Una carpeta con más manifiestos. Sin valor, solo los incluidos.
+    pub providers_dir: Option<PathBuf>,
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -144,6 +148,7 @@ impl Engine {
                 },
             );
         }
+        let registry = Registry::load(config.providers_dir.as_deref());
         let (messages, inbox) = mpsc::channel(1024);
         let (events, _) = broadcast::channel(EVENT_BUFFER);
         let (stop_tx, stopped) = watch::channel(false);
@@ -164,7 +169,8 @@ impl Engine {
             instructions_sent: HashMap::new(),
             writers: Vec::new(),
             queue: VecDeque::new(),
-            claude: Arc::new(OnceCell::new()),
+            registry: Arc::new(registry),
+            located: HashMap::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -237,6 +243,13 @@ enum Message {
         conversation: ConversacionId,
         line: Vec<u8>,
     },
+    /// La respuesta a una petición que llegó por el protocolo de la CLI.
+    ProtocolAnswer {
+        conversation: ConversacionId,
+        key: String,
+        allow: bool,
+        message: Option<String>,
+    },
     TurnStderr {
         conversation: ConversacionId,
         text: String,
@@ -256,7 +269,10 @@ struct ConversationState {
 /// Un turno en curso. Soltar el `handle` mata su árbol de procesos.
 struct LiveTurn {
     message: Mensaje,
-    decoder: Decoder,
+    /// Falta hasta que se prepara el proceso.
+    driver: Option<Driver>,
+    /// Lo que se escribe en el proceso, en orden.
+    stdin: Option<mpsc::UnboundedSender<StdinOp>>,
     handle: Option<ProcessHandle>,
     wsl_distro: Option<String>,
     cancelling: bool,
@@ -270,6 +286,11 @@ struct LiveTurn {
     declared: Vec<String>,
     /// El proceso terminó y falta el último snapshot.
     closing: bool,
+}
+
+enum StdinOp {
+    Write(Vec<u8>),
+    Close,
 }
 
 /// Una sesión activa. Soltar el `handle` mata su árbol de procesos.
@@ -299,7 +320,9 @@ struct Actor {
     /// Quién escribe en cada carpeta, con su ruta canónica (Q18).
     writers: Vec<(String, ConversacionId)>,
     queue: VecDeque<writers::QueuedTurn>,
-    claude: Arc<OnceCell<Executable>>,
+    registry: Arc<Registry>,
+    /// Lo localizado de cada proveedor.
+    located: HashMap<String, Arc<OnceCell<Executable>>>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -339,6 +362,9 @@ impl Actor {
                         }
                         Message::TurnLine { conversation, line } => {
                             self.on_turn_line(&conversation, &line);
+                        }
+                        Message::ProtocolAnswer { conversation, key, allow, message } => {
+                            self.on_protocol_answer(&conversation, &key, allow, message.as_deref());
                         }
                         Message::TurnStderr { conversation, text } => {
                             self.on_turn_stderr(&conversation, &text);
@@ -697,9 +723,25 @@ impl Actor {
             });
             return;
         };
-        let Some((mode, root)) = self.conversations.get(&id).and_then(|state| {
+        self.ask_permission(&id, tool, input, reply);
+    }
+
+    /// Una petición de permiso, venga del puente o del protocolo de la CLI.
+    fn ask_permission(
+        &mut self,
+        id: &ConversacionId,
+        tool: &str,
+        input: String,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let id = id.clone();
+        let Some((mode, root, agent)) = self.conversations.get(&id).and_then(|state| {
             let root = state.info.conversacion.raices.first()?.ruta.clone();
-            Some((state.info.conversacion.modo_permisos, root))
+            Some((
+                state.info.conversacion.modo_permisos,
+                root,
+                state.info.conversacion.agente.clone(),
+            ))
         }) else {
             let _ = reply.send(answer(false, Some("La conversación no existe.".to_owned())));
             return;
@@ -713,10 +755,11 @@ impl Actor {
             let _ = reply.send(answer(true, None));
             return;
         }
-        let mut facts = approvals::describe(tool, &input, &root);
+        let name = self.agent_name(&agent);
+        let mut facts = approvals::describe(tool, &input, &root, &name);
         // Un enlace dentro de una raíz que apunta fuera no entra por la concesión de esa raíz.
         facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
-        match approvals::evaluate(&self.grants, mode, &facts, &id) {
+        match approvals::evaluate(&self.grants, mode, &facts, &id, &agent) {
             Decision::Allow => {
                 let _ = reply.send(answer(true, None));
             }
@@ -922,15 +965,17 @@ impl Actor {
             .get(&entry.info.conversation)
             .and_then(|state| state.info.conversacion.raices.first())
             .map_or_else(String::new, |root| root.ruta.clone());
-        let facts = approvals::describe(&entry.info.tool, &entry.input, &root);
+        let agent = self
+            .conversations
+            .get(&entry.info.conversation)
+            .map_or_else(String::new, |state| state.info.conversacion.agente.clone());
+        let facts = approvals::describe(&entry.info.tool, &entry.input, &root, "");
         let grant = Concesion {
             id: ConcesionId(self.next_id("g")),
             efecto: Efecto::Allow,
             sujeto: facts.subject,
             alcance: scope,
-            ambito: Ambito::Cli {
-                proveedor: "claude".to_owned(),
-            },
+            ambito: Ambito::Cli { proveedor: agent },
             conversacion: (scope == Alcance::Conversacion).then(|| entry.info.conversation.clone()),
             huella_mcp: None,
         };
@@ -1147,6 +1192,19 @@ fn title_from(text: &str) -> String {
 }
 
 impl Actor {
+    /// El manifiesto de una conversación.
+    fn manifest_of(&self, id: &ConversacionId) -> Option<Manifest> {
+        let agent = &self.conversations.get(id)?.info.conversacion.agente;
+        self.registry.get(agent).cloned()
+    }
+
+    /// Cómo se llama una CLI. Si ya no hay manifiesto, su identificador.
+    fn agent_name(&self, agent: &str) -> String {
+        self.registry
+            .get(agent)
+            .map_or_else(|| agent.to_owned(), |manifest| manifest.nombre.clone())
+    }
+
     fn next_id(&mut self, prefix: &str) -> String {
         self.counter += 1;
         format!("{prefix}-{}-{}", now_ms(), self.counter)
@@ -1231,6 +1289,7 @@ impl Actor {
                 forma_trabajo: FormaTrabajo::default(),
                 modo_permisos: ModoPermisos::default(),
                 agente: "claude".to_owned(),
+                modelo: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1313,12 +1372,19 @@ impl Actor {
             state.info.conversacion.raices.clone()
         };
         let turn_key = agent_id.0.clone();
+        let provider = state.info.conversacion.agente.clone();
+        let model = state
+            .info
+            .conversacion
+            .modelo
+            .clone()
+            .or_else(|| (provider == "claude").then(|| self.config.claude_model.clone())?);
         let agent = Mensaje {
             id: agent_id,
             parent_id: parent,
             autor: Autor::Agente {
-                proveedor: "claude".to_owned(),
-                modelo: self.config.claude_model.clone().unwrap_or_default(),
+                proveedor: provider.clone(),
+                modelo: model.unwrap_or_default(),
             },
             partes: parts,
             creado_ms: now_ms(),
@@ -1333,7 +1399,8 @@ impl Actor {
             id.clone(),
             LiveTurn {
                 message: agent,
-                decoder: Decoder::new(),
+                driver: None,
+                stdin: None,
                 handle: None,
                 wsl_distro: None,
                 cancelling: false,
@@ -1346,17 +1413,21 @@ impl Actor {
                 closing: false,
             },
         );
-        // Localizar Claude en WSL puede tardar: no debe parar al actor.
-        let located = Arc::clone(&self.claude);
+        // Localizar una CLI, sobre todo en WSL, puede tardar: no debe parar al actor.
+        let located = Arc::clone(self.located.entry(provider.clone()).or_default());
+        let registry = Arc::clone(&self.registry);
         let messages = self.messages.clone();
         let data_dir = self.config.data_dir.clone();
         tokio::spawn(async move {
             let watches = writers::watch_before(watched_roots, data_dir, turn_key).await;
-            let result = located
-                .get_or_try_init(claude::locate)
-                .await
-                .cloned()
-                .map_err(|error| error.to_string());
+            let result = match registry.get(&provider) {
+                Some(manifest) => located
+                    .get_or_try_init(|| af_providers::locate::locate(manifest))
+                    .await
+                    .cloned()
+                    .map_err(|error| error.to_string()),
+                None => Err(format!("El proveedor {provider} ya no está disponible.")),
+            };
             let _ = messages
                 .send(Message::TurnReady {
                     conversation: id,
@@ -1367,7 +1438,7 @@ impl Actor {
         });
     }
 
-    /// Con Claude localizado, lanza el proceso del turno.
+    /// Con la CLI localizada, lanza el proceso del turno.
     async fn start_turn(
         &mut self,
         id: ConversacionId,
@@ -1391,6 +1462,11 @@ impl Actor {
         };
         // Lo más tarde posible: lo que se cargue es lo que hay en el disco ahora.
         self.refresh_config(&id);
+        let Some(manifest) = self.manifest_of(&id) else {
+            self.fail_turn(&id, ProviderErrorKind::Other, "sin proveedor".to_owned());
+            return;
+        };
+        let is_claude = manifest.familia == Familia::ClaudeStreamJson;
         let Some(state) = self.conversations.get(&id) else {
             return;
         };
@@ -1412,7 +1488,7 @@ impl Actor {
             ),
             None => path.to_owned(),
         };
-        let manifest: Vec<context::ManifestRoot> = state
+        let manifest_roots: Vec<context::ManifestRoot> = state
             .info
             .conversacion
             .raices
@@ -1423,16 +1499,17 @@ impl Actor {
                 access: root.acceso,
             })
             .collect();
-        let add_dirs: Vec<String> = manifest
+        let add_dirs: Vec<String> = manifest_roots
             .iter()
             .skip(1)
             .map(|root| root.path.clone())
             .collect();
         let mode = state.info.conversacion.modo_permisos;
         let resume = state.provider_session.clone();
+        // Solo Claude las carga por su cuenta: a las demás les llegan siempre por el prompt.
         let selected = context::select(
             af_workspace::config::instructions(Path::new(&cwd)),
-            repo_settings,
+            repo_settings && is_claude,
         );
         let print = context::fingerprint(&selected);
         // En una sesión reanudada, Claude ya las recibió si no han cambiado.
@@ -1443,11 +1520,24 @@ impl Actor {
         } else {
             Vec::new()
         };
-        let model = self.config.claude_model.clone();
-        let budget = self.config.claude_max_budget_usd.clone();
-        let (disallowed, untranslated) =
-            approvals::disallowed_rules(&self.grants, &id, "claude", executable.wsl().is_some());
-        let mcp_config = if self.config.bridge.is_some() {
+        let model = state
+            .info
+            .conversacion
+            .modelo
+            .clone()
+            .or_else(|| is_claude.then(|| self.config.claude_model.clone())?);
+        let budget = self
+            .config
+            .claude_max_budget_usd
+            .clone()
+            .filter(|_| is_claude);
+        let (disallowed, untranslated) = approvals::disallowed_rules(
+            &self.grants,
+            &id,
+            &manifest.id,
+            executable.wsl().is_some(),
+        );
+        let mcp_config = if is_claude && self.config.bridge.is_some() {
             match self.prepare_bridge(&id, &executable) {
                 Ok(path) => Some(path),
                 Err(message) => {
@@ -1463,33 +1553,50 @@ impl Actor {
                 &id,
                 Parte::Notice {
                     texto: format!(
-                        "{untranslated} regla(s) de rechazo no se pudieron pasar a Claude: solo se aplican cuando pregunta."
+                        "{untranslated} regla(s) de rechazo no se pudieron pasar a {}: solo se aplican cuando pregunta.",
+                        manifest.nombre
                     ),
                 },
             );
         }
-        let request = claude::TurnRequest {
+        let text = self
+            .turns
+            .get_mut(&id)
+            .map(|turn| std::mem::take(&mut turn.prompt))
+            .unwrap_or_default();
+        let state_dir = self
+            .config
+            .data_dir
+            .join("proveedores")
+            .join(&manifest.id)
+            .join(&id.0);
+        let visible_cwd = visible(&cwd);
+        let plan = af_providers::plan_turn(TurnSpec {
+            manifest: &manifest,
             mode,
+            model: model.as_deref(),
+            resume: resume.as_deref(),
+            prompt: context::prompt(&manifest_roots, &instructions, &text),
+            cwd: &visible_cwd,
+            add_dirs: &add_dirs,
             mcp_config: mcp_config.as_deref(),
             disallowed: &disallowed,
-            resume: resume.as_deref(),
-            model: model.as_deref(),
             max_budget_usd: budget.as_deref(),
-            add_dirs: &add_dirs,
             repo_settings,
             repo_mcp,
-        };
-        let args = match claude::args(&request) {
-            Ok(args) => args,
+            state_dir: &state_dir,
+        });
+        let plan = match plan {
+            Ok(plan) => plan,
             Err(error) => {
                 self.fail_turn(&id, ProviderErrorKind::Protocol, error.to_string());
                 return;
             }
         };
         let wsl_distro = executable.wsl().map(|target| target.distro().to_owned());
-        let mut spec = ProcessSpec::new(executable, cwd).args(args);
+        let mut spec = ProcessSpec::new(executable, cwd).args(plan.args);
         spec.env = EnvSpec::allowlist(TargetOs::current())
-            .plus(EnvAdditions::network().inherit_prefix("FAKE_AGENT_"))
+            .plus(plan.env)
             .build();
         spec.stdin = StdinMode::Piped;
         let labels = Labels::new().with("conversation", id.0.clone());
@@ -1499,7 +1606,7 @@ impl Actor {
                 self.fail_turn(
                     &id,
                     ProviderErrorKind::Other,
-                    format!("no se pudo lanzar Claude: {error}"),
+                    format!("no se pudo lanzar {}: {error}", manifest.nombre),
                 );
                 return;
             }
@@ -1515,14 +1622,11 @@ impl Actor {
         };
         turn.handle = Some(handle);
         turn.wsl_distro = wsl_distro;
-        if let Some(stdin) = stdin {
-            let text = std::mem::take(&mut turn.prompt);
-            let prompt = context::prompt(&manifest, &instructions, &text).into_bytes();
-            tokio::spawn(async move {
-                let _ = stdin.write(prompt).await;
-                stdin.close().await;
-            });
-        }
+        turn.stdin = stdin.map(stdin_writer);
+        let mut driver = plan.driver;
+        let actions = driver.start();
+        turn.driver = Some(driver);
+        self.apply_actions(&id, actions);
     }
 
     /// Un fallo antes de que el proceso diga nada.
@@ -1559,6 +1663,86 @@ impl Actor {
     }
 
     fn on_turn_line(&mut self, id: &ConversacionId, line: &[u8]) {
+        let Some(driver) = self.turns.get_mut(id).and_then(|turn| turn.driver.as_mut()) else {
+            return;
+        };
+        let actions = driver.on_line(line);
+        self.apply_actions(id, actions);
+    }
+
+    fn on_protocol_answer(
+        &mut self,
+        id: &ConversacionId,
+        key: &str,
+        allow: bool,
+        message: Option<&str>,
+    ) {
+        let Some(driver) = self.turns.get_mut(id).and_then(|turn| turn.driver.as_mut()) else {
+            return;
+        };
+        let actions = driver.answer(key, allow, message);
+        self.apply_actions(id, actions);
+    }
+
+    /// Hace lo que pide el driver, en orden.
+    fn apply_actions(&mut self, id: &ConversacionId, actions: Vec<Action>) {
+        let mut events = Vec::new();
+        for action in actions {
+            if let Action::Event(event) = action {
+                events.push(event);
+                continue;
+            }
+            self.apply_events(id, std::mem::take(&mut events));
+            match action {
+                Action::Write(bytes) => self.write_stdin(id, StdinOp::Write(bytes)),
+                Action::CloseStdin => self.write_stdin(id, StdinOp::Close),
+                Action::Stop => {
+                    if let Some(handle) = self.turns.get(id).and_then(|turn| turn.handle.as_ref()) {
+                        handle.cancel(STOP_GRACE);
+                    }
+                }
+                Action::Ask { key, tool, input } => self.ask_by_protocol(id, key, &tool, input),
+                Action::Event(_) => {}
+            }
+        }
+        self.apply_events(id, events);
+    }
+
+    fn write_stdin(&self, id: &ConversacionId, op: StdinOp) {
+        if let Some(stdin) = self.turns.get(id).and_then(|turn| turn.stdin.as_ref()) {
+            let _ = stdin.send(op);
+        }
+    }
+
+    /// La CLI se queda esperando: la respuesta vuelve al actor cuando la haya.
+    fn ask_by_protocol(&mut self, id: &ConversacionId, key: String, tool: &str, input: String) {
+        let (reply, answered) = oneshot::channel();
+        self.ask_permission(id, tool, input, reply);
+        let messages = self.messages.clone();
+        let conversation = id.clone();
+        tokio::spawn(async move {
+            let Ok(result) = answered.await else {
+                return;
+            };
+            let (allow, message) = match result {
+                CommandResult::ApprovalAnswer { allow, message } => (allow, message),
+                _ => (false, None),
+            };
+            let _ = messages
+                .send(Message::ProtocolAnswer {
+                    conversation,
+                    key,
+                    allow,
+                    message,
+                })
+                .await;
+        });
+    }
+
+    fn apply_events(&mut self, id: &ConversacionId, events: Vec<AgentEvent>) {
+        if events.is_empty() {
+            return;
+        }
         let Some(roots) = self
             .conversations
             .get(id)
@@ -1572,7 +1756,6 @@ impl Actor {
         let Some(turn) = self.turns.get_mut(id) else {
             return;
         };
-        let events = turn.decoder.on_line(line);
         let mut changes = Vec::new();
         let mut session = None;
         for event in events {
@@ -1583,7 +1766,7 @@ impl Actor {
                 }
                 AgentEvent::Unrecognized { raw } => {
                     // Sin el contenido: puede llevar datos del usuario.
-                    tracing::info!(bytes = raw.len(), "línea sin reconocer de Claude");
+                    tracing::info!(bytes = raw.len(), "línea sin reconocer de la CLI");
                 }
                 _ => {}
             }
@@ -1656,14 +1839,19 @@ impl Actor {
         let Some(turn) = self.turns.get(id) else {
             return;
         };
-        let outcome = turn.decoder.outcome().cloned();
+        let outcome = turn.driver.as_ref().and_then(Driver::outcome).cloned();
         let cancelling = turn.cancelling;
         let stderr = turn.stderr.trim().to_owned();
         let distro = turn.wsl_distro.clone();
+        let manifest = self.manifest_of(id);
+        let name = manifest
+            .as_ref()
+            .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
+        let login = manifest.and_then(|manifest| manifest.login);
         match outcome {
             Some(Outcome::Success) => self.close_turn(id, TurnState::Idle),
             Some(Outcome::Failed { kind, message }) if !cancelling => {
-                let message = explain(kind, message, distro.as_deref());
+                let message = explain(kind, message, login.as_deref(), distro.as_deref());
                 self.close_turn(id, TurnState::Failed { kind, message });
             }
             _ if cancelling => {
@@ -1684,12 +1872,12 @@ impl Actor {
                     state.provider_session = None;
                 }
                 let detail = if stderr.is_empty() {
-                    format!("Claude terminó sin responder (código {code:?}).")
+                    format!("{name} terminó sin responder (código {code:?}).")
                 } else {
-                    format!("Claude terminó sin responder (código {code:?}): {stderr}")
+                    format!("{name} terminó sin responder (código {code:?}): {stderr}")
                 };
-                let kind = claude::classify_error(&stderr);
-                let message = explain(kind, detail, distro.as_deref());
+                let kind = classify_error(&stderr);
+                let message = explain(kind, detail, login.as_deref(), distro.as_deref());
                 self.fail_turn(id, kind, message);
             }
         }
@@ -1764,7 +1952,10 @@ impl Actor {
                     .get(id)
                     .and_then(|state| state.last_message.clone()),
                 autor: Autor::Agente {
-                    proveedor: "claude".to_owned(),
+                    proveedor: self
+                        .conversations
+                        .get(id)
+                        .map_or_else(String::new, |state| state.info.conversacion.agente.clone()),
                     modelo: String::new(),
                 },
                 partes: vec![Parte::Notice {
@@ -1781,16 +1972,43 @@ impl Actor {
 }
 
 /// Añade al error lo que el usuario debe hacer. El login nunca lo hace la app.
-fn explain(kind: ProviderErrorKind, message: String, distro: Option<&str>) -> String {
+fn explain(
+    kind: ProviderErrorKind,
+    message: String,
+    login: Option<&str>,
+    distro: Option<&str>,
+) -> String {
     if kind != ProviderErrorKind::Auth {
         return message;
     }
-    match distro {
-        Some(distro) => format!(
-            "{message}. Inicia sesión en una terminal con: wsl -d {distro} bash -lic 'claude auth login'"
+    match (login, distro) {
+        (Some(login), Some(distro)) => format!(
+            "{message}. Inicia sesión en una terminal con: wsl -d {distro} bash -lic '{login}'"
         ),
-        None => format!("{message}. Inicia sesión en una terminal con: claude auth login"),
+        (Some(login), None) => format!("{message}. Inicia sesión en una terminal con: {login}"),
+        (None, _) => message,
     }
+}
+
+/// Escribe en el proceso en orden, sin que el actor tenga que esperar.
+fn stdin_writer(stdin: StdinSender) -> mpsc::UnboundedSender<StdinOp> {
+    let (sender, mut ops) = mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        while let Some(op) = ops.recv().await {
+            match op {
+                StdinOp::Write(bytes) => {
+                    if stdin.write(bytes).await.is_err() {
+                        return;
+                    }
+                }
+                StdinOp::Close => {
+                    stdin.close().await;
+                    return;
+                }
+            }
+        }
+    });
+    sender
 }
 
 /// Reenvía el proceso de un turno al actor. Si el canal se llena, frena al proceso.
@@ -1944,6 +2162,7 @@ mod tests {
             claude_model: None,
             claude_max_budget_usd: None,
             bridge: None,
+            providers_dir: None,
         })
         .unwrap();
         let session = SessionId("no".into());

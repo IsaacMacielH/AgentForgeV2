@@ -2,7 +2,7 @@
 //!
 //! Variables: `AF_DATA_DIR` (carpeta de datos), `AF_PIPE` (nombre del pipe) y `AF_FAKE_AGENT` (binario
 //! de `fake-agent`), más las de Claude: `AF_CLAUDE` (el binario), `AF_CLAUDE_MODEL`,
-//! `AF_CLAUDE_MAX_BUDGET_USD` y `AF_MCP` (el puente de permisos). **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
+//! `AF_CLAUDE_MAX_BUDGET_USD`, `AF_MCP` (el puente de permisos) y `AF_PROVIDERS_DIR` (más manifiestos). **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
 //! núcleo.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
@@ -82,6 +82,9 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
         claude_max_budget_usd: env::var("AF_CLAUDE_MAX_BUDGET_USD")
             .ok()
             .filter(|v| !v.is_empty()),
+        providers_dir: env::var_os("AF_PROVIDERS_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from),
     })
     .map_err(|e| format!("no se pudo abrir la base de datos: {e}"))?;
     tracing::info!(pid = std::process::id(), "núcleo listo");

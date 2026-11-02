@@ -1,0 +1,55 @@
+# Claude Code. Sus modos son los de Q16.
+id = "claude"
+nombre = "Claude"
+letra = "C"
+color = "#c15f3c"
+familia = "claude-stream-json"
+login = "claude auth login"
+instalar = "Instala Claude Code en Windows o en WSL y comprueba que `claude --version` funciona."
+tarjetas = true
+limites = true
+
+[localizar]
+env = "AF_CLAUDE"
+
+[[modelos]]
+id = "sonnet"
+nombre = "Sonnet"
+
+[[modelos]]
+id = "opus"
+nombre = "Opus"
+
+[[modelos]]
+id = "haiku"
+nombre = "Haiku"
+
+[[modos]]
+modo = "solo_lectura"
+cobertura = "plan"
+descripcion = "Claude planifica y lee. No escribe ni ejecuta."
+barrera = true
+
+[[modos]]
+modo = "preguntar"
+cobertura = "manual con tarjetas"
+descripcion = "Pregunta antes de escribir o de ejecutar un comando que no sea trivial."
+barrera = true
+
+[[modos]]
+modo = "aceptar_ediciones"
+cobertura = "acceptEdits con tarjetas"
+descripcion = "Edita sin preguntar. Pregunta antes de ejecutar comandos."
+barrera = true
+
+[[modos]]
+modo = "automatico"
+cobertura = "auto, decide su clasificador"
+descripcion = "Decide el clasificador de Claude, sin tarjetas. Tus reglas de rechazo siguen valiendo."
+barrera = false
+
+[[modos]]
+modo = "acceso_total"
+cobertura = "bypassPermissions"
+descripcion = "Sin preguntas y sin barreras de la CLI. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo."
+barrera = false

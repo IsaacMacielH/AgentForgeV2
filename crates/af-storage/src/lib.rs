@@ -623,6 +623,7 @@ mod tests {
                 forma_trabajo: FormaTrabajo::Directo,
                 modo_permisos: ModoPermisos::Preguntar,
                 agente: "claude".into(),
+                modelo: None,
             },
             turn,
             updated_at_ms: updated,

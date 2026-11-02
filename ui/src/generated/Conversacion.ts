@@ -34,6 +34,10 @@ forma_trabajo: FormaTrabajo,
  */
 modo_permisos: ModoPermisos, 
 /**
- * Agente.
+ * Agente: el identificador de su manifiesto.
  */
-agente: string, };
+agente: string, 
+/**
+ * Modelo. Sin valor, el predeterminado de la CLI.
+ */
+modelo: string | null, };

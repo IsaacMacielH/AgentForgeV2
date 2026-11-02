@@ -1,5 +1,11 @@
-//! Drivers de las CLIs. El plan y el decoder son puros; solo la localización hace IO.
-//!
-//! Hoy solo está Claude Code. Los demás llegan en H5.
+//! Drivers de las CLIs. El plan y el driver son puros; solo la localización hace IO.
 
+pub mod classify;
 pub mod claude;
+pub mod driver;
+pub mod locate;
+pub mod manifest;
+
+pub use classify::classify_error;
+pub use driver::{Action, Driver, Outcome, TurnPlan, TurnSpec, plan_turn};
+pub use manifest::{Familia, Manifest, Registry};

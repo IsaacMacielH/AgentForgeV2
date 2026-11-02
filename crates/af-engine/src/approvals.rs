@@ -54,7 +54,7 @@ fn parent_of(path: &str) -> String {
 
 /// Analiza una petición. `root` es la carpeta de la conversación.
 #[must_use]
-pub fn describe(tool: &str, input: &str, root: &str) -> Facts {
+pub fn describe(tool: &str, input: &str, root: &str, agent: &str) -> Facts {
     let value: Value = serde_json::from_str(input).unwrap_or(Value::Null);
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     let name = tool_name(tool);
@@ -63,7 +63,7 @@ pub fn describe(tool: &str, input: &str, root: &str) -> Facts {
 
     if let Some(command) = text("command").filter(|_| matches!(tool, "Bash" | "PowerShell")) {
         return Facts {
-            summary: "Claude quiere ejecutar un comando".to_owned(),
+            summary: format!("{agent} quiere ejecutar un comando"),
             preview: ApprovalPreview::Command {
                 command: command.clone(),
             },
@@ -100,7 +100,7 @@ pub fn describe(tool: &str, input: &str, root: &str) -> Facts {
         };
         let verb = if reads { "leer" } else { "escribir" };
         return Facts {
-            summary: format!("Claude quiere {verb} {path}"),
+            summary: format!("{agent} quiere {verb} {path}"),
             preview: ApprovalPreview::File {
                 path: path.clone(),
                 content: text("content").or_else(|| text("new_string")),
@@ -118,7 +118,7 @@ pub fn describe(tool: &str, input: &str, root: &str) -> Facts {
         };
     }
     Facts {
-        summary: format!("Claude quiere usar {tool}"),
+        summary: format!("{agent} quiere usar {tool}"),
         preview: ApprovalPreview::Raw {
             input: input.to_owned(),
         },
@@ -258,6 +258,7 @@ pub fn evaluate(
     mode: ModoPermisos,
     facts: &Facts,
     conversation: &ConversacionId,
+    cli: &str,
 ) -> grants::Decision {
     grants::evaluate(
         all,
@@ -267,7 +268,7 @@ pub fn evaluate(
             command: facts.command.as_deref(),
             path: facts.path.as_deref(),
             access: facts.access,
-            cli: "claude",
+            cli,
             conversation,
         },
     )
@@ -295,7 +296,7 @@ mod tests {
 
     #[test]
     fn a_command_remembers_exactly_that_command() {
-        let facts = describe("Bash", r#"{"command":"cargo test"}"#, ROOT);
+        let facts = describe("Bash", r#"{"command":"cargo test"}"#, ROOT, "Claude");
         assert_eq!(facts.command.as_deref(), Some("cargo test"));
         assert_eq!(
             facts.subject,
@@ -308,13 +309,13 @@ mod tests {
 
     #[test]
     fn the_transcript_says_which_command() {
-        let facts = describe("Bash", r#"{"command":"cargo test"}"#, ROOT);
+        let facts = describe("Bash", r#"{"command":"cargo test"}"#, ROOT, "Claude");
         assert_eq!(
             audit_text(&facts.summary, &facts.preview),
             "Claude quiere ejecutar un comando: cargo test"
         );
         let long = format!(r#"{{"command":"{}"}}"#, "x".repeat(300));
-        let facts = describe("Bash", &long, ROOT);
+        let facts = describe("Bash", &long, ROOT, "Claude");
         assert!(audit_text(&facts.summary, &facts.preview).ends_with('…'));
     }
 
@@ -322,7 +323,7 @@ mod tests {
     fn a_file_inside_remembers_the_folder_of_the_conversation() {
         for path in [r"D:\Apps\src\a.rs", "/mnt/d/Apps/src/a.rs", r"src\a.rs"] {
             let input = serde_json::json!({"file_path": path, "content": "x"}).to_string();
-            let facts = describe("Write", &input, ROOT);
+            let facts = describe("Write", &input, ROOT, "Claude");
             assert_eq!(
                 facts.subject,
                 Sujeto::Ruta {
@@ -336,7 +337,12 @@ mod tests {
 
     #[test]
     fn a_file_outside_remembers_its_own_folder_and_reading_is_only_reading() {
-        let facts = describe("Read", r#"{"file_path":"/mnt/e/Otra/a.txt"}"#, ROOT);
+        let facts = describe(
+            "Read",
+            r#"{"file_path":"/mnt/e/Otra/a.txt"}"#,
+            ROOT,
+            "Claude",
+        );
         assert_eq!(
             facts.subject,
             Sujeto::Ruta {
@@ -353,13 +359,14 @@ mod tests {
             "Bash",
             r#"{"command":"curl -H 'Authorization: Bearer x'"}"#,
             ROOT,
+            "Claude",
         );
         assert_eq!(facts.blocked.as_deref(), Some(SECRET));
     }
 
     #[test]
     fn another_tool_remembers_the_tool_in_the_grant_format() {
-        let facts = describe("mcp__srv__leer", "{}", ROOT);
+        let facts = describe("mcp__srv__leer", "{}", ROOT, "Claude");
         assert_eq!(facts.tool, "mcp:srv:leer");
         assert_eq!(
             facts.subject,

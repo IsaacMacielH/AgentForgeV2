@@ -92,8 +92,11 @@ pub struct Conversacion {
     pub forma_trabajo: FormaTrabajo,
     /// Modo de permisos.
     pub modo_permisos: ModoPermisos,
-    /// Agente.
+    /// Agente: el identificador de su manifiesto.
     pub agente: String,
+    /// Modelo. Sin valor, el predeterminado de la CLI.
+    #[serde(default)]
+    pub modelo: Option<String>,
 }
 
 /// Acceso a una ruta.
@@ -553,6 +556,7 @@ mod tests {
             forma_trabajo: FormaTrabajo::default(),
             modo_permisos: ModoPermisos::default(),
             agente: "claude".into(),
+            modelo: None,
         };
         assert_eq!(ida_y_vuelta(&conversacion)["modo_permisos"], "preguntar");
     }

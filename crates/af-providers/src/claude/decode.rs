@@ -2,24 +2,11 @@
 
 use std::collections::HashSet;
 
-use af_core::agent::{AgentEvent, ProviderErrorKind, StopReason};
+use af_core::agent::{AgentEvent, StopReason};
 use serde_json::Value;
 
-use super::classify::classify_error;
-
-/// Cómo terminó un turno, según lo que dijo la CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Outcome {
-    /// Terminó bien.
-    Success,
-    /// Falló.
-    Failed {
-        /// Tipo.
-        kind: ProviderErrorKind,
-        /// Descripción.
-        message: String,
-    },
-}
+use crate::classify::classify_error;
+use crate::driver::Outcome;
 
 /// El estado de un turno.
 #[derive(Debug, Default)]
@@ -325,6 +312,8 @@ fn content_text(content: Option<&Value>) -> String {
 
 #[cfg(test)]
 mod tests {
+    use af_core::agent::ProviderErrorKind;
+
     use super::*;
 
     const SIMPLE: &str = include_str!("../../../../fixtures/providers/claude/2.1.286/simple.jsonl");
