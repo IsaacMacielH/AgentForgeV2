@@ -1,0 +1,18 @@
+# Un proveedor nuevo, sin una línea de Rust: es el criterio del §8.
+id = "agente-de-prueba"
+nombre = "Agente de prueba"
+letra = "P"
+color = "#7c3aed"
+familia = "acp"
+argumentos = ["acp"]
+login = "agente-de-prueba login"
+tarjetas = true
+
+[localizar]
+env = "AF_AGENTE_DE_PRUEBA"
+
+[[modos]]
+modo = "preguntar"
+cobertura = "pregunta el agente"
+descripcion = "Pregunta antes de escribir o de ejecutar."
+barrera = true

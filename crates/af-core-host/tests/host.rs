@@ -79,6 +79,12 @@ impl Core {
             .env("FAKE_AGENT_DELTA_MS", "1")
             .env("AF_CLAUDE", fake_agent())
             .env("AF_CODEX", fake_agent())
+            .env("AF_OPENCODE", fake_agent())
+            .env("AF_AGENTE_DE_PRUEBA", fake_agent())
+            .env(
+                "AF_PROVIDERS_DIR",
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
+            )
             .env("AF_MCP", af_mcp())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -2302,4 +2308,216 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
             ..
         }
     ));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opencode_converses_resumes_and_ignores_the_replay() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    client.say(&id, "otra").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(text_of(&messages[1]), "Turno 1: hola");
+    assert_eq!(text_of(&messages[3]), "Turno 2: otra");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_opencode_edit_asks_and_rejecting_is_not_a_failure() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    assert!(
+        pending[0].summary.starts_with("OpenCode quiere escribir"),
+        "{}",
+        pending[0].summary
+    );
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+
+    client.say(&id, "edit dos.txt").await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!folder.join("dos.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_path_in_the_message_reaches_opencode_without_a_card() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let target = other.join("x.txt");
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    client
+        .say(&id, &format!("outside {}", target.display()))
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(target.exists());
+    assert!(client.snapshot().await.approvals.is_empty());
+
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(args.contains("external_directory"), "{args}");
+    assert!(args.contains("/**"), "{args}");
+    assert!(args.contains(r#""mode":"build""#), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_path_opencode_was_not_given_still_asks() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otra");
+    let target = other.join("x.txt");
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    // El mensaje no nombra la ruta: la dice el agente por su cuenta.
+    std::fs::write(
+        folder.join("destino.txt"),
+        target.to_string_lossy().as_ref(),
+    )
+    .unwrap();
+    let text = format!(
+        "outside {}",
+        target.to_string_lossy().replace(['\\', ':'], "_")
+    );
+    client.say(&id, &text).await;
+    let pending = client.wait_approvals(1).await;
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!target.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn accept_edits_in_opencode_writes_without_a_card_and_a_deny_reaches_its_config() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    assert_eq!(
+        client
+            .call(Command::SetMode {
+                conversation: id.clone(),
+                mode: ModoPermisos::AceptarEdiciones,
+                confirmed: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "edit uno.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+    assert!(client.snapshot().await.approvals.is_empty());
+
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Comando {
+                    patron: "rm *".to_owned(),
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "bash rm -rf .").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(
+        client.snapshot().await.approvals.is_empty(),
+        "lo rechaza su configuración, sin tarjeta"
+    );
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(args.contains(r#""rm *":"deny""#), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opencode_does_not_load_the_repository_config_until_accepted() {
+    let core = Core::start();
+    let folder = project(&core);
+    std::fs::write(folder.join("opencode.json"), "{}").unwrap();
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(args.contains(r#""project_config_disabled":true"#), "{args}");
+
+    assert_eq!(
+        client
+            .call(Command::SetRepoConfig {
+                conversation: id.clone(),
+                load: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(
+        args.contains(r#""project_config_disabled":false"#),
+        "{args}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_conversation_keeps_its_own_opencode_state() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "opencode").await;
+    client.say(&id, "args").await;
+    client.wait_turn(&id).await;
+    let args = client.last_text(&id).await;
+    assert!(args.contains(&id.0), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_provider_added_with_only_a_manifest_works() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agente-de-prueba").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.last_text(&id).await, "Turno 1: hola");
+
+    client.say(&id, "edit uno.txt").await;
+    let pending = client.wait_approvals(1).await;
+    assert!(
+        pending[0]
+            .summary
+            .starts_with("Agente de prueba quiere escribir"),
+        "{}",
+        pending[0].summary
+    );
+    client.resolve(&pending, ALLOW).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(folder.join("uno.txt").exists());
+
+    client.say(&id, "otra").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.last_text(&id).await, "Turno 2: otra");
+
+    client.say(&id, "auth-error").await;
+    let TurnState::Failed { message, .. } = client.wait_turn(&id).await else {
+        panic!("debía fallar");
+    };
+    assert!(message.contains("agente-de-prueba login"), "{message}");
 }

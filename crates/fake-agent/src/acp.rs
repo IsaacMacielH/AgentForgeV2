@@ -1,0 +1,362 @@
+//! `fake-agent` hablando ACP: JSON-RPC por stdio, sin salir hasta que se cierre stdin.
+//!
+//! El prompt elige el guion, por la primera palabra que contenga:
+//!
+//! | Palabra | Qué hace |
+//! |---|---|
+//! | `edit <archivo>` | una herramienta `edit` que pide permiso según `permission.edit` |
+//! | `outside <ruta>` | escribe esa ruta, y pide permiso según `permission.external_directory` |
+//! | `bash <comando>` | una herramienta `execute` que pide permiso según `permission.bash` |
+//! | `slow` | un trozo de texto cada 200 ms durante un minuto |
+//! | `auth-error` | el error `-32000` de ACP |
+//! | `crash` | sale sin responder al prompt |
+//! | `args` | repite su configuración |
+//! | (ninguna) | «Turno N» y el prompt, en trozos |
+//!
+//! Sin `OPENCODE_CONFIG_CONTENT`, todo pregunta: es un agente ACP cualquiera.
+
+use std::env;
+use std::fs;
+use std::io::{self, BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+/// ¿Pide este argv el dialecto ACP?
+pub fn wanted(args: &[String]) -> bool {
+    args.first().is_some_and(|arg| arg == "acp")
+}
+
+fn send(mut value: Value) -> io::Result<()> {
+    value["jsonrpc"] = json!("2.0");
+    let mut out = io::stdout().lock();
+    serde_json::to_writer(&mut out, &value).map_err(io::Error::from)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+fn update(session: &str, update: Value) -> io::Result<()> {
+    send(json!({"method": "session/update", "params": {"sessionId": session, "update": update}}))
+}
+
+fn chunk(session: &str, text: &str) -> io::Result<()> {
+    update(
+        session,
+        json!({
+            "sessionUpdate": "agent_message_chunk", "messageId": "msg",
+            "content": {"type": "text", "text": text},
+        }),
+    )
+}
+
+fn sessions_dir() -> PathBuf {
+    env::temp_dir().join("af-fake-acp")
+}
+
+fn next_turn(session: &str) -> u32 {
+    let path = sessions_dir().join(session);
+    let turn = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        .unwrap_or(0)
+        + 1;
+    let _ = fs::write(&path, turn.to_string());
+    turn
+}
+
+/// `allow`, `ask` o `deny`, con el patrón más largo que encaje. Como OpenCode, gana el último.
+fn rule(config: &Value, key: &str, target: Option<&str>) -> String {
+    let Some(entry) = config.pointer(&format!("/permission/{key}")) else {
+        return "ask".to_owned();
+    };
+    if let Some(text) = entry.as_str() {
+        return text.to_owned();
+    }
+    let Some(map) = entry.as_object() else {
+        return "ask".to_owned();
+    };
+    let target = target.unwrap_or("").replace('\\', "/");
+    let mut outcome = "ask".to_owned();
+    for (pattern, value) in map {
+        let matches = pattern == "*"
+            || pattern
+                .strip_suffix("/**")
+                .is_some_and(|prefix| target.starts_with(prefix))
+            || pattern
+                .strip_suffix('*')
+                .is_some_and(|prefix| target.starts_with(prefix))
+            || *pattern == target;
+        if matches && let Some(value) = value.as_str() {
+            outcome = value.to_owned();
+        }
+    }
+    outcome
+}
+
+/// Pide permiso y lee la respuesta. Devuelve si se eligió una opción de permitir.
+fn ask(session: &str, call: &Value) -> io::Result<bool> {
+    send(json!({
+        "id": 900, "method": "session/request_permission",
+        "params": {
+            "sessionId": session, "toolCall": call,
+            "options": [
+                {"optionId": "once", "kind": "allow_once", "name": "Una vez"},
+                {"optionId": "always", "kind": "allow_always", "name": "Siempre"},
+                {"optionId": "reject", "kind": "reject_once", "name": "Rechazar"},
+            ],
+        },
+    }))?;
+    let mut line = String::new();
+    while io::stdin().lock().read_line(&mut line)? > 0 {
+        let value: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
+        line.clear();
+        if value.get("id").and_then(Value::as_u64) == Some(900) && value.get("method").is_none() {
+            return Ok(value
+                .pointer("/result/outcome/optionId")
+                .and_then(Value::as_str)
+                == Some("once"));
+        }
+    }
+    Ok(false)
+}
+
+/// Lo que escribió el usuario, sin el bloque de contexto del motor.
+fn user_text(prompt: &str) -> &str {
+    prompt
+        .rsplit_once("</agentforge-contexto>")
+        .map_or(prompt, |(_, rest)| rest)
+        .trim()
+}
+
+/// `Ok(None)` si el turno sigue su camino; `Ok(Some(code))` si el proceso debe salir.
+fn prompt_turn(
+    session: &str,
+    prompt: &str,
+    cwd: &str,
+    config: &Value,
+    mode: Option<&str>,
+    id: &Value,
+    delta_ms: u64,
+) -> io::Result<Option<u8>> {
+    let text = user_text(prompt);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let position = |word: &str| words.iter().position(|candidate| *candidate == word);
+    let done = |stop: &str| {
+        send(json!({
+            "id": id,
+            "result": {"stopReason": stop, "usage": {"inputTokens": 12, "outputTokens": 5}},
+        }))
+    };
+    let write_tool = |target: &Path, key: &str, gate: Option<&str>| -> io::Result<()> {
+        let path = target.to_string_lossy().into_owned();
+        let call = json!({
+            "toolCallId": "herramienta", "name": "write", "title": path, "kind": "edit",
+            "status": "pending", "locations": [{"path": path}],
+            "rawInput": {"path": path, "content": "x"},
+        });
+        update(
+            session,
+            json!({
+                "sessionUpdate": "tool_call", "toolCallId": "herramienta", "name": "write",
+                "title": "write", "kind": "edit", "status": "pending", "rawInput": {},
+            }),
+        )?;
+        let decision = rule(config, key, gate);
+        let allowed = mode != Some("plan")
+            && match decision.as_str() {
+                "allow" => true,
+                "deny" => false,
+                _ => ask(session, &call)?,
+            };
+        if allowed {
+            let _ = fs::write(target, "x");
+        }
+        update(
+            session,
+            json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": "herramienta",
+                "status": if allowed { "completed" } else { "failed" },
+                "rawInput": {"path": path},
+            }),
+        )?;
+        if allowed {
+            chunk(session, "Hecho.")?;
+            done("end_turn")
+        } else if decision == "deny" || mode == Some("plan") {
+            done("end_turn")
+        } else {
+            done("cancelled")
+        }
+    };
+    if let Some(index) = position("edit") {
+        let file = words.get(index + 1).unwrap_or(&"a.txt");
+        write_tool(&Path::new(cwd).join(file), "edit", Some(file))?;
+    } else if let Some(index) = position("outside") {
+        let file = words.get(index + 1).unwrap_or(&"a.txt");
+        write_tool(Path::new(file), "external_directory", Some(file))?;
+    } else if let Some(index) = position("bash") {
+        let command = words[index + 1..].join(" ");
+        let call = json!({
+            "toolCallId": "orden", "name": "shell", "title": command, "kind": "execute",
+            "status": "pending", "rawInput": {"command": command},
+        });
+        update(
+            session,
+            json!({
+                "sessionUpdate": "tool_call", "toolCallId": "orden", "name": "shell",
+                "title": "shell", "kind": "execute", "status": "pending",
+                "rawInput": {"command": command},
+            }),
+        )?;
+        let decision = rule(config, "bash", Some(&command));
+        let allowed = match decision.as_str() {
+            "allow" => true,
+            "deny" => false,
+            _ => ask(session, &call)?,
+        };
+        update(
+            session,
+            json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": "orden",
+                "status": if allowed { "completed" } else { "failed" },
+                "content": [{"type": "content", "content": {"type": "text", "text": "salida\n"}}],
+                "rawOutput": {"metadata": {"exit": 0}},
+            }),
+        )?;
+        // Un `deny` de su configuración no corta el turno, como midió H4. Rechazar una petición, sí.
+        done(if allowed || decision == "deny" {
+            "end_turn"
+        } else {
+            "cancelled"
+        })?;
+    } else if position("slow").is_some() {
+        for step in 0..300 {
+            chunk(session, &format!("trozo {step} "))?;
+            thread::sleep(Duration::from_millis(200));
+        }
+        done("end_turn")?;
+    } else if position("auth-error").is_some() {
+        send(json!({"id": id, "error": {"code": -32000, "message": "Authentication required"}}))?;
+    } else if position("crash").is_some() {
+        chunk(session, "a medias")?;
+        return Ok(Some(3));
+    } else if position("args").is_some() {
+        let description = json!({
+            "cwd": cwd, "mode": mode, "config": config,
+            "project_config_disabled": env::var_os("OPENCODE_DISABLE_PROJECT_CONFIG").is_some(),
+            "state": env::var("XDG_STATE_HOME").ok(),
+        });
+        chunk(session, &description.to_string())?;
+        done("end_turn")?;
+    } else {
+        let turn = next_turn(session);
+        let answer = format!("Turno {turn}: {text}");
+        let chars: Vec<char> = answer.chars().collect();
+        for piece in chars.chunks(6) {
+            chunk(session, &piece.iter().collect::<String>())?;
+            thread::sleep(Duration::from_millis(delta_ms));
+        }
+        done("end_turn")?;
+    }
+    Ok(None)
+}
+
+/// Atiende peticiones hasta que se cierre stdin.
+///
+/// # Errors
+///
+/// Si no se puede leer o escribir.
+pub fn run() -> io::Result<u8> {
+    let delta_ms = env::var("FAKE_AGENT_DELTA_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(33);
+    let config: Value = env::var("OPENCODE_CONFIG_CONTENT")
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or(Value::Null);
+    let mut cwd = String::from(".");
+    let mut mode: Option<String> = None;
+    let _ = fs::create_dir_all(sessions_dir());
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if io::stdin().lock().read_line(&mut line)? == 0 {
+            return Ok(0);
+        }
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        let id = value.get("id").cloned().unwrap_or(Value::Null);
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let text = |key: &str| {
+            params
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        match value.get("method").and_then(Value::as_str) {
+            Some("initialize") => send(json!({"id": id, "result": {
+                "protocolVersion": 1,
+                "agentCapabilities": {"loadSession": true},
+                "authMethods": [],
+            }}))?,
+            Some("session/new") => {
+                cwd = text("cwd");
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |elapsed| elapsed.subsec_nanos());
+                let session = format!("ses-{}-{nanos}", std::process::id());
+                let _ = fs::write(sessions_dir().join(&session), "0");
+                send(json!({"id": id, "result": {
+                    "sessionId": session,
+                    "configOptions": [
+                        {"id": "mode", "currentValue": "build"},
+                        {"id": "model", "currentValue": "falso"},
+                    ],
+                }}))?;
+            }
+            Some("session/load") => {
+                cwd = text("cwd");
+                let session = text("sessionId");
+                if sessions_dir().join(&session).is_file() {
+                    chunk(&session, "historial que no es de este turno")?;
+                    send(json!({"id": id, "result": null}))?;
+                } else {
+                    send(
+                        json!({"id": id, "error": {"code": -32602, "message": "Session not found"}}),
+                    )?;
+                }
+            }
+            Some("session/set_config_option") => {
+                if text("configId") == "mode" {
+                    mode = Some(text("value"));
+                }
+                send(json!({"id": id, "result": {}}))?;
+            }
+            Some("session/prompt") => {
+                let session = text("sessionId");
+                let prompt = params
+                    .pointer("/prompt/0/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                if let Some(code) = prompt_turn(
+                    &session,
+                    &prompt,
+                    &cwd,
+                    &config,
+                    mode.as_deref(),
+                    &id,
+                    delta_ms,
+                )? {
+                    return Ok(code);
+                }
+            }
+            _ => {}
+        }
+    }
+}

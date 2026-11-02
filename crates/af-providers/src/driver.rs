@@ -7,7 +7,9 @@ use af_core::agent::{AgentEvent, ProviderErrorKind};
 use af_core::model::ModoPermisos;
 use af_process::EnvAdditions;
 use af_process::argval::{Charset, ValueRejected, safe_value};
+use serde_json::{Map, Value, json};
 
+use crate::acp::{AcpDriver, AcpTurn};
 use crate::claude;
 use crate::codex::{CodexDriver, CodexTurn};
 use crate::manifest::{Familia, Manifest};
@@ -69,6 +71,8 @@ pub struct TurnSpec<'a> {
     pub mcp_config: Option<&'a str>,
     /// Reglas `deny` en el formato de esta CLI.
     pub disallowed: &'a [String],
+    /// Reglas `deny` para las CLIs que las aceptan en su configuración.
+    pub denials: &'a Denials,
     /// Tope de gasto del turno, en dólares.
     pub max_budget_usd: Option<&'a str>,
     /// Si se carga la configuración del repositorio (Q23).
@@ -77,6 +81,17 @@ pub struct TurnSpec<'a> {
     pub repo_mcp: bool,
     /// Una carpeta propia de esta conversación y esta CLI.
     pub state_dir: &'a Path,
+}
+
+/// Lo que no se debe permitir, para las CLIs donde cabe en su configuración.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Denials {
+    /// Patrones de comando.
+    pub commands: Vec<String>,
+    /// Carpetas que no se pueden escribir, con barras normales.
+    pub write_paths: Vec<String>,
+    /// Carpetas que tampoco se pueden leer, con barras normales.
+    pub read_paths: Vec<String>,
 }
 
 /// Con qué se lanza un turno.
@@ -97,6 +112,8 @@ pub enum Driver {
     Claude(ClaudeDriver),
     /// Codex.
     Codex(CodexDriver),
+    /// Un agente ACP.
+    Acp(AcpDriver),
 }
 
 /// Claude: el prompt por stdin, y `stream-json` por stdout.
@@ -119,6 +136,7 @@ impl Driver {
                 Action::CloseStdin,
             ],
             Self::Codex(driver) => driver.start(),
+            Self::Acp(driver) => driver.start(),
         }
     }
 
@@ -127,6 +145,7 @@ impl Driver {
         match self {
             Self::Claude(driver) => events(driver.decoder.on_line(line)),
             Self::Codex(driver) => driver.on_line(line),
+            Self::Acp(driver) => driver.on_line(line),
         }
     }
 
@@ -136,6 +155,7 @@ impl Driver {
             // Claude pregunta por el puente, que responde por su cuenta.
             Self::Claude(_) => Vec::new(),
             Self::Codex(driver) => driver.answer(key, allow, message),
+            Self::Acp(driver) => driver.answer(key, allow, message),
         }
     }
 
@@ -145,6 +165,7 @@ impl Driver {
         match self {
             Self::Claude(driver) => driver.decoder.outcome(),
             Self::Codex(driver) => driver.outcome(),
+            Self::Acp(driver) => driver.outcome(),
         }
     }
 
@@ -154,6 +175,7 @@ impl Driver {
         match self {
             Self::Claude(_) => false,
             Self::Codex(driver) => driver.session_gone(),
+            Self::Acp(driver) => driver.session_gone(),
         }
     }
 }
@@ -170,6 +192,49 @@ fn base_env(manifest: &Manifest) -> EnvAdditions {
         env = env.set(name, value);
     }
     env
+}
+
+/// Añade `patron: efecto` a una clave de `permission`, sea un valor o ya un mapa.
+fn add_rule(permission: &mut Map<String, Value>, key: &str, pattern: &str, effect: &str) {
+    let current = permission
+        .remove(key)
+        .unwrap_or_else(|| Value::String("ask".to_owned()));
+    let mut map = match current {
+        Value::Object(map) => map,
+        other => {
+            let mut map = Map::new();
+            map.insert("*".to_owned(), other);
+            map
+        }
+    };
+    map.insert(pattern.to_owned(), json!(effect));
+    permission.insert(key.to_owned(), Value::Object(map));
+}
+
+/// La sección `permission` del modo, con el patrón de cada raíz añadida y las reglas `deny`.
+fn acp_permissions(spec: &TurnSpec<'_>) -> Option<Value> {
+    let entry = spec.manifest.mode(spec.mode)?;
+    let mut permission = entry.permisos.clone()?.as_object()?.clone();
+    if let Some(key) = &spec.manifest.acp.raices_en {
+        for root in spec.add_dirs {
+            let pattern = format!("{}/**", root.replace('\\', "/").trim_end_matches('/'));
+            add_rule(&mut permission, key, &pattern, "allow");
+        }
+    }
+    for command in &spec.denials.commands {
+        add_rule(&mut permission, "bash", command, "deny");
+    }
+    for path in &spec.denials.write_paths {
+        let pattern = format!("{path}/**");
+        add_rule(&mut permission, "edit", &pattern, "deny");
+        if let Some(key) = &spec.manifest.acp.raices_en {
+            add_rule(&mut permission, key, &pattern, "deny");
+        }
+    }
+    for path in &spec.denials.read_paths {
+        add_rule(&mut permission, "read", &format!("{path}/**"), "deny");
+    }
+    Some(Value::Object(permission))
 }
 
 /// Prepara un turno.
@@ -233,7 +298,48 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 })),
             })
         }
-        Familia::Acp | Familia::HeadlessNdjson => {
+        Familia::Acp => {
+            if let Some(model) = spec.model {
+                safe_value(model, Charset::Model)?;
+            }
+            if let Some(resume) = spec.resume {
+                safe_value(resume, Charset::Id)?;
+            }
+            let ajustes = &spec.manifest.acp;
+            let mut env = env;
+            if let (Some(name), Some(permission)) = (&ajustes.config_env, acp_permissions(&spec)) {
+                env = env.set(name, json!({"permission": permission}).to_string());
+            }
+            if let Some(name) = &ajustes.estado_env {
+                env = env.set(name, spec.state_dir);
+            }
+            if !spec.repo_settings {
+                for (name, value) in &ajustes.sin_config_repo {
+                    env = env.set(name, value);
+                }
+            }
+            let session_mode = spec
+                .manifest
+                .mode(spec.mode)
+                .and_then(|entry| entry.modo_sesion.clone());
+            Ok(TurnPlan {
+                args: spec
+                    .manifest
+                    .argumentos
+                    .iter()
+                    .map(OsString::from)
+                    .collect(),
+                env,
+                driver: Driver::Acp(AcpDriver::new(AcpTurn {
+                    prompt: spec.prompt,
+                    cwd: spec.cwd.to_owned(),
+                    model: spec.model.map(str::to_owned),
+                    resume: spec.resume.map(str::to_owned),
+                    session_mode,
+                })),
+            })
+        }
+        Familia::HeadlessNdjson => {
             unreachable!("sus drivers llegan en las fichas siguientes")
         }
     }

@@ -13,6 +13,7 @@
 //! está mal invocado y 1 si falla una escritura. Los dialectos de cada CLI, ACP y MCP se traen de V1
 //! en el hito de su driver.
 
+mod acp;
 mod claude;
 mod codex;
 mod mcp_client;
@@ -114,6 +115,15 @@ fn main() -> ExitCode {
             Err(error) => {
                 eprintln!("fake-agent: {error}");
                 ExitCode::from(2)
+            }
+        };
+    }
+    if acp::wanted(&args) {
+        return match acp::run() {
+            Ok(code) => ExitCode::from(code),
+            Err(error) => {
+                eprintln!("fake-agent: {error}");
+                ExitCode::from(1)
             }
         };
     }

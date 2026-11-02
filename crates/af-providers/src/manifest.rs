@@ -14,6 +14,7 @@ use serde_json::Value;
 const BUILT_IN: &[(&str, &str)] = &[
     ("claude", include_str!("../manifests/claude.toml")),
     ("codex", include_str!("../manifests/codex.toml")),
+    ("opencode", include_str!("../manifests/opencode.toml")),
 ];
 
 /// Cómo se habla con la CLI.
@@ -105,6 +106,8 @@ pub struct AjustesAcp {
     pub config_env: Option<String>,
     /// La clave de `permission` que recibe un patrón por raíz añadida.
     pub raices_en: Option<String>,
+    /// La variable con la carpeta de su estado: una por conversación.
+    pub estado_env: Option<String>,
     /// Variables que apagan la configuración del repositorio hasta que se acepte (Q23).
     #[serde(default)]
     pub sin_config_repo: BTreeMap<String, String>,

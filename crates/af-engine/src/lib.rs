@@ -1660,11 +1660,13 @@ impl Actor {
             .claude_max_budget_usd
             .clone()
             .filter(|_| is_claude);
-        let (disallowed, untranslated) = approvals::disallowed_rules(
+        let (disallowed, denials, untranslated) = approvals::rules_for(
+            manifest.familia,
             &self.grants,
             &id,
             &manifest.id,
             executable.wsl().is_some(),
+            manifest.acp.config_env.is_some(),
         );
         let mcp_config = if is_claude && self.config.bridge.is_some() {
             match self.prepare_bridge(&id, &executable) {
@@ -1699,6 +1701,10 @@ impl Actor {
             .join("proveedores")
             .join(&manifest.id)
             .join(&id.0);
+        if !is_claude && let Err(error) = std::fs::create_dir_all(&state_dir) {
+            self.fail_turn(&id, ProviderErrorKind::Other, error.to_string());
+            return;
+        }
         let visible_cwd = visible(&cwd);
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
@@ -1710,6 +1716,7 @@ impl Actor {
             add_dirs: &add_dirs,
             mcp_config: mcp_config.as_deref(),
             disallowed: &disallowed,
+            denials: &denials,
             max_budget_usd: budget.as_deref(),
             repo_settings,
             repo_mcp,

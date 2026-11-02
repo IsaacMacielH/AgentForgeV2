@@ -3,6 +3,7 @@
 use af_core::grants::{self, looks_like_secret, normalize_path, path_within};
 use af_core::ipc::ApprovalPreview;
 use af_core::model::{Acceso, Ambito, Concesion, ConversacionId, Efecto, ModoPermisos, Sujeto};
+use af_providers::{Denials, Familia};
 use serde_json::Value;
 
 /// Lo que se sabe de una petición.
@@ -251,6 +252,55 @@ pub fn disallowed_rules(
     (rules, untranslated)
 }
 
+/// Las reglas `deny` para las CLIs que las aceptan en su configuración, y las que no caben.
+#[must_use]
+pub fn config_denials(
+    grants: &[Concesion],
+    conversation: &ConversacionId,
+    cli: &str,
+) -> (Denials, usize) {
+    let mut denials = Denials::default();
+    let mut untranslated = 0;
+    for grant in grants {
+        let in_scope = grant.efecto == Efecto::Deny
+            && grant
+                .conversacion
+                .as_ref()
+                .is_none_or(|c| c == conversation)
+            && match &grant.ambito {
+                Ambito::Todas => true,
+                Ambito::Cli { proveedor } => proveedor == cli,
+            };
+        if !in_scope {
+            continue;
+        }
+        match &grant.sujeto {
+            Sujeto::Comando { patron } => denials.commands.push(patron.trim().to_owned()),
+            Sujeto::Ruta { ruta, acceso } => {
+                let path = ruta.replace('\\', "/").trim_end_matches('/').to_owned();
+                if *acceso == Acceso::Lectura {
+                    denials.read_paths.push(path.clone());
+                }
+                denials.write_paths.push(path);
+            }
+            // Sus herramientas tienen otros nombres.
+            Sujeto::Herramienta { .. } => untranslated += 1,
+        }
+    }
+    (denials, untranslated)
+}
+
+/// Cuántas reglas `deny` no llegan a una CLI que no tiene dónde recibirlas.
+#[must_use]
+pub fn unreachable_denials(
+    grants: &[Concesion],
+    conversation: &ConversacionId,
+    cli: &str,
+) -> usize {
+    let (denials, tools) = config_denials(grants, conversation, cli);
+    tools + denials.commands.len() + denials.write_paths.len()
+}
+
 /// Los archivos de una petición con varios a la vez.
 #[must_use]
 pub fn files_of(input: &str) -> Option<Vec<String>> {
@@ -285,6 +335,33 @@ pub fn evaluate(
             conversation,
         },
     )
+}
+
+/// Las reglas de un turno según la familia: las de Claude, las de configuración y cuántas se quedan fuera.
+#[must_use]
+pub fn rules_for(
+    family: Familia,
+    grants: &[Concesion],
+    conversation: &ConversacionId,
+    cli: &str,
+    wsl: bool,
+    has_config: bool,
+) -> (Vec<String>, Denials, usize) {
+    match family {
+        Familia::ClaudeStreamJson => {
+            let (rules, untranslated) = disallowed_rules(grants, conversation, cli, wsl);
+            (rules, Denials::default(), untranslated)
+        }
+        Familia::Acp if has_config => {
+            let (denials, untranslated) = config_denials(grants, conversation, cli);
+            (Vec::new(), denials, untranslated)
+        }
+        _ => (
+            Vec::new(),
+            Denials::default(),
+            unreachable_denials(grants, conversation, cli),
+        ),
+    }
 }
 
 #[cfg(test)]

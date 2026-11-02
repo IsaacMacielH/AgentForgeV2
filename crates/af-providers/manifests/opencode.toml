@@ -1,0 +1,59 @@
+# OpenCode por ACP. Tabla del §3, medida en H3 y H4.
+id = "opencode"
+nombre = "OpenCode"
+letra = "O"
+color = "#3b82f6"
+familia = "acp"
+argumentos = ["acp"]
+login = "opencode auth login"
+instalar = "Instala OpenCode y comprueba que `opencode --version` funciona."
+tarjetas = true
+
+[localizar]
+env = "AF_OPENCODE"
+programas = ["opencode.exe", "opencode.cmd", "opencode.ps1"]
+app_data = ['npm\node_modules\@opencode\cli\bin\opencode.exe', 'npm\opencode.cmd']
+
+[entorno]
+heredar = ["OPENCODE_API_KEY"]
+
+[acp]
+config_env = "OPENCODE_CONFIG_CONTENT"
+raices_en = "external_directory"
+estado_env = "XDG_STATE_HOME"
+
+[acp.sin_config_repo]
+OPENCODE_DISABLE_PROJECT_CONFIG = "1"
+OPENCODE_CONFIG_PROJECT_DISABLE = "1"
+
+[[modos]]
+modo = "solo_lectura"
+cobertura = "plan, permisos en ask"
+descripcion = "OpenCode planifica y lee. Lo que escriba o ejecute se rechaza."
+barrera = true
+modo_sesion = "plan"
+permisos = { edit = "ask", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
+
+[[modos]]
+modo = "preguntar"
+cobertura = "build, ask"
+descripcion = "Pregunta antes de escribir o de ejecutar."
+barrera = true
+modo_sesion = "build"
+permisos = { edit = "ask", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
+
+[[modos]]
+modo = "aceptar_ediciones"
+cobertura = "edit: allow, resto ask"
+descripcion = "Edita en la carpeta sin preguntar. Pregunta fuera de ella y antes de ejecutar comandos."
+barrera = true
+modo_sesion = "build"
+permisos = { edit = "allow", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
+
+[[modos]]
+modo = "acceso_total"
+cobertura = "permisos en allow"
+descripcion = "Sin preguntas. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo."
+barrera = false
+modo_sesion = "build"
+permisos = { edit = "allow", bash = "allow", webfetch = "allow", task = "allow", external_directory = "allow" }

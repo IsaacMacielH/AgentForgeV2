@@ -1,0 +1,909 @@
+//! Agent Client Protocol: JSON-RPC por stdio, un proceso por turno. Puro.
+//!
+//! `initialize` → `session/new` o `session/load` → `session/set_config_option` → `session/prompt`.
+//! El driver no sabe de qué agente se trata: lo que cambia entre uno y otro viene del manifiesto. Las
+//! peticiones de permiso se traducen al formato de Claude y solo se elige «una vez» o «rechazar»: lo que
+//! se recuerda vive en AgentForge.
+
+use std::collections::{BTreeMap, HashMap};
+
+use af_core::agent::{AgentEvent, ProviderErrorKind, StopReason};
+use serde_json::{Value, json};
+
+use crate::classify::classify_error;
+use crate::driver::{Action, Outcome};
+
+const PROTOCOL_VERSION: u64 = 1;
+const AUTH_REQUIRED: i64 = -32000;
+
+/// Lo que necesita un turno.
+#[derive(Debug, Clone, Default)]
+pub struct AcpTurn {
+    /// El prompt.
+    pub prompt: String,
+    /// El directorio de trabajo.
+    pub cwd: String,
+    /// El modelo. Sin valor, el del agente.
+    pub model: Option<String>,
+    /// La sesión que se reanuda.
+    pub resume: Option<String>,
+    /// La opción `mode` de la sesión.
+    pub session_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Request {
+    Initialize,
+    Open,
+    Config,
+    Prompt,
+}
+
+/// Una herramienta en curso: su ruta y su comando llegan en actualizaciones.
+#[derive(Debug, Default)]
+struct Tool {
+    kind: String,
+    name: String,
+    started: bool,
+    finished: bool,
+    path: Option<String>,
+    output: String,
+}
+
+/// Una petición de permiso sin responder.
+#[derive(Debug)]
+struct Parked {
+    id: Value,
+    call: Option<String>,
+    tool: String,
+    allow: Option<String>,
+    reject: Option<String>,
+}
+
+/// El estado de un turno ACP.
+#[derive(Debug)]
+pub struct AcpDriver {
+    turn: AcpTurn,
+    next_id: u64,
+    requests: HashMap<u64, Request>,
+    session: Option<String>,
+    /// Lo que quedó por configurar antes del prompt.
+    config: Vec<(String, String)>,
+    replaying: bool,
+    text_open: bool,
+    message: Option<String>,
+    tools: BTreeMap<String, Tool>,
+    parked: HashMap<String, Parked>,
+    denied: bool,
+    outcome: Option<Outcome>,
+    session_gone: bool,
+}
+
+fn string(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+fn line(mut value: Value) -> Action {
+    value["jsonrpc"] = json!("2.0");
+    let mut bytes = value.to_string().into_bytes();
+    bytes.push(b'\n');
+    Action::Write(bytes)
+}
+
+fn event(event: AgentEvent) -> Action {
+    Action::Event(event)
+}
+
+fn unrecognized(raw: &[u8]) -> Action {
+    event(AgentEvent::Unrecognized {
+        raw: String::from_utf8_lossy(raw).into_owned(),
+    })
+}
+
+/// La ruta de una herramienta: su entrada, su contenido o sus `locations`.
+fn path_of(call: &Value) -> Option<String> {
+    let input = call.get("rawInput");
+    ["path", "filePath", "file_path"]
+        .iter()
+        .find_map(|key| input.and_then(|input| string(input, key)))
+        .or_else(|| {
+            call.get("content")?
+                .as_array()?
+                .iter()
+                .find_map(|item| string(item, "path"))
+        })
+        .or_else(|| {
+            call.get("locations")?
+                .as_array()?
+                .first()
+                .and_then(|location| string(location, "path"))
+        })
+}
+
+fn command_of(call: &Value) -> Option<String> {
+    call.get("rawInput")
+        .and_then(|input| string(input, "command"))
+}
+
+/// El nombre que usa el transcript, y el detalle que lo acompaña.
+fn title_of(kind: &str, name: &str, call: &Value) -> (String, String) {
+    let path = path_of(call).unwrap_or_default();
+    match kind {
+        "execute" => (
+            "Bash".to_owned(),
+            command_of(call)
+                .or_else(|| string(call, "title"))
+                .unwrap_or_default(),
+        ),
+        "edit" | "delete" | "move" => ("Edit".to_owned(), path),
+        "read" => ("Read".to_owned(), path),
+        "search" => ("Grep".to_owned(), string(call, "title").unwrap_or_default()),
+        "fetch" => (
+            "WebFetch".to_owned(),
+            string(call, "title").unwrap_or_default(),
+        ),
+        _ if name.is_empty() => (
+            "Herramienta".to_owned(),
+            string(call, "title").unwrap_or_default(),
+        ),
+        _ => (name.to_owned(), String::new()),
+    }
+}
+
+impl AcpDriver {
+    /// Un turno nuevo.
+    #[must_use]
+    pub fn new(turn: AcpTurn) -> Self {
+        Self {
+            turn,
+            next_id: 0,
+            requests: HashMap::new(),
+            session: None,
+            config: Vec::new(),
+            replaying: false,
+            text_open: false,
+            message: None,
+            tools: BTreeMap::new(),
+            parked: HashMap::new(),
+            denied: false,
+            outcome: None,
+            session_gone: false,
+        }
+    }
+
+    /// Cómo terminó el turno, si ya se sabe.
+    #[must_use]
+    pub fn outcome(&self) -> Option<&Outcome> {
+        self.outcome.as_ref()
+    }
+
+    /// La sesión que se quiso reanudar ya no existe.
+    #[must_use]
+    pub const fn session_gone(&self) -> bool {
+        self.session_gone
+    }
+
+    fn call(&mut self, kind: Request, method: &str, params: Value) -> Action {
+        self.next_id += 1;
+        self.requests.insert(self.next_id, kind);
+        line(json!({"id": self.next_id, "method": method, "params": params}))
+    }
+
+    /// Lo primero: `initialize`.
+    pub fn start(&mut self) -> Vec<Action> {
+        vec![self.call(
+            Request::Initialize,
+            "initialize",
+            json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "clientCapabilities": {},
+                "clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")},
+            }),
+        )]
+    }
+
+    fn fail(&mut self, kind: ProviderErrorKind, message: &str) -> Vec<Action> {
+        if self.outcome.is_none() {
+            self.outcome = Some(Outcome::Failed {
+                kind,
+                message: message.to_owned(),
+            });
+        }
+        vec![
+            event(AgentEvent::ProviderError {
+                kind,
+                message: message.to_owned(),
+            }),
+            Action::CloseStdin,
+            Action::Stop,
+        ]
+    }
+
+    fn on_initialized(&mut self, result: &Value) -> Vec<Action> {
+        if result.get("protocolVersion").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
+            return self.fail(
+                ProviderErrorKind::Protocol,
+                "El agente habla otra versión de ACP.",
+            );
+        }
+        if let Some(session) = self.turn.resume.clone() {
+            let can_load = result
+                .pointer("/agentCapabilities/loadSession")
+                .and_then(Value::as_bool)
+                == Some(true);
+            if !can_load {
+                self.session_gone = true;
+                return self.fail(
+                    ProviderErrorKind::Other,
+                    "Este agente no puede reanudar sesiones.",
+                );
+            }
+            self.replaying = true;
+            return vec![self.call(
+                Request::Open,
+                "session/load",
+                json!({"sessionId": session, "cwd": self.turn.cwd, "mcpServers": []}),
+            )];
+        }
+        vec![self.call(
+            Request::Open,
+            "session/new",
+            json!({"cwd": self.turn.cwd, "mcpServers": []}),
+        )]
+    }
+
+    fn on_opened(&mut self, result: &Value) -> Vec<Action> {
+        self.replaying = false;
+        let session = self
+            .turn
+            .resume
+            .clone()
+            .or_else(|| string(result, "sessionId"));
+        let Some(session) = session else {
+            return self.fail(
+                ProviderErrorKind::Protocol,
+                "El agente no devolvió la sesión.",
+            );
+        };
+        self.session = Some(session.clone());
+        // Solo se configura lo que el agente ofrece. `session/load` no siempre lo dice.
+        let offered: Option<Vec<String>> = result
+            .get("configOptions")
+            .and_then(Value::as_array)
+            .map(|options| {
+                options
+                    .iter()
+                    .filter_map(|option| string(option, "id"))
+                    .collect()
+            });
+        let wanted = [
+            ("mode", self.turn.session_mode.clone()),
+            ("model", self.turn.model.clone()),
+        ];
+        for (id, value) in wanted {
+            let Some(value) = value else {
+                continue;
+            };
+            match &offered {
+                Some(offered) if !offered.iter().any(|known| known == id) => {
+                    if id == "model" {
+                        return self.fail(
+                            ProviderErrorKind::Other,
+                            "Este agente no permite elegir modelo.",
+                        );
+                    }
+                }
+                _ => self.config.push((id.to_owned(), value)),
+            }
+        }
+        let mut actions = vec![event(AgentEvent::SessionStarted {
+            session_id: session,
+        })];
+        actions.extend(self.next_step());
+        actions
+    }
+
+    /// La siguiente opción por configurar o, si no queda ninguna, el prompt.
+    fn next_step(&mut self) -> Vec<Action> {
+        let Some(session) = self.session.clone() else {
+            return Vec::new();
+        };
+        if !self.config.is_empty() {
+            let (id, value) = self.config.remove(0);
+            return vec![self.call(
+                Request::Config,
+                "session/set_config_option",
+                json!({"sessionId": session, "configId": id, "value": value}),
+            )];
+        }
+        let prompt = std::mem::take(&mut self.turn.prompt);
+        vec![self.call(
+            Request::Prompt,
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt}]}),
+        )]
+    }
+
+    fn on_prompt_done(&mut self, result: &Value) -> Vec<Action> {
+        let mut actions = Vec::new();
+        if std::mem::take(&mut self.text_open) {
+            actions.push(event(AgentEvent::TextEnd));
+        }
+        if let Some(usage) = result.get("usage") {
+            let tokens = |key: &str| usage.get(key).and_then(Value::as_u64);
+            actions.push(event(AgentEvent::Usage {
+                input_tokens: tokens("inputTokens"),
+                output_tokens: tokens("outputTokens"),
+                cost_micro_usd: None,
+            }));
+        }
+        let stop = result.get("stopReason").and_then(Value::as_str);
+        let failure = match stop {
+            Some("end_turn") => None,
+            // Rechazar un permiso cierra el turno así, y es lo que el usuario pidió.
+            Some("cancelled") if self.denied => None,
+            Some("cancelled") => Some("El agente canceló el turno.".to_owned()),
+            Some("max_tokens") => Some("El agente alcanzó su límite de tokens.".to_owned()),
+            Some("max_turn_requests") => Some("El agente alcanzó su límite de pasos.".to_owned()),
+            Some("refusal") => Some("El agente se negó a responder.".to_owned()),
+            other => Some(format!(
+                "El agente terminó con un motivo desconocido: {other:?}."
+            )),
+        };
+        if let Some(message) = failure {
+            actions.extend(self.fail(ProviderErrorKind::Other, &message));
+            return actions;
+        }
+        self.outcome = Some(Outcome::Success);
+        actions.extend([
+            event(AgentEvent::TurnCompleted {
+                final_text: None,
+                stop: StopReason::EndTurn,
+            }),
+            Action::CloseStdin,
+            Action::Stop,
+        ]);
+        actions
+    }
+
+    fn on_response(&mut self, id: u64, value: &Value) -> Vec<Action> {
+        let Some(kind) = self.requests.remove(&id) else {
+            return Vec::new();
+        };
+        if let Some(error) = value.get("error") {
+            let code = error.get("code").and_then(Value::as_i64);
+            let message = string(error, "message").unwrap_or_else(|| error.to_string());
+            if kind == Request::Open && self.turn.resume.is_some() {
+                self.session_gone = true;
+            }
+            let class = if code == Some(AUTH_REQUIRED) {
+                ProviderErrorKind::Auth
+            } else {
+                classify_error(&message)
+            };
+            return self.fail(class, &message);
+        }
+        let result = value.get("result").unwrap_or(&Value::Null);
+        match kind {
+            Request::Initialize => self.on_initialized(result),
+            Request::Open => self.on_opened(result),
+            Request::Config => self.next_step(),
+            Request::Prompt => self.on_prompt_done(result),
+        }
+    }
+
+    fn on_permission(&mut self, id: Value, params: &Value) -> Vec<Action> {
+        let call = params.get("toolCall").unwrap_or(&Value::Null);
+        let kind = string(call, "kind").unwrap_or_default();
+        let name = string(call, "name").unwrap_or_default();
+        let (tool, input) = match kind.as_str() {
+            "execute" => (
+                "Bash".to_owned(),
+                json!({"command": command_of(call).or_else(|| string(call, "title"))}),
+            ),
+            "edit" | "delete" | "move" => {
+                let content = call
+                    .get("rawInput")
+                    .and_then(|input| string(input, "content"))
+                    .or_else(|| {
+                        call.get("content")?
+                            .as_array()?
+                            .iter()
+                            .find_map(|item| string(item, "newText"))
+                    });
+                (
+                    "Write".to_owned(),
+                    json!({"file_path": path_of(call), "content": content}),
+                )
+            }
+            "read" => ("Read".to_owned(), json!({"file_path": path_of(call)})),
+            _ => (
+                if name.is_empty() {
+                    "Herramienta".to_owned()
+                } else {
+                    name
+                },
+                call.get("rawInput").cloned().unwrap_or(Value::Null),
+            ),
+        };
+        let options = params
+            .get("options")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        let option = |wanted: &str| {
+            options
+                .iter()
+                .find(|option| option.get("kind").and_then(Value::as_str) == Some(wanted))
+                .and_then(|option| string(option, "optionId"))
+        };
+        let key = id.to_string();
+        self.parked.insert(
+            key.clone(),
+            Parked {
+                id,
+                call: string(call, "toolCallId"),
+                tool: tool.clone(),
+                allow: option("allow_once"),
+                reject: option("reject_once"),
+            },
+        );
+        vec![Action::Ask {
+            key,
+            tool,
+            input: input.to_string(),
+        }]
+    }
+
+    /// La respuesta a una petición de permiso.
+    pub fn answer(&mut self, key: &str, allow: bool, message: Option<&str>) -> Vec<Action> {
+        let Some(parked) = self.parked.remove(key) else {
+            return Vec::new();
+        };
+        let chosen = if allow { parked.allow } else { parked.reject };
+        let outcome = match chosen {
+            Some(option) => json!({"outcome": "selected", "optionId": option}),
+            None => json!({"outcome": "cancelled"}),
+        };
+        let mut actions = vec![line(
+            json!({"id": parked.id, "result": {"outcome": outcome}}),
+        )];
+        if !allow {
+            self.denied = true;
+            actions.push(event(AgentEvent::PermissionDenied {
+                call_id: parked.call,
+                tool: parked.tool,
+                detail: message.map(str::to_owned),
+            }));
+        }
+        actions
+    }
+
+    fn on_tool(&mut self, update: &Value) -> Vec<Action> {
+        let Some(id) = string(update, "toolCallId") else {
+            return Vec::new();
+        };
+        let tool = self.tools.entry(id.clone()).or_default();
+        if let Some(kind) = string(update, "kind") {
+            tool.kind = kind;
+        }
+        if let Some(name) = string(update, "name") {
+            tool.name = name;
+        }
+        if let Some(path) = path_of(update) {
+            tool.path = Some(path);
+        }
+        let status = update.get("status").and_then(Value::as_str);
+        let mut actions = Vec::new();
+        // El primer aviso llega sin entrada: la herramienta se muestra cuando ya se sabe qué hace.
+        let has_input = update
+            .get("rawInput")
+            .and_then(Value::as_object)
+            .is_some_and(|input| !input.is_empty());
+        if !tool.started && (has_input || matches!(status, Some("completed" | "failed"))) {
+            tool.started = true;
+            let (name, detail) = title_of(&tool.kind, &tool.name, update);
+            let title = if detail.is_empty() {
+                name
+            } else {
+                format!("{name}: {detail}")
+            };
+            actions.push(event(AgentEvent::ToolStarted {
+                call_id: id.clone(),
+                title,
+                input: update
+                    .get("rawInput")
+                    .map(ToString::to_string)
+                    .unwrap_or_default(),
+            }));
+        }
+        let text: String = update
+            .get("content")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .filter_map(|item| item.pointer("/content/text").and_then(Value::as_str))
+            .collect();
+        if !text.is_empty() {
+            tool.output = text;
+        }
+        let ok = match status {
+            Some("completed") => true,
+            Some("failed") => false,
+            _ => return actions,
+        };
+        if tool.finished {
+            return actions;
+        }
+        tool.finished = true;
+        if !tool.output.is_empty() {
+            actions.push(event(AgentEvent::ToolOutput {
+                call_id: id.clone(),
+                chunk: std::mem::take(&mut tool.output),
+            }));
+        }
+        let exit_code = update
+            .pointer("/rawOutput/metadata/exit")
+            .and_then(Value::as_i64)
+            .and_then(|code| i32::try_from(code).ok());
+        actions.push(event(AgentEvent::ToolFinished {
+            call_id: id,
+            ok,
+            exit_code,
+        }));
+        if ok
+            && matches!(tool.kind.as_str(), "edit" | "delete" | "move")
+            && let Some(path) = tool.path.clone()
+        {
+            actions.push(event(AgentEvent::FileTouched { path }));
+        }
+        actions
+    }
+
+    fn on_update(&mut self, update: &Value, raw: &[u8]) -> Vec<Action> {
+        let kind = update.get("sessionUpdate").and_then(Value::as_str);
+        // Lo que reenvía al cargar una sesión no es de este turno.
+        if self.replaying {
+            return Vec::new();
+        }
+        match kind {
+            Some("agent_message_chunk") => {
+                let mut actions = Vec::new();
+                let message = string(update, "messageId");
+                if self.text_open && message.is_some() && message != self.message {
+                    actions.push(event(AgentEvent::TextEnd));
+                }
+                self.message = message;
+                if let Some(text) = update.pointer("/content/text").and_then(Value::as_str) {
+                    self.text_open = true;
+                    actions.push(event(AgentEvent::TextDelta {
+                        text: text.to_owned(),
+                    }));
+                }
+                actions
+            }
+            Some("agent_thought_chunk") => update
+                .pointer("/content/text")
+                .and_then(Value::as_str)
+                .map(|text| {
+                    vec![event(AgentEvent::Reasoning {
+                        text: text.to_owned(),
+                    })]
+                })
+                .unwrap_or_default(),
+            Some("tool_call" | "tool_call_update") => {
+                let mut actions = Vec::new();
+                if std::mem::take(&mut self.text_open) {
+                    actions.push(event(AgentEvent::TextEnd));
+                }
+                actions.extend(self.on_tool(update));
+                actions
+            }
+            // Lo que no aporta nada al transcript. `usage_update` es acumulado.
+            Some(
+                "user_message_chunk"
+                | "usage_update"
+                | "plan"
+                | "available_commands_update"
+                | "current_mode_update"
+                | "config_option_update"
+                | "session_info_update",
+            ) => Vec::new(),
+            _ => vec![unrecognized(raw)],
+        }
+    }
+
+    /// Una línea de su salida.
+    pub fn on_line(&mut self, raw: &[u8]) -> Vec<Action> {
+        let Ok(value) = serde_json::from_slice::<Value>(raw) else {
+            return vec![unrecognized(raw)];
+        };
+        let method = value.get("method").and_then(Value::as_str);
+        match (method, value.get("id")) {
+            (Some("session/request_permission"), Some(id)) => {
+                let params = value.get("params").unwrap_or(&Value::Null);
+                self.on_permission(id.clone(), params)
+            }
+            // Ni `fs` ni `terminal` se declaran: toda otra petición se rechaza.
+            (Some(_), Some(id)) => vec![
+                unrecognized(raw),
+                line(json!({"id": id, "error": {"code": -32601, "message": "no admitido"}})),
+            ],
+            (Some("session/update"), None) => value
+                .pointer("/params/update")
+                .map(|update| self.on_update(update, raw))
+                .unwrap_or_default(),
+            (Some(_), None) => vec![unrecognized(raw)],
+            (None, Some(id)) => id
+                .as_u64()
+                .map(|id| self.on_response(id, &value))
+                .unwrap_or_default(),
+            (None, None) => vec![unrecognized(raw)],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EDIT: &str = include_str!("../../../fixtures/providers/opencode/2.2.1/edit.jsonl");
+    const REJECT: &str = include_str!("../../../fixtures/providers/opencode/2.2.1/reject.jsonl");
+    const COMMAND: &str = include_str!("../../../fixtures/providers/opencode/2.2.1/command.jsonl");
+    const SIMPLE: &str = include_str!("../../../fixtures/providers/opencode/2.2.1/simple.jsonl");
+
+    fn turn() -> AcpTurn {
+        AcpTurn {
+            prompt: "hola".to_owned(),
+            cwd: r"C:\t".to_owned(),
+            session_mode: Some("build".to_owned()),
+            ..AcpTurn::default()
+        }
+    }
+
+    /// Responde a las peticiones de permiso como se hizo en la captura.
+    fn replay(text: &str, allow: bool) -> (AcpDriver, Vec<Action>) {
+        let mut driver = AcpDriver::new(turn());
+        let mut actions = driver.start();
+        for line in text.lines().filter(|line| !line.is_empty()) {
+            let next = driver.on_line(line.as_bytes());
+            let keys: Vec<String> = next
+                .iter()
+                .filter_map(|action| match action {
+                    Action::Ask { key, .. } => Some(key.clone()),
+                    _ => None,
+                })
+                .collect();
+            actions.extend(next);
+            for key in keys {
+                actions.extend(driver.answer(&key, allow, None));
+            }
+        }
+        (driver, actions)
+    }
+
+    fn written(actions: &[Action]) -> Vec<Value> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Write(bytes) => serde_json::from_slice(bytes).ok(),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn events(actions: &[Action]) -> Vec<&AgentEvent> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Event(event) => Some(event),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn asked(actions: &[Action]) -> Vec<(&str, Value)> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Ask { tool, input, .. } => {
+                    Some((tool.as_str(), serde_json::from_str(input).unwrap()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn no_real_line_goes_unrecognized() {
+        for fixture in [EDIT, COMMAND, SIMPLE, REJECT] {
+            let (_, actions) = replay(fixture, true);
+            let unknown: Vec<_> = events(&actions)
+                .into_iter()
+                .filter(|event| matches!(event, AgentEvent::Unrecognized { .. }))
+                .collect();
+            assert!(unknown.is_empty(), "{unknown:?}");
+        }
+    }
+
+    #[test]
+    fn the_session_is_configured_before_the_prompt() {
+        let (driver, actions) = replay(SIMPLE, true);
+        let sent = written(&actions);
+        let methods: Vec<&str> = sent
+            .iter()
+            .filter_map(|message| message.get("method").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            methods,
+            [
+                "initialize",
+                "session/new",
+                "session/set_config_option",
+                "session/prompt"
+            ]
+        );
+        assert_eq!(sent[2]["params"]["configId"], "mode");
+        assert_eq!(sent[2]["params"]["value"], "build");
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
+        assert!(actions.contains(&Action::Stop));
+    }
+
+    #[test]
+    fn an_edit_asks_with_its_file_and_is_reported() {
+        let (_, actions) = replay(EDIT, true);
+        let list = asked(&actions);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0, "Write");
+        assert_eq!(list[0].1["file_path"], r"<temp>\nota.txt");
+        assert_eq!(list[0].1["content"], "hola");
+        assert_eq!(
+            written(&actions).last().unwrap()["result"]["outcome"]["optionId"],
+            "once"
+        );
+        let all = events(&actions);
+        assert!(all.iter().any(
+            |event| matches!(event, AgentEvent::ToolStarted { title, .. } if title == r"Edit: <temp>\nota.txt")
+        ));
+        assert!(all.iter().any(
+            |event| matches!(event, AgentEvent::FileTouched { path } if path == r"<temp>\nota.txt")
+        ));
+    }
+
+    #[test]
+    fn rejecting_ends_the_turn_without_it_being_a_failure() {
+        let (driver, actions) = replay(REJECT, false);
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
+        assert_eq!(
+            written(&actions).last().unwrap()["result"]["outcome"]["optionId"],
+            "reject"
+        );
+        let all = events(&actions);
+        assert!(
+            all.iter()
+                .any(|event| matches!(event, AgentEvent::PermissionDenied { .. }))
+        );
+        assert!(
+            !all.iter()
+                .any(|event| matches!(event, AgentEvent::FileTouched { .. }))
+        );
+    }
+
+    #[test]
+    fn a_command_asks_with_the_command_and_shows_its_output_once() {
+        let (_, actions) = replay(COMMAND, true);
+        let list = asked(&actions);
+        assert_eq!(list[0].0, "Bash");
+        assert_eq!(list[0].1["command"], "git --version");
+        let all = events(&actions);
+        assert_eq!(
+            all.iter()
+                .filter(|event| matches!(event, AgentEvent::ToolStarted { .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            all.iter()
+                .filter(|event| matches!(event, AgentEvent::ToolOutput { .. }))
+                .count(),
+            1
+        );
+        assert!(
+            all.iter()
+                .any(|event| matches!(event, AgentEvent::Reasoning { .. }))
+        );
+    }
+
+    #[test]
+    fn it_never_chooses_always() {
+        let mut driver = AcpDriver::new(turn());
+        let request = json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission", "params": {
+            "toolCall": {"toolCallId": "t", "kind": "edit", "rawInput": {"path": "a"}},
+            "options": [
+                {"optionId": "x", "kind": "allow_always"},
+                {"optionId": "y", "kind": "reject_always"},
+            ],
+        }});
+        driver.on_line(request.to_string().as_bytes());
+        let actions = driver.answer("9", true, None);
+        assert_eq!(
+            written(&actions)[0]["result"]["outcome"]["outcome"],
+            "cancelled"
+        );
+    }
+
+    #[test]
+    fn another_version_stops_before_the_prompt() {
+        let mut driver = AcpDriver::new(turn());
+        driver.start();
+        let actions = driver.on_line(br#"{"id":1,"result":{"protocolVersion":2}}"#);
+        assert!(written(&actions).is_empty());
+        assert!(matches!(
+            driver.outcome(),
+            Some(Outcome::Failed {
+                kind: ProviderErrorKind::Protocol,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn resuming_loads_ignores_the_replay_and_needs_the_capability() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            resume: Some("ses".to_owned()),
+            session_mode: None,
+            ..turn()
+        });
+        driver.start();
+        let actions = driver.on_line(
+            br#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+        );
+        assert_eq!(written(&actions)[0]["method"], "session/load");
+        let replay = driver.on_line(
+            br#"{"method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"viejo"}}}}"#,
+        );
+        assert!(replay.is_empty());
+        let actions = driver.on_line(br#"{"id":2,"result":null}"#);
+        assert_eq!(written(&actions)[0]["method"], "session/prompt");
+
+        let mut driver = AcpDriver::new(AcpTurn {
+            resume: Some("ses".to_owned()),
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{"protocolVersion":1}}"#);
+        assert!(driver.session_gone());
+    }
+
+    #[test]
+    fn a_model_the_agent_does_not_offer_is_not_ignored() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            model: Some("otro".to_owned()),
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{"protocolVersion":1}}"#);
+        driver.on_line(br#"{"id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode"}]}}"#);
+        assert!(matches!(driver.outcome(), Some(Outcome::Failed { .. })));
+    }
+
+    #[test]
+    fn auth_required_is_an_auth_failure() {
+        let mut driver = AcpDriver::new(turn());
+        driver.start();
+        driver.on_line(br#"{"id":1,"error":{"code":-32000,"message":"Authentication required"}}"#);
+        assert!(matches!(
+            driver.outcome(),
+            Some(Outcome::Failed {
+                kind: ProviderErrorKind::Auth,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn another_request_gets_an_error_and_never_waits() {
+        let mut driver = AcpDriver::new(turn());
+        let actions = driver.on_line(br#"{"id":4,"method":"fs/read_text_file","params":{}}"#);
+        assert_eq!(written(&actions)[0]["error"]["code"], -32601);
+    }
+}
