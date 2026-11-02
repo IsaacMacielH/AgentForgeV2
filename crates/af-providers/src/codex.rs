@@ -534,9 +534,16 @@ impl CodexDriver {
                 .get("turn")
                 .map(|turn| self.turn_completed(turn))
                 .unwrap_or_default(),
+            "account/rateLimits/updated" => params
+                .get("rateLimits")
+                .map(|limits| {
+                    vec![event(AgentEvent::Limits {
+                        limites: crate::limits::codex(limits),
+                    })]
+                })
+                .unwrap_or_default(),
             // Lo que no aporta nada al transcript.
-            "account/rateLimits/updated"
-            | "account/updated"
+            "account/updated"
             | "remoteControl/status/changed"
             | "mcpServer/startupStatus/updated"
             | "warning"

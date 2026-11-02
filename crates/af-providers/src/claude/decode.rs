@@ -60,8 +60,14 @@ impl Decoder {
             Some("assistant") => self.assistant(&value),
             Some("user") => self.user(&value),
             Some("result") => self.result(&value),
-            // El consumo de la cuota se muestra en H5.
-            Some("rate_limit_event") => Vec::new(),
+            Some("rate_limit_event") => value
+                .get("rate_limit_info")
+                .map(|info| {
+                    vec![AgentEvent::Limits {
+                        limites: crate::limits::claude(info),
+                    }]
+                })
+                .unwrap_or_default(),
             _ => vec![unrecognized(line)],
         }
     }

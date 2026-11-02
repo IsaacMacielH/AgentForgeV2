@@ -8,6 +8,7 @@ import type { ConversacionId } from "./ConversacionId";
 import type { Efecto } from "./Efecto";
 import type { MensajeId } from "./MensajeId";
 import type { ModoPermisos } from "./ModoPermisos";
+import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
@@ -103,7 +104,47 @@ mode: ModoPermisos,
 /**
  * Acceso total exige confirmarlo por conversación.
  */
-confirmed: boolean, } | { "type": "add_grant", 
+confirmed: boolean, } | { "type": "set_agent", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El identificador de su manifiesto.
+ */
+agent: string, 
+/**
+ * El modelo. Sin valor, el predeterminado de la CLI.
+ */
+model: string | null, } | { "type": "save_preset", 
+/**
+ * Su nombre.
+ */
+nombre: string, 
+/**
+ * El proveedor.
+ */
+proveedor: string, 
+/**
+ * El modelo.
+ */
+modelo: string | null, } | { "type": "remove_preset", 
+/**
+ * El preset.
+ */
+preset: PresetId, } | { "type": "set_favorite", 
+/**
+ * El proveedor.
+ */
+proveedor: string, 
+/**
+ * El modelo.
+ */
+modelo: string, 
+/**
+ * Si lo es.
+ */
+favorito: boolean, } | { "type": "refresh_providers" } | { "type": "add_grant", 
 /**
  * Efecto.
  */

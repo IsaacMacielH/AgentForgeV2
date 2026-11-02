@@ -230,6 +230,13 @@ fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Resu
             "thread/tokenUsage/updated",
             json!({"tokenUsage": {"last": {"inputTokens": 12, "outputTokens": 5}}}),
         )?;
+        notify(
+            "account/rateLimits/updated",
+            json!({"rateLimits": {
+                "primary": {"usedPercent": 40, "windowDurationMins": 300, "resetsAt": 2_000_000_000},
+                "secondary": null, "rateLimitReachedType": null,
+            }}),
+        )?;
         completed("completed", Value::Null)?;
     }
     Ok(0)
@@ -260,8 +267,24 @@ pub fn run() -> io::Result<u8> {
         match value.get("method").and_then(Value::as_str) {
             Some("initialize") => send(&json!({"id": id, "result": {"userAgent": "fake"}}))?,
             Some("model/list") => send(&json!({"id": id, "result": {"data": [
+                {"id": "otro-falso", "displayName": "Otro falso"},
                 {"id": "modelo-falso", "displayName": "Modelo falso", "isDefault": true},
+                {"id": "oculto", "displayName": "Oculto", "hidden": true},
             ]}}))?,
+            Some("account/read") => {
+                let account = if env::var_os("FAKE_AGENT_LOGGED_OUT").is_some() {
+                    Value::Null
+                } else {
+                    json!({"type": "chatgpt", "planType": "free"})
+                };
+                send(
+                    &json!({"id": id, "result": {"account": account, "requiresOpenaiAuth": true}}),
+                )?;
+            }
+            Some("account/rateLimits/read") => send(&json!({"id": id, "result": {"rateLimits": {
+                "primary": {"usedPercent": 25, "windowDurationMins": 300, "resetsAt": 2_000_000_000},
+                "secondary": null, "rateLimitReachedType": null,
+            }}}))?,
             Some("thread/start") => {
                 let nanos = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

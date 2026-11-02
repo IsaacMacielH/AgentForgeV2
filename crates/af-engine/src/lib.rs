@@ -6,6 +6,7 @@
 
 mod approvals;
 mod context;
+mod providers;
 mod results;
 mod roots;
 mod transcript;
@@ -25,8 +26,8 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
-    ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, FormaTrabajo, Mensaje, MensajeId,
-    ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
+    ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
+    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -81,6 +82,8 @@ pub struct EngineConfig {
     pub bridge: Option<BridgeConfig>,
     /// Una carpeta con más manifiestos. Sin valor, solo los incluidos.
     pub providers_dir: Option<PathBuf>,
+    /// Si se sondean las CLIs al arrancar y al pedirlo.
+    pub discover: bool,
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -171,16 +174,19 @@ impl Engine {
             queue: VecDeque::new(),
             registry: Arc::new(registry),
             located: HashMap::new(),
+            providers: providers::Providers::default(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
         };
+        actor.load_providers();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
         let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
         for id in ids {
             actor.refresh_config(&id);
         }
+        actor.start_discovery();
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -243,6 +249,13 @@ enum Message {
         conversation: ConversacionId,
         line: Vec<u8>,
     },
+    /// Lo que se averiguó de un proveedor.
+    ProviderProbed {
+        id: String,
+        probe: af_providers::discover::Probe,
+    },
+    /// Terminó el sondeo.
+    DiscoveryDone,
     /// La respuesta a una petición que llegó por el protocolo de la CLI.
     ProtocolAnswer {
         conversation: ConversacionId,
@@ -323,6 +336,7 @@ struct Actor {
     registry: Arc<Registry>,
     /// Lo localizado de cada proveedor.
     located: HashMap<String, Arc<OnceCell<Executable>>>,
+    providers: providers::Providers,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -363,6 +377,8 @@ impl Actor {
                         Message::TurnLine { conversation, line } => {
                             self.on_turn_line(&conversation, &line);
                         }
+                        Message::ProviderProbed { id, probe } => self.on_probed(&id, probe),
+                        Message::DiscoveryDone => self.discovery_done(),
                         Message::ProtocolAnswer { conversation, key, allow, message } => {
                             self.on_protocol_answer(&conversation, &key, allow, message.as_deref());
                         }
@@ -478,6 +494,21 @@ impl Actor {
                 agent,
                 model,
             } => self.set_agent(&conversation, agent, model),
+            Command::SavePreset {
+                nombre,
+                proveedor,
+                modelo,
+            } => self.save_preset(nombre, proveedor, modelo),
+            Command::RemovePreset { preset } => self.remove_preset(&preset),
+            Command::SetFavorite {
+                proveedor,
+                modelo,
+                favorito,
+            } => self.set_favorite(&proveedor, &modelo, favorito),
+            Command::RefreshProviders => {
+                self.start_discovery();
+                CommandResult::Done
+            }
             Command::AddGrant {
                 efecto,
                 sujeto,
@@ -533,6 +564,9 @@ impl Actor {
                     approvals
                 },
                 close_behavior,
+                providers: self.provider_infos(),
+                presets: self.providers.presets.clone(),
+                favorites: self.providers.favorites.clone(),
             })
         };
         match read() {
@@ -1147,6 +1181,7 @@ impl Actor {
         }
         let conversation = &mut state.info.conversacion;
         let changed = conversation.agente != agent;
+        let chosen = (agent.clone(), model.clone());
         conversation.agente = agent;
         conversation.modelo = model;
         let mut notes = Vec::new();
@@ -1178,6 +1213,7 @@ impl Actor {
         self.instructions_sent.remove(id);
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
+        self.remember_choice(&chosen.0, chosen.1.as_deref());
         for texto in notes {
             self.add_notice(id, &manifest.id, texto);
         }
@@ -1401,6 +1437,16 @@ impl Actor {
             }
             Err(error) => return internal(&error.to_string()),
         };
+        // Lo último que elegiste, si sigue existiendo. No obliga a decidir nada antes de escribir.
+        let choice = self
+            .providers
+            .last_choice
+            .as_ref()
+            .filter(|choice| self.registry.get(&choice.agent).is_some())
+            .map_or_else(
+                || ("claude".to_owned(), None),
+                |choice| (choice.agent.clone(), choice.model.clone()),
+            );
         let info = ConversationInfo {
             conversacion: Conversacion {
                 id: ConversacionId(self.next_id("c")),
@@ -1417,8 +1463,8 @@ impl Actor {
                 }],
                 forma_trabajo: FormaTrabajo::default(),
                 modo_permisos: ModoPermisos::default(),
-                agente: "claude".to_owned(),
-                modelo: None,
+                agente: choice.0,
+                modelo: choice.1,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1906,12 +1952,14 @@ impl Actor {
         };
         let mut changes = Vec::new();
         let mut session = None;
+        let mut limits = None;
         for event in events {
             match &event {
                 AgentEvent::SessionStarted { session_id } => session = Some(session_id.clone()),
                 AgentEvent::Usage { cost_micro_usd, .. } => {
                     tracing::info!(cost_micro_usd, "consumo del turno");
                 }
+                AgentEvent::Limits { limites } => limits = Some(limites.clone()),
                 AgentEvent::Unrecognized { raw } => {
                     // Sin el contenido: puede llevar datos del usuario.
                     tracing::info!(bytes = raw.len(), "línea sin reconocer de la CLI");
@@ -1947,6 +1995,14 @@ impl Actor {
         {
             state.provider_session = Some(session);
             self.save_conversation(id);
+        }
+        if let Some(limits) = limits
+            && let Some(agent) = self
+                .conversations
+                .get(id)
+                .map(|state| state.info.conversacion.agente.clone())
+        {
+            self.note_limits(&agent, limits);
         }
         // Un cambio entero ya incluye los trozos de esta misma línea.
         if let Some(message) = whole {
@@ -1993,6 +2049,7 @@ impl Actor {
         let stderr = turn.stderr.trim().to_owned();
         let distro = turn.wsl_distro.clone();
         let manifest = self.manifest_of(id);
+        let agent = manifest.as_ref().map(|manifest| manifest.id.clone());
         let name = manifest
             .as_ref()
             .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
@@ -2001,8 +2058,18 @@ impl Actor {
             state.provider_session = None;
         }
         match outcome {
-            Some(Outcome::Success) if !cancelling => self.close_turn(id, TurnState::Idle),
+            Some(Outcome::Success) if !cancelling => {
+                if let Some(agent) = agent {
+                    self.note_state(&agent, EstadoProveedor::Disponible, None);
+                }
+                self.close_turn(id, TurnState::Idle);
+            }
             Some(Outcome::Failed { kind, message }) if !cancelling => {
+                if kind == ProviderErrorKind::Auth
+                    && let Some(agent) = agent
+                {
+                    self.note_state(&agent, EstadoProveedor::SinSesion, None);
+                }
                 let message = explain(kind, message, login.as_deref(), distro.as_deref());
                 self.close_turn(id, TurnState::Failed { kind, message });
             }
@@ -2029,6 +2096,11 @@ impl Actor {
                     format!("{name} terminó sin responder (código {code:?}): {stderr}")
                 };
                 let kind = classify_error(&stderr);
+                if kind == ProviderErrorKind::Auth
+                    && let Some(agent) = agent
+                {
+                    self.note_state(&agent, EstadoProveedor::SinSesion, None);
+                }
                 let message = explain(kind, detail, login.as_deref(), distro.as_deref());
                 self.fail_turn(id, kind, message);
             }
@@ -2315,6 +2387,7 @@ mod tests {
             claude_max_budget_usd: None,
             bridge: None,
             providers_dir: None,
+            discover: false,
         })
         .unwrap();
         let session = SessionId("no".into());

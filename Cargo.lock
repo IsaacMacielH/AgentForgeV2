@@ -58,6 +58,7 @@ dependencies = [
  "af-storage",
  "af-workspace",
  "getrandom 0.4.3",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",

@@ -9,13 +9,27 @@ import type { Mensaje } from "./Mensaje";
 import type { MensajeId } from "./MensajeId";
 import type { OutputLine } from "./OutputLine";
 import type { PendingApproval } from "./PendingApproval";
+import type { Preset } from "./Preset";
+import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
 
 /**
  * Un cambio de estado.
  */
-export type CoreEvent = { "type": "session_changed", 
+export type CoreEvent = { "type": "providers_changed", 
+/**
+ * Todos.
+ */
+providers: Array<ProviderInfo>, } | { "type": "choices_changed", 
+/**
+ * Los presets.
+ */
+presets: Array<Preset>, 
+/**
+ * Los favoritos.
+ */
+favorites: Array<string>, } | { "type": "session_changed", 
 /**
  * La sesión.
  */

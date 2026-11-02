@@ -99,6 +99,78 @@ pub struct Conversacion {
     pub modelo: Option<String>,
 }
 
+/// Un límite de uso, tal como lo informa la CLI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct LimiteUso {
+    /// La ventana, para mostrarla.
+    pub etiqueta: String,
+    /// Lo usado, de 0 a 100.
+    pub usado_pct: Option<u8>,
+    /// Cuándo se reinicia, en milisegundos desde 1970.
+    #[ts(type = "number | null")]
+    pub reinicia_ms: Option<u64>,
+    /// Si ya se alcanzó.
+    pub alcanzado: bool,
+}
+
+/// Si se puede usar un proveedor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoProveedor {
+    /// Funciona.
+    Disponible,
+    /// No se sabe todavía.
+    SinComprobar,
+    /// Falta iniciar sesión.
+    SinSesion,
+    /// No se encontró.
+    SinInstalar,
+}
+
+/// Un modelo de un proveedor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModeloInfo {
+    /// Lo que se pasa a la CLI.
+    pub id: String,
+    /// Lo que se muestra.
+    pub nombre: String,
+}
+
+/// De dónde salió una lista de modelos.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OrigenModelos {
+    /// La acaba de dar la CLI.
+    Cli,
+    /// La última que dio.
+    Ultima,
+    /// La del manifiesto.
+    Manifiesto,
+}
+
+/// Identificador de un preset.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PresetId(pub String);
+
+/// Una elección con nombre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Preset {
+    /// Identificador.
+    pub id: PresetId,
+    /// Su nombre.
+    pub nombre: String,
+    /// El proveedor.
+    pub proveedor: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+}
+
 /// Acceso a una ruta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

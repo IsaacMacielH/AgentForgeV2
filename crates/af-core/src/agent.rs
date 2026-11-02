@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::model::LimiteUso;
+
 /// Por qué terminó un turno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -112,6 +114,11 @@ pub enum AgentEvent {
         #[serde(default)]
         #[ts(type = "number | null")]
         cost_micro_usd: Option<u64>,
+    },
+    /// Lo que dijo la CLI de sus límites de uso.
+    Limits {
+        /// Los límites.
+        limites: Vec<LimiteUso>,
     },
     /// El turno terminó.
     TurnCompleted {

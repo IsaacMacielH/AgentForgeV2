@@ -12,11 +12,12 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
-    Espacio, Mensaje, MensajeId, ModoPermisos, RaizId, SessionId, Sujeto,
+    Espacio, EstadoProveedor, LimiteUso, Mensaje, MensajeId, ModeloInfo, ModoPermisos,
+    OrigenModelos, Preset, PresetId, RaizId, SessionId, Sujeto,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -141,6 +142,31 @@ pub enum Command {
         /// El modelo. Sin valor, el predeterminado de la CLI.
         model: Option<String>,
     },
+    /// Guarda un preset. Con un nombre que ya existe, lo sustituye.
+    SavePreset {
+        /// Su nombre.
+        nombre: String,
+        /// El proveedor.
+        proveedor: String,
+        /// El modelo.
+        modelo: Option<String>,
+    },
+    /// Borra un preset.
+    RemovePreset {
+        /// El preset.
+        preset: PresetId,
+    },
+    /// Marca o desmarca un modelo como favorito.
+    SetFavorite {
+        /// El proveedor.
+        proveedor: String,
+        /// El modelo.
+        modelo: String,
+        /// Si lo es.
+        favorito: bool,
+    },
+    /// Vuelve a comprobar los proveedores.
+    RefreshProviders,
     /// Añade una concesión a mano.
     AddGrant {
         /// Efecto.
@@ -329,6 +355,63 @@ pub struct Snapshot {
     pub approvals: Vec<PendingApproval>,
     /// Elección guardada al cerrar la ventana.
     pub close_behavior: Option<CloseBehavior>,
+    /// Los proveedores.
+    pub providers: Vec<ProviderInfo>,
+    /// Los presets.
+    pub presets: Vec<Preset>,
+    /// Los modelos favoritos, como `proveedor/modelo`.
+    pub favorites: Vec<String>,
+}
+
+/// Un modo de permisos en una CLI: lo que hace de verdad.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModoInfo {
+    /// El modo.
+    pub modo: ModoPermisos,
+    /// Qué lo implementa, en pocas palabras.
+    pub cobertura: String,
+    /// Lo que hace, en una frase.
+    pub descripcion: String,
+    /// Si la CLI lo hace cumplir.
+    pub barrera: bool,
+}
+
+/// Un proveedor, para mostrarlo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ProviderInfo {
+    /// Identificador.
+    pub id: String,
+    /// Nombre.
+    pub nombre: String,
+    /// La letra de su icono.
+    pub letra: String,
+    /// El color de su icono.
+    pub color: String,
+    /// Si se puede usar.
+    pub estado: EstadoProveedor,
+    /// Lo que no dice el estado.
+    pub detalle: Option<String>,
+    /// El comando para iniciar sesión.
+    pub login: Option<String>,
+    /// Un aviso que se muestra siempre.
+    pub aviso: Option<String>,
+    /// Si puede preguntar antes de actuar.
+    pub tarjetas: bool,
+    /// Si informa de sus límites de uso.
+    pub informa_limites: bool,
+    /// Sus modelos.
+    pub modelos: Vec<ModeloInfo>,
+    /// De dónde salió esa lista.
+    pub origen_modelos: OrigenModelos,
+    /// Sus modos.
+    pub modos: Vec<ModoInfo>,
+    /// Sus límites de uso, si los hay.
+    pub limites: Vec<LimiteUso>,
+    /// Cuándo se leyeron, en milisegundos desde 1970.
+    #[ts(type = "number | null")]
+    pub limites_ms: Option<u64>,
 }
 
 /// Una conversación y el estado de su turno.
@@ -544,6 +627,18 @@ pub struct OutputLine {
 #[serde(tag = "type", rename_all = "snake_case")]
 #[ts(export)]
 pub enum CoreEvent {
+    /// Cambió lo que se sabe de los proveedores.
+    ProvidersChanged {
+        /// Todos.
+        providers: Vec<ProviderInfo>,
+    },
+    /// Cambiaron los presets o los favoritos.
+    ChoicesChanged {
+        /// Los presets.
+        presets: Vec<Preset>,
+        /// Los favoritos.
+        favorites: Vec<String>,
+    },
     /// Una sesión nueva, o una que cambió de estado.
     SessionChanged {
         /// La sesión.
@@ -786,6 +881,9 @@ mod tests {
                 id: 7,
                 result: CommandResult::Snapshot {
                     snapshot: Snapshot {
+                        providers: vec![],
+                        presets: vec![],
+                        favorites: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

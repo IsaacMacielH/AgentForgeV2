@@ -82,6 +82,7 @@ impl Core {
             .env("AF_OPENCODE", fake_agent())
             .env("AF_AGY", fake_agent())
             .env("AF_AGENTE_DE_PRUEBA", fake_agent())
+            .env("AF_NO_DISCOVERY", "1")
             .env(
                 "AF_PROVIDERS_DIR",
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
@@ -2633,4 +2634,259 @@ async fn agy_failures_and_cancelling_are_told() {
         CommandResult::Done
     );
     assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+}
+
+impl Core {
+    /// Un núcleo que sondea las CLIs, con variables de más o de menos para el test.
+    fn start_discovering(set: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let pipe = format!(
+            r"\\.\pipe\af-test-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        )
+        .replace(['(', ')'], "");
+        let mut command = Process::new(env!("CARGO_BIN_EXE_af-core-host"));
+        command
+            .env("AF_DATA_DIR", dir.path())
+            .env("AF_PIPE", &pipe)
+            .env("AF_FAKE_AGENT", fake_agent())
+            .env("AF_CLAUDE", fake_agent())
+            .env("AF_CODEX", fake_agent())
+            .env("AF_OPENCODE", fake_agent())
+            .env("AF_AGY", fake_agent())
+            .env("AF_MCP", af_mcp())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        for (name, value) in set {
+            command.env(name, value);
+        }
+        let child = command.spawn().unwrap();
+        Self { child, dir, pipe }
+    }
+
+    fn restart_discovering(&mut self, set: &[(&str, &str)]) {
+        let mut command = Process::new(env!("CARGO_BIN_EXE_af-core-host"));
+        command
+            .env("AF_DATA_DIR", self.dir.path())
+            .env("AF_PIPE", &self.pipe)
+            .env("AF_FAKE_AGENT", fake_agent())
+            .env("AF_MCP", af_mcp())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        for (name, value) in set {
+            command.env(name, value);
+        }
+        self.child = command.spawn().unwrap();
+    }
+}
+
+impl Client {
+    async fn provider(&mut self, id: &str) -> af_core::ipc::ProviderInfo {
+        self.snapshot()
+            .await
+            .providers
+            .into_iter()
+            .find(|provider| provider.id == id)
+            .unwrap()
+    }
+
+    /// Espera a que un proveedor deje de estar sin leer.
+    async fn wait_probed(&mut self, id: &str, estado: af_core::model::EstadoProveedor) {
+        let end = Instant::now() + PATIENCE;
+        loop {
+            if self.provider(id).await.estado == estado {
+                return;
+            }
+            assert!(Instant::now() < end, "{id} no llega a {estado:?}");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_cli_says_its_state_its_models_and_its_limits_without_a_turn() {
+    use af_core::model::{EstadoProveedor, OrigenModelos};
+    let core = Core::start_discovering(&[]);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::Disponible)
+        .await;
+    client
+        .wait_probed("claude", EstadoProveedor::Disponible)
+        .await;
+    client
+        .wait_probed("opencode", EstadoProveedor::Disponible)
+        .await;
+    let codex = client.provider("codex").await;
+    assert_eq!(codex.origen_modelos, OrigenModelos::Cli);
+    assert_eq!(
+        codex.modelos[0].id, "modelo-falso",
+        "el predeterminado primero"
+    );
+    assert!(!codex.modelos.iter().any(|model| model.id == "oculto"));
+    assert_eq!(codex.limites[0].usado_pct, Some(25));
+    assert_eq!(codex.limites[0].etiqueta, "5 horas");
+
+    let opencode = client.provider("opencode").await;
+    assert_eq!(opencode.modelos[0].id, "falso/uno");
+    assert!(opencode.limites.is_empty());
+    assert!(!opencode.informa_limites);
+
+    // Agy no tiene comando de estado: sin comprobar, con sus modelos.
+    let end = Instant::now() + PATIENCE;
+    let agy = loop {
+        let agy = client.provider("agy").await;
+        if agy.origen_modelos == OrigenModelos::Cli {
+            break agy;
+        }
+        assert!(Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(agy.estado, EstadoProveedor::SinComprobar);
+    assert_eq!(agy.modelos[0].nombre, "Falso rápido");
+    assert!(agy.aviso.is_some());
+
+    // La cobertura viaja desde el manifiesto.
+    let claude = client.provider("claude").await;
+    assert_eq!(claude.origen_modelos, OrigenModelos::Manifiesto);
+    assert_eq!(claude.modos.len(), 5);
+    assert_eq!(codex.modos.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_session_or_installed_the_state_says_so() {
+    use af_core::model::EstadoProveedor;
+    let core = Core::start_discovering(&[
+        ("FAKE_AGENT_LOGGED_OUT", "1"),
+        ("AF_AGY", r"C:\no\existe\agy.exe"),
+    ]);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::SinSesion)
+        .await;
+    client
+        .wait_probed("claude", EstadoProveedor::SinSesion)
+        .await;
+    client
+        .wait_probed("opencode", EstadoProveedor::SinSesion)
+        .await;
+    client
+        .wait_probed("agy", EstadoProveedor::SinInstalar)
+        .await;
+    let agy = client.provider("agy").await;
+    assert!(agy.detalle.unwrap().contains("AF_AGY"));
+    let codex = client.provider("codex").await;
+    assert_eq!(codex.login.as_deref(), Some("codex login"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_also_tells_the_state_and_the_limits() {
+    use af_core::model::EstadoProveedor;
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    assert_eq!(
+        client.provider("codex").await.estado,
+        EstadoProveedor::SinComprobar
+    );
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let codex = client.provider("codex").await;
+    assert_eq!(codex.estado, EstadoProveedor::Disponible);
+    assert_eq!(codex.limites[0].usado_pct, Some(40));
+
+    client.say(&id, "auth-error").await;
+    client.wait_turn(&id).await;
+    assert_eq!(
+        client.provider("codex").await.estado,
+        EstadoProveedor::SinSesion
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn presets_favorites_and_what_was_read_survive_a_restart() {
+    use af_core::model::{EstadoProveedor, OrigenModelos};
+    let mut core = Core::start_discovering(&[]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::Disponible)
+        .await;
+    assert_eq!(
+        client
+            .call(Command::SavePreset {
+                nombre: "Rápido".to_owned(),
+                proveedor: "codex".to_owned(),
+                modelo: Some("modelo-falso".to_owned()),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetFavorite {
+                proveedor: "codex".to_owned(),
+                modelo: "otro-falso".to_owned(),
+                favorito: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(matches!(
+        client
+            .call(Command::SavePreset {
+                nombre: "  ".to_owned(),
+                proveedor: "codex".to_owned(),
+                modelo: None,
+            })
+            .await,
+        CommandResult::Error { .. }
+    ));
+    // Lo último elegido es el punto de partida de lo siguiente.
+    let id = client.conversation_with(&folder, "codex").await;
+    assert_eq!(
+        client
+            .call(Command::SetAgent {
+                conversation: id.clone(),
+                agent: "codex".to_owned(),
+                model: Some("otro-falso".to_owned()),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+
+    core.restart_discovering(&[("AF_NO_DISCOVERY", "1")]);
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.presets.len(), 1);
+    assert_eq!(snapshot.presets[0].nombre, "Rápido");
+    assert_eq!(snapshot.favorites, ["codex/otro-falso"]);
+    let codex = client.provider("codex").await;
+    assert_eq!(codex.origen_modelos, OrigenModelos::Ultima);
+    assert_eq!(codex.estado, EstadoProveedor::Disponible);
+    let created = match client
+        .call(Command::CreateConversation {
+            folder: folder.to_string_lossy().into_owned(),
+        })
+        .await
+    {
+        CommandResult::Conversation { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(created.conversacion.agente, "codex");
+    assert_eq!(created.conversacion.modelo.as_deref(), Some("otro-falso"));
+
+    let preset = snapshot.presets[0].id.clone();
+    assert_eq!(
+        client.call(Command::RemovePreset { preset }).await,
+        CommandResult::Done
+    );
+    assert!(client.snapshot().await.presets.is_empty());
 }

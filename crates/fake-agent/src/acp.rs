@@ -305,6 +305,12 @@ pub fn run() -> io::Result<u8> {
                 "authMethods": [],
             }}))?,
             Some("session/new") => {
+                if env::var_os("FAKE_AGENT_LOGGED_OUT").is_some() {
+                    send(
+                        json!({"id": id, "error": {"code": -32000, "message": "Authentication required"}}),
+                    )?;
+                    continue;
+                }
                 cwd = text("cwd");
                 let nanos = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -315,7 +321,10 @@ pub fn run() -> io::Result<u8> {
                     "sessionId": session,
                     "configOptions": [
                         {"id": "mode", "currentValue": "build"},
-                        {"id": "model", "currentValue": "falso"},
+                        {"id": "model", "currentValue": "falso", "options": [
+                            {"value": "falso/uno", "name": "falso/Uno"},
+                            {"value": "falso/dos", "name": "falso/Dos"},
+                        ]},
                     ],
                 }}))?;
             }

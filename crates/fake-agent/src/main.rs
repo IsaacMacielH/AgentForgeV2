@@ -119,6 +119,16 @@ fn main() -> ExitCode {
             }
         };
     }
+    if args.first().is_some_and(|arg| arg == "auth") {
+        let logged = env::var_os("FAKE_AGENT_LOGGED_OUT").is_none();
+        println!("{{\"loggedIn\": {logged}}}");
+        return ExitCode::SUCCESS;
+    }
+    if args.first().is_some_and(|arg| arg == "models") {
+        println!("falso-rapido\tFalso rápido");
+        println!("falso-lento\tFalso lento");
+        return ExitCode::SUCCESS;
+    }
     if agy::wanted(&args) {
         return match agy::run(&args) {
             Ok(code) => ExitCode::from(code),

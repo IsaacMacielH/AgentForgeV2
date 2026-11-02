@@ -4,6 +4,8 @@ import type { Concesion } from "./Concesion";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
 import type { PendingApproval } from "./PendingApproval";
+import type { Preset } from "./Preset";
+import type { ProviderInfo } from "./ProviderInfo";
 import type { SessionSnapshot } from "./SessionSnapshot";
 
 /**
@@ -37,4 +39,16 @@ approvals: Array<PendingApproval>,
 /**
  * Elección guardada al cerrar la ventana.
  */
-close_behavior: CloseBehavior | null, };
+close_behavior: CloseBehavior | null, 
+/**
+ * Los proveedores.
+ */
+providers: Array<ProviderInfo>, 
+/**
+ * Los presets.
+ */
+presets: Array<Preset>, 
+/**
+ * Los modelos favoritos, como `proveedor/modelo`.
+ */
+favorites: Array<string>, };
