@@ -1,7 +1,88 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { Raiz } from "./generated/Raiz";
 import { MODES } from "./permissions";
+import { isBusy } from "./store";
+
+const smallButton = "shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50";
+
+function RootChip({
+  root,
+  first,
+  disabled,
+  locked,
+  onRemove,
+  onGitInit,
+  onRepoConfig,
+}: {
+  root: Raiz;
+  first: boolean;
+  disabled: boolean;
+  locked: boolean;
+  onRemove: () => void;
+  onGitInit: () => void;
+  onRepoConfig: (load: boolean) => void;
+}) {
+  return (
+    <span data-testid="root-chip" className="flex max-w-full min-w-0 items-center gap-2">
+      <span className="truncate font-mono text-[12px]" title={root.ruta}>
+        {root.ruta}
+      </span>
+      {!root.es_git && (
+        <>
+          <span data-testid="root-no-git" className="shrink-0 text-ink-faint">
+            sin Git, sin diff verificado
+          </span>
+          <button
+            type="button"
+            data-testid="root-git-init"
+            disabled={disabled}
+            onClick={onGitInit}
+            className={smallButton}
+          >
+            git init
+          </button>
+        </>
+      )}
+      {first && root.estado_config === "rechazada" && (
+        <button
+          type="button"
+          data-testid="config-load-later"
+          disabled={disabled}
+          onClick={() => onRepoConfig(true)}
+          className={smallButton}
+        >
+          Cargar su configuración
+        </button>
+      )}
+      {first && root.estado_config === "cargada" && (
+        <button
+          type="button"
+          data-testid="config-unload"
+          disabled={disabled}
+          onClick={() => onRepoConfig(false)}
+          className={smallButton}
+        >
+          Dejar de cargar su configuración
+        </button>
+      )}
+      {!first && (
+        <button
+          type="button"
+          aria-label={`Quitar ${root.ruta}`}
+          title={locked ? "Las carpetas se cambian entre turnos" : `Quitar ${root.ruta}`}
+          data-testid="root-remove"
+          disabled={disabled || locked}
+          onClick={onRemove}
+          className="shrink-0 text-ink-soft hover:text-ink disabled:opacity-50"
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
 
 export function Composer({
   conversation,
@@ -9,18 +90,27 @@ export function Composer({
   onSend,
   onStop,
   onMode,
+  onAddRoot,
+  onRemoveRoot,
+  onGitInit,
+  onRepoConfig,
 }: {
   conversation: ConversationInfo;
   disabled: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
   onMode: (mode: ModoPermisos) => void;
+  onAddRoot: () => void;
+  onRemoveRoot: (root: string) => void;
+  onGitInit: (root: string) => void;
+  onRepoConfig: (load: boolean) => void;
 }) {
   const [text, setText] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
-  const running = conversation.turn.state === "running";
+  const running = isBusy(conversation.turn);
+  const queued = conversation.turn.state === "queued";
   const mode = conversation.conversacion.modo_permisos;
-  const folder = conversation.conversacion.raices[0]?.ruta ?? "";
+  const roots = conversation.conversacion.raices;
 
   useLayoutEffect(() => {
     const element = input.current;
@@ -55,7 +145,9 @@ export function Composer({
           value={text}
           disabled={disabled}
           data-testid="composer-input"
-          placeholder={running ? "Claude está trabajando" : "Escribe a Claude"}
+          placeholder={
+            queued ? "Este turno está en cola" : running ? "Claude está trabajando" : "Escribe a Claude"
+          }
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -114,11 +206,33 @@ export function Composer({
             </button>
           )}
         </div>
-        <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
-          <span className="truncate font-mono text-[12px]" title={folder}>
-            {folder}
-          </span>
-          <span>Directo</span>
+        <div className="flex items-start justify-between gap-3 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
+          <div data-testid="roots" className="flex min-w-0 flex-col gap-1">
+            {roots.map((root, index) => (
+              <RootChip
+                key={root.id}
+                root={root}
+                first={index === 0}
+                disabled={disabled}
+                locked={running}
+                onRemove={() => onRemoveRoot(root.id)}
+                onGitInit={() => onGitInit(root.id)}
+                onRepoConfig={onRepoConfig}
+              />
+            ))}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              data-testid="add-root"
+              disabled={disabled || running}
+              onClick={onAddRoot}
+              className={smallButton}
+            >
+              Añadir carpeta
+            </button>
+            <span>Directo</span>
+          </div>
         </div>
       </form>
     </div>

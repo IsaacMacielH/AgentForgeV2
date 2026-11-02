@@ -6,6 +6,8 @@ function dotClass(turn: TurnState): string {
   switch (turn.state) {
     case "running":
       return "bg-ink-soft animate-pulse";
+    case "queued":
+      return "bg-ink-faint";
     case "failed":
       return "bg-danger";
     case "waiting_decision":

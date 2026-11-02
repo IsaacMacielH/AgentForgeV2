@@ -1,5 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CambioArchivo } from "./generated/CambioArchivo";
 import type { Parte } from "./generated/Parte";
 import { IncrementalMarkdown } from "./markdown";
 import { buildRows, type Row, type ToolPart } from "./rows";
@@ -22,6 +23,98 @@ const Markdown = memo(function Markdown({ text }: { text: string }) {
     />
   );
 });
+
+/** Lo que hace falta para quitar una carpeta desde su línea. */
+export const RootsContext = createContext<{
+  roots: string[];
+  locked: boolean;
+  onRemove: (root: string) => void;
+}>({ roots: [], locked: true, onRemove: () => {} });
+
+function RootAdded({ row }: { row: Extract<Row, { kind: "root_added" }> }) {
+  const { roots, locked, onRemove } = useContext(RootsContext);
+  return (
+    <p data-testid="root-added" className="flex items-center gap-2 text-[13px] text-ink-faint">
+      <span className="min-w-0 truncate">
+        Carpeta añadida: <span className="font-mono text-[12.5px]">{row.path}</span>
+      </span>
+      {roots.includes(row.root) && (
+        <button
+          type="button"
+          data-testid="root-added-remove"
+          disabled={locked}
+          title={locked ? "Las carpetas se cambian entre turnos" : undefined}
+          onClick={() => onRemove(row.root)}
+          className="shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50"
+        >
+          Quitar
+        </button>
+      )}
+    </p>
+  );
+}
+
+const CHANGE: Record<CambioArchivo, { mark: string; label: string }> = {
+  anadido: { mark: "+", label: "añadido" },
+  modificado: { mark: "~", label: "modificado" },
+  eliminado: { mark: "−", label: "borrado" },
+  declarado: { mark: "?", label: "dice el agente" },
+};
+/** Con pocos archivos, la tarjeta se abre sola. */
+const OPEN_UP_TO = 8;
+
+function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
+  const files = row.roots.reduce((total, root) => total + root.archivos.length, 0) + row.outside.length;
+  const folders = row.roots.length;
+  return (
+    <details
+      open={files <= OPEN_UP_TO}
+      data-testid="turn-result"
+      className="rounded-card border border-line bg-surface px-3 py-2"
+    >
+      <summary className="cursor-pointer text-[13px] font-medium">
+        {files === 1 ? "1 archivo cambiado" : `${files} archivos cambiados`}
+        {folders > 1 ? ` en ${folders} carpetas` : ""}
+      </summary>
+      {row.roots.map((root) => (
+        <div key={root.raiz} data-testid="result-root" className="mt-2">
+          <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-ink-soft">
+            <span className="min-w-0 truncate font-mono" title={root.ruta}>
+              {root.ruta}
+            </span>
+            <span data-testid="result-verified" className="text-ink-faint">
+              {root.verificado ? "verificado con Git" : "sin verificar"}
+            </span>
+          </p>
+          <ul className="mt-1">
+            {root.archivos.map((file) => (
+              <li key={file.ruta} data-testid="result-file" className="flex gap-2 text-[13px]">
+                <span aria-hidden className="w-3 shrink-0 text-center font-mono text-ink-faint">
+                  {CHANGE[file.cambio].mark}
+                </span>
+                <span className="min-w-0 font-mono text-[12.5px] break-all">{file.ruta}</span>
+                <span className="sr-only">{CHANGE[file.cambio].label}</span>
+              </li>
+            ))}
+          </ul>
+          {root.nota && <p className="mt-1 text-[12px] text-ink-faint">{root.nota}</p>}
+        </div>
+      ))}
+      {row.outside.length > 0 && (
+        <div data-testid="result-outside" className="mt-2">
+          <p className="text-[12px] text-ink-soft">Fuera de las carpetas: lo dice el agente, sin atribuir</p>
+          <ul className="mt-1">
+            {row.outside.map((path) => (
+              <li key={path} className="pl-5 font-mono text-[12.5px] break-all">
+                {path}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </details>
+  );
+}
 
 function toolIcon(tool: ToolPart): string {
   if (tool.ok === null) return "…";
@@ -51,7 +144,7 @@ function ActivityPart({ part }: { part: Parte }) {
         <p className="py-0.5 pl-5 text-[13px] whitespace-pre-wrap text-ink-faint">{part.texto}</p>
       );
     case "file_change":
-      return <p className="py-0.5 pl-5 text-[13px] text-ink-soft">Cambió {part.ruta}</p>;
+      return <p className="py-0.5 pl-5 text-[13px] text-ink-soft">Tocó {part.ruta}</p>;
     default:
       return null;
   }
@@ -120,6 +213,10 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
       );
     case "question":
       return <p className="text-[15px]">{row.text}</p>;
+    case "root_added":
+      return <RootAdded row={row} />;
+    case "result":
+      return <TurnResult row={row} />;
   }
 });
 

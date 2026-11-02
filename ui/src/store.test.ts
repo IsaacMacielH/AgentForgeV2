@@ -55,6 +55,22 @@ const delta = (text: string, part = 0, id = "m"): CoreEvent => ({
 const texts = (state: State) =>
   state.threads.c.messages.map((m) => (m.partes[0].tipo === "text" ? m.partes[0].texto : ""));
 
+describe("turnos en cola", () => {
+  const queued: TurnState = { state: "queued", reason: "ocupada", can_use_worktree: false };
+
+  it("cuenta como trabajo en curso", () => {
+    const state = reducer(initialState, { type: "snapshot", snapshot: snapshot(1, conversation("c", queued)) });
+    expect(hasActiveWork(state)).toBe(true);
+  });
+
+  it("se interrumpe si se pierde el núcleo", () => {
+    const state = reducer(initialState, { type: "snapshot", snapshot: snapshot(1, conversation("c", queued)) });
+    const lost = reducer(state, { type: "lost", reason: "x" });
+    expect(lost.conversations[0].turn.state).toBe("interrupted");
+    expect(hasActiveWork(lost)).toBe(false);
+  });
+});
+
 describe("instantánea y eventos", () => {
   it("descarta lo que ya está en la instantánea", () => {
     expect(texts(events(opened(), [5, delta("X")]))).toEqual(["Ho"]);

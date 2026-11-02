@@ -1,6 +1,7 @@
 // De mensajes a filas del transcript. Cada fila se virtualiza por separado.
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
+import type { ResultadoRaiz } from "./generated/ResultadoRaiz";
 
 export type ToolPart = Extract<Parte, { tipo: "tool_call" }>;
 
@@ -10,6 +11,8 @@ export type Row =
   | { kind: "activity"; key: string; parts: Parte[]; summary: string }
   | { kind: "denied"; key: string; tool: ToolPart }
   | { kind: "notice"; key: string; text: string }
+  | { kind: "root_added"; key: string; root: string; path: string }
+  | { kind: "result"; key: string; roots: ResultadoRaiz[]; outside: string[] }
   | { kind: "error"; key: string; text: string }
   | { kind: "question"; key: string; text: string };
 
@@ -93,6 +96,12 @@ export function buildRows(messages: Mensaje[]): Row[] {
           break;
         case "question":
           rows.push({ kind: "question", key, text: part.texto });
+          break;
+        case "root_added":
+          rows.push({ kind: "root_added", key, root: part.raiz, path: part.ruta });
+          break;
+        case "turn_result":
+          rows.push({ kind: "result", key, roots: part.raices, outside: part.fuera });
           break;
         case "approval":
           // Mientras está pendiente, la pregunta es la tarjeta.

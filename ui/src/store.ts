@@ -8,6 +8,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
+import type { TurnState } from "./generated/TurnState";
 
 export type Connection =
   | { status: "connecting" }
@@ -149,7 +150,7 @@ export function reducer(state: State, action: Action): State {
         connection: { status: "lost", reason: action.reason },
         sessions: state.sessions.filter((s) => s.state.state !== "running"),
         conversations: state.conversations.map((c) =>
-          c.turn.state === "running" ? { ...c, turn: { state: "interrupted" } } : c,
+          isBusy(c.turn) ? { ...c, turn: { state: "interrupted" } } : c,
         ),
       };
     case "snapshot":
@@ -199,10 +200,15 @@ export function reducer(state: State, action: Action): State {
   }
 }
 
+/** Hay un turno en marcha o esperando su carpeta. */
+export function isBusy(turn: TurnState): boolean {
+  return turn.state === "running" || turn.state === "queued";
+}
+
 export function hasActiveWork(state: State): boolean {
   return (
     state.sessions.some((s) => s.state.state === "running") ||
-    state.conversations.some((c) => c.turn.state === "running")
+    state.conversations.some((c) => isBusy(c.turn))
   );
 }
 

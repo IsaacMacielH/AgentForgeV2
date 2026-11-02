@@ -23,6 +23,33 @@ const agent = (...partes: Parte[]): Mensaje => ({
 });
 const text = (texto: string): Parte => ({ tipo: "text", texto });
 
+describe("raíces y resultados", () => {
+  it("una carpeta añadida y el resultado son filas propias, fuera de la actividad", () => {
+    const rows = buildRows([
+      agent(
+        { tipo: "root_added", raiz: "r", ruta: "D:\\Apps" },
+        tool("Write"),
+        {
+          tipo: "turn_result",
+          raices: [
+            {
+              raiz: "r",
+              ruta: "D:\\Apps",
+              verificado: true,
+              archivos: [{ ruta: "a.txt", cambio: "anadido" }],
+              nota: null,
+            },
+          ],
+          fuera: ["E:\\x.txt"],
+        },
+      ),
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["root_added", "activity", "result"]);
+    expect(rows[0]).toMatchObject({ root: "r", path: "D:\\Apps" });
+    expect(rows[2]).toMatchObject({ outside: ["E:\\x.txt"] });
+  });
+});
+
 describe("filas", () => {
   it("un mensaje del usuario es una fila", () => {
     const rows = buildRows([

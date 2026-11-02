@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { closeWindow, connect, pickFolder, send } from "./core";
@@ -13,11 +13,12 @@ import {
   approvalsOf,
   hasActiveWork,
   initialState,
+  isBusy,
   reducer,
   type SeqEvent,
   selectedConversation,
 } from "./store";
-import { Transcript } from "./Transcript";
+import { RootsContext, Transcript } from "./Transcript";
 
 const PAGE = 100;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
@@ -219,9 +220,28 @@ export function App() {
     void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false });
   };
 
+  const addRoot = async () => {
+    if (!selectedId) return;
+    const folder = await pickFolder(true);
+    if (folder) void run({ type: "add_root", conversation: selectedId, folder });
+  };
+
   const connected = state.connection.status === "connected";
   const pendingApprovals = approvalsOf(state, selectedId);
   const problem = current ? turnMessage(current.turn) : null;
+  const firstRoot = current?.conversacion.raices[0];
+  const removeRoot = useCallback(
+    (root: string) => {
+      if (selectedId) void run({ type: "remove_root", conversation: selectedId, root });
+    },
+    [run, selectedId],
+  );
+  const rootIds = current?.conversacion.raices.map((root) => root.id).join("|") ?? "";
+  const locked = !connected || !current || isBusy(current.turn);
+  const roots = useMemo(
+    () => ({ roots: rootIds.split("|"), locked, onRemove: removeRoot }),
+    [rootIds, locked, removeRoot],
+  );
 
   return (
     <div className="flex h-full bg-canvas">
@@ -272,7 +292,80 @@ export function App() {
                 {current.conversacion.titulo}
               </h2>
             </header>
-            <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
+            <RootsContext.Provider value={roots}>
+              <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
+            </RootsContext.Provider>
+            {current.turn.state === "queued" && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <div
+                  role="status"
+                  data-testid="turn-queued"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  <span className="min-w-0 break-words">{current.turn.reason}</span>
+                  {current.turn.can_use_worktree && (
+                    <button
+                      type="button"
+                      className={button}
+                      data-testid="use-worktree"
+                      disabled={!connected}
+                      title="Empieza desde el último commit: no incluye los cambios sin confirmar."
+                      onClick={() =>
+                        void run({ type: "use_worktree", conversation: current.conversacion.id })
+                      }
+                    >
+                      Usar un worktree
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+            {firstRoot?.estado_config === "sin_cargar" && (
+              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+                <div
+                  role="status"
+                  data-testid="repo-config-notice"
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line px-3 py-2 text-[13px] text-ink-soft"
+                >
+                  <span className="min-w-0">
+                    Este repositorio tiene {firstRoot.elementos_config.join(", ")}: ¿cargarlos? Hasta
+                    entonces no se ejecuta nada de eso, y sus instrucciones llegan igualmente.
+                  </span>
+                  <span className="flex shrink-0 gap-2">
+                    <button
+                      type="button"
+                      className={button}
+                      data-testid="repo-config-skip"
+                      disabled={!connected}
+                      onClick={() =>
+                        void run({
+                          type: "set_repo_config",
+                          conversation: current.conversacion.id,
+                          load: false,
+                        })
+                      }
+                    >
+                      No cargar
+                    </button>
+                    <button
+                      type="button"
+                      className={button}
+                      data-testid="repo-config-load"
+                      disabled={!connected}
+                      onClick={() =>
+                        void run({
+                          type: "set_repo_config",
+                          conversation: current.conversacion.id,
+                          load: true,
+                        })
+                      }
+                    >
+                      Cargar
+                    </button>
+                  </span>
+                </div>
+              </div>
+            )}
             {problem && (
               <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
                 <p
@@ -303,6 +396,14 @@ export function App() {
                 void run({ type: "cancel_turn", conversation: current.conversacion.id })
               }
               onMode={changeMode}
+              onAddRoot={() => void addRoot()}
+              onRemoveRoot={removeRoot}
+              onGitInit={(root) =>
+                void run({ type: "git_init", conversation: current.conversacion.id, root })
+              }
+              onRepoConfig={(load) =>
+                void run({ type: "set_repo_config", conversation: current.conversacion.id, load })
+              }
             />
           </>
         ) : (
