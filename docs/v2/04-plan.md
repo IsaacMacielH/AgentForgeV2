@@ -62,6 +62,8 @@ Decisiones en [03-sintesis](03-sintesis.md); las referencias Q1–Q26 apuntan al
 
 ## 2. Espacios y varias raíces
 
+*Actualizado el 2026-11-01 con lo medido en H4 (`docs/roadmap/h4-informe.md`).*
+
 ### Abrir y añadir
 
 - **Abrir una carpeta:** selector o arrastrar. Crea un espacio y una conversación. Sin diálogo, y sin exigir Git (R3, Q12).
@@ -83,9 +85,9 @@ Vale lo mismo para adjuntos, menciones y selector de carpetas. **El texto de un 
 
 | CLI | Mecanismo | Estado |
 |---|---|---|
-| Claude | `--add-dir`. Los argumentos se fijan al arrancar, así que añadir una raíz reinicia el proceso entre turnos con `--resume` | `--add-dir` documentado; **medir en H0** |
-| Codex | `--add-dir` en `exec`; en `app-server`, por configurar | **Medir en H4**; si no se puede, Codex usa `exec` o avisa |
-| OpenCode | Permiso `external_directory` | Conocido por V1; **medir en H4** |
+| Claude | `--add-dir` en cada turno, más una concesión `allow` de la ruta: sin ella, `manual` sigue preguntando | Medido en H0 y H4 |
+| Codex | `sandbox_workspace_write.writable_roots` en `thread/start`, y el motor responde `requestApproval` con la concesión | Medido en H4, con una muestra por caso: `workspace-write` no impidió escribir fuera en Windows, así que `writable_roots` no se pudo distinguir y no es una barrera. En `untrusted` cada escritura pregunta, también dentro de la raíz. Se confirma con el driver, en H5 |
+| OpenCode | `external_directory` con un patrón por raíz: `{"*": "ask", "<raíz>/**": "allow"}` | Medido en H4: sin tarjeta en la raíz, y fuera pregunta |
 | Agy | Sin barrera, por `--dangerously-skip-permissions`; la lista de raíces llega por prompt | Como V1 (Q11), sin medir |
 
 **Todas reciben un manifiesto de raíces** en el prompt: identificador, ruta y acceso, marcado como datos y no como instrucciones. Si V2 corre con WSL, las rutas se traducen (`D:\` a `/mnt/d/`).

@@ -1,0 +1,120 @@
+{
+  "fecha": "2026-11-02T02:52:26.635Z",
+  "codex_version": "codex-cli 0.164.0",
+  "opencode_version": "opencode v2.2.1",
+  "codex": [
+    {
+      "approvalPolicy": "on-request",
+      "sandbox": "workspace-write",
+      "writable_roots": false,
+      "destino": "raiz",
+      "respuesta": "decline",
+      "peticiones_recibidas": 0,
+      "archivo_creado": true,
+      "estado": "completed",
+      "detalle": "null"
+    },
+    {
+      "approvalPolicy": "on-request",
+      "sandbox": "workspace-write",
+      "writable_roots": true,
+      "destino": "raiz",
+      "respuesta": "decline",
+      "peticiones_recibidas": 0,
+      "archivo_creado": true,
+      "estado": "completed",
+      "detalle": "null"
+    },
+    {
+      "approvalPolicy": "on-request",
+      "sandbox": "workspace-write",
+      "writable_roots": true,
+      "destino": "otra",
+      "respuesta": "decline",
+      "peticiones_recibidas": 0,
+      "archivo_creado": true,
+      "estado": "completed",
+      "detalle": "null"
+    },
+    {
+      "approvalPolicy": "untrusted",
+      "sandbox": "workspace-write",
+      "writable_roots": true,
+      "destino": "raiz",
+      "respuesta": "accept",
+      "peticiones_recibidas": 1,
+      "archivo_creado": true,
+      "estado": "completed",
+      "detalle": "null"
+    },
+    {
+      "approvalPolicy": "untrusted",
+      "sandbox": "workspace-write",
+      "writable_roots": true,
+      "destino": "raiz",
+      "respuesta": "decline",
+      "peticiones_recibidas": 1,
+      "archivo_creado": false,
+      "estado": "completed",
+      "detalle": "null"
+    }
+  ],
+  "opencode": [
+    {
+      "nombre": "pregunta y se permite",
+      "external_directory": "ask",
+      "destino": "raiz",
+      "respuesta": "allow_once",
+      "peticiones_recibidas": 1,
+      "titulos": [
+        "<temp>\\raiz\\x.txt"
+      ],
+      "archivo_creado": true,
+      "estado": "end_turn"
+    },
+    {
+      "nombre": "pregunta y se rechaza",
+      "external_directory": "ask",
+      "destino": "raiz",
+      "respuesta": "reject_once",
+      "peticiones_recibidas": 1,
+      "titulos": [
+        "<temp>\\raiz\\x.txt"
+      ],
+      "archivo_creado": false,
+      "estado": "cancelled"
+    },
+    {
+      "nombre": "rechazo",
+      "external_directory": "deny",
+      "destino": "raiz",
+      "respuesta": "reject_once",
+      "peticiones_recibidas": 0,
+      "titulos": [],
+      "archivo_creado": false,
+      "estado": "end_turn"
+    },
+    {
+      "nombre": "patrón de la raíz",
+      "external_directory": "patron",
+      "destino": "raiz",
+      "respuesta": "reject_once",
+      "peticiones_recibidas": 0,
+      "titulos": [],
+      "archivo_creado": true,
+      "estado": "end_turn"
+    },
+    {
+      "nombre": "patrón, en otra carpeta",
+      "external_directory": "patron",
+      "destino": "otra",
+      "respuesta": "reject_once",
+      "peticiones_recibidas": 1,
+      "titulos": [
+        "<temp>\\otra\\x.txt"
+      ],
+      "archivo_creado": false,
+      "estado": "cancelled"
+    }
+  ]
+}

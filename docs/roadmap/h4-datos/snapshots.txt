@@ -1,0 +1,7 @@
+Cuánto tarda un snapshot, 2026-11-01. Compilación debug, con otras CLIs en marcha a la vez. Sobre clones temporales.
+crates/af-workspace/examples/medir.rs
+
+AgentForgeV2, 273 archivos, 6,6 MB:  frío 434 ms; después 431, 357 y 327 ms
+AgentForge (V1), 1685 archivos, 33 MB: frío 703 ms; después 321, 349 y 357 ms
+
+Un turno hace dos por raíz con Git. Con el repositorio sin cambios no baja de unos 320 ms: cada snapshot lanza cuatro procesos de git.
