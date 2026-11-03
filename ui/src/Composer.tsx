@@ -30,8 +30,9 @@ function RootChip({
   onRepoConfig: (load: boolean) => void;
 }) {
   return (
-    <span data-testid="root-chip" className="flex max-w-full min-w-0 items-center gap-2">
-      <span className="truncate font-mono text-[12px]" title={root.ruta}>
+    // Con poco ancho, lo que sigue a la ruta baja de línea en vez de montarse sobre lo de al lado.
+    <span data-testid="root-chip" className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+      <span className="min-w-0 max-w-full truncate font-mono text-[12px]" title={root.ruta}>
         {root.ruta}
       </span>
       {!root.es_git && (
@@ -357,8 +358,8 @@ export function Composer({
             {current.descripcion}
           </p>
         )}
-        <div className="flex items-start justify-between gap-3 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
-          <div data-testid="roots" className="flex min-w-0 flex-col gap-1">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
+          <div data-testid="roots" className="flex min-w-0 flex-1 flex-col gap-1">
             {roots.map((root, index) => (
               <RootChip
                 key={root.id}

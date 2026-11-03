@@ -36,6 +36,10 @@ test("sin sesión: dice qué ejecutar y abre una terminal", async () => {
   await say(page, "auth-error");
   await expect(problema(page)).toContainText("Inicia sesión en una terminal con: claude auth login");
   await expect(boton(page)).toHaveText("Abrir terminal");
+  // Una vez en el hilo, como error, y sin repetir el aviso del proveedor (H9.5-03).
+  await expect(page.getByTestId("turn-error")).toHaveCount(1);
+  await expect(page.getByTestId("part-text")).toHaveCount(0);
+  await expect(page.getByTestId("provider-notice")).toHaveCount(0);
   await boton(page).click();
   await expect(page.locator('[data-testid="panel-tab"][data-kind="terminal"]')).toHaveCount(1, { timeout: 60_000 });
 });

@@ -456,7 +456,8 @@ export function App() {
       void run({ type: "send_message", conversation: current.conversacion.id, text: retryText });
     }
   };
-  const notice = providerNotice(provider);
+  // Si el turno ya falló por la sesión, su recuadro lo dice con su botón: el aviso del proveedor sobra.
+  const notice = problem?.action === "terminal" ? null : providerNotice(provider);
   const tui = tuiOf(state, selectedId);
   const firstRoot = current?.conversacion.raices[0];
   const removeRoot = useCallback(
@@ -618,11 +619,12 @@ export function App() {
               if (panel.kind === "files") return <FilesPanel conversation={current} />;
               return (
           <>
-            <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line px-5">
-              <h2 className="min-w-0 flex-1 truncate text-[13px] font-medium" data-testid="title">
+            {/* Con el chat estrecho, los botones bajan de línea en vez de cortarse. */}
+            <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-1.5">
+              <h2 className="min-w-0 flex-1 basis-32 truncate text-[13px] font-medium" data-testid="title">
                 {current.conversacion.titulo}
               </h2>
-              <span className="flex min-w-0 items-center gap-1 overflow-hidden text-[12px] whitespace-nowrap">
+              <span className="flex flex-wrap items-center justify-end gap-1 text-[12px] whitespace-nowrap">
                 <button
                   type="button"
                   className={headerButton}

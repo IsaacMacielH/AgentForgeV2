@@ -125,3 +125,16 @@ it("una delegación es una fila propia, fuera de la actividad", () => {
   expect(rows.map((row) => row.kind)).toEqual(["activity", "delegation", "text"]);
   expect(rows[1]).toMatchObject({ kind: "delegation", task: "t1" });
 });
+
+describe("errores", () => {
+  it("el error que la CLI también escribió como texto se ve una vez", () => {
+    const error: Parte = { tipo: "error", texto: "Not logged in · Please run /login" };
+    const rows = buildRows([agent(text("Not logged in · Please run /login"), error)]);
+    expect(rows.map((row) => row.kind)).toEqual(["error"]);
+  });
+
+  it("un texto distinto antes del error se queda", () => {
+    const rows = buildRows([agent(text("Voy a mirarlo."), { tipo: "error", texto: "falló" })]);
+    expect(rows.map((row) => row.kind)).toEqual(["text", "error"]);
+  });
+});

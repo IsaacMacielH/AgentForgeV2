@@ -92,9 +92,13 @@ export function buildRows(messages: Mensaje[]): Row[] {
         case "notice":
           rows.push({ kind: "notice", key, text: part.texto });
           break;
-        case "error":
+        case "error": {
+          // La CLI suele escribir su error también como texto: se ve una vez, como error.
+          const last = rows.at(-1);
+          if (last?.kind === "text" && last.text.trim() === part.texto.trim()) rows.pop();
           rows.push({ kind: "error", key, text: part.texto });
           break;
+        }
         case "question":
           rows.push({ kind: "question", key, text: part.texto });
           break;
