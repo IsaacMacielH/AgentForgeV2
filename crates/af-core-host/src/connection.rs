@@ -117,6 +117,7 @@ async fn authenticate(
             } else {
                 CommandResult::Welcome {
                     core_pid: std::process::id(),
+                    core_version: env!("CARGO_PKG_VERSION").to_owned(),
                 }
             }
         }

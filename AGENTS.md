@@ -47,7 +47,7 @@ git -C D:\Documentos\Proyectos\AgentForgeV2 branch -d task/<ID>-<slug>
 - Cada tarea ejecuta **sus tests propios y compila**. Di qué ejecutaste y con qué resultado. Si algo no se pudo comprobar, dilo.
 - La suite completa corre en GitHub Actions al publicar: `.github/workflows/ci.yml`.
 - Compilar y probar la ventana: `npm --prefix ui ci`, `powershell -File e2e\compilar.ps1` y, en `e2e/`, `npm ci` y `npx playwright test`.
-- Instalador: `powershell -File e2e\empaquetar.ps1` lo genera y `node e2e\instalar.mjs` lo instala, lo usa y lo desinstala en una carpeta temporal.
+- Instalador: `powershell -File e2e\empaquetar.ps1` lo genera y `node e2e\instalar.mjs` lo instala, lo usa y lo desinstala en una carpeta temporal. Con `-Version 0.1.1` sale un segundo instalador, y `node e2e\actualizar-instalado.mjs` instala uno encima del otro.
 - `cargo test -p af-core` regenera `ui/src/generated`. Esa carpeta no se edita a mano.
 - Tests de interfaz: Playwright por CDP sobre WebView2, y Vitest.
 - No hay límite de líneas por tarea.

@@ -115,7 +115,7 @@ fn ask(pipe_name: &str, token: &str) -> Result<Option<u32>, String> {
             protocol_version: PROTOCOL_VERSION,
         },
     )? {
-        CommandResult::Welcome { core_pid } => core_pid,
+        CommandResult::Welcome { core_pid, .. } => core_pid,
         other => return Err(format!("{other:?}")),
     };
     call(2, Command::Shutdown)?;

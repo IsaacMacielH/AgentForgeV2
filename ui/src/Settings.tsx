@@ -7,6 +7,7 @@ import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Sujeto } from "./generated/Sujeto";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import { limitsLine, originLabel, providerNotice, stateLabel } from "./picker";
+import type { Versions } from "./store";
 
 const cell = "border-b border-line px-3 py-2 text-left align-top text-[13px]";
 const input =
@@ -28,6 +29,7 @@ function buildSubject(kind: Kind, value: string): Sujeto {
 }
 
 export function Settings({
+  versions,
   grants,
   providers,
   avisos,
@@ -35,6 +37,7 @@ export function Settings({
   run,
   onClose,
 }: {
+  versions?: Versions;
   grants: Concesion[];
   providers: ProviderInfo[];
   avisos: Avisos;
@@ -284,6 +287,22 @@ export function Settings({
             </li>
           ))}
         </ul>
+
+        <h3 className="mt-8 text-[15px] font-medium">Versión</h3>
+        <p className="mt-2 text-[13px] text-ink-soft" data-testid="versions">
+          {versions
+            ? `AgentForge V2 ${versions.app}, con el núcleo ${versions.core}.`
+            : "Sin conexión con el núcleo."}
+          {versions && versions.app !== versions.core && (
+            <span className="text-attention">
+              {" "}
+              La ventana y el núcleo son de versiones distintas: cierra AgentForge del todo y vuelve a abrirlo.
+            </span>
+          )}
+        </p>
+        <p className="mt-1 text-[12px] text-ink-faint">
+          Para actualizar, instala la versión nueva encima: tus conversaciones y concesiones se conservan.
+        </p>
       </div>
     </div>
   );

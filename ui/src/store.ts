@@ -15,10 +15,14 @@ import type { Tarea } from "./generated/Tarea";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import type { TurnState } from "./generated/TurnState";
 
+/** Las versiones de la app (la ventana) y del núcleo, para Ajustes. */
+export type Versions = { app: string; core: string };
+
 export type Connection =
   | { status: "connecting" }
-  | { status: "connected"; corePid: number }
-  | { status: "lost"; reason: string };
+  | { status: "connected"; corePid: number; versions?: Versions }
+  /** `mismatch`: el núcleo en marcha habla otra versión del protocolo. */
+  | { status: "lost"; reason: string; mismatch?: boolean };
 
 export type Thread = { messages: Mensaje[]; hasMore: boolean };
 
@@ -52,8 +56,8 @@ export type SeqEvent = { seq: number; event: CoreEvent };
 
 export type Action =
   | { type: "connecting" }
-  | { type: "connected"; corePid: number }
-  | { type: "lost"; reason: string }
+  | { type: "connected"; corePid: number; versions?: Versions }
+  | { type: "lost"; reason: string; mismatch?: boolean }
   | { type: "snapshot"; snapshot: Snapshot }
   | { type: "events"; events: SeqEvent[] }
   | { type: "select"; conversation: string | null }
@@ -190,12 +194,19 @@ export function reducer(state: State, action: Action): State {
     case "connecting":
       return { ...state, connection: { status: "connecting" } };
     case "connected":
-      return { ...state, connection: { status: "connected", corePid: action.corePid } };
+      return {
+        ...state,
+        connection: {
+          status: "connected",
+          corePid: action.corePid,
+          ...(action.versions && { versions: action.versions }),
+        },
+      };
     case "lost":
       // Con el núcleo muerto, su Job Object ya mató los procesos. Es lo que dirá al volver a arrancar.
       return {
         ...state,
-        connection: { status: "lost", reason: action.reason },
+        connection: { status: "lost", reason: action.reason, ...(action.mismatch && { mismatch: true }) },
         sessions: state.sessions.filter((s) => s.state.state !== "running"),
         terminals: [],
         conversations: state.conversations.map((c) =>

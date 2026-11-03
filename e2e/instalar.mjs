@@ -10,88 +10,10 @@
 //
 // node instalar.mjs [instalador.exe]
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { connect } from "node:net";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
-
-const AQUI = dirname(fileURLToPath(import.meta.url));
-const TARGET = process.env.CARGO_TARGET_DIR ?? "D:\\Documentos\\Proyectos\\AgentForgeV2\\target";
-const PROTOCOL = 10;
-const NOMBRE = "AgentForge V2";
-const ACCESO = join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${NOMBRE}.lnk`);
-const espera = (ms) => new Promise((done) => setTimeout(done, ms));
-
-function instalador() {
-  if (process.argv[2]) return resolve(process.argv[2]);
-  const carpeta = join(TARGET, "release", "bundle", "nsis");
-  const nuevos = readdirSync(carpeta)
-    .filter((nombre) => nombre.endsWith(".exe"))
-    .map((nombre) => join(carpeta, nombre))
-    .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
-  if (!nuevos.length) throw new Error("no hay instalador: ejecuta e2e\\empaquetar.ps1");
-  return nuevos[0];
-}
-
-const powershell = (script) =>
-  execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" }).trim();
-
-/** Los procesos cuyo ejecutable está dentro de `carpeta`. */
-function procesosEn(carpeta) {
-  const ruta = carpeta.replaceAll("'", "''");
-  const salida = powershell(
-    `Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith('${ruta}', 'OrdinalIgnoreCase') } | ForEach-Object { "$($_.Name) $($_.ProcessId)" }`,
-  );
-  return salida ? salida.split(/\r?\n/) : [];
-}
-
-/** La entrada de «Aplicaciones instaladas», si la hay. */
-function entrada() {
-  return powershell(
-    `Get-ChildItem HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty $_.PSPath } | Where-Object { $_.DisplayName -eq '${NOMBRE}' } | ForEach-Object { "$($_.DisplayName)|$($_.DisplayVersion)|$($_.InstallLocation)" }`,
-  );
-}
-
-async function hasta(condicion, ms, que) {
-  const fin = Date.now() + ms;
-  for (;;) {
-    const valor = await condicion();
-    if (valor) return valor;
-    if (Date.now() > fin) throw new Error(`plazo agotado: ${que}`);
-    await espera(250);
-  }
-}
-
-/** Un cliente del pipe del núcleo, como la ventana. */
-async function cliente(pipe, token) {
-  const socket = await hasta(
-    () =>
-      new Promise((done) => {
-        const intento = connect(pipe);
-        intento.once("connect", () => done(intento));
-        intento.once("error", () => done(null));
-      }),
-    30_000,
-    "conectar con el núcleo",
-  );
-  const pendientes = new Map();
-  createInterface({ input: socket }).on("line", (line) => {
-    const mensaje = JSON.parse(line);
-    if (mensaje.kind === "response") pendientes.get(mensaje.id)?.(mensaje.result);
-  });
-  let siguiente = 1;
-  const call = (command) =>
-    new Promise((done) => {
-      const id = siguiente++;
-      pendientes.set(id, done);
-      socket.write(`${JSON.stringify({ id, command })}\n`);
-    });
-  const hola = await call({ type: "hello", token, protocol_version: PROTOCOL });
-  if (hola.type !== "welcome") throw new Error(`hello: ${JSON.stringify(hola)}`);
-  return { call, cerrar: () => socket.destroy(), pid: hola.core_pid };
-}
+import { join } from "node:path";
+import { ACCESO, NOMBRE, TARGET, cliente, entrada, espera, hasta, instalador, powershell, procesosEn } from "./instalacion.js";
 
 const raiz = mkdtempSync(join(tmpdir(), "af-instalar-"));
 const programa = join(raiz, "programa");
@@ -105,6 +27,8 @@ const env = {
   AF_PIPE: `\\\\.\\pipe\\af-instalar-${process.pid}`,
   AF_FAKE_AGENT: join(TARGET, "debug", "fake-agent.exe"),
   AF_NO_DISCOVERY: "1",
+  // Sin avisos en el escritorio ni registros en Windows.
+  AF_NOTIFY_LOG: join(datos, "avisos.log"),
 };
 const resultado = { instalador: instalador() };
 let ventana;

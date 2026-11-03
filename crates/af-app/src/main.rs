@@ -36,9 +36,15 @@ async fn core_connect(
     channel: Channel<BridgeEvent>,
     bridge: State<'_, Bridge>,
     window: State<'_, WindowState>,
-) -> Result<u32, String> {
+) -> Result<bridge::Connected, bridge::ConnectError> {
     *window.channel.lock().await = Some(channel.clone());
     bridge.connect(channel, app).await
+}
+
+/// Apaga un núcleo que habla otra versión del protocolo, para arrancar el de esta ventana.
+#[tauri::command]
+async fn core_replace() -> Result<(), String> {
+    bridge::replace_core().await
 }
 
 #[tauri::command]
@@ -148,6 +154,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             core_connect,
+            core_replace,
             core_send,
             window_close,
             window_focus,

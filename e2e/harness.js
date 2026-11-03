@@ -90,8 +90,8 @@ export class Entorno {
     };
   }
 
-  /** Abre la ventana y espera a que conecte con el núcleo. */
-  async open(exe = "af-app.exe") {
+  /** Abre la ventana y, salvo `conectada: false`, espera a que conecte con el núcleo. */
+  async open(exe = "af-app.exe", { conectada = true } = {}) {
     const port = await freePort();
     const child = spawn(join(target(this.perfil), exe), [], {
       env: this.env(port),
@@ -102,6 +102,7 @@ export class Entorno {
     const browser = await connect(port);
     const page = browser.contexts()[0].pages()[0];
     const ventana = { child, browser, page, port };
+    if (!conectada) return ventana;
     await expect(page.getByTestId("connection")).toHaveAttribute("data-core-pid", /\d+/, {
       timeout: 20_000,
     });

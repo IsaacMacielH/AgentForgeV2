@@ -10,3 +10,4 @@ crates/af-app/gen/
 
 # Copias del núcleo y de af-mcp para el instalador (e2e/empaquetar.ps1).
 crates/af-app/binaries/
+crates/af-app/tauri.instalador.version.conf.json

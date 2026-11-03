@@ -4,10 +4,21 @@ import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 
-export function connect(onEvent: (event: BridgeEvent) => void): Promise<number> {
+/** Lo que devuelve la ventana al conectar con el núcleo. */
+export type Connected = { core_pid: number; core_version: string; app_version: string };
+
+/** Por qué no conectó. `mismatch`: el núcleo en marcha habla otra versión del protocolo. */
+export type ConnectError = { message: string; mismatch: boolean };
+
+export function connect(onEvent: (event: BridgeEvent) => void): Promise<Connected> {
   const channel = new Channel<BridgeEvent>();
   channel.onmessage = onEvent;
-  return invoke<number>("core_connect", { channel });
+  return invoke<Connected>("core_connect", { channel });
+}
+
+/** Apaga un núcleo de otra versión, para que la ventana arranque el suyo. */
+export function replaceCore(): Promise<void> {
+  return invoke("core_replace");
 }
 
 export function send(command: Command): Promise<CommandResult> {

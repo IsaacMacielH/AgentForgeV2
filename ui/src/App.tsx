@@ -4,12 +4,14 @@ import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
 import { inboxItems, nextConversation } from "./attention";
 import {
+  type ConnectError,
   browserClose,
   closeWindow,
   connect,
   focusWindow,
   initialLink,
   pickFolder,
+  replaceCore,
   send,
 } from "./core";
 import {
@@ -202,8 +204,12 @@ export function App() {
   const start = useCallback(async () => {
     dispatch({ type: "connecting" });
     try {
-      const corePid = await connect(onEvent);
-      dispatch({ type: "connected", corePid });
+      const connected = await connect(onEvent);
+      dispatch({
+        type: "connected",
+        corePid: connected.core_pid,
+        versions: { app: connected.app_version, core: connected.core_version },
+      });
       await refresh();
       const link = await initialLink();
       if (link) dispatch({ type: "select", conversation: link });
@@ -211,9 +217,26 @@ export function App() {
       if (selected) await loadThread(selected);
       performance.mark("core-connected");
     } catch (error) {
-      dispatch({ type: "lost", reason: String(error) });
+      const failure = error as Partial<ConnectError> | string;
+      if (typeof failure === "object" && failure && typeof failure.message === "string") {
+        dispatch({ type: "lost", reason: failure.message, mismatch: failure.mismatch === true });
+      } else {
+        dispatch({ type: "lost", reason: String(error) });
+      }
     }
   }, [loadThread, onEvent, refresh]);
+
+  // Un núcleo de otra versión no acepta esta ventana: se apaga y se arranca el de la instalación.
+  const replaceAndStart = async () => {
+    dispatch({ type: "connecting" });
+    try {
+      await replaceCore();
+    } catch (error) {
+      dispatch({ type: "lost", reason: String(error), mismatch: true });
+      return;
+    }
+    await start();
+  };
 
   const started = useRef(false);
   useEffect(() => {
@@ -502,7 +525,30 @@ export function App() {
       />
 
       <main className="flex min-w-0 flex-1 flex-col">
-        {state.connection.status === "lost" && (
+        {state.connection.status === "lost" && state.connection.mismatch && (
+          <div
+            role="alert"
+            data-testid="core-mismatch"
+            className="m-4 mb-0 flex items-center justify-between gap-4 rounded-card border border-danger/40 bg-surface p-4"
+          >
+            <div>
+              <p className="font-medium text-danger">El núcleo en marcha es de otra versión</p>
+              <p className="text-[13px] text-ink-soft">
+                Suele pasar al instalar AgentForge con el núcleo abierto. Reinícialo para usar el de esta
+                versión; si había turnos en curso, se detendrán. Detalle: {state.connection.reason}.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={button}
+              data-testid="replace-core"
+              onClick={() => void replaceAndStart()}
+            >
+              Reiniciar el núcleo
+            </button>
+          </div>
+        )}
+        {state.connection.status === "lost" && !state.connection.mismatch && (
           <div
             role="alert"
             data-testid="core-lost"
@@ -527,6 +573,7 @@ export function App() {
 
         {settings ? (
           <Settings
+            versions={state.connection.status === "connected" ? state.connection.versions : undefined}
             grants={state.grants}
             providers={state.providers}
             avisos={state.avisos}

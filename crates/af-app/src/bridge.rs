@@ -23,6 +23,7 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot};
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const RETRY_EVERY: Duration = Duration::from_millis(25);
 
@@ -59,6 +60,55 @@ fn core_path() -> Result<PathBuf, String> {
     }
     let exe = env::current_exe().map_err(|e| e.to_string())?;
     Ok(exe.with_file_name("af-core-host.exe"))
+}
+
+/// Lo que sabe la ventana al conectar.
+#[derive(Debug, serde::Serialize)]
+pub struct Connected {
+    pub core_pid: u32,
+    pub core_version: String,
+    /// La de la app instalada, que es la de la ventana.
+    pub app_version: String,
+}
+
+/// Por qué no se pudo conectar. `mismatch`: el núcleo en marcha habla otra versión del protocolo,
+/// normalmente porque se instaló otra versión con él abierto.
+#[derive(Debug, serde::Serialize)]
+pub struct ConnectError {
+    pub message: String,
+    pub mismatch: bool,
+}
+
+impl From<String> for ConnectError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            mismatch: false,
+        }
+    }
+}
+
+/// Apaga el núcleo en marcha con `af-core-host --apagar`, aunque sea de otra versión: si no acepta
+/// apagarse, cierra los que se ejecutan desde ese mismo archivo. Después la ventana arranca el suyo.
+pub async fn replace_core() -> Result<(), String> {
+    let path = core_path()?;
+    let status = tauri::async_runtime::spawn_blocking(move || {
+        Process::new(&path)
+            .arg("--apagar")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| format!("no se pudo ejecutar el núcleo: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("el núcleo anterior sigue en marcha: ciérralo desde el Administrador de tareas (af-core-host.exe)".to_owned())
+    }
 }
 
 /// Lanza el núcleo desacoplado, para que sobreviva a la ventana. Si esta corre en un Job que no deja
@@ -237,7 +287,8 @@ impl Bridge {
         &self,
         channel: Channel<BridgeEvent>,
         app: AppHandle,
-    ) -> Result<u32, String> {
+    ) -> Result<Connected, ConnectError> {
+        let app_version = app.package_info().version.to_string();
         let token = {
             let pipe = open_pipe(&pipe_name()).await?;
             let token = read_token().await?;
@@ -254,9 +305,19 @@ impl Bridge {
             protocol_version: PROTOCOL_VERSION,
         };
         match self.send(hello).await {
-            CommandResult::Welcome { core_pid } => Ok(core_pid),
-            CommandResult::Error { message, .. } => Err(message),
-            other => Err(format!("respuesta inesperada del núcleo: {other:?}")),
+            CommandResult::Welcome {
+                core_pid,
+                core_version,
+            } => Ok(Connected {
+                core_pid,
+                core_version,
+                app_version,
+            }),
+            CommandResult::Error { code, message } => Err(ConnectError {
+                message,
+                mismatch: code == ErrorCode::VersionMismatch,
+            }),
+            other => Err(format!("respuesta inesperada del núcleo: {other:?}").into()),
         }
     }
 

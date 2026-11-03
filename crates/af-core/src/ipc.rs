@@ -17,7 +17,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 10;
+pub const PROTOCOL_VERSION: u32 = 11;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -398,6 +398,8 @@ pub enum CommandResult {
     Welcome {
         /// Proceso del núcleo.
         core_pid: u32,
+        /// La versión del núcleo, para Ajustes.
+        core_version: String,
     },
     /// La instantánea.
     Snapshot {

@@ -14,7 +14,11 @@ export type CommandResult = { "type": "welcome",
 /**
  * Proceso del núcleo.
  */
-core_pid: number, } | { "type": "snapshot", 
+core_pid: number, 
+/**
+ * La versión del núcleo, para Ajustes.
+ */
+core_version: string, } | { "type": "snapshot", 
 /**
  * La instantánea.
  */
