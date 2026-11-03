@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::env;
 use std::io::ErrorKind;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command as Process, Stdio};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -38,12 +38,7 @@ pub struct Bridge {
 
 /// La carpeta de datos de la app.
 pub fn data_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = env::var_os("AF_DATA_DIR").filter(|dir| !dir.is_empty()) {
-        return Ok(PathBuf::from(dir));
-    }
-    env::var_os("LOCALAPPDATA")
-        .map(|dir| Path::new(&dir).join("AgentForge"))
-        .ok_or_else(|| "no está definida LOCALAPPDATA".to_owned())
+    af_core::paths::data_dir(env::var_os("AF_DATA_DIR"), env::var_os("LOCALAPPDATA"))
 }
 
 /// La carpeta de datos de la WebView.

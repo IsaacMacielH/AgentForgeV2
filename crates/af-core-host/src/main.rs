@@ -26,12 +26,7 @@ use af_engine::{BridgeConfig, Engine, EngineConfig};
 const ALREADY_RUNNING: u8 = 3;
 
 fn data_dir() -> Result<PathBuf, String> {
-    if let Some(dir) = env::var_os("AF_DATA_DIR").filter(|dir| !dir.is_empty()) {
-        return Ok(PathBuf::from(dir));
-    }
-    env::var_os("LOCALAPPDATA")
-        .map(|dir| Path::new(&dir).join("AgentForge"))
-        .ok_or_else(|| "no está definida LOCALAPPDATA".to_owned())
+    af_core::paths::data_dir(env::var_os("AF_DATA_DIR"), env::var_os("LOCALAPPDATA"))
 }
 
 fn fake_agent_path() -> Result<PathBuf, String> {

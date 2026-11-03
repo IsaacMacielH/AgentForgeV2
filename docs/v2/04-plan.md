@@ -60,6 +60,8 @@ Decisiones en [03-sintesis](03-sintesis.md); las referencias Q1–Q26 apuntan al
 | **Resultado** | **Hechos** (verificados por el motor) separados de **Declarado** (lo que dice el agente) |
 | **Concesión** | Ver §3 |
 
+**Dónde se guarda (2026-11-03, H10-02):** en `%LOCALAPPDATA%\AgentForgeV2`, o en `AF_DATA_DIR` si viene. Ahí están la base de datos, el registro del núcleo, el token del pipe, los turnos, las copias de trabajo y el perfil del navegador. No es `%LOCALAPPDATA%\AgentForge`: esa es la carpeta de V1, que tiene un `agentforge.db` del mismo nombre (Q13). La ruta se decide en un solo sitio, `af_core::paths`.
+
 ## 2. Espacios y varias raíces
 
 *Actualizado el 2026-11-01 con lo medido en H4 (`docs/roadmap/h4-informe.md`).*

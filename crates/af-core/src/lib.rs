@@ -6,3 +6,4 @@ pub mod agent;
 pub mod grants;
 pub mod ipc;
 pub mod model;
+pub mod paths;
