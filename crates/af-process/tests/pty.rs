@@ -301,9 +301,10 @@ async fn timeouts_budget_and_first_cause_remain_typed() {
                 "idle"
             },
         );
+        // Los plazos cuentan el arranque: con 300 ms, a veces vencían antes del `<ready>`.
         match kind {
-            TimeoutKind::Wall => limited.limits.wall_timeout = Some(Duration::from_millis(300)),
-            TimeoutKind::Idle => limited.limits.idle_timeout = Some(Duration::from_millis(300)),
+            TimeoutKind::Wall => limited.limits.wall_timeout = Some(Duration::from_secs(1)),
+            TimeoutKind::Idle => limited.limits.idle_timeout = Some(Duration::from_secs(1)),
             _ => unreachable!("known timeout"),
         }
         let mut handle = spawn(limited).await.expect("PTY spawn");
@@ -493,8 +494,10 @@ async fn argv_cwd_and_environment_are_exact_with_no_shell() {
 #[tokio::test]
 async fn continuous_bytes_without_newline_reset_idle_until_wall_timeout() {
     let mut busy = spec("flood", "byte activity");
-    busy.limits.wall_timeout = Some(Duration::from_millis(800));
-    busy.limits.idle_timeout = Some(Duration::from_millis(200));
+    // El idle cuenta también el arranque: con la máquina cargada, el primer byte llegó a tardar 176 ms.
+    // Con 1 s hay margen, y el muro deja tres plazos de idle seguidos con bytes.
+    busy.limits.wall_timeout = Some(Duration::from_secs(3));
+    busy.limits.idle_timeout = Some(Duration::from_secs(1));
     busy.limits.kill_grace = Duration::from_millis(50);
     let mut handle = spawn(busy).await.expect("busy PTY");
     let mut events = handle.events();

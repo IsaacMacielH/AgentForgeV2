@@ -109,6 +109,13 @@ struct Stop {
     forced: bool,
 }
 impl Stop {
+    fn timeout(kind: TimeoutKind, now: Instant, grace: Duration) -> Self {
+        Self {
+            reason: ExitReason::Timeout(kind),
+            deadline: deadline(now, grace).unwrap_or_else(|| now + Duration::from_secs(946080000)),
+            forced: false,
+        }
+    }
     fn force(&mut self) {
         if self.reason == ExitReason::Cancelled {
             self.reason = ExitReason::Killed;
@@ -340,38 +347,24 @@ fn run(
                 terminal.resize(size);
             }
         }
-        if root.is_none() && stop.is_none() {
-            let kind = if due(
+        if root.is_none()
+            && stop.is_none()
+            && due(
                 spec.limits
                     .wall_timeout
                     .and_then(|duration| deadline(started, duration)),
                 now,
-            ) {
-                Some(TimeoutKind::Wall)
-            } else if pending.is_none()
-                && due(
-                    spec.limits
-                        .idle_timeout
-                        .and_then(|duration| deadline(last, duration)),
-                    now,
-                )
-            {
-                Some(TimeoutKind::Idle)
-            } else {
-                None
-            };
-            if let Some(kind) = kind {
-                stop = Some(Stop {
-                    reason: ExitReason::Timeout(kind),
-                    deadline: deadline(now, spec.limits.kill_grace)
-                        .unwrap_or_else(|| now + Duration::from_secs(946080000)),
-                    forced: false,
-                });
-                if let Some(writer) = &writer {
-                    writer.close();
-                }
-                terminal.terminate_tree();
+            )
+        {
+            stop = Some(Stop::timeout(
+                TimeoutKind::Wall,
+                now,
+                spec.limits.kill_grace,
+            ));
+            if let Some(writer) = &writer {
+                writer.close();
             }
+            terminal.terminate_tree();
         }
         if let Some(stop) = &mut stop
             && root.is_none()
@@ -454,6 +447,28 @@ fn run(
                     }
                 }
             }
+        }
+        // La inactividad se mira después de leer: si el hilo despertó tarde, lo que ya esperaba en el
+        // pipe es actividad, no un silencio del proceso.
+        if root.is_none()
+            && stop.is_none()
+            && pending.is_none()
+            && due(
+                spec.limits
+                    .idle_timeout
+                    .and_then(|duration| deadline(last, duration)),
+                now,
+            )
+        {
+            stop = Some(Stop::timeout(
+                TimeoutKind::Idle,
+                now,
+                spec.limits.kill_grace,
+            ));
+            if let Some(writer) = &writer {
+                writer.close();
+            }
+            terminal.terminate_tree();
         }
         if closing && terminal.close_finished() && eof {
             break;
