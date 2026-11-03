@@ -3,6 +3,7 @@ import { ApprovalCard } from "./ApprovalCard";
 import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
 import { inboxItems, nextConversation } from "./attention";
+import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText, turnProblem } from "./errors";
 import {
   type ConnectError,
   browserClose,
@@ -33,7 +34,6 @@ import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TerminalInfo } from "./generated/TerminalInfo";
-import type { TurnState } from "./generated/TurnState";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import {
@@ -97,24 +97,11 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
 const button =
   "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
 
-function turnMessage(turn: TurnState, agent: string): string | null {
-  switch (turn.state) {
-    case "failed":
-      return turn.message;
-    case "interrupted":
-      return `El núcleo se cerró durante este turno. Puedes seguir: ${agent} retoma la conversación.`;
-    case "waiting_decision":
-      return `${agent} dejó de esperar tu respuesta. Responde a la tarjeta para seguir.`;
-    default:
-      return null;
-  }
-}
-
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [closing, setClosing] = useState(false);
   const [remember, setRemember] = useState(false);
-  const [commandError, setCommandError] = useState<string | null>(null);
+  const [commandError, setCommandError] = useState<Problem | null>(null);
   const [settings, setSettings] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const [confirmTui, setConfirmTui] = useState(false);
@@ -130,7 +117,7 @@ export function App() {
 
   const run = useCallback(async (command: Command) => {
     const result = await send(command);
-    setCommandError(result.type === "error" ? result.message : null);
+    setCommandError(commandProblem(result));
     return result;
   }, []);
 
@@ -460,7 +447,15 @@ export function App() {
   const pendingApprovals = approvalsOf(state, selectedId);
   const provider = providerOf(state, current);
   const agentName = provider?.nombre ?? "La CLI";
-  const problem = current ? turnMessage(current.turn, agentName) : null;
+  const problem = current ? turnProblem(current.turn, agentName) : null;
+  const retryText = lastUserText(thread?.messages);
+  const onAction = (action: ErrorAction) => {
+    if (action === "settings") setSettings(true);
+    else if (action === "terminal") void openTerminal();
+    else if (current && retryText) {
+      void run({ type: "send_message", conversation: current.conversacion.id, text: retryText });
+    }
+  };
   const notice = providerNotice(provider);
   const tui = tuiOf(state, selectedId);
   const firstRoot = current?.conversacion.raices[0];
@@ -566,9 +561,19 @@ export function App() {
           </div>
         )}
         {commandError && (
-          <p role="alert" className="m-4 mb-0 text-[13px] text-danger" data-testid="command-error">
-            {commandError}
-          </p>
+          <div role="alert" className="m-4 mb-0 flex items-center gap-3 text-[13px] text-danger">
+            <p data-testid="command-error">{commandError.text}</p>
+            {commandError.action && (
+              <button
+                type="button"
+                className={button}
+                data-testid="command-error-action"
+                onClick={() => commandError.action && onAction(commandError.action)}
+              >
+                {ACTION_LABEL[commandError.action]}
+              </button>
+            )}
+          </div>
         )}
 
         {settings ? (
@@ -767,13 +772,25 @@ export function App() {
             )}
             {problem && (
               <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <p
+                <div
                   role="alert"
-                  data-testid="turn-problem"
-                  className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+                  className="flex items-center gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
                 >
-                  {problem}
-                </p>
+                  <p data-testid="turn-problem" className="min-w-0 flex-1">
+                    {problem.text}
+                  </p>
+                  {problem.action && (problem.action !== "retry" || retryText) && (
+                    <button
+                      type="button"
+                      className={button}
+                      data-testid="turn-problem-action"
+                      disabled={!connected}
+                      onClick={() => problem.action && onAction(problem.action)}
+                    >
+                      {ACTION_LABEL[problem.action]}
+                    </button>
+                  )}
+                </div>
               </div>
             )}
             <ApprovalCard

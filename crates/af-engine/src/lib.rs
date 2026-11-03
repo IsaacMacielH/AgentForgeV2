@@ -1878,7 +1878,11 @@ impl Actor {
         // Lo más tarde posible: lo que se cargue es lo que hay en el disco ahora.
         self.refresh_config(&id);
         let Some(manifest) = self.manifest_of(&id) else {
-            self.fail_turn(&id, ProviderErrorKind::Other, "sin proveedor".to_owned());
+            self.fail_turn(
+                &id,
+                ProviderErrorKind::Other,
+                "la conversación no tiene un agente elegido".to_owned(),
+            );
             return;
         };
         let is_claude = manifest.familia == Familia::ClaudeStreamJson;
@@ -1886,7 +1890,11 @@ impl Actor {
             return;
         };
         let Some(root) = state.info.conversacion.raices.first() else {
-            self.fail_turn(&id, ProviderErrorKind::Other, "sin carpeta".to_owned());
+            self.fail_turn(
+                &id,
+                ProviderErrorKind::Other,
+                "la conversación no tiene ninguna carpeta".to_owned(),
+            );
             return;
         };
         let cwd = root.ruta.clone();
@@ -2047,8 +2055,25 @@ impl Actor {
         self.apply_actions(&id, actions);
     }
 
+    /// El error con lo que hay que hacer, con el nombre y el login de la CLI de esa conversación.
+    fn advise(&self, id: &ConversacionId, kind: ProviderErrorKind, message: String) -> String {
+        let manifest = self.manifest_of(id);
+        let name = manifest
+            .as_ref()
+            .map_or("La CLI", |manifest| manifest.nombre.as_str());
+        let login = manifest
+            .as_ref()
+            .and_then(|manifest| manifest.login.as_deref());
+        let distro = self
+            .turns
+            .get(id)
+            .and_then(|turn| turn.wsl_distro.as_deref());
+        explain(kind, &message, name, login, distro)
+    }
+
     /// Un fallo antes de que el proceso diga nada.
     fn fail_turn(&mut self, id: &ConversacionId, kind: ProviderErrorKind, message: String) {
+        let message = self.advise(id, kind, message);
         self.push_part(
             id,
             Parte::Error {
@@ -2278,13 +2303,11 @@ impl Actor {
         let session_gone = turn.driver.as_ref().is_some_and(Driver::session_gone);
         let cancelling = turn.cancelling;
         let stderr = turn.stderr.trim().to_owned();
-        let distro = turn.wsl_distro.clone();
         let manifest = self.manifest_of(id);
         let agent = manifest.as_ref().map(|manifest| manifest.id.clone());
         let name = manifest
             .as_ref()
             .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
-        let login = manifest.and_then(|manifest| manifest.login);
         if session_gone && let Some(state) = self.conversations.get_mut(id) {
             state.provider_session = None;
         }
@@ -2301,7 +2324,7 @@ impl Actor {
                 {
                     self.note_state(&agent, EstadoProveedor::SinSesion, None);
                 }
-                let message = explain(kind, message, login.as_deref(), distro.as_deref());
+                let message = self.advise(id, kind, message);
                 self.close_turn(id, TurnState::Failed { kind, message });
             }
             _ if cancelling => {
@@ -2332,8 +2355,7 @@ impl Actor {
                 {
                     self.note_state(&agent, EstadoProveedor::SinSesion, None);
                 }
-                let message = explain(kind, detail, login.as_deref(), distro.as_deref());
-                self.fail_turn(id, kind, message);
+                self.fail_turn(id, kind, detail);
             }
         }
     }
@@ -2427,23 +2449,42 @@ impl Actor {
     }
 }
 
-/// Añade al error lo que el usuario debe hacer. El login nunca lo hace la app.
+/// Añade al error lo que el usuario debe hacer, sea cual sea el fallo (H10-05). El login nunca lo hace
+/// la app: solo dice qué ejecutar.
 fn explain(
     kind: ProviderErrorKind,
-    message: String,
+    message: &str,
+    name: &str,
     login: Option<&str>,
     distro: Option<&str>,
 ) -> String {
-    if kind != ProviderErrorKind::Auth {
-        return message;
-    }
-    match (login, distro) {
-        (Some(login), Some(distro)) => format!(
-            "{message}. Inicia sesión en una terminal con: wsl -d {distro} bash -lic '{login}'"
+    let advice = match kind {
+        ProviderErrorKind::Auth => match (login, distro) {
+            (Some(login), Some(distro)) => {
+                format!("Inicia sesión en una terminal con: wsl -d {distro} bash -lic '{login}'")
+            }
+            (Some(login), None) => format!("Inicia sesión en una terminal con: {login}"),
+            (None, _) => {
+                format!("Inicia sesión en {name} desde una terminal y vuelve a enviar el mensaje.")
+            }
+        },
+        ProviderErrorKind::RateLimit => format!(
+            "Espera a que se reinicie el límite de uso de {name} (lo ves en Ajustes, en Proveedores) o elige otro agente."
         ),
-        (Some(login), None) => format!("{message}. Inicia sesión en una terminal con: {login}"),
-        (None, _) => message,
-    }
+        ProviderErrorKind::Overloaded => format!(
+            "El servicio de {name} está saturado: vuelve a intentarlo en unos minutos o elige otro agente."
+        ),
+        ProviderErrorKind::Network => {
+            "Comprueba tu conexión a internet y vuelve a intentarlo.".to_owned()
+        }
+        ProviderErrorKind::Protocol => format!(
+            "AgentForge no entendió la respuesta de {name}; puede que su versión haya cambiado. Vuelve a intentarlo y, si se repite, actualiza {name} o elige otro agente."
+        ),
+        ProviderErrorKind::Other => format!(
+            "Vuelve a intentarlo. Si se repite, abre la conversación en la terminal para ver qué dice {name}."
+        ),
+    };
+    format!("{}. {advice}", message.trim_end().trim_end_matches('.'))
 }
 
 /// Escribe en el proceso en orden, sin que el actor tenga que esperar.
@@ -2580,6 +2621,46 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// H10-05: ningún fallo de un turno se queda sin decir qué hacer.
+    #[test]
+    fn every_turn_failure_says_what_to_do() {
+        let kinds = [
+            ProviderErrorKind::Auth,
+            ProviderErrorKind::RateLimit,
+            ProviderErrorKind::Overloaded,
+            ProviderErrorKind::Network,
+            ProviderErrorKind::Protocol,
+            ProviderErrorKind::Other,
+        ];
+        for kind in kinds {
+            // El `match` de `explain` es exhaustivo: un tipo nuevo no compila sin su consejo.
+            let text = explain(kind, "falló.", "Claude", None, None);
+            let (cause, advice) = text.split_once(". ").expect("causa y consejo");
+            assert_eq!(cause, "falló", "{kind:?}: sin punto doble");
+            assert!(advice.len() > 20, "{kind:?}: {advice}");
+        }
+        assert_eq!(
+            explain(
+                ProviderErrorKind::Auth,
+                "sin sesión",
+                "Codex",
+                Some("codex login"),
+                None
+            ),
+            "sin sesión. Inicia sesión en una terminal con: codex login"
+        );
+        assert!(
+            explain(
+                ProviderErrorKind::Auth,
+                "x",
+                "Claude",
+                Some("claude"),
+                Some("Ubuntu")
+            )
+            .ends_with("wsl -d Ubuntu bash -lic 'claude'")
+        );
+    }
 
     fn line(seq: u64, text: &str) -> OutputLine {
         OutputLine {

@@ -17,6 +17,7 @@
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
 //! | `auth-error` | «Not logged in», con `result` de error | 1 |
+//! | `usage-limit` | «You've hit your usage limit», con `result` de error | 1 |
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
 //! | `stream <n>` | `n` mensajes de Markdown en trozos, cada `FAKE_AGENT_DELTA_MS` ms (33) | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
@@ -420,9 +421,25 @@ fn slow(stream: &mut Stream) -> io::Result<u8> {
 }
 
 fn auth_error(stream: &mut Stream) -> io::Result<u8> {
-    let message = "Not logged in · Please run /login";
+    failed(
+        stream,
+        "authentication_failed",
+        "Not logged in · Please run /login",
+    )
+}
+
+fn usage_limit(stream: &mut Stream) -> io::Result<u8> {
+    failed(
+        stream,
+        "rate_limit",
+        "You've hit your usage limit · resets 5pm",
+    )
+}
+
+/// Un turno que la CLI da por fallido, con ese mensaje.
+fn failed(stream: &mut Stream, error: &str, message: &str) -> io::Result<u8> {
     stream.line(&json!({
-        "type": "assistant", "error": "authentication_failed",
+        "type": "assistant", "error": error,
         "message": {"role": "assistant", "content": [{"type": "text", "text": message}]},
     }))?;
     let session = stream.session.clone();
@@ -542,6 +559,8 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         cut(&mut stream, args)
     } else if has("auth-error") {
         auth_error(&mut stream)
+    } else if has("usage-limit") {
+        usage_limit(&mut stream)
     } else if has("crash") {
         stream.delta("Empezando")?;
         Ok(3)

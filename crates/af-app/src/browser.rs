@@ -74,14 +74,15 @@ fn check_tab(tab: &str) -> Result<(), String> {
 
 /// Solo `http`, `https` y `about:blank`: nada de archivos, `javascript:` ni `data:`.
 pub fn parse_url(raw: &str) -> Result<Url, String> {
-    let url: Url = raw
-        .trim()
-        .parse()
-        .map_err(|_| format!("{raw} no es una dirección"))?;
+    let url: Url = raw.trim().parse().map_err(|_| {
+        format!("{raw} no es una dirección: escribe una como localhost:3000 o ejemplo.com")
+    })?;
     match url.scheme() {
         "http" | "https" => Ok(url),
         "about" if url.as_str() == "about:blank" => Ok(url),
-        other => Err(format!("el navegador no abre direcciones {other}:")),
+        other => Err(format!(
+            "el navegador no abre direcciones {other}: solo páginas web, http o https"
+        )),
     }
 }
 
@@ -90,8 +91,9 @@ fn data_dir() -> Result<PathBuf, String> {
 }
 
 fn webview(app: &AppHandle, tab: &str) -> Result<tauri::Webview, String> {
-    app.get_webview(&label(tab))
-        .ok_or_else(|| "esa pestaña no está abierta".to_owned())
+    app.get_webview(&label(tab)).ok_or_else(|| {
+        "esa pestaña ya no está abierta: ábrela otra vez con el botón Navegador".to_owned()
+    })
 }
 
 /// La pestaña que se ve, para los agentes.
@@ -145,7 +147,7 @@ pub async fn cdp(webview: &tauri::Webview, method: &str, params: Value) -> Resul
     let text = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(CDP_TIMEOUT))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|_| "el navegador no respondió".to_owned())??;
+        .map_err(|_| "el navegador no respondió: vuelve a intentarlo y, si se repite, cierra el panel y ábrelo otra vez".to_owned())??;
     serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
@@ -418,7 +420,7 @@ pub async fn browser_memory(app: AppHandle) -> Result<Option<u64>, String> {
     let pids = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(CDP_TIMEOUT))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|_| "el navegador no respondió".to_owned())??;
+        .map_err(|_| "el navegador no respondió: vuelve a intentarlo y, si se repite, cierra el panel y ábrelo otra vez".to_owned())??;
     Ok(Some(
         pids.into_iter().map(private_bytes).sum::<u64>() / 1_048_576,
     ))
@@ -439,7 +441,7 @@ async fn wait_loaded(webview: &tauri::Webview, before: Option<&str>) -> Result<(
             return Ok(());
         }
         if Instant::now() > end {
-            return Err("la página no terminó de cargar en 30 s".to_owned());
+            return Err("la página no terminó de cargar en 30 s: comprueba la dirección y la conexión, y vuelve a intentarlo".to_owned());
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
