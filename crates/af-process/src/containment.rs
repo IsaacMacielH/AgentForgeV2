@@ -221,6 +221,60 @@ pub(crate) async fn identify(pid: u32) -> ContainmentInfo {
     ContainmentInfo::new(pid, identity)
 }
 
+/// Mete este proceso en un Job propio con `KILL_ON_JOB_CLOSE`: si muere, de golpe o no, el kernel mata
+/// todo lo que creó y siga vivo.
+///
+/// Cubre el hueco de `process-wrap`: crea cada hijo suspendido, lo mete en su Job y después lo reanuda.
+/// Si este proceso muere entre una cosa y otra, el hijo queda suspendido para siempre y fuera de todo Job,
+/// con los handles que heredó abiertos (H9.5-02). Dentro de este Job, sus hijos lo están desde que nacen.
+///
+/// Se llama una vez, al arrancar el núcleo. El handle no se cierra nunca: cerrarlo mataría este proceso.
+/// En macOS y Linux no hace nada.
+///
+/// # Errors
+///
+/// Si el sistema no deja crear el Job o meter el proceso en él.
+#[cfg(windows)]
+pub fn contain_this_process() -> io::Result<()> {
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+    use windows::Win32::System::Threading::GetCurrentProcess;
+    use windows::core::PCWSTR;
+
+    // SAFETY: el Job es nuestro y la estructura es del tamaño que se declara. El handle se deja abierto a
+    // propósito hasta que el proceso termine.
+    unsafe {
+        let job = CreateJobObjectW(None, PCWSTR::null()).map_err(io::Error::other)?;
+        let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        // `BREAKAWAY_OK`: quien lance un proceso con `CREATE_BREAKAWAY_FROM_JOB` sigue pudiendo sacarlo.
+        limits.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            std::ptr::from_ref(&limits).cast(),
+            u32::try_from(std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
+                .unwrap_or(u32::MAX),
+        )
+        .map_err(io::Error::other)?;
+        AssignProcessToJobObject(job, GetCurrentProcess()).map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// En macOS y Linux no hace nada: allí la red tras un crash es `Recovery`.
+///
+/// # Errors
+///
+/// Nunca.
+#[cfg(not(windows))]
+pub fn contain_this_process() -> io::Result<()> {
+    Ok(())
+}
+
 /// El nombre y la hora de inicio que el sistema operativo da de `pid`, o `None` si no existe (ya terminó).
 pub(crate) fn os_identity(pid: u32) -> Option<(String, u64)> {
     let pid = Pid::from_u32(pid);

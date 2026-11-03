@@ -126,6 +126,10 @@ fn run() -> Result<(), String> {
     let dir = data_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
     init_log(&dir)?;
+    // Si el núcleo muere de golpe, el sistema cierra todo lo que creó, también un hijo a medio lanzar.
+    if let Err(error) = af_process::contain_this_process() {
+        tracing::warn!(%error, "el núcleo no pudo meterse en su propio Job");
+    }
     let token = token::load_or_create(&dir.join("ipc-token"))
         .map_err(|e| format!("no se pudo preparar el token: {e}"))?;
     let pipe_name = env::var("AF_PIPE")

@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H9.5 en curso, correcciones generales. H9 cerrado: docs/roadmap/h9-informe.md. H5 a H9 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H9.5, correcciones generales: H9.5-01 y H9.5-02 hechas. H9 cerrado: docs/roadmap/h9-informe.md. H5 a H9 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -195,7 +195,7 @@
       ] },
     { "id": "H9.5", "titulo": "Correcciones generales", "tareas": [
         { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "hecha", "rama": "task/H9.5-01-pty", "fecha": "2026-11-03", "nota": "Los plazos cuentan el arranque, y con la máquina cargada el primer byte tardó hasta 176 ms. Los dos tests de plazos cortos (200 y 300 ms) pasan a 1 s: 0 fallos en 40 pasadas del archivo, antes 1 de cada 10. El bucle del pty mira el idle después de leer." },
-        { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "en_curso", "rama": "task/H9.5-02-git-colgado", "fecha": "2026-11-03", "nota": "a_timeout_is_reported (af-workspace, plazo cero) deja un git rev-parse vivo, con un hilo y sin CPU, que no se cierra. Hereda la salida de cargo: con la salida redirigida, cargo test no termina (visto en H9). Parece que se suelta antes de reanudarlo en su grupo de procesos." }
+        { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "hecha", "rama": "task/H9.5-02-git-colgado", "fecha": "2026-11-03", "nota": "No era a_timeout_is_reported: process-wrap crea cada hijo suspendido y lo reanuda después, y los tests del host matan el núcleo; si cae en medio, el git queda suspendido para siempre. Pasa también si el núcleo muere de golpe. El núcleo se mete al arrancar en un Job propio con KILL_ON_JOB_CLOSE (contain_this_process). tests/contain_self.rs lo prueba con un caso de control; af-core-host, 3 pasadas sin git colgados." }
       ] },
     { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
   ]

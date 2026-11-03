@@ -19,6 +19,7 @@ unwrap_used = "deny"
 [dependencies]
 af-core = { path = "../af-core" }
 af-engine = { path = "../af-engine" }
+af-process = { path = "../af-process" }
 getrandom = { workspace = true }
 subtle = { workspace = true }
 thiserror = { workspace = true }
