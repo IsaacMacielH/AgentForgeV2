@@ -50,6 +50,11 @@ export function browserHistory(tab: string, step: -1 | 0 | 1): Promise<void> {
   return invoke("browser_history", { tab, step });
 }
 
+/** La memoria privada del navegador, en MB. `null` sin pestañas. */
+export function browserMemory(): Promise<number | null> {
+  return invoke<number | null>("browser_memory");
+}
+
 export function browserClose(tab: string): Promise<void> {
   return invoke("browser_close", { tab });
 }

@@ -14,6 +14,7 @@ fn main() {
             "browser_navigate",
             "browser_history",
             "browser_close",
+            "browser_memory",
         ]),
     ))
     .expect("error al preparar Tauri");

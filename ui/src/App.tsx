@@ -359,6 +359,9 @@ export function App() {
   const layout: Layout = espacioId
     ? (layouts[espacioId] ?? parseLayout(espacio?.diseno_paneles))
     : defaultLayout();
+  // Abrir una terminal espera al núcleo: al volver, el diseño puede haber cambiado (otro panel abierto).
+  const latestLayout = useRef(layout);
+  latestLayout.current = layout;
 
   const changeLayout = (next: Layout) => {
     if (!espacioId) return;
@@ -370,14 +373,15 @@ export function App() {
   };
 
   const openPanel = (kind: PanelKind, terminal?: string) => {
+    const now = latestLayout.current;
     const existing = !terminal
-      ? allOf(layout).find((panel) => panel.kind === kind)
-      : allOf(layout).find((panel) => panel.terminal === terminal);
+      ? allOf(now).find((panel) => panel.kind === kind)
+      : allOf(now).find((panel) => panel.terminal === terminal);
     if (existing) {
-      changeLayout(setActiveOf(layout, existing.id));
+      changeLayout(setActiveOf(now, existing.id));
       return;
     }
-    changeLayout(openBeside(layout, { id: newId("panel"), kind, terminal }));
+    changeLayout(openBeside(now, { id: newId("panel"), kind, terminal }));
   };
 
   const openTerminal = async () => {

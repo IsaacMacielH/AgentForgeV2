@@ -1,6 +1,13 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
-import { type Bounds, browserHistory, browserNavigate, browserOpen, browserPlace } from "./core";
+import {
+  type Bounds,
+  browserHistory,
+  browserMemory,
+  browserNavigate,
+  browserOpen,
+  browserPlace,
+} from "./core";
 import type { Panel } from "./layout";
 
 const START = "about:blank";
@@ -51,6 +58,15 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
   });
   const [address, setAddress] = useState(panel.url ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [memory, setMemory] = useState<number | null>(null);
+
+  // Lo que gasta el navegador entero: todas sus pestañas comparten procesos.
+  useEffect(() => {
+    const read = () => void browserMemory().then(setMemory, () => setMemory(null));
+    read();
+    const timer = setInterval(read, 5000);
+    return () => clearInterval(timer);
+  }, []);
   const editing = useRef(false);
   /** Lo que se pida antes de que exista la pestaña espera a que se cree. */
   const ready = useRef<Promise<unknown>>(Promise.resolve());
@@ -161,6 +177,15 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
         >
           {state.loading ? "Cargando…" : (state.title ?? "")}
         </span>
+        {memory !== null && (
+          <span
+            data-testid="browser-memory"
+            className="shrink-0 px-1 text-[12px] text-ink-faint tabular-nums"
+            title="Memoria privada del navegador, con todas sus pestañas. Las que no se ven se suspenden."
+          >
+            {memory} MB
+          </span>
+        )}
       </form>
       {error && (
         <p role="alert" data-testid="browser-error" className="px-3 py-1 text-[12px] text-danger">

@@ -1,0 +1,30 @@
+{
+  "fecha": "2026-11-03T16:43:51.591Z",
+  "perfil": "release",
+  "pagina": "https://es.wikipedia.org/wiki/WebView",
+  "titulo": "EdgeHTML - Wikipedia, la enciclopedia libre",
+  "tope_mb": 1000,
+  "notas": [
+    "Memoria privada en uso (WorkingSetPrivate), tras un minuto en reposo y sin el CDP conectado.",
+    "Compilado con la feature e2e. Mensajes de fake-agent, no de un modelo. Las CLIs no cuentan (Q21).",
+    "«interfaz» son los procesos WebView2 de la interfaz; «navegador», los del perfil del navegador."
+  ],
+  "una_pestana": {
+    "nucleo": 4.1,
+    "ventana": 9.4,
+    "interfaz": 165,
+    "navegador": 156.7,
+    "total": 335.2,
+    "procesos_navegador": 6
+  },
+  "cumple": true,
+  "memoria_que_muestra_el_panel": "224 MB",
+  "dos_pestanas_una_suspendida": {
+    "nucleo": 4.1,
+    "ventana": 9.5,
+    "interfaz": 162.4,
+    "navegador": 143.6,
+    "total": 319.6,
+    "procesos_navegador": 7
+  }
+}

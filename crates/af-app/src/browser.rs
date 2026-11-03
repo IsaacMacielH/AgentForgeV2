@@ -17,8 +17,16 @@ use tauri::{
     AppHandle, Emitter, EventTarget, LogicalPosition, LogicalSize, Manager, Rect, Url,
     WebviewBuilder, WebviewUrl,
 };
-use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
-use windows::core::{HSTRING, PCWSTR};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_2, ICoreWebView2_3, ICoreWebView2Environment8,
+};
+use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, TrySuspendCompletedHandler};
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::core::{HSTRING, Interface, PCWSTR};
 
 const CDP_TIMEOUT: Duration = Duration::from_secs(20);
 const LOAD_TIMEOUT: Duration = Duration::from_secs(30);
@@ -245,6 +253,27 @@ pub async fn browser_open(
     place(&app, &tab, rect(bounds), true)
 }
 
+/// Suspende una pestaña oculta, o la reanuda: una pestaña que no se ve no gasta CPU y suelta memoria (Q21).
+fn suspend(webview: &tauri::Webview, asleep: bool) {
+    let _ = webview.with_webview(move |platform| {
+        // SAFETY: la WebView2 vive mientras dura el cierre, y el manejador es de `webview2-com`.
+        unsafe {
+            let Ok(core) = platform.controller().CoreWebView2() else {
+                return;
+            };
+            let Ok(core) = core.cast::<ICoreWebView2_3>() else {
+                return;
+            };
+            if asleep {
+                let handler = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = core.TrySuspend(&handler);
+            } else {
+                let _ = core.Resume();
+            }
+        }
+    });
+}
+
 fn place(app: &AppHandle, tab: &str, bounds: Rect, visible: bool) -> Result<(), String> {
     let current = webview(app, tab)?;
     let browser = app.state::<Browser>();
@@ -254,11 +283,14 @@ fn place(app: &AppHandle, tab: &str, bounds: Rect, visible: bool) -> Result<(), 
             .lock()
             .map(|tabs| tabs.iter().filter(|other| *other != tab).cloned().collect())
             .unwrap_or_default();
+        // Las demás pestañas pasan a segundo plano: se ocultan y se suspenden.
         for other in others {
             if let Some(hidden) = app.get_webview(&label(&other)) {
                 let _ = hidden.hide();
+                suspend(&hidden, true);
             }
         }
+        suspend(&current, false);
         current.set_bounds(bounds).map_err(|e| e.to_string())?;
         current.show().map_err(|e| e.to_string())?;
         if let Ok(mut active) = browser.active.lock() {
@@ -320,6 +352,76 @@ pub fn browser_close(app: AppHandle, tab: String) -> Result<(), String> {
         current.close().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// La memoria privada de un proceso, en bytes. Sin acceso, 0.
+fn private_bytes(pid: u32) -> u64 {
+    // SAFETY: el handle se abre y se cierra aquí; la estructura es del tamaño que se declara.
+    unsafe {
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
+            return 0;
+        };
+        let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
+        let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>()).unwrap_or(0);
+        let read = GetProcessMemoryInfo(
+            process,
+            std::ptr::from_mut(&mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size,
+        );
+        let _ = CloseHandle(process);
+        if read.is_ok() {
+            counters.PrivateUsage as u64
+        } else {
+            0
+        }
+    }
+}
+
+/// La memoria privada de todos los procesos del navegador, en MB. Sin pestañas, nada.
+#[tauri::command]
+pub async fn browser_memory(app: AppHandle) -> Result<Option<u64>, String> {
+    let first = app
+        .state::<Browser>()
+        .tabs
+        .lock()
+        .ok()
+        .and_then(|tabs| tabs.first().cloned());
+    let Some(tab) = first else {
+        return Ok(None);
+    };
+    let (tx, rx) = mpsc::channel::<Result<Vec<u32>, String>>();
+    webview(&app, &tab)?
+        .with_webview(move |platform| {
+            // SAFETY: la WebView2 vive mientras dura el cierre.
+            let pids = unsafe {
+                (|| -> windows::core::Result<Vec<u32>> {
+                    let core = platform.controller().CoreWebView2()?;
+                    let environment = core
+                        .cast::<ICoreWebView2_2>()?
+                        .Environment()?
+                        .cast::<ICoreWebView2Environment8>()?;
+                    let list = environment.GetProcessInfos()?;
+                    let mut count = 0;
+                    list.Count(&mut count)?;
+                    let mut pids = Vec::new();
+                    for index in 0..count {
+                        let mut pid = 0;
+                        list.GetValueAtIndex(index)?.ProcessId(&mut pid)?;
+                        pids.push(u32::try_from(pid).unwrap_or(0));
+                    }
+                    Ok(pids)
+                })()
+            };
+            let _ = tx.send(pids.map_err(|e| e.to_string()));
+        })
+        .map_err(|e| e.to_string())?;
+    let pids = tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(CDP_TIMEOUT))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|_| "el navegador no respondió".to_owned())??;
+    Ok(Some(
+        pids.into_iter().map(private_bytes).sum::<u64>() / 1_048_576,
+    ))
 }
 
 // --- Lo que hacen los agentes ---

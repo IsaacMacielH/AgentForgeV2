@@ -129,6 +129,19 @@ test("un dominio externo muestra su tarjeta y, rechazada, no se abre", async () 
   await expect(page.getByTestId("browser-address")).toHaveValue(`${origen}/`);
 });
 
+test("abrir la terminal y el navegador seguidos deja los dos", async () => {
+  const { page } = await entorno.open();
+  await page.getByTestId("new-conversation").click();
+  await expect(page.getByTestId("composer-input")).toBeVisible();
+  // La terminal espera al núcleo: al volver no debe pisar el navegador abierto mientras.
+  await page.getByTestId("open-terminal").click();
+  await page.getByTestId("open-browser").click();
+  const pestanas = page.getByTestId("panel-tab");
+  await expect(pestanas.and(page.locator('[data-kind="terminal"]'))).toHaveCount(1, { timeout: 60_000 });
+  await page.waitForTimeout(1000);
+  await expect(pestanas.and(page.locator('[data-kind="browser"]'))).toHaveCount(1);
+});
+
 test("el panel navega, va atrás y adelante, y recuerda su dirección", async () => {
   const ventana = await entorno.open();
   const { page } = ventana;
