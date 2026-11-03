@@ -3,10 +3,11 @@
 //! Variables: `AF_DATA_DIR` (carpeta de datos), `AF_PIPE` (nombre del pipe) y `AF_FAKE_AGENT` (binario
 //! de `fake-agent`), más las de Claude: `AF_CLAUDE` (el binario), `AF_CLAUDE_MODEL`,
 //! `AF_CLAUDE_MAX_BUDGET_USD`, `AF_MCP` (el puente de permisos), `AF_PROVIDERS_DIR` (más manifiestos) y `AF_NO_DISCOVERY` (no sondear las CLIs). **Códigos de salida:** 0 al apagarse, 1 si falla al arrancar y 3 si ya hay otro
-//! núcleo.
+//! núcleo. Con `--apagar`, apaga el núcleo que esté en marcha (lo usa el instalador).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod apagar;
 mod connection;
 mod pipe;
 mod toast;
@@ -117,6 +118,13 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
     Ok(())
 }
 
+fn pipe_name() -> String {
+    env::var("AF_PIPE")
+        .ok()
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| default_pipe_name(&env::var("USERNAME").unwrap_or_default()))
+}
+
 fn run() -> Result<(), String> {
     let dir = data_dir()?;
     fs::create_dir_all(&dir).map_err(|e| format!("no se pudo crear {}: {e}", dir.display()))?;
@@ -127,10 +135,7 @@ fn run() -> Result<(), String> {
     }
     let token = token::load_or_create(&dir.join("ipc-token"))
         .map_err(|e| format!("no se pudo preparar el token: {e}"))?;
-    let pipe_name = env::var("AF_PIPE")
-        .ok()
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| default_pipe_name(&env::var("USERNAME").unwrap_or_default()));
+    let pipe_name = pipe_name();
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -140,6 +145,15 @@ fn run() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some("--apagar") {
+        return match data_dir() {
+            Ok(dir) => apagar::run(&dir, &pipe_name()),
+            Err(message) => {
+                eprintln!("af-core-host: {message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) if message == ALREADY_RUNNING.to_string() => {

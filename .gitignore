@@ -7,3 +7,6 @@ playwright-report/
 
 # Generados por tauri-build.
 crates/af-app/gen/
+
+# Copias del núcleo y de af-mcp para el instalador (e2e/empaquetar.ps1).
+crates/af-app/binaries/

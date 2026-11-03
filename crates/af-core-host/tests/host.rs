@@ -608,6 +608,30 @@ async fn stopping_a_session_and_the_close_choice_are_kept() {
     );
 }
 
+/// Lo que hace el instalador antes de copiar o desinstalar (H10-03).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn apagar_stops_the_running_core_and_its_children() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let (_, hang) = client.start("hang").await;
+    let apagar = || {
+        Process::new(env!("CARGO_BIN_EXE_af-core-host"))
+            .arg("--apagar")
+            .env("AF_DATA_DIR", core.dir.path())
+            .env("AF_PIPE", &core.pipe)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+    };
+    assert!(apagar().success());
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    wait_dead(hang).await;
+    // Sin núcleo, no hay nada que apagar: tampoco es un fallo.
+    assert!(apagar().success());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutting_down_leaves_no_process() {
     let mut core = Core::start();
