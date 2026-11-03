@@ -17,7 +17,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 9;
+pub const PROTOCOL_VERSION: u32 = 10;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -139,6 +139,14 @@ pub enum Command {
     CancelTask {
         /// La tarea.
         task: TareaId,
+    },
+    /// La ventana responde a una petición del navegador.
+    BrowserReply {
+        /// El `id` de la petición.
+        #[ts(type = "number")]
+        id: u64,
+        /// Lo que pasó.
+        reply: BrowserReply,
     },
     /// Responde a peticiones de permiso, una o un lote.
     ResolveApproval {
@@ -455,6 +463,9 @@ pub enum CommandResult {
         texto: String,
         /// Si la herramienta falló.
         error: bool,
+        /// Una imagen JPEG en base64, si la hay.
+        #[serde(default)]
+        imagen: Option<String>,
     },
     /// La respuesta a `Approve`.
     ApprovalAnswer {
@@ -998,6 +1009,14 @@ pub enum CoreEvent {
         /// La petición.
         id: AprobacionId,
     },
+    /// Un agente pide algo al navegador. Responde la ventana, con `BrowserReply`.
+    BrowserRequest {
+        /// Para la respuesta.
+        #[ts(type = "number")]
+        id: u64,
+        /// Qué hacer.
+        action: BrowserAction,
+    },
     /// Una tarea nueva o cambiada.
     TaskChanged {
         /// La tarea.
@@ -1017,6 +1036,62 @@ pub enum CoreEvent {
     Resync,
     /// El núcleo se apaga de forma ordenada.
     ShuttingDown,
+}
+
+/// Lo que un agente pide al navegador, en la pestaña que se ve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "accion", rename_all = "snake_case")]
+#[ts(export)]
+pub enum BrowserAction {
+    /// Qué dirección tiene: el núcleo comprueba su dominio antes de actuar.
+    Where,
+    /// Abrir una dirección.
+    Navigate {
+        /// La dirección.
+        url: String,
+    },
+    /// Leer el texto y los elementos.
+    Read,
+    /// Pulsar un elemento.
+    Click {
+        /// Cuál.
+        target: BrowserTarget,
+    },
+    /// Escribir en un elemento.
+    Type {
+        /// Cuál.
+        target: BrowserTarget,
+        /// El texto.
+        text: String,
+    },
+    /// Capturar lo que se ve.
+    Screenshot,
+}
+
+/// Un elemento de la página: por su número de `browser_read`, un selector CSS o su texto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BrowserTarget {
+    /// El número que dio `browser_read`.
+    pub element: Option<u32>,
+    /// Un selector CSS.
+    pub selector: Option<String>,
+    /// Su texto visible.
+    pub text: Option<String>,
+}
+
+/// Lo que hizo el navegador.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct BrowserReply {
+    /// Si salió bien.
+    pub ok: bool,
+    /// La dirección de la pestaña al terminar.
+    pub url: Option<String>,
+    /// El resultado en JSON, o por qué falló.
+    pub texto: String,
+    /// Una captura JPEG en base64.
+    pub imagen: Option<String>,
 }
 
 /// Lo que la ventana entrega a la interfaz.

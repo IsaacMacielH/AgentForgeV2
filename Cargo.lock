@@ -15,9 +15,12 @@ dependencies = [
  "af-core",
  "rfd",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tokio",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

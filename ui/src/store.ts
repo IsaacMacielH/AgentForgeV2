@@ -118,6 +118,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     }
     case "grants_changed":
       return { ...state, seq, grants: event.grants };
+    // Lo atiende la ventana, sin pasar por la interfaz.
+    case "browser_request":
+      return { ...state, seq };
     case "task_changed": {
       const tareas = state.tareas.filter((task) => task.id !== event.tarea.id);
       tareas.push(event.tarea);

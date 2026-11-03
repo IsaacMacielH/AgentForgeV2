@@ -1,8 +1,9 @@
 // El diseño de paneles de un espacio: un árbol de divisiones con pestañas. Sin React.
 
-export type PanelKind = "chat" | "terminal" | "diff" | "files";
+export type PanelKind = "chat" | "terminal" | "diff" | "files" | "browser";
 
-export type Panel = { id: string; kind: PanelKind; terminal?: string };
+/** Un navegador recuerda su última dirección en `url`. */
+export type Panel = { id: string; kind: PanelKind; terminal?: string; url?: string };
 
 export type Leaf = { type: "leaf"; id: string; panels: Panel[]; active: string };
 
@@ -75,6 +76,20 @@ export function closePanel(node: Layout, panelId: string): Layout {
   return without(node, panelId) ?? defaultLayout();
 }
 
+/** Cambia un panel. */
+export function updatePanel(node: Layout, panelId: string, patch: Partial<Panel>): Layout {
+  return (
+    mapLeaves(node, (leaf) =>
+      leaf.panels.some((panel) => panel.id === panelId)
+        ? {
+            ...leaf,
+            panels: leaf.panels.map((panel) => (panel.id === panelId ? { ...panel, ...patch } : panel)),
+          }
+        : leaf,
+    ) ?? node
+  );
+}
+
 export function setActive(node: Layout, panelId: string): Layout {
   return (
     mapLeaves(node, (leaf) =>
@@ -142,8 +157,10 @@ function isPanel(value: unknown): value is Panel {
     (panel.kind === "chat" ||
       panel.kind === "terminal" ||
       panel.kind === "diff" ||
-      panel.kind === "files") &&
-    (panel.terminal === undefined || typeof panel.terminal === "string")
+      panel.kind === "files" ||
+      panel.kind === "browser") &&
+    (panel.terminal === undefined || typeof panel.terminal === "string") &&
+    (panel.url === undefined || typeof panel.url === "string")
   );
 }
 

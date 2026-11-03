@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod bridge;
+mod browser;
 mod link;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,12 +32,13 @@ struct WindowState {
 
 #[tauri::command]
 async fn core_connect(
+    app: tauri::AppHandle,
     channel: Channel<BridgeEvent>,
     bridge: State<'_, Bridge>,
     window: State<'_, WindowState>,
 ) -> Result<u32, String> {
     *window.channel.lock().await = Some(channel.clone());
-    bridge.connect(channel).await
+    bridge.connect(channel, app).await
 }
 
 #[tauri::command]
@@ -50,16 +52,16 @@ fn initial_link(state: State<'_, WindowState>) -> Option<String> {
     state.initial.lock().ok()?.take()
 }
 
-/// Pone la ventana delante.
+/// Pone la ventana delante. Recibe `Window`: con el navegador abierto ya no es una `WebviewWindow`.
 #[tauri::command]
-fn window_focus(window: tauri::WebviewWindow) -> Result<(), String> {
+fn window_focus(window: tauri::Window) -> Result<(), String> {
     window.unminimize().map_err(|e| e.to_string())?;
     window.show().map_err(|e| e.to_string())?;
     window.set_focus().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn window_close(window: tauri::WebviewWindow, state: State<'_, WindowState>) -> Result<(), String> {
+fn window_close(window: tauri::Window, state: State<'_, WindowState>) -> Result<(), String> {
     state.closing.store(true, Ordering::SeqCst);
     window.close().map_err(|e| e.to_string())
 }
@@ -67,7 +69,7 @@ fn window_close(window: tauri::WebviewWindow, state: State<'_, WindowState>) -> 
 /// El selector de carpetas del sistema. Con la feature `e2e`, `AF_E2E_FOLDER` y `AF_E2E_ROOT` lo
 /// sustituyen, porque Playwright no puede pulsar un diálogo nativo.
 #[tauri::command]
-async fn pick_folder(window: tauri::WebviewWindow, added: bool) -> Option<String> {
+async fn pick_folder(window: tauri::Window, added: bool) -> Option<String> {
     #[cfg(feature = "e2e")]
     if let Ok(folder) = std::env::var(if added {
         "AF_E2E_ROOT"
@@ -139,6 +141,7 @@ fn main() {
     // Cerrar la ventana termina este proceso, no el núcleo.
     tauri::Builder::default()
         .manage(Bridge::default())
+        .manage(browser::Browser::default())
         .manage(WindowState {
             initial: std::sync::Mutex::new(requested),
             ..WindowState::default()
@@ -149,7 +152,12 @@ fn main() {
             window_close,
             window_focus,
             initial_link,
-            pick_folder
+            pick_folder,
+            browser::browser_open,
+            browser::browser_place,
+            browser::browser_navigate,
+            browser::browser_history,
+            browser::browser_close
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

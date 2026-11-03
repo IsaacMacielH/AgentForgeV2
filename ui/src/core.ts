@@ -28,6 +28,32 @@ export function closeWindow(): Promise<void> {
   return invoke("window_close");
 }
 
+/** Dónde va una pestaña del navegador, en píxeles lógicos. */
+export type Bounds = { x: number; y: number; w: number; h: number };
+
+/** Abre una pestaña del navegador, o navega si ya existe. */
+export function browserOpen(tab: string, url: string, bounds: Bounds): Promise<void> {
+  return invoke("browser_open", { tab, url, bounds });
+}
+
+/** Coloca una pestaña y la muestra, o la oculta. */
+export function browserPlace(tab: string, bounds: Bounds, visible: boolean): Promise<void> {
+  return invoke("browser_place", { tab, bounds, visible });
+}
+
+export function browserNavigate(tab: string, url: string): Promise<void> {
+  return invoke("browser_navigate", { tab, url });
+}
+
+/** Atrás con -1, adelante con 1, recargar con 0. */
+export function browserHistory(tab: string, step: -1 | 0 | 1): Promise<void> {
+  return invoke("browser_history", { tab, step });
+}
+
+export function browserClose(tab: string): Promise<void> {
+  return invoke("browser_close", { tab });
+}
+
 /** El selector de carpetas del sistema. `null` si se cancela. */
 export function pickFolder(added = false): Promise<string | null> {
   return invoke<string | null>("pick_folder", { added });

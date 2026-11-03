@@ -33,7 +33,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] }
 windows = "0.62.2"
 
-# `af-process` y `af-core-host` repiten esta tabla con `unsafe_code = "allow"`: Cargo no deja
+# `af-process`, `af-core-host` y `af-app` repiten esta tabla con `unsafe_code = "allow"`: Cargo no deja
 # combinar `workspace = true` con excepciones. Si cambias esta tabla, cámbiala también allí.
 [workspace.lints.rust]
 missing_docs = "warn"

@@ -197,6 +197,7 @@ async fn an_orchestration_call_reaches_the_core_with_the_token() {
                 CommandResult::ToolResult {
                     texto: r#"{"task_id":"t-1"}"#.into(),
                     error: false,
+                    imagen: None,
                 },
             )
             .await

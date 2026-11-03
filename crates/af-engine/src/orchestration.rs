@@ -60,6 +60,7 @@ fn tool_result(text: String) -> CommandResult {
     CommandResult::ToolResult {
         texto: text,
         error: false,
+        imagen: None,
     }
 }
 
@@ -67,6 +68,7 @@ fn tool_error(text: &str) -> CommandResult {
     CommandResult::ToolResult {
         texto: text.to_owned(),
         error: true,
+        imagen: None,
     }
 }
 
@@ -278,6 +280,11 @@ impl Actor {
             return;
         };
         let arguments: Value = serde_json::from_str(arguments).unwrap_or(Value::Null);
+        // El navegador, para cualquier papel: lo comprueba su módulo.
+        if crate::browser::TOOLS.contains(&tool) {
+            self.browser_tool(&id, tool, &arguments, reply);
+            return;
+        }
         let role = self.role_of(&id);
         let result = match (role, tool) {
             (Role::Worker, "submit_result") => self.submit_result(&id, &arguments),

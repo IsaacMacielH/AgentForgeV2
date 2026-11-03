@@ -6,6 +6,7 @@
 
 mod approvals;
 mod attention;
+mod browser;
 mod context;
 mod orchestration;
 mod providers;
@@ -190,6 +191,7 @@ impl Engine {
             tasks: HashMap::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
+            browser: browser::Jobs::default(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -304,6 +306,12 @@ enum Message {
         conversation: ConversacionId,
         exit: ExitInfo,
     },
+    /// La tarjeta del dominio de una petición del navegador se respondió.
+    BrowserDecided {
+        job: u64,
+        allow: bool,
+        message: Option<String>,
+    },
     /// Se creó, o no, el worktree de una tarea.
     WorktreeReady {
         task: af_core::model::TareaId,
@@ -383,6 +391,8 @@ struct Actor {
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.
     waking: HashMap<ConversacionId, Vec<af_core::model::TareaId>>,
+    /// Lo que los agentes piden al navegador, hasta que responde la ventana.
+    browser: browser::Jobs,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -452,12 +462,18 @@ impl Actor {
                         Message::WorktreeReady { task, result } => {
                             self.worktree_ready(&task, result);
                         }
+                        Message::BrowserDecided { job, allow, message } => {
+                            self.browser_decided(job, allow, message);
+                        }
                     }
                 }
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
                 _ = flush.tick(), if self.has_unsaved() => self.flush(),
                 _ = bridges.tick(), if self.has_waiting_bridge() => self.check_bridges(),
-                _ = waits.tick(), if self.has_waiters() => self.check_waiters(),
+                _ = waits.tick(), if self.has_waiters() || self.has_browser_jobs() => {
+                    self.check_waiters();
+                    self.check_browser_jobs();
+                }
             }
         }
         let _ = stopped.send(true);
@@ -546,6 +562,7 @@ impl Actor {
                 trabajadores,
             } => self.set_work_mode(&conversation, forma, trabajadores),
             Command::CancelTask { task } => self.cancel_task(&task),
+            Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {
                 conversation,
                 before,
@@ -1455,15 +1472,24 @@ impl Actor {
         };
         let is_claude = manifest.familia == Familia::ClaudeStreamJson;
         let role = self.role_of(id);
-        if !is_claude && role == orchestration::Role::Direct {
+        // El navegador que tienes abierto en este espacio, para cualquier papel.
+        let browser = self.has_browser_panel(id);
+        if !is_claude && role == orchestration::Role::Direct && !browser {
             return Ok(None);
         }
         let token = new_token().ok_or_else(|| "no se pudo generar el token".to_owned())?;
-        let tools = match (is_claude, role.tools()) {
-            (true, "") => "approve".to_owned(),
-            (true, tools) => format!("approve,{tools}"),
-            (false, tools) => tools.to_owned(),
-        };
+        let mut tools: Vec<&str> = Vec::new();
+        if is_claude {
+            tools.push("approve");
+        }
+        if !role.tools().is_empty() {
+            tools.push(role.tools());
+        }
+        if browser {
+            tools.push("navegador");
+        }
+        let has_tools = role != orchestration::Role::Direct || browser;
+        let tools = tools.join(",");
         let mut env = vec![
             ("AF_BRIDGE_TOKEN".to_owned(), token.clone()),
             ("AF_BRIDGE_TOOLS".to_owned(), tools),
@@ -1498,7 +1524,7 @@ impl Actor {
             args: vec!["--pipe".to_owned(), bridge.pipe.clone()],
             env,
             config_file: None,
-            tools: role != orchestration::Role::Direct,
+            tools: has_tools,
         };
         if is_claude {
             let env: serde_json::Map<String, serde_json::Value> = server

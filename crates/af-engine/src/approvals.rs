@@ -62,6 +62,33 @@ pub fn describe(tool: &str, input: &str, root: &str, agent: &str) -> Facts {
     let secret = looks_like_secret(input);
     let blocked = secret.then(|| SECRET.to_owned());
 
+    // El navegador en un dominio: lo que se recuerda es ese dominio.
+    if let Some(host) = tool.strip_prefix("navegador:") {
+        let acts = text("accion").as_deref() == Some("actuar");
+        return Facts {
+            summary: if acts {
+                format!("{agent} quiere actuar en {host} con el navegador")
+            } else {
+                format!("{agent} quiere abrir {host} en el navegador")
+            },
+            preview: ApprovalPreview::Raw {
+                input: text("url").unwrap_or_default(),
+            },
+            subject: Sujeto::Herramienta {
+                patron: name.clone(),
+            },
+            subject_label: format!("el navegador en {host}"),
+            tool: name,
+            command: None,
+            path: None,
+            access: if acts {
+                Acceso::LecturaEscritura
+            } else {
+                Acceso::Lectura
+            },
+            blocked: None,
+        };
+    }
     if let Some(command) = text("command").filter(|_| matches!(tool, "Bash" | "PowerShell")) {
         return Facts {
             summary: format!("{agent} quiere ejecutar un comando"),
@@ -460,6 +487,70 @@ mod tests {
             "Claude",
         );
         assert_eq!(facts.blocked.as_deref(), Some(SECRET));
+    }
+
+    #[test]
+    fn a_domain_remembers_the_domain_and_acting_is_writing() {
+        let read = describe(
+            "navegador:example.com",
+            r#"{"url":"https://example.com/a","accion":"leer"}"#,
+            ROOT,
+            "Claude",
+        );
+        assert_eq!(
+            read.summary,
+            "Claude quiere abrir example.com en el navegador"
+        );
+        assert_eq!(read.access, Acceso::Lectura);
+        assert_eq!(read.subject_label, "el navegador en example.com");
+        assert_eq!(
+            read.subject,
+            Sujeto::Herramienta {
+                patron: "navegador:example.com".into()
+            }
+        );
+        let act = describe(
+            "navegador:example.com",
+            r#"{"url":"https://example.com/a","accion":"actuar"}"#,
+            ROOT,
+            "Claude",
+        );
+        assert_eq!(act.access, Acceso::LecturaEscritura);
+        // En Solo lectura, abrir pregunta y actuar se rechaza.
+        let conversation = ConversacionId("c".into());
+        assert_eq!(
+            evaluate(
+                &[],
+                ModoPermisos::SoloLectura,
+                &read,
+                &conversation,
+                "claude",
+                &[]
+            ),
+            grants::Decision::Ask
+        );
+        assert_eq!(
+            evaluate(
+                &[],
+                ModoPermisos::SoloLectura,
+                &act,
+                &conversation,
+                "claude",
+                &[]
+            ),
+            grants::Decision::Deny
+        );
+        assert_eq!(
+            evaluate(
+                &[],
+                ModoPermisos::AccesoTotal,
+                &act,
+                &conversation,
+                "claude",
+                &[]
+            ),
+            grants::Decision::Allow
+        );
     }
 
     #[test]

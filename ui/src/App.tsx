@@ -3,7 +3,15 @@ import { ApprovalCard } from "./ApprovalCard";
 import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
 import { inboxItems, nextConversation } from "./attention";
-import { closeWindow, connect, focusWindow, initialLink, pickFolder, send } from "./core";
+import {
+  browserClose,
+  closeWindow,
+  connect,
+  focusWindow,
+  initialLink,
+  pickFolder,
+  send,
+} from "./core";
 import {
   allPanels,
   closePanel,
@@ -15,6 +23,7 @@ import {
   type PanelKind,
   parseLayout,
   setActive,
+  updatePanel,
 } from "./layout";
 import { providerNotice } from "./picker";
 import type { BridgeEvent } from "./generated/BridgeEvent";
@@ -36,6 +45,7 @@ import {
   type SeqEvent,
   selectedConversation,
 } from "./store";
+import { BrowserPanel } from "./BrowserPanel";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { isFinished, taskOfConversation } from "./tasks";
 import { RootsContext, TasksContext, Transcript } from "./Transcript";
@@ -75,6 +85,8 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return "Cambios";
     case "files":
       return "Archivos";
+    case "browser":
+      return "Navegador";
     case "terminal":
       return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
   }
@@ -403,6 +415,8 @@ export function App() {
 
   const closeTerminalOf = (panel: Panel) => {
     changeLayout(closePanel(layout, panel.id));
+    // Un navegador solo existe mientras su panel está abierto.
+    if (panel.kind === "browser") void browserClose(panel.id).catch(() => {});
     if (panel.terminal) {
       disposeTerminal(panel.terminal);
       void run({ type: "close_terminal", terminal: panel.terminal });
@@ -535,6 +549,15 @@ export function App() {
                   />
                 );
               }
+              if (panel.kind === "browser") {
+                return (
+                  <BrowserPanel
+                    key={panel.id}
+                    panel={panel}
+                    onUrl={(url) => changeLayout(updatePanel(layout, panel.id, { url }))}
+                  />
+                );
+              }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
               if (panel.kind === "files") return <FilesPanel conversation={current} />;
               return (
@@ -578,6 +601,15 @@ export function App() {
                   onClick={() => openPanel("files")}
                 >
                   Archivos
+                </button>
+                <button
+                  type="button"
+                  className={headerButton}
+                  data-testid="open-browser"
+                  title="Un navegador con su propio perfil. Los agentes de este espacio pueden usarlo."
+                  onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
+                >
+                  Navegador
                 </button>
               </span>
             </header>

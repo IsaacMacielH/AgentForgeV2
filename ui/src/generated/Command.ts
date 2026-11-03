@@ -3,6 +3,7 @@ import type { Ambito } from "./Ambito";
 import type { ApprovalDecision } from "./ApprovalDecision";
 import type { AprobacionId } from "./AprobacionId";
 import type { Avisos } from "./Avisos";
+import type { BrowserReply } from "./BrowserReply";
 import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
@@ -117,7 +118,15 @@ trabajadores: Array<string>, } | { "type": "cancel_task",
 /**
  * La tarea.
  */
-task: TareaId, } | { "type": "resolve_approval", 
+task: TareaId, } | { "type": "browser_reply", 
+/**
+ * El `id` de la petición.
+ */
+id: number, 
+/**
+ * Lo que pasó.
+ */
+reply: BrowserReply, } | { "type": "resolve_approval", 
 /**
  * Las peticiones.
  */

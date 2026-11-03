@@ -1,7 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "La interfaz solo puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió y abrir el selector de carpetas.",
+  "description": "Solo la WebView de la interfaz: puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió, abrir el selector de carpetas y manejar las pestañas del navegador. Las páginas del navegador no tienen ningún permiso.",
   "windows": ["main"],
-  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder"]
+  "webviews": ["main"],
+  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder", "allow-browser-open", "allow-browser-place", "allow-browser-navigate", "allow-browser-history", "allow-browser-close"]
 }

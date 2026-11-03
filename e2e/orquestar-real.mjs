@@ -17,7 +17,7 @@ const DATOS = resolve(AQUI, "../docs/roadmap/h8-datos");
 const CAPTURAS = resolve(AQUI, "../docs/roadmap/h8-capturas");
 const PLAZO_MS = 8 * 60_000;
 const MODELO_OPENCODE = "opencode/deepseek-v4.1-flash-free";
-const PROTOCOL = 9;
+const PROTOCOL = 10;
 
 const partes = process.argv.slice(2);
 const quiere = (parte) =>

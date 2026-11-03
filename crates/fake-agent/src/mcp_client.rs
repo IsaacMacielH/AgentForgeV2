@@ -157,11 +157,28 @@ impl Mcp {
                     .unwrap_or("error");
                 return Ok((text.to_owned(), true));
             }
-            let text = message
-                .pointer("/result/content/0/text")
+            // Una captura llega antes que su texto: se toma el primer bloque de texto, y se anota la imagen.
+            let content = message
+                .pointer("/result/content")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            let mut text = content
+                .iter()
+                .find(|block| block.get("type").and_then(Value::as_str) == Some("text"))
+                .and_then(|block| block.get("text"))
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .to_owned();
+            if let Some(image) = content
+                .iter()
+                .find(|block| block.get("type").and_then(Value::as_str) == Some("image"))
+            {
+                let size = image
+                    .get("data")
+                    .and_then(Value::as_str)
+                    .map_or(0, str::len);
+                text = format!("[imagen {size} bytes] {text}");
+            }
             let failed = message
                 .pointer("/result/isError")
                 .and_then(Value::as_bool)

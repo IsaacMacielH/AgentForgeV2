@@ -9,6 +9,11 @@ fn main() {
             "window_focus",
             "initial_link",
             "pick_folder",
+            "browser_open",
+            "browser_place",
+            "browser_navigate",
+            "browser_history",
+            "browser_close",
         ]),
     ))
     .expect("error al preparar Tauri");

@@ -78,7 +78,11 @@ texto: string,
 /**
  * Si la herramienta falló.
  */
-error: boolean, } | { "type": "approval_answer", 
+error: boolean, 
+/**
+ * Una imagen JPEG en base64, si la hay.
+ */
+imagen: string | null, } | { "type": "approval_answer", 
 /**
  * Si se permite.
  */

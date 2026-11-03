@@ -87,6 +87,11 @@ impl Actor {
         CommandResult::Done
     }
 
+    /// Si hay alguna ventana conectada.
+    pub(crate) fn has_window(&self) -> bool {
+        !self.attention.clients.is_empty()
+    }
+
     /// Escribir algo nuevo es haberla visto.
     pub(crate) fn seen_by_writing(&mut self, id: &ConversacionId) {
         self.set_unseen(id, false);

@@ -11,10 +11,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use af_core::ipc::{
-    BridgeEvent, ClientMessage, Command, CommandResult, ErrorCode, PROTOCOL_VERSION, ServerMessage,
-    decode_line, default_pipe_name, encode_line,
+    BridgeEvent, ClientMessage, Command, CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION,
+    ServerMessage, decode_line, default_pipe_name, encode_line,
 };
 use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
@@ -35,7 +36,8 @@ pub struct Bridge {
     next_id: AtomicU64,
 }
 
-fn data_dir() -> Result<PathBuf, String> {
+/// La carpeta de datos de la app.
+pub fn data_dir() -> Result<PathBuf, String> {
     if let Some(dir) = env::var_os("AF_DATA_DIR").filter(|dir| !dir.is_empty()) {
         return Ok(PathBuf::from(dir));
     }
@@ -178,11 +180,13 @@ async fn read_token() -> Result<String, String> {
     }
 }
 
-/// Entrega los mensajes hasta que se corte, y avisa del corte.
+/// Entrega los mensajes hasta que se corte, y avisa del corte. Lo que piden los agentes al navegador lo
+/// hace la ventana aquí, sin pasar por la interfaz.
 async fn read_loop(
     read: ReadHalf<NamedPipeClient>,
     pending: std::sync::Arc<Pending>,
     channel: Channel<BridgeEvent>,
+    app: AppHandle,
 ) {
     let mut reader = BufReader::new(read);
     let mut line = Vec::new();
@@ -198,6 +202,19 @@ async fn read_loop(
                 if let Some(waiter) = waiter {
                     let _ = waiter.send(result);
                 }
+            }
+            Ok(ServerMessage::Event {
+                event: CoreEvent::BrowserRequest { id, action },
+                ..
+            }) => {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let reply = crate::browser::run(&app, action).await;
+                    let _ = app
+                        .state::<Bridge>()
+                        .send(Command::BrowserReply { id, reply })
+                        .await;
+                });
             }
             Ok(message) => {
                 let _ = channel.send(BridgeEvent::Server { message });
@@ -221,7 +238,11 @@ async fn read_loop(
 
 impl Bridge {
     /// Conecta con el núcleo, lanzándolo si hace falta, y se autentica. Devuelve su pid.
-    pub async fn connect(&self, channel: Channel<BridgeEvent>) -> Result<u32, String> {
+    pub async fn connect(
+        &self,
+        channel: Channel<BridgeEvent>,
+        app: AppHandle,
+    ) -> Result<u32, String> {
         let token = {
             let pipe = open_pipe(&pipe_name()).await?;
             let token = read_token().await?;
@@ -230,7 +251,7 @@ impl Bridge {
             if let Ok(mut map) = self.pending.lock() {
                 map.clear();
             }
-            tauri::async_runtime::spawn(read_loop(read, self.pending.clone(), channel));
+            tauri::async_runtime::spawn(read_loop(read, self.pending.clone(), channel, app));
             token
         };
         let hello = Command::Hello {
