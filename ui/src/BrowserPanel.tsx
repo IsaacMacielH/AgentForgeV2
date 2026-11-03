@@ -52,6 +52,8 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
   const [address, setAddress] = useState(panel.url ?? "");
   const [error, setError] = useState<string | null>(null);
   const editing = useRef(false);
+  /** Lo que se pida antes de que exista la pestaña espera a que se cree. */
+  const ready = useRef<Promise<unknown>>(Promise.resolve());
   const lastUrl = useRef(panel.url);
   const reportUrl = useRef(onUrl);
   reportUrl.current = onUrl;
@@ -71,7 +73,7 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
       last = key;
       void browserPlace(panel.id, bounds, show).catch(() => {});
     };
-    browserPlace(panel.id, boundsOf(element), true).catch(() =>
+    ready.current = browserPlace(panel.id, boundsOf(element), true).catch(() =>
       browserOpen(panel.id, panel.url ?? START, boundsOf(element)).catch((reason) =>
         setError(String(reason)),
       ),
@@ -109,7 +111,9 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
 
   const go = (target: string) => {
     setError(null);
-    browserNavigate(panel.id, addressOf(target)).catch((reason) => setError(String(reason)));
+    void ready.current
+      .then(() => browserNavigate(panel.id, addressOf(target)))
+      .catch((reason) => setError(String(reason)));
   };
 
   return (

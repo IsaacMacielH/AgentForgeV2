@@ -185,11 +185,11 @@
         { "id": "H8-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H8-01-orquestar", "fecha": "2026-11-03", "nota": "Informe listo. 715 tests de Rust (falla 1 de tiempos de pty de H1, intermitente), 69 de Vitest y 67 de aceptación; lo que falló por la máquina lenta, repetido 3 de 3. El dueño decide si se pasa a H9." }
       ] },
     { "id": "H9", "titulo": "Navegador", "tareas": [
-        { "id": "H9-01", "titulo": "Panel y pestañas en la ventana", "estado": "en_curso", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "" },
-        { "id": "H9-02", "titulo": "Acciones por DevTools", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
-        { "id": "H9-03", "titulo": "Herramientas del navegador en el núcleo", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
-        { "id": "H9-04", "titulo": "Aceptación con la ventana", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
-        { "id": "H9-05", "titulo": "Suspensión y consumo", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-01", "titulo": "Panel y pestañas en la ventana", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Panel Navegador en el lienzo: cada pestaña es una WebView2 hija con perfil propio. La capacidad de la interfaz se limita a su WebView." },
+        { "id": "H9-02", "titulo": "Acciones por DevTools", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Leer, pulsar con el ratón, escribir y capturar por CallDevToolsProtocolMethod, sin puerto. Se niega a escribir en campos de credenciales." },
+        { "id": "H9-03", "titulo": "Herramientas del navegador en el núcleo", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Cinco herramientas por MCP, permiso por dominio con tarjeta, núcleo → ventana → núcleo con plazo. Host: 4 tests nuevos." },
+        { "id": "H9-04", "titulo": "Aceptación con la ventana", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "3 pruebas de aceptación con una página local: localhost sin tarjeta, dominio externo con tarjeta, y la página no consigue permisos." },
+        { "id": "H9-05", "titulo": "Suspensión y consumo", "estado": "en_curso", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "" },
         { "id": "H9-06", "titulo": "Comprobación real", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
         { "id": "H9-07", "titulo": "Cierre del hito", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" }
       ] },

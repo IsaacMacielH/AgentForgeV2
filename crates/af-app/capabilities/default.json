@@ -4,5 +4,5 @@
   "description": "Solo la WebView de la interfaz: puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió, abrir el selector de carpetas y manejar las pestañas del navegador. Las páginas del navegador no tienen ningún permiso.",
   "windows": ["main"],
   "webviews": ["main"],
-  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder", "allow-browser-open", "allow-browser-place", "allow-browser-navigate", "allow-browser-history", "allow-browser-close"]
+  "permissions": ["allow-core-connect", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder", "allow-browser-open", "allow-browser-place", "allow-browser-navigate", "allow-browser-history", "allow-browser-close", "core:event:allow-listen", "core:event:allow-unlisten"]
 }
