@@ -195,7 +195,7 @@
       ] },
     { "id": "H9.5", "titulo": "Correcciones generales", "tareas": [
         { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "hecha", "rama": "task/H9.5-01-pty", "fecha": "2026-11-03", "nota": "Los plazos cuentan el arranque, y con la máquina cargada el primer byte tardó hasta 176 ms. Los dos tests de plazos cortos (200 y 300 ms) pasan a 1 s: 0 fallos en 40 pasadas del archivo, antes 1 de cada 10. El bucle del pty mira el idle después de leer." },
-        { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "pendiente", "rama": "", "fecha": "", "nota": "a_timeout_is_reported (af-workspace, plazo cero) deja un git rev-parse vivo, con un hilo y sin CPU, que no se cierra. Hereda la salida de cargo: con la salida redirigida, cargo test no termina (visto en H9). Parece que se suelta antes de reanudarlo en su grupo de procesos." }
+        { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "en_curso", "rama": "task/H9.5-02-git-colgado", "fecha": "2026-11-03", "nota": "a_timeout_is_reported (af-workspace, plazo cero) deja un git rev-parse vivo, con un hilo y sin CPU, que no se cierra. Hereda la salida de cargo: con la salida redirigida, cargo test no termina (visto en H9). Parece que se suelta antes de reanudarlo en su grupo de procesos." }
       ] },
     { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
   ]
