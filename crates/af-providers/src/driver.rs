@@ -704,3 +704,65 @@ mod bridge_tests {
         let _ = std::fs::remove_dir_all(&profile);
     }
 }
+
+/// H10-07: lo que la cobertura de cada manifiesto dice que se lanza, se lanza. Ajustes y el selector la
+/// muestran tal cual, así que si un driver cambia y el manifiesto no, este test lo dice.
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+    use crate::manifest::Registry;
+
+    /// Los términos técnicos de una cobertura: flags (`--mode`) y valores con guion o en camelCase
+    /// (`read-only`, `bypassPermissions`). Las palabras sueltas en minúscula pueden ser español: no cuentan.
+    fn technical(cobertura: &str) -> Vec<&str> {
+        cobertura
+            .split(|c: char| c == ',' || c == ':' || c.is_whitespace())
+            .filter(|word| {
+                word.starts_with("--")
+                    || (!word.is_empty()
+                        && word.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+                        && (word.contains('-')
+                            || word.chars().skip(1).any(|c| c.is_ascii_uppercase())))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_coverage_shown_is_what_is_launched() {
+        let registry = Registry::load(None);
+        let state_dir = std::env::temp_dir();
+        let mut checked = 0;
+        for manifest in registry.all() {
+            for entry in &manifest.modos {
+                let plan = plan_turn(TurnSpec {
+                    manifest,
+                    mode: entry.modo,
+                    model: None,
+                    resume: None,
+                    prompt: "hola".to_owned(),
+                    cwd: r"D:\p",
+                    add_dirs: &[],
+                    bridge: None,
+                    disallowed: &[],
+                    denials: &Denials::default(),
+                    max_budget_usd: None,
+                    repo_settings: false,
+                    repo_mcp: false,
+                    state_dir: &state_dir,
+                })
+                .unwrap();
+                let launched = format!("{plan:?}");
+                for word in technical(&entry.cobertura) {
+                    assert!(
+                        launched.contains(word),
+                        "{} en {:?}: la cobertura dice «{word}», pero no está en {launched}",
+                        manifest.id,
+                        entry.modo
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert!(checked >= 8, "solo se comprobaron {checked} términos");
+    }
+}

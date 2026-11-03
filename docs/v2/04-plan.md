@@ -165,6 +165,8 @@ Se muestra en el selector y en Ajustes. Nada se presenta como barrera si no lo e
 | Acceso total | `bypassPermissions` | `danger-full-access`, `never` | Permisos en `allow` | `accept-edits` |
 | Tarjetas | Herramienta MCP `approve` | `requestApproval` | `session/request_permission` | **Ninguna, con aviso permanente** |
 
+**De dónde sale la tabla (2026-11-03, H10-07):** de los manifiestos de `crates/af-providers/manifests/`, que también usa Ajustes. El test `the_coverage_shown_is_what_is_launched` comprueba que los términos de cada cobertura (`read-only`, `bypassPermissions`, `--mode`…) son lo que se lanza. Qué protege AgentForge y qué no, con su evidencia: `docs/security.md`.
+
 **Plazos:** la petición de aprobación es la única llamada que puede esperar sin límite. Claude se configura con `"timeout": 2147483647` en el servidor `agentforge`; V1 lo analizó sin medirlo en vivo, así que se mide en H3. Si la CLI corta la espera, el turno queda «esperando decisión» y se reanuda con `--resume` al responder (pausa duradera).
 
 ## 4. Integración de proveedores
