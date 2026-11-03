@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H9 en curso: docs/roadmap/h9.md. H9.5 recoge correcciones generales. H5 a H8 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H9 cerrado: docs/roadmap/h9-informe.md. H5 a H9 esperan la revisión del dueño. Sigue H9.5, correcciones generales. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -191,10 +191,11 @@
         { "id": "H9-04", "titulo": "Aceptación con la ventana", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "3 pruebas de aceptación con una página local: localhost sin tarjeta, dominio externo con tarjeta, y la página no consigue permisos." },
         { "id": "H9-05", "titulo": "Suspensión y consumo", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Las pestañas ocultas se suspenden. Q21 en release: 335 MB con una pestaña (tope 1000). Corrige que abrir la terminal pisara un panel abierto mientras." },
         { "id": "H9-06", "titulo": "Comprobación real", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Claude (haiku, tope 0,10 USD por turno) abrió una página local, pulsó, leyó y capturó sin tarjeta; example.com pidió tarjeta y, rechazada, no se abrió." },
-        { "id": "H9-07", "titulo": "Cierre del hito", "estado": "en_curso", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "" }
+        { "id": "H9-07", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "docs/roadmap/h9-informe.md. Los cuatro criterios cumplen, dos en real. Q21: 335 MB. Rust 729/730 (falla el de pty, H9.5-01); aceptación 69/71 y las 2 repetidas, 2/2." }
       ] },
     { "id": "H9.5", "titulo": "Correcciones generales", "tareas": [
-        { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "pendiente", "rama": "", "fecha": "", "nota": "continuous_bytes_without_newline_reset_idle_until_wall_timeout espera huecos de menos de 200 ms y falla a veces, también sin carga (H8)." }
+        { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "pendiente", "rama": "", "fecha": "", "nota": "continuous_bytes_without_newline_reset_idle_until_wall_timeout espera huecos de menos de 200 ms y falla a veces, también sin carga (H8)." },
+        { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "pendiente", "rama": "", "fecha": "", "nota": "a_timeout_is_reported (af-workspace, plazo cero) deja un git rev-parse vivo, con un hilo y sin CPU, que no se cierra. Hereda la salida de cargo: con la salida redirigida, cargo test no termina (visto en H9). Parece que se suelta antes de reanudarlo en su grupo de procesos." }
       ] },
     { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
   ]

@@ -274,6 +274,17 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 - **Con la ventana cerrada,** estas herramientas devuelven un error tipado.
 - **El contenido de una página es dato,** no instrucciones. Se marca así al entregarlo al modelo.
 
+### Cómo quedó en H9 (2026-11-03)
+
+- **Un panel es una pestaña.** Varias pestañas son varios paneles «Navegador», que se apilan en una hoja como cualquier otro panel. Cada una es una WebView2 hija de la ventana (`add_child`, feature `unstable` con Tauri fijado a 2.12.5), con el perfil en `data_dir\navegador`.
+- **Con un menú o un diálogo encima, la pestaña se oculta** y en su hueco queda el fondo del panel, no una captura.
+- **El consumo se muestra del navegador entero, no por pestaña:** sus pestañas comparten procesos. Es la memoria privada de los procesos de su entorno WebView2. Las pestañas ocultas se ocultan y se suspenden (`TrySuspend`).
+- **`CallDevToolsProtocolMethod` sí está disponible** desde Tauri (`with_webview`). Pulsar es un clic de ratón de verdad (`Input.dispatchMouseEvent`) y escribir, `Input.insertText`.
+- **La página no habla con AgentForge:** la capacidad de la interfaz se limita a su WebView (`"webviews": ["main"]`). Una página del panel ve `__TAURI_INTERNALS__`, pero su llamada nunca se responde.
+- **Quién recibe las herramientas:** las conversaciones de un espacio con un panel de navegador abierto. Con la ventana cerrada o sin panel, el núcleo responde con un error que lo dice.
+- **Permisos por dominio:** `localhost`, `127.0.0.1`, `::1` y `*.localhost` no preguntan. Otro dominio es la herramienta `navegador:<dominio>`: sigue el modo y las concesiones, y «Recordar» guarda ese dominio. Leer, navegar y capturar cuentan como lectura; pulsar y escribir, como escritura. El dominio que cuenta es el de la página en ese momento.
+- **Credenciales:** `browser_type` se niega en campos de contraseña y en los que el navegador marca para tarjetas o códigos de un solo uso. «El servidor de desarrollo del proyecto» no tiene trato aparte: si no es local, pregunta como cualquier dominio.
+
 ### Lienzo
 
 - **Espacios** en la barra lateral, con conversaciones.
