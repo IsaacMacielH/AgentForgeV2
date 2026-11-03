@@ -1,6 +1,6 @@
 # Informe de H8
 
-Cierre de Orquestar (fichas en [h8.md](h8.md)). **Falta la verificación final, que queda para mañana:** la suite de Rust entera y las tres pasadas de aceptación. Después espera tu revisión, junto con H5, H6 y H7. H9 no ha empezado.
+Cierre de Orquestar (fichas en [h8.md](h8.md)). **Espera tu revisión, junto con H5, H6 y H7:** H9 no ha empezado.
 
 ## Qué se puede usar
 
@@ -30,9 +30,9 @@ Cierre de Orquestar (fichas en [h8.md](h8.md)). **Falta la verificación final, 
 | Qué | Resultado |
 |---|---|
 | Pasos locales de la CI | fmt y clippy limpios; tipos generados incluidos en el commit |
-| Tests de Rust | Los 9 nuevos del host pasan, también con 2 hilos. La suite entera queda para mañana: el único fallo visto es el test de tiempos de pty de `af-process`, que pasa solo |
+| Tests de Rust | 715 pasan, 1 falla y 6 están ignorados. El que falla es un test de tiempos de pty de `af-process`, intermitente: ver «Riesgos». Los 9 nuevos del host pasan, también con 2 hilos |
 | Vitest | 69 pasan (7 nuevos) |
-| Aceptación | Las 4 nuevas de H8 pasan. Todas juntas: la primera pasada, 67 de 67. La segunda y la tercera fallaron por plazos, en pruebas de hitos anteriores, con la máquina lenta (crear un proceso tardaba entre 150 y 490 ms). Las tres pasadas seguidas quedan para mañana |
+| Aceptación | 67 de 67 en la primera pasada. La segunda y la tercera fallaron con la máquina lenta, que tardaba entre 150 y 490 ms en crear un proceso. Con la máquina ya bien, al día siguiente, repetí solo lo que había fallado: 3 de 3, después de corregir una carrera de una prueba de H3 (abajo) |
 | Comprobación real | Las cuatro parejas, y dos pruebas de los límites del worker. Claude con `claude-haiku-5-5` y tope de 0,10 USD por turno; OpenCode con un modelo gratuito |
 
 ## Lo que no está comprobado
@@ -51,7 +51,8 @@ Cierre de Orquestar (fichas en [h8.md](h8.md)). **Falta la verificación final, 
   - Mientras lo medía, la app de Codex (ChatGPT.exe) lanzaba `git` sin parar.
   - No lo resolví. Para que las pruebas lo aguanten, las esperas de Orquestar en el host son de 90 s, y en la ventana de 90 s, más 4 minutos para la última tarea de la prueba de worktrees.
   - Los tests del host de H8 se verificaron también con 2 hilos.
-- **Un test de tiempos de `af-process` (pty) falla dentro de la suite entera y pasa solo** (3 de 3). No toqué ese crate.
+- **Un test de tiempos de `af-process` (pty), de H1, es intermitente:** `continuous_bytes_without_newline_reset_idle_until_wall_timeout` espera huecos de menos de 200 ms. Solo pasó 2 de 3, también sin otra carga. No toqué ese crate.
+- **Corregí una carrera de una prueba de H3:** «un turno termina con la ventana cerrada» usaba un turno de menos de 2 s. Si acababa antes de pedir el cierre, la ventana se cerraba sin preguntar. Ahora el turno dura unos 10 s.
 - **El «push» del mensaje es un indicio:** si tu mensaje lo contiene por otro motivo, por ejemplo copiando el encargo, el worker no recibe la regla `ask`.
 - **El token de Agy va en su entorno:** su perfil es de todas las conversaciones, así que su `mcp_config.json` no lleva token, y lo hereda el servidor. Los comandos que ejecute Agy también lo ven. Solo sirve para las herramientas de su propio papel.
 - **`create_worktree`, la herramienta, todavía espera a Git dentro del núcleo,** porque devuelve la ruta. `delegate_task` ya no: responde enseguida y la tarea empieza cuando su worktree está listo.

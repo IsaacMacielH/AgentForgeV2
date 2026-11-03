@@ -71,7 +71,8 @@ test("cerrar y reabrir conserva el turno en curso, sin huérfanos", async () => 
 test("un turno termina con la ventana cerrada y se encuentra al volver", async () => {
   const primera = await entorno.open();
   await openConversation(primera.page);
-  await say(primera.page, "stream 30");
+  await say(primera.page, "stream 200");
+  // El turno debe seguir en marcha al pedir el cierre: si acaba antes, la ventana se cierra sin preguntar.
   await expect(transcript(primera.page)).toContainText("Paso 1");
   requestClose(primera.child.pid);
   await primera.page.getByTestId("close-keep").click();
@@ -80,7 +81,7 @@ test("un turno termina con la ventana cerrada y se encuentra al volver", async (
 
   const segunda = await entorno.open();
   await expect(turn(segunda.page)).toHaveAttribute("data-turn", "idle");
-  await expect(transcript(segunda.page)).toContainText("Paso 30");
+  await expect(transcript(segunda.page)).toContainText("Paso 200");
   await closeEverything(segunda);
 });
 
