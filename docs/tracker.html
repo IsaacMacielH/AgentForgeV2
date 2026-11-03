@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H9.5, correcciones generales: H9.5-01 y H9.5-02 hechas. H9 cerrado: docs/roadmap/h9-informe.md. H5 a H9 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H10 en curso: docs/roadmap/h10.md. H4 a H9 aprobados por el dueño el 2026-11-03. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -144,7 +144,7 @@
         { "id": "H4-05", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H4-05-interfaz", "fecha": "2026-11-01", "nota": "Barra de raíces con git init, línea de carpeta añadida con Quitar, tarjeta de cambios por carpeta, cola con worktree y aviso de Q23. typecheck, 36 tests de Vitest y clippy de af-app en verde." },
         { "id": "H4-06", "titulo": "Aceptación con fake-agent", "estado": "hecha", "rama": "task/H4-06-aceptacion", "fecha": "2026-11-01", "nota": "11 tests nuevos con fake-agent y Git real. Los 36 de aceptación, tres pasadas seguidas en verde, sin nada más en marcha." },
         { "id": "H4-07", "titulo": "Mediciones reales", "estado": "hecha", "rama": "task/H4-07-mediciones", "fecha": "2026-11-01", "nota": "Claude real: todos los criterios, con control positivo del hook y coste de 0,10 USD. OpenCode: el patrón de external_directory funciona. Codex: workspace-write no impidió escribir fuera en Windows; el motor tendrá que decidir en H5." },
-        { "id": "H4-08", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H4-08-cierre", "fecha": "2026-11-01", "nota": "Informe listo. 581 tests de Rust, 36 de Vitest y 36 de aceptación. Criterios comprobados con Claude real, con control positivo del hook. Cola y worktree, solo con fake-agent. El dueño decide si se pasa a H5." }
+        { "id": "H4-08", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H4-08-cierre", "fecha": "2026-11-01", "nota": "Informe listo. 581 tests de Rust, 36 de Vitest y 36 de aceptación. Criterios comprobados con Claude real, con control positivo del hook. Cola y worktree, solo con fake-agent. El dueño decide si se pasa a H5. Aprobado por el dueño el 2026-11-03." }
       ]
     },
     {
@@ -158,7 +158,7 @@
         { "id": "H5-05", "titulo": "Disponibilidad, modelos, límites y presets", "estado": "hecha", "rama": "task/H5-05-disponibilidad", "fecha": "2026-11-01", "nota": "Estado, modelos y límites de cada CLI sin gastar tokens, con caché. Presets, favoritos y última elección. Ninguna CLI recibe credenciales ajenas, con test. Claude usa de momento los modelos del manifiesto." },
         { "id": "H5-06", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H5-06-interfaz", "fecha": "2026-11-01", "nota": "Selector con presets, búsqueda, favoritos y lista virtual; modos según la CLI; aviso permanente de Agy; cobertura y límites desde los manifiestos. 47 pruebas de aceptación y 46 de Vitest." },
         { "id": "H5-07", "titulo": "Mediciones reales", "estado": "hecha", "rama": "task/H5-07-mediciones", "fecha": "2026-11-02", "nota": "Conversación real con las cuatro, cobertura de Codex y OpenCode por modo, R3 con ambas, sin sesión con Codex y proveedor por manifiesto sobre OpenCode real. Corrige que Aceptar ediciones no preguntara fuera de las carpetas. Modelos de Claude bloqueados por un diálogo suyo, que no se contesta." },
-        { "id": "H5-08", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H5-08-cierre", "fecha": "2026-11-02", "nota": "Informe listo. 666 tests de Rust, 46 de Vitest y 47 de aceptación, tres pasadas. Las cuatro CLIs conversan de verdad. El dueño lo revisa cuando vuelva: delegó seguir con H6 y H7." }
+        { "id": "H5-08", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H5-08-cierre", "fecha": "2026-11-02", "nota": "Informe listo. 666 tests de Rust, 46 de Vitest y 47 de aceptación, tres pasadas. Las cuatro CLIs conversan de verdad. El dueño lo revisa cuando vuelva: delegó seguir con H6 y H7. Aprobado por el dueño el 2026-11-03." }
       ]
     },
     { "id": "H6", "titulo": "Lienzo, terminal y TUI", "tareas": [
@@ -167,14 +167,14 @@
         { "id": "H6-03", "titulo": "Diseño de paneles, diff y archivos", "estado": "hecha", "rama": "task/H6-01-terminales", "fecha": "2026-11-02", "nota": "Árbol de paneles puro con Vitest, y diff y archivos solo dentro de las raíces." },
         { "id": "H6-04", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Lienzo con pestañas y arrastre, xterm.js con WebGL, TUI y paneles de cambios y archivos. 8 pruebas de aceptación nuevas." },
         { "id": "H6-05", "titulo": "Comprobaciones reales", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Las cuatro TUI abren de verdad. Reanudar visto en OpenCode y Codex. Claude y Agy esperan un diálogo suyo, que no se contesta. Paginador real a tamaños cambiantes." },
-        { "id": "H6-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Informe listo. 685 tests de Rust, 56 de Vitest y 55 de aceptación. El dueño delegó seguir con H7." }
+        { "id": "H6-06", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H6-04-interfaz", "fecha": "2026-11-02", "nota": "Informe listo. 685 tests de Rust, 56 de Vitest y 55 de aceptación. El dueño delegó seguir con H7. Aprobado por el dueño el 2026-11-03." }
       ] },
     { "id": "H7", "titulo": "Inbox y atención", "tareas": [
         { "id": "H7-01", "titulo": "Atención en el núcleo", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Sin ver en el núcleo, qué mira cada ventana y cuándo avisar. Host: 6 tests nuevos." },
         { "id": "H7-02", "titulo": "Avisos de escritorio y enlace", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Avisos de Windows desde el núcleo y enlace agentforge:// en la ventana, con tests del XML y del enlace." },
         { "id": "H7-03", "titulo": "Inbox", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Inbox, estados propagados, Ctrl+J y Ajustes de avisos. 8 pruebas de aceptación nuevas." },
         { "id": "H7-04", "titulo": "Comprobación real", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Aviso real en el historial de Windows y enlace por el protocolo hasta la tarjeta. Sin pulsarlo con el ratón. Registro borrado." },
-        { "id": "H7-05", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Informe listo. 695 tests de Rust, 62 de Vitest y 63 de aceptación, tres pasadas seguidas. El dueño decide si se pasa a H8." }
+        { "id": "H7-05", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H7-01-atencion", "fecha": "2026-11-02", "nota": "Informe listo. 695 tests de Rust, 62 de Vitest y 63 de aceptación, tres pasadas seguidas. El dueño decide si se pasa a H8. Aprobado por el dueño el 2026-11-03." }
       ] },
     { "id": "H8", "titulo": "Orquestar", "tareas": [
         { "id": "H8-01", "titulo": "MCP del orquestador en las cuatro", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "Fichas de H8 y af-mcp con papeles: orquestador, worker o solo approve. El MCP llega a las cuatro CLIs sin token en el argv." },
@@ -182,7 +182,7 @@
         { "id": "H8-03", "titulo": "Interfaz", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "Directo u Orquestar con sus workers, tarjeta de delegación, workers bajo su orquestador e hilo de solo lectura. 7 tests nuevos de Vitest." },
         { "id": "H8-04", "titulo": "Aceptación con la ventana", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "4 pruebas de aceptación con la ventana." },
         { "id": "H8-05", "titulo": "Comprobaciones reales", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "Las cuatro parejas orquestan de verdad. El worker no delega; el push con tarjeta solo está probado en el host." },
-        { "id": "H8-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H8-01-orquestar", "fecha": "2026-11-03", "nota": "Informe listo. 715 tests de Rust (falla 1 de tiempos de pty de H1, intermitente), 69 de Vitest y 67 de aceptación; lo que falló por la máquina lenta, repetido 3 de 3. El dueño decide si se pasa a H9." }
+        { "id": "H8-06", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-03", "nota": "Informe listo. 715 tests de Rust (falla 1 de tiempos de pty de H1, intermitente), 69 de Vitest y 67 de aceptación; lo que falló por la máquina lenta, repetido 3 de 3. El dueño decide si se pasa a H9. Aprobado por el dueño el 2026-11-03." }
       ] },
     { "id": "H9", "titulo": "Navegador", "tareas": [
         { "id": "H9-01", "titulo": "Panel y pestañas en la ventana", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Panel Navegador en el lienzo: cada pestaña es una WebView2 hija con perfil propio. La capacidad de la interfaz se limita a su WebView." },
@@ -191,13 +191,23 @@
         { "id": "H9-04", "titulo": "Aceptación con la ventana", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "3 pruebas de aceptación con una página local: localhost sin tarjeta, dominio externo con tarjeta, y la página no consigue permisos." },
         { "id": "H9-05", "titulo": "Suspensión y consumo", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Las pestañas ocultas se suspenden. Q21 en release: 335 MB con una pestaña (tope 1000). Corrige que abrir la terminal pisara un panel abierto mientras." },
         { "id": "H9-06", "titulo": "Comprobación real", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "Claude (haiku, tope 0,10 USD por turno) abrió una página local, pulsó, leyó y capturó sin tarjeta; example.com pidió tarjeta y, rechazada, no se abrió." },
-        { "id": "H9-07", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "docs/roadmap/h9-informe.md. Los cuatro criterios cumplen, dos en real. Q21: 335 MB. Rust 729/730 (falla el de pty, H9.5-01); aceptación 69/71 y las 2 repetidas, 2/2." }
+        { "id": "H9-07", "titulo": "Cierre del hito", "estado": "hecha", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "docs/roadmap/h9-informe.md. Los cuatro criterios cumplen, dos en real. Q21: 335 MB. Rust 729/730 (falla el de pty, H9.5-01); aceptación 69/71 y las 2 repetidas, 2/2. Aprobado por el dueño el 2026-11-03." }
       ] },
     { "id": "H9.5", "titulo": "Correcciones generales", "tareas": [
         { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "hecha", "rama": "task/H9.5-01-pty", "fecha": "2026-11-03", "nota": "Los plazos cuentan el arranque, y con la máquina cargada el primer byte tardó hasta 176 ms. Los dos tests de plazos cortos (200 y 300 ms) pasan a 1 s: 0 fallos en 40 pasadas del archivo, antes 1 de cada 10. El bucle del pty mira el idle después de leer." },
         { "id": "H9.5-02", "titulo": "Un git de los tests queda colgado", "estado": "hecha", "rama": "task/H9.5-02-git-colgado", "fecha": "2026-11-03", "nota": "No era a_timeout_is_reported: process-wrap crea cada hijo suspendido y lo reanuda después, y los tests del host matan el núcleo; si cae en medio, el git queda suspendido para siempre. Pasa también si el núcleo muere de golpe. El núcleo se mete al arrancar en un Job propio con KILL_ON_JOB_CLOSE (contain_this_process). tests/contain_self.rs lo prueba con un caso de control; af-core-host, 3 pasadas sin git colgados." }
       ] },
-    { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
+    { "id": "H10", "titulo": "Sustituir a V1", "tareas": [
+        { "id": "H10-01", "titulo": "Cierres y fichas", "estado": "en_curso", "rama": "task/H10-01-fichas", "fecha": "2026-11-03", "nota": "" },
+        { "id": "H10-02", "titulo": "Una carpeta de datos propia", "estado": "pendiente", "rama": "", "fecha": "", "nota": "V2 usaba la carpeta AgentForge de LOCALAPPDATA, de V1, con un agentforge.db del mismo nombre." },
+        { "id": "H10-03", "titulo": "Instalador", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-04", "titulo": "Actualizar", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-05", "titulo": "Errores que dicen qué hacer", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-06", "titulo": "Documentación de usuario", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-07", "titulo": "Seguridad y cobertura", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-08", "titulo": "Prueba larga", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H10-09", "titulo": "Capturas finales y cierre", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" }
+      ] }
   ]
 }
 </script>

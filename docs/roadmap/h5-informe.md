@@ -1,6 +1,6 @@
 # Informe de H5
 
-Cierre de los cuatro proveedores (fichas en [h5.md](h5.md)). El dueño pidió seguir con H6 y H7 tras H5 y delegó las aprobaciones, así que este informe queda para cuando lo revise.
+Cierre de los cuatro proveedores (fichas en [h5.md](h5.md)). **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 

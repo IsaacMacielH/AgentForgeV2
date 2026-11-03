@@ -1,6 +1,6 @@
 # Informe de H6
 
-Cierre del lienzo, la terminal y la TUI (fichas en [h6.md](h6.md)). El dueño delegó las aprobaciones y pidió seguir con H7, así que este informe queda para cuando lo revise.
+Cierre del lienzo, la terminal y la TUI (fichas en [h6.md](h6.md)). **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 

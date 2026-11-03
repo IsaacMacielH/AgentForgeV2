@@ -1,6 +1,6 @@
 # Informe de H8
 
-Cierre de Orquestar (fichas en [h8.md](h8.md)). **Espera tu revisión, junto con H5, H6 y H7:** H9 no ha empezado.
+Cierre de Orquestar (fichas en [h8.md](h8.md)). **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 

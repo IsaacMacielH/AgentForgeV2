@@ -1,6 +1,6 @@
 # Informe de H7
 
-Cierre del Inbox y la atención (fichas en [h7.md](h7.md)). **Espera tu revisión, junto con H5 y H6:** H8 no ha empezado.
+Cierre del Inbox y la atención (fichas en [h7.md](h7.md)). **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 

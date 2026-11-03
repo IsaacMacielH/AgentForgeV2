@@ -1,6 +1,6 @@
 # Informe de H9
 
-Cierre del navegador (fichas en [h9.md](h9.md)). **Espera tu revisión, junto con H5, H6, H7 y H8.** Lo siguiente es H9.5, correcciones generales.
+Cierre del navegador (fichas en [h9.md](h9.md)). **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 

@@ -1,6 +1,6 @@
 # Informe de H4
 
-Cierre de las varias raíces y las rutas sin registro (fichas en [h4.md](h4.md)). **Resuelve R3 y R4. Espera tu revisión:** H5 no ha empezado.
+Cierre de las varias raíces y las rutas sin registro (fichas en [h4.md](h4.md)). **Resuelve R3 y R4.** **Aprobado por el dueño el 2026-11-03.**
 
 ## Qué se puede usar
 
