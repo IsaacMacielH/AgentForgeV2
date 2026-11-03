@@ -60,7 +60,7 @@
 <script type="application/json" id="datos">
 {
   "actualizado": "2026-11-01",
-  "estado_actual": "H5, H6, H7 y H8 esperan la revisión del dueño: docs/roadmap/h8-informe.md. H9 no ha empezado. H1-09 espera la CI, porque no hay remoto.",
+  "estado_actual": "H9 en curso: docs/roadmap/h9.md. H9.5 recoge correcciones generales. H5 a H8 esperan la revisión del dueño. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
       "id": "H0",
@@ -184,7 +184,18 @@
         { "id": "H8-05", "titulo": "Comprobaciones reales", "estado": "hecha", "rama": "task/H8-01-orquestar", "fecha": "2026-11-02", "nota": "Las cuatro parejas orquestan de verdad. El worker no delega; el push con tarjeta solo está probado en el host." },
         { "id": "H8-06", "titulo": "Cierre del hito", "estado": "revision", "rama": "task/H8-01-orquestar", "fecha": "2026-11-03", "nota": "Informe listo. 715 tests de Rust (falla 1 de tiempos de pty de H1, intermitente), 69 de Vitest y 67 de aceptación; lo que falló por la máquina lenta, repetido 3 de 3. El dueño decide si se pasa a H9." }
       ] },
-    { "id": "H9", "titulo": "Navegador", "tareas": [] },
+    { "id": "H9", "titulo": "Navegador", "tareas": [
+        { "id": "H9-01", "titulo": "Panel y pestañas en la ventana", "estado": "en_curso", "rama": "task/H9-01-navegador", "fecha": "2026-11-03", "nota": "" },
+        { "id": "H9-02", "titulo": "Acciones por DevTools", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-03", "titulo": "Herramientas del navegador en el núcleo", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-04", "titulo": "Aceptación con la ventana", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-05", "titulo": "Suspensión y consumo", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-06", "titulo": "Comprobación real", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" },
+        { "id": "H9-07", "titulo": "Cierre del hito", "estado": "pendiente", "rama": "", "fecha": "", "nota": "" }
+      ] },
+    { "id": "H9.5", "titulo": "Correcciones generales", "tareas": [
+        { "id": "H9.5-01", "titulo": "Test intermitente de pty en af-process", "estado": "pendiente", "rama": "", "fecha": "", "nota": "continuous_bytes_without_newline_reset_idle_until_wall_timeout espera huecos de menos de 200 ms y falla a veces, también sin carga (H8)." }
+      ] },
     { "id": "H10", "titulo": "Sustituir a V1", "tareas": [] }
   ]
 }
