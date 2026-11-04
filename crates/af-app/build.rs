@@ -13,6 +13,7 @@ fn main() {
             "pick_files",
             "attachment_inspect",
             "attachment_image",
+            "attachment_paste",
             "browser_open",
             "browser_place",
             "browser_navigate",

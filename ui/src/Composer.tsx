@@ -1,9 +1,9 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
-import { addAttachments, type Attachment, inside, removeAttachment } from "./attachments";
-import { inspectAttachment, pickFiles } from "./core";
+import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
+import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
@@ -265,8 +265,7 @@ export function Composer({
 
   const canAttach = !disabled && !running && !locked;
 
-  const attach = async (paths: string[]) => {
-    const results = await Promise.allSettled(paths.map(inspectAttachment));
+  const addSettled = (results: PromiseSettledResult<Attachment>[]) => {
     const accepted = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     const refused = results.find((result) => result.status === "rejected");
     let error = refused ? String(refused.reason) : null;
@@ -276,6 +275,19 @@ export function Composer({
       return added.list;
     });
     setAttachError(error);
+  };
+
+  const attach = async (paths: string[]) => addSettled(await Promise.allSettled(paths.map(inspectAttachment)));
+
+  // Una captura copiada no tiene archivo: la ventana la guarda y se adjunta como los demás.
+  const paste = (event: ClipboardEvent) => {
+    const images = pastedImages(event.clipboardData);
+    if (images.length === 0) return;
+    event.preventDefault();
+    if (!canAttach) return;
+    void Promise.allSettled(
+      images.map(async (image) => pasteAttachment(new Uint8Array(await image.arrayBuffer()))),
+    ).then(addSettled);
   };
 
   // Tauri recibe el arrastre de Windows y da las rutas: vale soltar en cualquier parte del chat.
@@ -338,6 +350,7 @@ export function Composer({
           event.preventDefault();
           submit();
         }}
+        onPaste={paste}
       >
         <AttachmentStrip
           attachments={attachments}
@@ -466,7 +479,7 @@ export function Composer({
               type="button"
               data-testid="add-files"
               disabled={!canAttach}
-              title="También puedes arrastrarlos sobre el chat"
+              title="También puedes arrastrarlos sobre el chat, o pegar una imagen con Ctrl + V"
               onClick={() => {
                 void pickFiles().then((paths) => {
                   if (paths.length > 0) void attach(paths);

@@ -7,6 +7,10 @@ use std::path::PathBuf;
 /// `agentforge.db` del mismo nombre, y V1 debe seguir pudiéndose abrir para consultarlo (Q13).
 pub const DATA_DIR_NAME: &str = "AgentForgeV2";
 
+/// Dentro de la carpeta de datos, donde la ventana guarda las imágenes pegadas en el chat. No es una carpeta
+/// que el usuario indicara: al adjuntarlas, no entra en la conversación (Q22 solo cubre las suyas).
+pub const PASTED_DIR_NAME: &str = "pegados";
+
 /// La carpeta de datos: `AF_DATA_DIR` si viene y no está vacía; si no, [`DATA_DIR_NAME`] dentro de
 /// `LOCALAPPDATA`. Recibe los valores de las dos variables para no leer el entorno aquí.
 ///

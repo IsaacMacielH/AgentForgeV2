@@ -78,6 +78,7 @@ Lo que **no** es una barrera, y se dice en la interfaz en naranja:
 | Ninguna concesión se crea por algo que diga una web o un archivo: solo desde tus tarjetas o Ajustes | `e2e/tests/navegador.spec.js`: la página intenta crearse una concesión y no puede |
 | Solo cuentan las rutas que escribes tú: una ruta citada en un archivo no se añade | `e2e/tests/raices.spec.js` («el texto de un archivo que menciona una ruta no la añade») |
 | Un adjunto de texto entra en el prompt como JSON marcado como dato no confiable, y su contenido no añade carpetas: solo su ruta, que eliges tú (Q22) | `text_goes_into_the_prompt_as_escaped_untrusted_data` y `attachments_reach_each_cli_and_their_folder_is_added` |
+| Una imagen pegada no da acceso a ninguna carpeta: se guarda en la de datos (`pegados`), que no entra como raíz, y solo se acepta si sus bytes son de una imagen de 10 MB como mucho | `e2e/tests/adjuntos.spec.js` («una captura se pega con Ctrl + V…») |
 
 Las tarjetas siguen preguntando aunque el agente «crea» que algo está permitido.
 

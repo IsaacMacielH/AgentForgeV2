@@ -31,5 +31,5 @@ serde_json = { workspace = true }
 # `unstable`: varias WebViews en una ventana, para el navegador (H0, riesgo 2). Versión fijada.
 tauri = { version = "=2.12.5", features = ["custom-protocol", "unstable"] }
 webview2-com = "=0.39.1"
-windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+windows = { version = "=0.62.2", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }

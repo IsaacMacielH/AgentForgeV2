@@ -28,6 +28,15 @@ export function removeAttachment(list: Attachment[], ruta: string): Attachment[]
   return list.filter((attachment) => attachment.ruta !== ruta);
 }
 
+/**
+ * Las imágenes de lo pegado, como la de una captura con Windows + Mayús + S. Si también trae texto (al
+ * copiar celdas de Excel o de Word llega además su dibujo), se pega el texto y no se adjunta nada.
+ */
+export function pastedImages(data: { types: readonly string[]; files: ArrayLike<File> }): File[] {
+  if (data.types.includes("text/plain")) return [];
+  return Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+}
+
 /** Si un punto en píxeles CSS cae dentro de un rectángulo. */
 export function inside(rect: Pick<DOMRect, "left" | "top" | "right" | "bottom">, x: number, y: number): boolean {
   return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;

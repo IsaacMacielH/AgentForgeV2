@@ -86,6 +86,11 @@ export function inspectAttachment(path: string): Promise<Attachment> {
   return invoke<Attachment>("attachment_inspect", { path });
 }
 
+/** Guarda una imagen pegada y la describe como un adjunto más; si no vale, la promesa falla con el motivo. */
+export function pasteAttachment(bytes: Uint8Array): Promise<Attachment> {
+  return invoke<Attachment>("attachment_paste", bytes);
+}
+
 /** Los bytes de una imagen adjunta, para verla. */
 export function attachmentImage(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("attachment_image", { path });

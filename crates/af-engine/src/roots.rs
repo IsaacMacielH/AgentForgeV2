@@ -138,7 +138,8 @@ impl Actor {
     }
 
     /// Las rutas que el usuario escribió en su mensaje y las de sus adjuntos (Q22). Solo se llama con su
-    /// texto: el contenido de un adjunto nunca añade carpetas.
+    /// texto: el contenido de un adjunto nunca añade carpetas, y una imagen pegada tampoco, porque su
+    /// carpeta es de AgentForge.
     pub(crate) async fn add_mentioned_roots(
         &mut self,
         id: &ConversacionId,
@@ -146,9 +147,12 @@ impl Actor {
         attachments: &[String],
     ) -> Vec<Parte> {
         let home = std::env::var_os("USERPROFILE").map(PathBuf::from);
+        let pasted = self.config.data_dir.join(af_core::paths::PASTED_DIR_NAME);
+        let pasted = pasted.to_string_lossy();
         let mut parts = Vec::new();
         let attached = attachments
             .iter()
+            .filter(|path| !path_within(&pasted, path))
             .map(|path| paths::Candidate(vec![path.clone()]));
         for candidate in paths::extract(text).into_iter().chain(attached) {
             match paths::resolve(&candidate, home.as_deref()) {

@@ -6,6 +6,7 @@ Puedes añadir archivos a un mensaje para que el agente los vea.
 
 - **Arrástralos** desde el Explorador y suéltalos en cualquier parte del chat. El cuadro de escribir se resalta mientras los arrastras.
 - **«Añadir archivos»**, en la línea de debajo del cuadro de escribir, abre el selector. Puedes elegir varios a la vez.
+- **Pega una imagen con Ctrl + V**, por ejemplo una captura hecha con Windows + Mayús + S. Se adjunta como `captura-<fecha>-<hora>.png`. Si lo copiado también trae texto, como unas celdas de Excel, se pega el texto.
 - Cada imagen se ve como una miniatura. Al pasar el ratón por encima, el cursor es una lupa: **púlsala para verla en grande**. Se cierra con su ×, con Escape o pulsando fuera.
 - Los demás archivos se ven por su nombre.
 - La **×** de cada adjunto lo quita del mensaje. El archivo no se toca.
@@ -28,5 +29,7 @@ Las carpetas no se adjuntan: se añaden con «Añadir carpeta» (ver [Carpetas y
 ## La carpeta del adjunto
 
 Como una ruta escrita en el mensaje, **la carpeta de cada adjunto se añade a la conversación**, con lectura y escritura y sin tarjeta. Si no lo querías, quítala con su ×.
+
+Las imágenes pegadas son la excepción: AgentForge las guarda en su carpeta de datos (`pegados`), que no se añade, y las borra al día siguiente.
 
 En el hilo, tu mensaje muestra el nombre de cada adjunto. El contenido no se guarda en el historial.

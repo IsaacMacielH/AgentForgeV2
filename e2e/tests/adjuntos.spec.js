@@ -1,6 +1,6 @@
-// H10-11 (docs/roadmap/h10.md): adjuntar archivos, contra la ventana real y fake-agent. El diálogo nativo
-// se sustituye con AF_E2E_FILES; el arrastre de Windows no se puede simular desde Playwright.
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+// H10-11 y H10-14 (docs/roadmap/h10.md): adjuntar y pegar archivos, contra la ventana real y fake-agent. El
+// diálogo nativo se sustituye con AF_E2E_FILES; el arrastre de Windows no se puede simular desde Playwright.
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { Entorno, openConversation, say } from "../harness.js";
@@ -84,4 +84,46 @@ test("se adjuntan con el botón, la imagen se ve en grande y la CLI recibe el co
   await expect(page.getByText("hola desde un archivo", { exact: false }).first()).toBeVisible();
   // Q22: la carpeta del adjunto entra en la conversación.
   await expect(page.getByTestId("root-chip").filter({ hasText: fuera })).toHaveCount(1);
+});
+
+/** Pega como lo hace WebView2 con una captura de Windows + Mayús + S: un archivo image/png, sin texto. */
+function pegar(page, data) {
+  return page.getByTestId("composer-input").evaluate((input, { png, texto }) => {
+    const datos = new DataTransfer();
+    if (png) {
+      const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+      datos.items.add(new File([bytes], "image.png", { type: "image/png" }));
+    }
+    if (texto) datos.setData("text/plain", texto);
+    input.dispatchEvent(new ClipboardEvent("paste", { clipboardData: datos, bubbles: true, cancelable: true }));
+  }, data);
+}
+
+test("una captura se pega con Ctrl + V, se ve, la CLI la recibe y su carpeta no entra", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  const carpetas = await page.getByTestId("root-chip").count();
+
+  await pegar(page, { png: PNG.toString("base64") });
+  const adjuntos = page.getByTestId("attachment");
+  await expect(adjuntos).toHaveCount(1);
+  await expect(adjuntos).toHaveAttribute("data-kind", "imagen");
+  await expect.poll(() => loaded(page.getByTestId("attachment-thumb").locator("img"))).toBe(true);
+  // Lo que traiga texto se pega como texto, aunque venga con su dibujo.
+  await pegar(page, { png: PNG.toString("base64"), texto: "A1\tB1" });
+  await expect(adjuntos).toHaveCount(1);
+
+  const guardadas = readdirSync(join(entorno.dir, "pegados"));
+  expect(guardadas).toHaveLength(1);
+  expect(guardadas[0]).toMatch(/^captura-\d{4}-\d{2}-\d{2}-\d{6}\.png$/);
+
+  await say(page, "mira la captura");
+  await expect(adjuntos).toHaveCount(0);
+  await expect(page.getByTestId("message-user").getByTestId("message-attachment")).toHaveText([
+    `📎 ${guardadas[0]}`,
+  ]);
+  await expect(page.getByText(`[adjunto image/png ${PNG.toString("base64").length}]`, { exact: false })).toBeVisible({
+    timeout: 30_000,
+  });
+  await expect(page.getByTestId("root-chip")).toHaveCount(carpetas);
 });

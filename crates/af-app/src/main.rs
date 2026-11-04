@@ -164,6 +164,7 @@ fn main() {
             attachments::pick_files,
             attachments::attachment_inspect,
             attachments::attachment_image,
+            attachments::attachment_paste,
             browser::browser_open,
             browser::browser_place,
             browser::browser_navigate,
