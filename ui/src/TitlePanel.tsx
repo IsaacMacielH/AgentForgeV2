@@ -11,8 +11,8 @@ const ICON = {
 } as const;
 
 /**
- * Panel del título: no forma parte de la barra lateral, así que plegarla no lo mueve.
- * La fila entera lleva la línea inferior: con la barra plegada separa el título del contenido.
+ * Panel del título: no forma parte de la barra lateral, así que plegarla no lo mueve ni cambia su tamaño.
+ * Con la barra plegada, la cabecera de la conversación ocupa la fila a su derecha (ver `App`).
  */
 export function TitlePanel({
   sidebarOpen,

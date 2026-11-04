@@ -62,6 +62,9 @@ test("plegar la barra lateral deja el título a la vista y el contenido ocupa el
   expect(closedMain.x).toBe(0);
   expect(closedMain.width).toBeGreaterThan(mainBox.width + 200);
   expect(await page.evaluate(() => localStorage.getItem("af.sidebar.abierta"))).toBe("false");
+  // H10-17: la cabecera de la conversación comparte fila con el panel del título, a su derecha, y el chat
+  // ocupa todo el alto restante: nada de una segunda fila vacía.
+  await expectHeaderInTitleRow(page, titleBox);
   await capturar(page, "plegada");
 
   // Ctrl + B hace lo mismo desde el teclado.
@@ -72,6 +75,77 @@ test("plegar la barra lateral deja el título a la vista y el contenido ocupa el
   await toggle.click();
   await expect(page.getByTestId("new-conversation")).toBeVisible();
   await expect(page.getByTestId("conversation")).toHaveCount(1);
+});
+
+/** La cabecera comparte fila con el título: misma altura, a su derecha, y el contenido empieza justo debajo. */
+async function expectHeaderInTitleRow(page, titleBox) {
+  const panel = page.getByTestId("toggle-sidebar").locator("xpath=..");
+  const panelBox = await panel.boundingBox();
+  const header = await page.getByTestId("title").locator("xpath=..").boundingBox();
+  const main = await page.locator("main").boundingBox();
+  const viewport = page.viewportSize() ?? (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
+  // El escalado de la pantalla hace fraccionarias las medidas: 44 y 272 px, con 1 px de margen.
+  const row = panelBox.height;
+  expect(panelBox.y).toBe(0);
+  expect(Math.abs(row - 44)).toBeLessThanOrEqual(1);
+  expect(Math.abs(panelBox.width - 272)).toBeLessThanOrEqual(1);
+  expect(Math.abs(header.y - panelBox.y)).toBeLessThanOrEqual(1);
+  expect(Math.abs(header.height - panelBox.height)).toBeLessThanOrEqual(1);
+  expect(header.x).toBeGreaterThanOrEqual(panelBox.x + panelBox.width - 1);
+  expect(header.x + header.width).toBeLessThanOrEqual(viewport.width + 1);
+  for (const id of ["open-tui", "open-terminal", "open-diff", "open-files", "open-browser"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(Math.abs(box.y + box.height / 2 - row / 2)).toBeLessThanOrEqual(2);
+  }
+  // El contenido arranca justo bajo la fila y llega hasta abajo; el título de siempre sigue donde estaba.
+  expect(Math.abs(main.y - row)).toBeLessThanOrEqual(1);
+  expect(main.x).toBe(0);
+  expect(Math.abs(main.y + main.height - viewport.height)).toBeLessThanOrEqual(1);
+  const heading = await page.getByRole("heading", { name: "AgentForge" }).boundingBox();
+  expect(heading).toEqual(titleBox);
+  // El primer elemento del chat no queda a una segunda fila: el transcript empieza donde la fila acaba.
+  const transcript = await page.getByTestId("canvas").boundingBox();
+  expect(Math.abs(transcript.y - row)).toBeLessThanOrEqual(1);
+}
+
+test("plegada, la cabecera sigue en la fila del título con paneles abiertos y sin conversación", async () => {
+  const { page } = await entorno.open();
+  // Sin conversación: la pantalla de inicio ocupa todo lo que hay bajo el título, sin solaparlo.
+  const toggle = page.getByTestId("toggle-sidebar");
+  const titleBox = await page.getByRole("heading", { name: "AgentForge" }).boundingBox();
+  await toggle.click();
+  await expect(page.getByTestId("new-conversation")).toHaveCount(0);
+  const empty = page.getByTestId("empty");
+  await expect(empty).toBeVisible();
+  const panelBox = await toggle.locator("xpath=..").boundingBox();
+  const emptyBox = await empty.boundingBox();
+  expect(emptyBox.y).toBeGreaterThanOrEqual(panelBox.y + panelBox.height - 1);
+  expect(emptyBox.x).toBe(0);
+  await expect(page.getByTestId("title")).toHaveCount(0);
+  expect(await page.getByRole("heading", { name: "AgentForge" }).boundingBox()).toEqual(titleBox);
+  await toggle.click();
+
+  await conversationDone(page);
+  await toggle.click();
+  await expect(page.getByTestId("new-conversation")).toHaveCount(0);
+  await expectHeaderInTitleRow(page, titleBox);
+
+  // Con paneles en el lienzo (archivos y terminal) la cabecera no se mueve ni se solapa con las pestañas.
+  await page.getByTestId("open-files").click();
+  await expect(page.getByTestId("panel-tab").first()).toBeVisible();
+  await page.getByTestId("open-terminal").click();
+  await expect(page.getByTestId("panel-tab")).toHaveCount(2);
+  await expectHeaderInTitleRow(page, titleBox);
+  const tabs = await page.getByRole("tablist").first().boundingBox();
+  expect(tabs.y).toBeGreaterThanOrEqual(panelBox.height - 1);
+  expect(await page.getByTestId("title").isVisible()).toBe(true);
+
+  // Con la barra a la vista, la cabecera vuelve sobre el chat.
+  await toggle.click();
+  const main = await page.locator("main").boundingBox();
+  const header = await page.getByTestId("title").boundingBox();
+  expect(header.x).toBeGreaterThanOrEqual(main.x);
+  expect(await page.getByRole("heading", { name: "AgentForge" }).boundingBox()).toEqual(titleBox);
 });
 
 test("la flecha de la cabecera «Proyectos» pliega toda la lista", async () => {

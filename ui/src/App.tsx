@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ApprovalCard } from "./ApprovalCard";
 import { Canvas } from "./Canvas";
 import { Composer } from "./Composer";
@@ -64,6 +65,15 @@ const PAGE = 100;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
 const BATCH_MS = 16;
 
+/** Con la barra a la vista, la cabecera va sobre el chat y, si este se estrecha, los botones bajan de línea. */
+const HEADER_OPEN =
+  "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-1.5";
+const BUTTONS_OPEN = "flex flex-wrap items-center justify-end gap-1 text-[12px] whitespace-nowrap";
+/** Plegada, comparte fila con el panel del título (44 px fijos): no baja de línea, los botones se desplazan. */
+const HEADER_FOLDED = "flex h-full min-w-0 flex-1 items-center gap-x-3 px-5";
+const BUTTONS_FOLDED =
+  "flex min-w-0 items-center justify-end gap-1 overflow-x-auto text-[12px] whitespace-nowrap [scrollbar-width:none]";
+
 const headerButton =
   "rounded-control px-2 py-1 text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50";
 
@@ -120,6 +130,8 @@ export function App() {
   /** Se abre la terminal en cuanto el turno que se detuvo termine. */
   const openTuiWhenIdle = useRef<string | null>(null);
 
+  /** Dónde va la cabecera de la conversación con la barra plegada: en la fila del título. */
+  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   /** Barra lateral desplegada (se recuerda). El panel del título no depende de ella. */
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     try {
@@ -650,17 +662,72 @@ export function App() {
     paletteCommands.push({ id: "mark-seen", label: "Marcar todo como visto", run: markAllSeen });
   }
 
+  const headerFolded = !sidebarOpen && !settings && current !== undefined && !choosing;
+  const header = current ? (
+    <header className={sidebarOpen ? HEADER_OPEN : HEADER_FOLDED}>
+      <h2 className="min-w-0 flex-1 basis-32 truncate text-[13px] font-medium" data-testid="title">
+        {current.conversacion.titulo}
+      </h2>
+      <span className={sidebarOpen ? BUTTONS_OPEN : BUTTONS_FOLDED}>
+        <button
+          type="button"
+          className={headerButton}
+          data-testid="open-tui"
+          disabled={!connected}
+          title="Abre la interfaz propia de esta CLI, en esta conversación"
+          onClick={requestTui}
+        >
+          Abrir en terminal
+        </button>
+        <button
+          type="button"
+          className={headerButton}
+          data-testid="open-terminal"
+          disabled={!connected}
+          onClick={() => void openTerminal()}
+        >
+          Terminal
+        </button>
+        <button
+          type="button"
+          className={headerButton}
+          data-testid="open-diff"
+          onClick={() => openPanel("diff")}
+        >
+          Cambios
+        </button>
+        <button
+          type="button"
+          className={headerButton}
+          data-testid="open-files"
+          onClick={() => openPanel("files")}
+        >
+          Archivos
+        </button>
+        <button
+          type="button"
+          className={headerButton}
+          data-testid="open-browser"
+          title="Un navegador con su propio perfil. Los agentes de este espacio pueden usarlo."
+          onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
+        >
+          Navegador
+        </button>
+      </span>
+    </header>
+  ) : null;
+
   return (
-    <div
-      className={`grid h-full grid-rows-[auto_minmax(0,1fr)] bg-canvas ${
-        sidebarOpen ? "grid-cols-[272px_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]"
-      }`}
-    >
+    <div className="grid h-full grid-cols-[272px_minmax(0,1fr)] grid-rows-[2.75rem_minmax(0,1fr)] bg-canvas">
       <TitlePanel
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         onSearch={() => setSearchOpen(true)}
       />
+      {/* Plegada, la cabecera de la conversación va en la fila del título, a su derecha (ver `header`). */}
+      {headerFolded && (
+        <div ref={setHeaderSlot} className="col-start-2 row-start-1 flex min-w-0 border-b border-line" />
+      )}
       {sidebarOpen && (
         <Sidebar
           state={state}
@@ -690,10 +757,10 @@ export function App() {
         />
       )}
 
-      {/* Con la barra a la vista, el contenido ocupa toda la altura a su derecha; plegada, queda debajo del título. */}
+      {/* Con la barra a la vista, el contenido ocupa toda la altura a su derecha; plegada, todo el ancho bajo el título. */}
       <main
         className={`flex min-w-0 flex-col ${
-          sidebarOpen ? "col-start-2 row-span-2 row-start-1" : "col-start-1 row-start-2"
+          sidebarOpen ? "col-start-2 row-span-2 row-start-1" : "col-span-2 col-start-1 row-start-2"
         }`}
       >
         {state.connection.status === "lost" && state.connection.mismatch && (
@@ -803,58 +870,7 @@ export function App() {
               }
               return (
           <>
-            {/* Con el chat estrecho, los botones bajan de línea en vez de cortarse. */}
-            <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-1.5">
-              <h2 className="min-w-0 flex-1 basis-32 truncate text-[13px] font-medium" data-testid="title">
-                {current.conversacion.titulo}
-              </h2>
-              <span className="flex flex-wrap items-center justify-end gap-1 text-[12px] whitespace-nowrap">
-                <button
-                  type="button"
-                  className={headerButton}
-                  data-testid="open-tui"
-                  disabled={!connected}
-                  title="Abre la interfaz propia de esta CLI, en esta conversación"
-                  onClick={requestTui}
-                >
-                  Abrir en terminal
-                </button>
-                <button
-                  type="button"
-                  className={headerButton}
-                  data-testid="open-terminal"
-                  disabled={!connected}
-                  onClick={() => void openTerminal()}
-                >
-                  Terminal
-                </button>
-                <button
-                  type="button"
-                  className={headerButton}
-                  data-testid="open-diff"
-                  onClick={() => openPanel("diff")}
-                >
-                  Cambios
-                </button>
-                <button
-                  type="button"
-                  className={headerButton}
-                  data-testid="open-files"
-                  onClick={() => openPanel("files")}
-                >
-                  Archivos
-                </button>
-                <button
-                  type="button"
-                  className={headerButton}
-                  data-testid="open-browser"
-                  title="Un navegador con su propio perfil. Los agentes de este espacio pueden usarlo."
-                  onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
-                >
-                  Navegador
-                </button>
-              </span>
-            </header>
+            {sidebarOpen ? header : headerSlot && createPortal(header, headerSlot)}
             <RootsContext.Provider value={roots}>
               <TasksContext.Provider value={tasks}>
                 <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />

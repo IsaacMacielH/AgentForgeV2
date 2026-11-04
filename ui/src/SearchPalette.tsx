@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dotClass } from "./attention";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
@@ -124,6 +124,34 @@ const EMPTY: Record<SearchMode, string> = {
   commands: "Ningún comando coincide.",
 };
 
+/** Horizontal del área principal (`<main>`): sobre ella se centra el buscador, sin tapar la barra lateral. */
+function mainArea(): { left: number; width: number } {
+  const rect = document.querySelector("main")?.getBoundingClientRect();
+  if (!rect || rect.width === 0) return { left: 0, width: window.innerWidth };
+  return { left: rect.left, width: rect.width };
+}
+
+function useMainArea(): { left: number; width: number } {
+  const [area, setArea] = useState(mainArea);
+  useLayoutEffect(() => {
+    const update = () =>
+      setArea((old) => {
+        const next = mainArea();
+        return old.left === next.left && old.width === next.width ? old : next;
+      });
+    update();
+    window.addEventListener("resize", update);
+    const main = document.querySelector("main");
+    const observer = main ? new ResizeObserver(update) : undefined;
+    if (main) observer?.observe(main);
+    return () => {
+      window.removeEventListener("resize", update);
+      observer?.disconnect();
+    };
+  }, []);
+  return area;
+}
+
 export function SearchPalette({
   state,
   current,
@@ -148,6 +176,7 @@ export function SearchPalette({
   const listId = `${uid}-list`;
   const optionId = (index: number) => `${uid}-opt-${index}`;
   const dialog = useRef<HTMLDivElement>(null);
+  const area = useMainArea();
   const input = useRef<HTMLInputElement>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -412,12 +441,17 @@ export function SearchPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 px-6 pt-[10vh]"
+      className="fixed inset-0 z-50 bg-black/25"
       data-testid="search-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
+      {/* Centrado sobre el área principal, con 16 px de margen; el ancho baja hasta 360 px. */}
+      <div
+        className="pointer-events-none absolute top-[22vh] flex justify-center px-4"
+        style={{ left: area.left, width: area.width }}
+      >
       <div
         ref={dialog}
         role="dialog"
@@ -431,7 +465,7 @@ export function SearchPalette({
           const target = event.target as HTMLElement;
           if (target.tagName !== "INPUT" && !target.closest("button")) event.preventDefault();
         }}
-        className="search-enter flex max-h-[60vh] w-[800px] max-w-full flex-col rounded-card border border-line-strong bg-surface shadow-2xl"
+        className="search-enter pointer-events-auto flex max-h-[60vh] w-[800px] max-w-full min-w-[360px] flex-col rounded-card border border-line-strong bg-surface shadow-2xl"
       >
         <div className="flex shrink-0 items-center gap-2 border-b border-line p-2">
           <div className="relative shrink-0">
@@ -552,6 +586,7 @@ export function SearchPalette({
         <span role="status" className="sr-only">
           {rows.length === 0 ? "" : `${found.length} resultados`}
         </span>
+      </div>
       </div>
     </div>
   );

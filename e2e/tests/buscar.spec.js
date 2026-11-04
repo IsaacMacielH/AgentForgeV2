@@ -88,6 +88,39 @@ test("se abre con el botón y con Ctrl + K, es un diálogo accesible y Escape lo
   await expect(palette(page)).toHaveCount(0);
 });
 
+test("el buscador se centra sobre el área principal, más abajo, sin tapar la barra lateral", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  await sayDone(page, "primera conversacion");
+  const size = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+
+  await page.getByTestId("open-search").click();
+  await expect(palette(page)).toBeVisible();
+  await page.waitForTimeout(400);
+  const main = await page.locator("main").boundingBox();
+  const sidebar = await page.getByTestId("new-conversation").boundingBox();
+  const box = await palette(page).boundingBox();
+  // Dentro de `main`, es decir, a la derecha de la barra lateral, y centrado en él.
+  expect(main.x).toBeGreaterThan(200);
+  expect(box.x).toBeGreaterThanOrEqual(main.x);
+  expect(box.x).toBeGreaterThan(sidebar.x + sidebar.width - 1);
+  expect(box.x + box.width).toBeLessThanOrEqual(main.x + main.width);
+  expect(Math.abs(box.x + box.width / 2 - (main.x + main.width / 2))).toBeLessThanOrEqual(1);
+  // Su borde superior queda hacia el 22 % del alto; no pasa del 60 % de alto.
+  expect(Math.abs(box.y - size.height * 0.22)).toBeLessThanOrEqual(2);
+  expect(box.height).toBeLessThanOrEqual(size.height * 0.6 + 1);
+  await page.keyboard.press("Escape");
+
+  // Con la barra plegada, el área principal es todo el ancho.
+  await page.getByTestId("toggle-sidebar").click();
+  await expect(page.getByTestId("new-conversation")).toHaveCount(0);
+  await page.keyboard.press("Control+k");
+  await expect(palette(page)).toBeVisible();
+  await page.waitForTimeout(400);
+  const folded = await palette(page).boundingBox();
+  expect(Math.abs(folded.x + folded.width / 2 - size.width / 2)).toBeLessThanOrEqual(1);
+});
+
 test("busca una conversación sin acentos ni mayúsculas, la abre con Enter y las flechas dan la vuelta", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
