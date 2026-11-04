@@ -4,6 +4,7 @@ import type { AprobacionId } from "./AprobacionId";
 import type { RaizId } from "./RaizId";
 import type { ResultadoRaiz } from "./ResultadoRaiz";
 import type { TareaId } from "./TareaId";
+import type { TipoAdjunto } from "./TipoAdjunto";
 
 /**
  * Una parte tipada de un mensaje.
@@ -92,7 +93,15 @@ fuera: Array<string>, } | { "tipo": "notice",
 /**
  * El texto.
  */
-texto: string, } | { "tipo": "error", 
+texto: string, } | { "tipo": "adjunto", 
+/**
+ * Nombre del archivo.
+ */
+nombre: string, 
+/**
+ * Su tipo.
+ */
+tipo_adjunto: TipoAdjunto, } | { "tipo": "error", 
 /**
  * El texto.
  */

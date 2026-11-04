@@ -18,7 +18,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 12;
+pub const PROTOCOL_VERSION: u32 = 13;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -92,6 +92,9 @@ pub enum Command {
         conversation: ConversacionId,
         /// El texto.
         text: String,
+        /// Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
+        #[serde(default)]
+        attachments: Vec<String>,
     },
     /// Cancela el turno en curso.
     CancelTurn {
@@ -1210,6 +1213,7 @@ mod tests {
             Command::SendMessage {
                 conversation: ConversacionId("c".into()),
                 text: "hola".into(),
+                attachments: Vec::new(),
             },
             Command::CancelTurn {
                 conversation: ConversacionId("c".into()),

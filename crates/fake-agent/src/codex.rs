@@ -326,11 +326,12 @@ pub fn run() -> io::Result<u8> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_owned();
-                let prompt = params
-                    .pointer("/input/0/text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let prompt = crate::adjuntos::prompt(
+                    params
+                        .get("input")
+                        .and_then(Value::as_array)
+                        .map_or(&[][..], Vec::as_slice),
+                );
                 send(
                     &json!({"id": id, "result": {"turn": {"id": "turno", "status": "inProgress"}}}),
                 )?;

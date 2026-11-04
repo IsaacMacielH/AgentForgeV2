@@ -21,6 +21,8 @@ const AUTH_REQUIRED: i64 = -32000;
 pub struct AcpTurn {
     /// El prompt.
     pub prompt: String,
+    /// Las imágenes adjuntas.
+    pub attachments: Vec<af_core::attachments::Contenido>,
     /// El directorio de trabajo.
     pub cwd: String,
     /// El modelo. Sin valor, el del agente.
@@ -332,10 +334,14 @@ impl AcpDriver {
             )];
         }
         let prompt = std::mem::take(&mut self.turn.prompt);
+        let attachments = std::mem::take(&mut self.turn.attachments);
         vec![self.call(
             Request::Prompt,
             "session/prompt",
-            json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt}]}),
+            json!({
+                "sessionId": session,
+                "prompt": crate::attachments::acp_prompt(&prompt, &attachments),
+            }),
         )]
     }
 

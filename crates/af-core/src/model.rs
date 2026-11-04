@@ -423,6 +423,13 @@ pub enum Parte {
         /// El texto.
         texto: String,
     },
+    /// Un archivo que el usuario adjuntó a su mensaje. Solo su nombre: el contenido no se guarda.
+    Adjunto {
+        /// Nombre del archivo.
+        nombre: String,
+        /// Su tipo.
+        tipo_adjunto: crate::attachments::TipoAdjunto,
+    },
     /// Un error.
     Error {
         /// El texto.
@@ -653,6 +660,10 @@ mod tests {
                     fuera: vec!["E:\\b.txt".into()],
                 },
                 Parte::Notice { texto: "d".into() },
+                Parte::Adjunto {
+                    nombre: "a.png".into(),
+                    tipo_adjunto: crate::attachments::TipoAdjunto::Imagen,
+                },
                 Parte::Error { texto: "e".into() },
             ],
             creado_ms: 1,

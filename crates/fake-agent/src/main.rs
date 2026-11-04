@@ -14,6 +14,7 @@
 //! en el hito de su driver.
 
 mod acp;
+mod adjuntos;
 mod agy;
 mod claude;
 mod codex;

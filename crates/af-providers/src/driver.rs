@@ -4,6 +4,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use af_core::agent::{AgentEvent, ProviderErrorKind};
+use af_core::attachments::Contenido;
 use af_core::model::ModoPermisos;
 use af_process::EnvAdditions;
 use af_process::argval::{Charset, ValueRejected, safe_value};
@@ -82,6 +83,8 @@ pub struct TurnSpec<'a> {
     pub resume: Option<&'a str>,
     /// El prompt. Nunca va en el argv.
     pub prompt: String,
+    /// Las imágenes y los PDF adjuntos. El motor ya comprobó que esta CLI los admite.
+    pub attachments: Vec<Contenido>,
     /// El directorio de trabajo, como lo ve la CLI.
     pub cwd: &'a str,
     /// Las raíces añadidas, como las ve la CLI.
@@ -363,7 +366,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
     let env = base_env(spec.manifest);
     match spec.manifest.familia {
         Familia::ClaudeStreamJson => {
-            let args = claude::args(&claude::TurnRequest {
+            let mut args = claude::args(&claude::TurnRequest {
                 mode: spec.mode,
                 mcp_config: spec.bridge.and_then(|bridge| bridge.config_file.as_deref()),
                 bridge_tools: spec.bridge.is_some_and(|bridge| bridge.tools),
@@ -375,11 +378,18 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 repo_settings: spec.repo_settings,
                 repo_mcp: spec.repo_mcp,
             })?;
+            // Sin adjuntos, el prompt va tal cual; con ellos, como un mensaje `stream-json`.
+            let prompt = if spec.attachments.is_empty() {
+                spec.prompt.into_bytes()
+            } else {
+                args.extend(["--input-format", "stream-json"].map(OsString::from));
+                crate::attachments::claude_message(&spec.prompt, &spec.attachments)
+            };
             Ok(TurnPlan {
                 args,
                 env,
                 driver: Driver::Claude(ClaudeDriver {
-                    prompt: spec.prompt.into_bytes(),
+                    prompt,
                     decoder: claude::Decoder::new(),
                 }),
             })
@@ -407,6 +417,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 env,
                 driver: Driver::Codex(CodexDriver::new(CodexTurn {
                     prompt: spec.prompt,
+                    attachments: spec.attachments,
                     cwd: spec.cwd.to_owned(),
                     model: spec.model.map(str::to_owned),
                     resume: spec.resume.map(str::to_owned),
@@ -452,6 +463,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 env,
                 driver: Driver::Acp(AcpDriver::new(AcpTurn {
                     prompt: spec.prompt,
+                    attachments: spec.attachments,
                     cwd: spec.cwd.to_owned(),
                     model: spec.model.map(str::to_owned),
                     resume: spec.resume.map(str::to_owned),
@@ -574,6 +586,7 @@ mod bridge_tests {
             model: Some("m"),
             resume: None,
             prompt: "hola".to_owned(),
+            attachments: Vec::new(),
             cwd: r"D:\p",
             add_dirs: &[],
             bridge: Some(bridge),
@@ -740,6 +753,7 @@ mod coverage_tests {
                     model: None,
                     resume: None,
                     prompt: "hola".to_owned(),
+                    attachments: Vec::new(),
                     cwd: r"D:\p",
                     add_dirs: &[],
                     bridge: None,

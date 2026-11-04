@@ -1,6 +1,7 @@
 //! Drivers de las CLIs. El plan y el driver son puros; solo la localización hace IO.
 
 pub mod acp;
+pub mod attachments;
 pub mod classify;
 pub mod claude;
 pub mod codex;

@@ -7,6 +7,7 @@ use std::process::{Child, Command as Process, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+use af_core::attachments::TipoAdjunto;
 use af_core::ipc::{
     ApprovalDecision, BrowserAction, BrowserReply, BrowserTarget, ClientMessage, Command,
     CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION, PendingApproval, ServerMessage,
@@ -253,6 +254,7 @@ impl Client {
             self.call(Command::SendMessage {
                 conversation: conversation.clone(),
                 text: text.to_owned(),
+                attachments: Vec::new(),
             })
             .await,
             CommandResult::Done
@@ -803,6 +805,7 @@ async fn a_second_turn_at_once_is_rejected_and_cancelling_keeps_what_arrived() {
         .call(Command::SendMessage {
             conversation: id.clone(),
             text: "otra".into(),
+            attachments: Vec::new(),
         })
         .await;
     assert_eq!(error_code(&busy), Some(ErrorCode::TurnInProgress));
@@ -1808,6 +1811,7 @@ async fn two_conversations_in_the_same_folder_take_turns() {
         .call(Command::SendMessage {
             conversation: second.clone(),
             text: "otro".to_owned(),
+            attachments: Vec::new(),
         })
         .await;
     assert_eq!(error_code(&again), Some(ErrorCode::TurnInProgress));
@@ -3171,6 +3175,7 @@ async fn a_tui_resumes_blocks_its_conversation_and_not_the_others() {
             .call(Command::SendMessage {
                 conversation: id.clone(),
                 text: "otra".to_owned(),
+                attachments: Vec::new(),
             })
             .await,
         CommandResult::Error {
@@ -4534,4 +4539,100 @@ async fn without_a_window_or_a_panel_the_browser_says_so() {
         reply.contains("(error): herramienta desconocida"),
         "{reply}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn attachments_reach_each_cli_and_their_folder_is_added() {
+    let core = Core::start();
+    let folder = project(&core);
+    let captures = outside(&core, "capturas");
+    let png = captures.join("captura.png");
+    // Ocho bytes de firma PNG: doce caracteres en base64.
+    std::fs::write(&png, b"\x89PNG\r\n\x1a\n").unwrap();
+    let notes = captures.join("notas.txt");
+    std::fs::write(&notes, "hola desde un archivo").unwrap();
+    let attachments = vec![
+        png.to_string_lossy().into_owned(),
+        notes.to_string_lossy().into_owned(),
+    ];
+    let mut client = core.client().await;
+    for agent in ["claude", "codex", "opencode"] {
+        let id = client.conversation_with(&folder, agent).await;
+        let sent = client
+            .call(Command::SendMessage {
+                conversation: id.clone(),
+                text: "mira".into(),
+                attachments: attachments.clone(),
+            })
+            .await;
+        assert_eq!(sent, CommandResult::Done, "{agent}");
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle, "{agent}");
+        let messages = client.messages(&id).await;
+        assert_eq!(
+            messages[0].partes,
+            vec![
+                Parte::Text {
+                    texto: "mira".into()
+                },
+                Parte::Adjunto {
+                    nombre: "captura.png".into(),
+                    tipo_adjunto: TipoAdjunto::Imagen,
+                },
+                Parte::Adjunto {
+                    nombre: "notas.txt".into(),
+                    tipo_adjunto: TipoAdjunto::Texto,
+                },
+            ],
+            "{agent}"
+        );
+        let reply = text_of(&messages[1]);
+        assert!(reply.contains("[adjunto image/png 12]"), "{agent}: {reply}");
+        assert!(reply.contains("hola desde un archivo"), "{agent}: {reply}");
+        // Q22: la carpeta de un adjunto entra como la de una ruta escrita.
+        let roots = client.roots(&id).await;
+        assert!(
+            roots
+                .iter()
+                .any(|root| root.ruta == captures.to_string_lossy()
+                    && root.acceso == Acceso::LecturaEscritura),
+            "{agent}: {roots:?}"
+        );
+    }
+
+    let id = client.conversation_with(&folder, "agy").await;
+    let refused = client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: String::new(),
+            attachments: attachments.clone(),
+        })
+        .await;
+    assert!(
+        matches!(&refused, CommandResult::Error { code: ErrorCode::BadRequest, message }
+            if message == "Agy no recibe imágenes: quita captura.png o elige otra CLI."),
+        "{refused:?}"
+    );
+    assert!(client.messages(&id).await.is_empty(), "no se envió nada");
+    let folder_refused = client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: "x".into(),
+            attachments: vec![captures.to_string_lossy().into_owned()],
+        })
+        .await;
+    assert!(
+        matches!(&folder_refused, CommandResult::Error { message, .. } if message.contains("es una carpeta")),
+        "{folder_refused:?}"
+    );
+    // Sin texto, el texto adjunto basta, y da título a la conversación.
+    client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: String::new(),
+            attachments: vec![notes.to_string_lossy().into_owned()],
+        })
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let reply = text_of(&client.messages(&id).await[1]);
+    assert!(reply.contains("hola desde un archivo"), "{reply}");
 }

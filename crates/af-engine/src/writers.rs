@@ -21,6 +21,7 @@ pub(crate) struct QueuedTurn {
     pub id: ConversacionId,
     pub parts: Vec<Parte>,
     pub text: String,
+    pub attachments: Vec<af_core::attachments::Contenido>,
 }
 
 /// Una raíz vigilada durante un turno.
@@ -132,13 +133,29 @@ impl Actor {
         parts: Vec<Parte>,
         text: String,
     ) -> CommandResult {
+        self.request_turn_with(id, parts, text, Vec::new())
+    }
+
+    /// Como [`Self::request_turn`], con las imágenes y los PDF del mensaje.
+    pub(crate) fn request_turn_with(
+        &mut self,
+        id: ConversacionId,
+        parts: Vec<Parte>,
+        text: String,
+        attachments: Vec<af_core::attachments::Contenido>,
+    ) -> CommandResult {
         if !self.conversations.contains_key(&id) {
             return CommandResult::Error {
                 code: ErrorCode::NotFound,
                 message: "la conversación no existe".to_owned(),
             };
         }
-        self.queue.push_back(QueuedTurn { id, parts, text });
+        self.queue.push_back(QueuedTurn {
+            id,
+            parts,
+            text,
+            attachments,
+        });
         self.drain_queue();
         CommandResult::Done
     }
@@ -172,7 +189,7 @@ impl Actor {
                 for root in &roots {
                     self.writers.push((root.ruta.clone(), queued.id.clone()));
                 }
-                self.begin_turn(queued.id, queued.parts, queued.text);
+                self.begin_turn(queued.id, queued.parts, queued.text, queued.attachments);
                 continue;
             }
             ahead.extend(roots.iter().map(|root| root.ruta.clone()));

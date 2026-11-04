@@ -59,7 +59,11 @@ conversation: ConversacionId,
 /**
  * El texto.
  */
-text: string, } | { "type": "cancel_turn", 
+text: string, 
+/**
+ * Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
+ */
+attachments: Array<string>, } | { "type": "cancel_turn", 
 /**
  * La conversación.
  */

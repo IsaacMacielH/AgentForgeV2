@@ -476,6 +476,19 @@ fn many(stream: &mut Stream, count: usize) -> io::Result<u8> {
 pub fn run(args: &[String]) -> io::Result<u8> {
     let mut whole = String::new();
     io::stdin().lock().read_to_string(&mut whole)?;
+    // Con `--input-format stream-json` llega un mensaje de usuario, con los adjuntos detrás del texto.
+    if args
+        .windows(2)
+        .any(|pair| pair == ["--input-format", "stream-json"])
+        && let Ok(message) = serde_json::from_str::<Value>(whole.trim())
+    {
+        whole = crate::adjuntos::prompt(
+            message
+                .pointer("/message/content")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice),
+        );
+    }
     let (context, prompt) = split_context(&whole);
     run_project_hooks(args);
     let delta_ms = env::var("FAKE_AGENT_DELTA_MS")

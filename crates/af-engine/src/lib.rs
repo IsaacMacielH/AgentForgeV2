@@ -5,6 +5,7 @@
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
 mod approvals;
+mod attachments;
 mod attention;
 mod browser;
 mod context;
@@ -341,6 +342,8 @@ struct LiveTurn {
     dirty: bool,
     stderr: String,
     prompt: String,
+    /// Las imágenes y los PDF del mensaje, hasta que empieza el turno.
+    attachments: Vec<af_core::attachments::Contenido>,
     /// Las raíces vigiladas por Git.
     watches: Vec<writers::Watch>,
     /// Lo que el agente dice haber escrito.
@@ -545,9 +548,11 @@ impl Actor {
             }
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
             Command::CreateConversation { folder } => self.create_conversation(&folder).await,
-            Command::SendMessage { conversation, text } => {
-                self.send_message(conversation, text).await
-            }
+            Command::SendMessage {
+                conversation,
+                text,
+                attachments,
+            } => self.send_message(conversation, text, attachments).await,
             Command::AddRoot {
                 conversation,
                 folder,
@@ -1726,8 +1731,13 @@ impl Actor {
         }
     }
 
-    async fn send_message(&mut self, id: ConversacionId, text: String) -> CommandResult {
-        if text.trim().is_empty() {
+    async fn send_message(
+        &mut self,
+        id: ConversacionId,
+        text: String,
+        attachments: Vec<String>,
+    ) -> CommandResult {
+        if text.trim().is_empty() && attachments.is_empty() {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "el mensaje está vacío".to_owned(),
@@ -1752,16 +1762,42 @@ impl Actor {
                 message: "ya hay un turno en curso en esta conversación".to_owned(),
             };
         }
+        let read = match self.registry.get(&state.info.conversacion.agente) {
+            Some(manifest) if !attachments.is_empty() => {
+                attachments::read(&attachments, manifest.familia, &manifest.nombre)
+            }
+            _ => Ok(Vec::new()),
+        };
+        let read = match read {
+            Ok(read) => read,
+            Err(message) => {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message,
+                };
+            }
+        };
         if state.last_message.is_none() {
-            state.info.conversacion.titulo = title_from(&text);
+            state.info.conversacion.titulo = match read.first() {
+                Some(first) if text.trim().is_empty() => title_from(&first.nombre),
+                _ => title_from(&text),
+            };
         }
+        let mut partes = Vec::new();
+        if !text.trim().is_empty() {
+            partes.push(Parte::Text {
+                texto: text.clone(),
+            });
+        }
+        partes.extend(read.iter().map(|adjunto| Parte::Adjunto {
+            nombre: adjunto.nombre.clone(),
+            tipo_adjunto: adjunto.tipo,
+        }));
         let user = Mensaje {
             id: new_id.clone(),
             parent_id: state.last_message.clone(),
             autor: Autor::Usuario,
-            partes: vec![Parte::Text {
-                texto: text.clone(),
-            }],
+            partes,
             creado_ms: now_ms(),
         };
         state.last_message = Some(new_id);
@@ -1774,12 +1810,23 @@ impl Actor {
             conversation: id.clone(),
             message: user,
         });
-        let parts = self.add_mentioned_roots(&id, &text).await;
-        self.request_turn(id, parts, text)
+        let parts = self.add_mentioned_roots(&id, &text, &attachments).await;
+        let prompt = text + &af_core::attachments::texto_para_prompt(&read);
+        let binaries = read
+            .into_iter()
+            .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)
+            .collect();
+        self.request_turn_with(id, parts, prompt, binaries)
     }
 
     /// Con sus carpetas reservadas: crea el mensaje del agente y prepara el proceso del turno.
-    fn begin_turn(&mut self, id: ConversacionId, parts: Vec<Parte>, text: String) {
+    fn begin_turn(
+        &mut self,
+        id: ConversacionId,
+        parts: Vec<Parte>,
+        text: String,
+        attachments: Vec<af_core::attachments::Contenido>,
+    ) {
         let agent_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return;
@@ -1827,6 +1874,7 @@ impl Actor {
                 dirty: false,
                 stderr: String::new(),
                 prompt: text,
+                attachments,
                 watches: Vec::new(),
                 declared: Vec::new(),
                 closing: false,
@@ -1992,10 +2040,15 @@ impl Actor {
                 },
             );
         }
-        let text = self
+        let (text, attachments) = self
             .turns
             .get_mut(&id)
-            .map(|turn| std::mem::take(&mut turn.prompt))
+            .map(|turn| {
+                (
+                    std::mem::take(&mut turn.prompt),
+                    std::mem::take(&mut turn.attachments),
+                )
+            })
             .unwrap_or_default();
         if !is_claude && let Err(error) = std::fs::create_dir_all(&state_dir) {
             self.fail_turn(&id, ProviderErrorKind::Other, error.to_string());
@@ -2008,6 +2061,7 @@ impl Actor {
             model: model.as_deref(),
             resume: resume.as_deref(),
             prompt: context::prompt(&manifest_roots, &instructions, &text),
+            attachments,
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
             bridge: bridge.as_ref(),

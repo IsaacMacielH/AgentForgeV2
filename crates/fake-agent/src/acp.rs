@@ -361,11 +361,12 @@ pub fn run() -> io::Result<u8> {
             }
             Some("session/prompt") => {
                 let session = text("sessionId");
-                let prompt = params
-                    .pointer("/prompt/0/text")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let prompt = crate::adjuntos::prompt(
+                    params
+                        .get("prompt")
+                        .and_then(Value::as_array)
+                        .map_or(&[][..], Vec::as_slice),
+                );
                 if let Some(code) = prompt_turn(
                     &session,
                     &prompt,

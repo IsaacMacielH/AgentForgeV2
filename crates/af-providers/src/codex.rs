@@ -23,6 +23,8 @@ const EDIT_TOOL_HINT: &str = "Para crear o editar archivos usa tu herramienta de
 pub struct CodexTurn {
     /// El prompt.
     pub prompt: String,
+    /// Las imágenes adjuntas.
+    pub attachments: Vec<af_core::attachments::Contenido>,
     /// El directorio de trabajo.
     pub cwd: String,
     /// El modelo. Sin valor, el que marque `model/list`.
@@ -268,12 +270,13 @@ impl CodexDriver {
                 };
                 self.thread = Some(thread.to_owned());
                 let prompt = std::mem::take(&mut self.turn.prompt);
+                let attachments = std::mem::take(&mut self.turn.attachments);
                 let start = self.call(
                     Request::TurnStart,
                     "turn/start",
                     &json!({
                         "threadId": thread,
-                        "input": [{"type": "text", "text": prompt}],
+                        "input": crate::attachments::codex_input(&prompt, &attachments),
                     }),
                 );
                 vec![
