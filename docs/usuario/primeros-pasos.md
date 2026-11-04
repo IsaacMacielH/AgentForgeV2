@@ -17,6 +17,11 @@ No hay que decidir nada más antes de enviar: el agente y el modo tienen valores
 ## La barra lateral
 
 - **Título y atajos.** «AgentForge», con los botones **«Mostrar u ocultar la barra lateral»** (Ctrl + B) y **«Buscar»** (Ctrl + K), queda siempre arriba a la izquierda. Ocultar la barra deja ese título a la vista y el chat pasa a ocupar todo el ancho.
+- **Buscador (Ctrl + K, o «Buscar»).** Abre una ventana con cuatro modos que eliges en la píldora de la izquierda: **Conversaciones** (por defecto), **Proyectos**, **Archivos** y **Comandos**. También se cambia escribiendo un prefijo: `>` o `comandos:`, `archivos:`, `conversaciones:`, `proyectos:` (valen también `commands:`, `files:`, `conversations:` y `projects:`). Con el cuadro vacío, Retroceso vuelve a Conversaciones. Busca sin importar mayúsculas ni acentos; las flechas ↑ y ↓ se mueven por la lista (dan la vuelta), **Enter** abre y **Escape** cierra.
+  - **Conversaciones:** título, proyecto y antigüedad; el botón de filtro (tres líneas) ordena por última actividad o título y filtra (solo sin ver, solo las que te necesitan, ocultar workers). Se recuerda.
+  - **Proyectos:** Enter empieza una conversación nueva en el proyecto.
+  - **Archivos:** busca por nombre o ruta en las carpetas de la conversación abierta (salta `.git`, `node_modules`, `target`, `dist`, `build` y carpetas ocultas; hasta 5000 archivos) y Enter lo abre en el panel de archivos.
+  - **Comandos:** nueva conversación, ajustes, mostrar u ocultar la barra, abrir terminal, marcar todo como visto…, con su atajo a la derecha.
 - **Proyectos.** Pasa el ratón por la cabecera y pulsa la flecha (o el título) para plegar toda la lista; plegada, la flecha se ve siempre. **«Crear nuevo proyecto»** (la carpeta con «+») abre el selector de carpetas y empieza una conversación en ella.
 - **Opciones de vista** (el icono de filtro). Agrupa por **Proyecto**, **Estado** o **Ninguno** (con Estado o Ninguno la cabecera pasa a «Conversaciones»), ordena por última actividad o por título, filtra (solo sin ver, solo las que te necesitan, ocultar workers) y **«Marcar todo como visto»**. Se recuerda entre sesiones.
 
