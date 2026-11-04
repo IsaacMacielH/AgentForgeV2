@@ -14,6 +14,12 @@ No hay que decidir nada más antes de enviar: el agente y el modo tienen valores
 - **Desde el proyecto:** pasa el ratón por su nombre en la barra lateral y pulsa el **«+»** que aparece. Abre siempre una conversación nueva en esa carpeta, sin volver a elegirla.
 - **Desde «+ Nueva conversación»:** con proyectos ya abiertos, te deja elegir uno de la lista (el más reciente primero) o **«Elegir otra carpeta…»**. «Volver» regresa a la conversación en la que estabas.
 
+## La barra lateral
+
+- **Título y atajos.** «AgentForge», con los botones **«Mostrar u ocultar la barra lateral»** (Ctrl + B) y **«Buscar»** (Ctrl + K), queda siempre arriba a la izquierda. Ocultar la barra deja ese título a la vista y el chat pasa a ocupar todo el ancho.
+- **Proyectos.** Pasa el ratón por la cabecera y pulsa la flecha (o el título) para plegar toda la lista; plegada, la flecha se ve siempre. **«Crear nuevo proyecto»** (la carpeta con «+») abre el selector de carpetas y empieza una conversación en ella.
+- **Opciones de vista** (el icono de filtro). Agrupa por **Proyecto**, **Estado** o **Ninguno** (con Estado o Ninguno la cabecera pasa a «Conversaciones»), ordena por última actividad o por título, filtra (solo sin ver, solo las que te necesitan, ocultar workers) y **«Marcar todo como visto»**. Se recuerda entre sesiones.
+
 El agente y el modelo se cambian en el propio chat, antes del primer mensaje. Dónde se ejecuta cada CLI (Windows o WSL) está en **Ajustes → Proveedores**.
 
 ![Una conversación](capturas/03-conversacion.png)
