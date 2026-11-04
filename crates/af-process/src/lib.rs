@@ -85,6 +85,8 @@ mod timeouts;
 pub mod wsl;
 
 pub use containment::{ContainmentInfo, contain_this_process};
+#[cfg(windows)]
+pub use containment::windowless_job;
 pub use env::{EnvAdditions, EnvPolicy, TargetOs};
 pub use error::{ProcessError, Result};
 pub use event::{ExitInfo, ExitReason, Line, ProcessEvent, PtyChunk, Stream, TimeoutKind};

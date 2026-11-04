@@ -41,6 +41,17 @@ use tokio::process::{ChildStderr, ChildStdin, ChildStdout, Command};
 #[cfg(windows)]
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
+/// Mete el proceso en su propio Job y sin ventana.
+///
+/// Las dos cosas van juntas a propósito: el `JobObject` de `process-wrap` reescribe los flags de creación
+/// con los de los wrappers, así que un `CREATE_NO_WINDOW` puesto a mano en el `Command` se pierde. Desde
+/// el núcleo, que no tiene consola, cada proceso así abría una ventana (H9.5-05).
+#[cfg(windows)]
+pub fn windowless_job(wrap: &mut CommandWrap) {
+    wrap.wrap(CreationFlags(CREATE_NO_WINDOW));
+    wrap.wrap(JobObject);
+}
+
 /// Cómo se reconoce, más tarde, el proceso raíz de un árbol contenido.
 ///
 /// Es lo que el registro de `Recovery` guarda al arrancar cada proceso. Si AgentForge muere de golpe,
@@ -110,10 +121,7 @@ impl Contained {
         // antes que el de la contención y distingue «no arrancó» de «arrancó pero no se pudo contener».
         wrap.wrap(Started(Arc::clone(&process_started)));
         #[cfg(windows)]
-        {
-            wrap.wrap(CreationFlags(CREATE_NO_WINDOW));
-            wrap.wrap(JobObject);
-        }
+        windowless_job(&mut wrap);
         #[cfg(unix)]
         wrap.wrap(ProcessGroup::leader());
         // Sin este wrapper el Job no lleva `KILL_ON_JOB_CLOSE`. También mata al hijo raíz al

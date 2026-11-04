@@ -1,6 +1,7 @@
 //! Los avisos de escritorio. Es el núcleo quien avisa: con la ventana cerrada, es lo único vivo.
 
 use std::env;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Once;
@@ -14,6 +15,8 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize};
 use windows::core::HSTRING;
 
 const APP_ID: &str = "AgentForge.App";
+/// El núcleo no tiene consola: sin esto, cada `reg.exe` abre una ventana.
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -74,6 +77,7 @@ fn register(app: &Path) {
             .arg("add")
             .args(entry)
             .arg("/f")
+            .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

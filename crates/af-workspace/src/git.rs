@@ -9,16 +9,11 @@ use std::process::{Output, Stdio};
 use std::time::Duration;
 
 use af_process::{EnvSpec, TargetOs};
-#[cfg(windows)]
-use process_wrap::tokio::JobObject;
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
 use thiserror::Error;
 use tokio::io::AsyncReadExt;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
-/// Sin ventana de consola.
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Por qué falló una operación de Git.
 #[derive(Debug, Error)]
@@ -109,8 +104,6 @@ impl Git {
         ] {
             command.arg("-c").arg(config);
         }
-        #[cfg(windows)]
-        command.creation_flags(CREATE_NO_WINDOW);
         command
     }
 
@@ -133,8 +126,9 @@ impl Git {
             command.env("GIT_INDEX_FILE", index);
         }
         let mut wrap = CommandWrap::from(command);
+        // Sin ventana: desde el núcleo, sin consola, cada git abría una (H9.5-05).
         #[cfg(windows)]
-        wrap.wrap(JobObject);
+        af_process::windowless_job(&mut wrap);
         wrap.wrap(KillOnDrop);
         let mut child = wrap.spawn()?;
         let mut stdout = child
