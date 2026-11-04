@@ -123,6 +123,23 @@ pub struct LimiteUso {
     pub alcanzado: bool,
 }
 
+/// Dónde se ejecuta una CLI, según lo que eligió el usuario (H10-10).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum DondeEjecutar {
+    /// Lo decide AgentForge: Claude, en WSL si está allí; las demás, en Windows.
+    #[default]
+    Automatico,
+    /// En Windows.
+    Windows,
+    /// En una distro de WSL.
+    Wsl {
+        /// La distro, como la nombra `wsl -l`.
+        distro: String,
+    },
+}
+
 /// Si se puede usar un proveedor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

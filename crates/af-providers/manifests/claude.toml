@@ -14,6 +14,7 @@ reanudar = ["--resume", "{id}"]
 
 [localizar]
 env = "AF_CLAUDE"
+wsl = "claude"
 
 [[modelos]]
 id = "sonnet"

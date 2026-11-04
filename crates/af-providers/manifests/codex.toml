@@ -15,6 +15,7 @@ reanudar = ["resume", "{id}"]
 
 [localizar]
 env = "AF_CODEX"
+wsl = "codex"
 programas = ["codex.exe", "codex.cmd", "codex.ps1"]
 local_app_data = ['Programs\OpenAI\Codex\bin\codex.exe']
 app_data = ['npm\node_modules\@openai\codex\bin\codex.exe', 'npm\codex.cmd']

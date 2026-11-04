@@ -582,6 +582,7 @@ export function App() {
             versions={state.connection.status === "connected" ? state.connection.versions : undefined}
             grants={state.grants}
             providers={state.providers}
+            distros={state.distrosWsl}
             avisos={state.avisos}
             disabled={!connected}
             run={(command) => void run(command)}

@@ -11,13 +11,14 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Efecto,
-    Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso, Mensaje, MensajeId, ModeloInfo,
-    ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, SessionId, Sujeto, Tarea, TareaId,
+    Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
+    DondeEjecutar, Efecto, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso, Mensaje,
+    MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, SessionId,
+    Sujeto, Tarea, TareaId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -198,6 +199,13 @@ pub enum Command {
     },
     /// Vuelve a comprobar los proveedores.
     RefreshProviders,
+    /// Elige dónde se ejecuta una CLI, y la vuelve a comprobar.
+    SetProviderPlace {
+        /// El identificador de su manifiesto.
+        provider: String,
+        /// Dónde.
+        donde: DondeEjecutar,
+    },
     /// Abre una terminal normal en una carpeta del espacio.
     OpenTerminal {
         /// El espacio.
@@ -556,6 +564,8 @@ pub struct Snapshot {
     pub avisos: Avisos,
     /// Las tareas delegadas, de la más antigua a la más reciente.
     pub tareas: Vec<Tarea>,
+    /// Las distros de WSL que hay, para elegir dónde se ejecuta una CLI.
+    pub distros_wsl: Vec<String>,
 }
 
 /// Cómo se quieren los avisos.
@@ -707,6 +717,12 @@ pub struct ProviderInfo {
     /// Cuándo se leyeron, en milisegundos desde 1970.
     #[ts(type = "number | null")]
     pub limites_ms: Option<u64>,
+    /// Dónde eligió el usuario que se ejecute.
+    pub donde: DondeEjecutar,
+    /// Dónde se encontró, como «Windows» o «WSL · Ubuntu». Sin valor, aún sin localizar.
+    pub ejecuta_en: Option<String>,
+    /// Si se puede ejecutar en WSL.
+    pub admite_wsl: bool,
 }
 
 /// Una conversación y el estado de su turno.
@@ -953,6 +969,8 @@ pub enum CoreEvent {
     ProvidersChanged {
         /// Todos.
         providers: Vec<ProviderInfo>,
+        /// Las distros de WSL que hay.
+        distros_wsl: Vec<String>,
     },
     /// Cambiaron los presets o los favoritos.
     ChoicesChanged {
@@ -1291,6 +1309,7 @@ mod tests {
                         terminals: vec![],
                         avisos: Avisos::default(),
                         tareas: vec![],
+                        distros_wsl: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

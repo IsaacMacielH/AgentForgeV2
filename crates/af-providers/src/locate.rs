@@ -1,11 +1,13 @@
-//! Dónde está una CLI: la variable del manifiesto, las rutas que declara y el `PATH`.
+//! Dónde está una CLI: la variable del manifiesto y, después, donde eligió el usuario (H10-10). En
+//! Windows, las rutas que declara el manifiesto y el `PATH`; en WSL, su comando en esa distro.
 //!
-//! Claude tiene su propio camino, porque además mira dentro de WSL.
+//! Claude tiene su propio camino, porque en «Automático» mira primero dentro de WSL.
 
 use std::env;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use af_core::model::DondeEjecutar;
 use af_process::Executable;
 use thiserror::Error;
 
@@ -21,20 +23,40 @@ pub enum LocateError {
     /// No se encontró en ningún sitio.
     #[error("No se encontró {0}. {1}")]
     NotFound(String, String),
+    /// No está donde eligió el usuario.
+    #[error(
+        "No se encontró {0} en {1}. Instálalo allí, o elige otro sitio en Ajustes, en Proveedores."
+    )]
+    NotThere(String, String),
+    /// No se puede ejecutar en WSL.
+    #[error("{0} solo se puede ejecutar en Windows. Elige Windows en Ajustes, en Proveedores.")]
+    NoWsl(String),
 }
 
-/// Localiza la CLI de un manifiesto.
+/// Dónde se ejecuta, para mostrarlo: «Windows» o «WSL · Ubuntu».
+#[must_use]
+pub fn place_of(executable: &Executable) -> String {
+    executable.wsl().map_or_else(
+        || "Windows".to_owned(),
+        |target| format!("WSL · {}", target.distro()),
+    )
+}
+
+/// Localiza la CLI de un manifiesto donde se eligió.
 ///
 /// # Errors
 ///
 /// [`LocateError`] si no se encuentra.
-pub async fn locate(manifest: &Manifest) -> Result<Executable, LocateError> {
+pub async fn locate(manifest: &Manifest, donde: &DondeEjecutar) -> Result<Executable, LocateError> {
     if manifest.familia == Familia::ClaudeStreamJson {
-        return claude::locate().await.map_err(|error| match error {
+        return claude::locate(donde).await.map_err(|error| match error {
             claude::LocateError::Override(message) => {
                 LocateError::Override("AF_CLAUDE".to_owned(), message)
             }
             claude::LocateError::NotFound => not_found(manifest),
+            claude::LocateError::NotThere(place) => {
+                LocateError::NotThere(manifest.nombre.clone(), place)
+            }
         });
     }
     if let Some(name) = &manifest.localizar.env
@@ -42,6 +64,14 @@ pub async fn locate(manifest: &Manifest) -> Result<Executable, LocateError> {
     {
         return Executable::resolve(Path::new(&path))
             .map_err(|error| LocateError::Override(name.clone(), error.to_string()));
+    }
+    if let DondeEjecutar::Wsl { distro } = donde {
+        let Some(command) = &manifest.localizar.wsl else {
+            return Err(LocateError::NoWsl(manifest.nombre.clone()));
+        };
+        return crate::wsl::locate_in(distro, command).await.ok_or_else(|| {
+            LocateError::NotThere(manifest.nombre.clone(), format!("WSL ({distro})"))
+        });
     }
     candidates(
         manifest,
@@ -144,7 +174,22 @@ mod tests {
         let mut manifest = manifest();
         manifest.localizar = crate::manifest::Localizar::default();
         manifest.instalar = Some("Instálala así.".to_owned());
-        let error = locate(&manifest).await.unwrap_err().to_string();
+        let error = locate(&manifest, &DondeEjecutar::Windows)
+            .await
+            .unwrap_err()
+            .to_string();
         assert_eq!(error, "No se encontró Prueba. Instálala así.");
+    }
+
+    #[tokio::test]
+    async fn a_cli_without_a_linux_command_cannot_run_in_wsl() {
+        let wsl = DondeEjecutar::Wsl {
+            distro: "Ubuntu".to_owned(),
+        };
+        let error = locate(&manifest(), &wsl).await.unwrap_err().to_string();
+        assert_eq!(
+            error,
+            "Prueba solo se puede ejecutar en Windows. Elige Windows en Ajustes, en Proveedores."
+        );
     }
 }

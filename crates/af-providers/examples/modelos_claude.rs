@@ -8,7 +8,7 @@ use af_providers::{Registry, claude, locate};
 async fn main() {
     let registry = Registry::load(None);
     let manifest = registry.get("claude").expect("está incluido");
-    let executable = locate::locate(manifest)
+    let executable = locate::locate(manifest, &af_core::model::DondeEjecutar::Automatico)
         .await
         .expect("Claude está instalada");
     let work: PathBuf = std::env::temp_dir().join("af-sondeo").join("model-probe");

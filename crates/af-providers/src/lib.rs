@@ -11,6 +11,7 @@ pub mod locate;
 pub mod manifest;
 pub mod ndjson;
 pub mod tui;
+pub mod wsl;
 
 pub use classify::classify_error;
 pub use driver::{

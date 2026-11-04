@@ -1,4 +1,5 @@
 // Lo que muestra el selector de agente y modelo, sin React.
+import type { DondeEjecutar } from "./generated/DondeEjecutar";
 import type { LimiteUso } from "./generated/LimiteUso";
 import type { ModeloInfo } from "./generated/ModeloInfo";
 import type { OrigenModelos } from "./generated/OrigenModelos";
@@ -83,6 +84,31 @@ export function pickerRows(
 }
 
 /** El estado en pocas palabras. Lo que no pregunta nunca se presenta como «Disponible». */
+/** Una opción de dónde se ejecuta una CLI (H10-10). */
+export type PlaceOption = { value: string; label: string };
+
+/** El valor de un `<select>`: «automatico», «windows» o «wsl:<distro>». */
+export function placeValue(donde: DondeEjecutar): string {
+  return donde.tipo === "wsl" ? `wsl:${donde.distro}` : donde.tipo;
+}
+
+export function placeOf(value: string): DondeEjecutar {
+  if (value.startsWith("wsl:")) return { tipo: "wsl", distro: value.slice(4) };
+  return value === "windows" ? { tipo: "windows" } : { tipo: "automatico" };
+}
+
+/** Automático, Windows y, si la CLI puede, una opción por distro. La elegida sale aunque ya no esté. */
+export function placeOptions(provider: ProviderInfo, distros: string[]): PlaceOption[] {
+  const options: PlaceOption[] = [
+    { value: "automatico", label: "Automático" },
+    { value: "windows", label: "Windows (PowerShell)" },
+  ];
+  if (!provider.admite_wsl) return options;
+  const all = [...distros];
+  if (provider.donde.tipo === "wsl" && !all.includes(provider.donde.distro)) all.push(provider.donde.distro);
+  return [...options, ...all.map((distro) => ({ value: `wsl:${distro}`, label: `WSL · ${distro}` }))];
+}
+
 export function stateLabel(provider: ProviderInfo): string {
   switch (provider.estado) {
     case "sin_instalar":

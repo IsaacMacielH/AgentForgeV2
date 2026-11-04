@@ -291,6 +291,8 @@ enum Message {
     },
     /// Terminó el sondeo.
     DiscoveryDone,
+    /// Las distros de WSL que hay.
+    WslDistros(Vec<String>),
     /// La respuesta a una petición que llegó por el protocolo de la CLI.
     ProtocolAnswer {
         conversation: ConversacionId,
@@ -450,6 +452,7 @@ impl Actor {
                         }
                         Message::ProviderProbed { id, probe } => self.on_probed(&id, probe),
                         Message::DiscoveryDone => self.discovery_done(),
+                        Message::WslDistros(distros) => self.on_distros(distros),
                         Message::ProtocolAnswer { conversation, key, allow, message } => {
                             self.on_protocol_answer(&conversation, &key, allow, message.as_deref());
                         }
@@ -597,6 +600,7 @@ impl Actor {
                 self.start_discovery(true);
                 CommandResult::Done
             }
+            Command::SetProviderPlace { provider, donde } => self.set_place(&provider, donde),
             Command::AddGrant {
                 efecto,
                 sujeto,
@@ -698,6 +702,7 @@ impl Actor {
                 terminals: self.terminal_infos(),
                 avisos: self.attention.avisos,
                 tareas: self.task_list(),
+                distros_wsl: self.providers.distros.clone(),
             })
         };
         match read() {
@@ -1830,6 +1835,7 @@ impl Actor {
         self.task_started(&id);
         // Localizar una CLI, sobre todo en WSL, puede tardar: no debe parar al actor.
         let located = Arc::clone(self.located.entry(provider.clone()).or_default());
+        let donde = self.place_of(&provider);
         let registry = Arc::clone(&self.registry);
         let messages = self.messages.clone();
         let data_dir = self.config.data_dir.clone();
@@ -1837,7 +1843,7 @@ impl Actor {
             let watches = writers::watch_before(watched_roots, data_dir, turn_key).await;
             let result = match registry.get(&provider) {
                 Some(manifest) => located
-                    .get_or_try_init(|| af_providers::locate::locate(manifest))
+                    .get_or_try_init(|| af_providers::locate::locate(manifest, &donde))
                     .await
                     .cloned()
                     .map_err(|error| error.to_string()),

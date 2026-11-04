@@ -50,7 +50,11 @@ id: TerminalId, } | { "type": "providers_changed",
 /**
  * Todos.
  */
-providers: Array<ProviderInfo>, } | { "type": "choices_changed", 
+providers: Array<ProviderInfo>, 
+/**
+ * Las distros de WSL que hay.
+ */
+distros_wsl: Array<string>, } | { "type": "choices_changed", 
 /**
  * Los presets.
  */

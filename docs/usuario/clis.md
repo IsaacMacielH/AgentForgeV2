@@ -1,6 +1,18 @@
 # Las CLIs
 
-AgentForge no trae ningún modelo: usa las CLIs que ya tienes instaladas y con sesión iniciada. Las busca al arrancar; «Comprobar de nuevo», en el selector de agente, las vuelve a buscar. Si una corre en WSL, AgentForge la usa allí.
+AgentForge no trae ningún modelo: usa las CLIs que ya tienes instaladas y con sesión iniciada. Las busca al arrancar; «Comprobar de nuevo», en el selector de agente, las vuelve a buscar.
+
+## Windows o WSL
+
+En **Ajustes → Proveedores**, cada CLI tiene «Dónde se ejecuta»:
+
+- **Automático:** Claude Code, en WSL si está instalado allí y si no, en Windows; las demás, en Windows.
+- **Windows (PowerShell):** la instalada en Windows.
+- **WSL · <distro>:** la instalada en esa distro de WSL. Sale una opción por cada distro que tengas.
+
+Al cambiarlo, AgentForge vuelve a comprobar esa CLI, y Ajustes y el selector de agente dicen dónde la encontró («Windows» o «WSL · Ubuntu»). Vale para los turnos y para «Abrir en terminal». Si no está donde elegiste, el error lo dice.
+
+**Agy solo se ejecuta en Windows.**
 
 | CLI | Iniciar sesión | Tarjetas de permiso |
 |---|---|---|

@@ -240,12 +240,13 @@ impl Actor {
         }
         let provider = state.info.conversacion.agente.clone();
         let located = Arc::clone(self.located.entry(provider.clone()).or_default());
+        let donde = self.place_of(&provider);
         let registry = Arc::clone(&self.registry);
         let messages = self.messages.clone();
         tokio::spawn(async move {
             let executable = match registry.get(&provider) {
                 Some(manifest) => located
-                    .get_or_try_init(|| af_providers::locate::locate(manifest))
+                    .get_or_try_init(|| af_providers::locate::locate(manifest, &donde))
                     .await
                     .cloned()
                     .map_err(|error| error.to_string()),

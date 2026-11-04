@@ -28,6 +28,8 @@ pub struct Probe {
     pub modelos: Option<Vec<ModeloInfo>>,
     /// Los límites, si se pudieron leer.
     pub limites: Option<Vec<LimiteUso>>,
+    /// Dónde se encontró, como «Windows» o «WSL · Ubuntu». Sin valor, no se encontró.
+    pub ejecuta_en: Option<String>,
 }
 
 impl Probe {
@@ -37,14 +39,20 @@ impl Probe {
             detalle: None,
             modelos: None,
             limites: None,
+            ejecuta_en: None,
         }
     }
 }
 
 /// Averigua lo que pueda. `work` es una carpeta propia para sondear. Con `models_recent`, no se vuelve a
 /// abrir una TUI solo para leer los modelos.
-pub async fn probe(manifest: &Manifest, work: &Path, models_recent: bool) -> Probe {
-    let executable = match locate(manifest).await {
+pub async fn probe(
+    manifest: &Manifest,
+    donde: &af_core::model::DondeEjecutar,
+    work: &Path,
+    models_recent: bool,
+) -> Probe {
+    let executable = match locate(manifest, donde).await {
         Ok(executable) => executable,
         Err(error) => {
             return Probe {
@@ -54,11 +62,16 @@ pub async fn probe(manifest: &Manifest, work: &Path, models_recent: bool) -> Pro
         }
     };
     let _ = std::fs::create_dir_all(work);
-    match manifest.familia {
+    let place = crate::locate::place_of(&executable);
+    let probe = match manifest.familia {
         Familia::ClaudeStreamJson => probe_claude(manifest, executable, work, models_recent).await,
         Familia::CodexAppServer => probe_codex(manifest, executable, work).await,
         Familia::Acp => probe_acp(manifest, executable, work).await,
         Familia::HeadlessNdjson => probe_ndjson(manifest, executable, work).await,
+    };
+    Probe {
+        ejecuta_en: Some(place),
+        ..probe
     }
 }
 
@@ -125,6 +138,7 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
             .get(&5)
             .and_then(|limits| limits.get("rateLimits"))
             .map(limits::codex),
+        ejecuta_en: None,
     }
 }
 

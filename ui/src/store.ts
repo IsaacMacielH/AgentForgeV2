@@ -36,6 +36,8 @@ export type State = {
   grants: Concesion[];
   approvals: PendingApproval[];
   providers: ProviderInfo[];
+  /** Las distros de WSL, para elegir dónde se ejecuta cada CLI. */
+  distrosWsl: string[];
   presets: Preset[];
   /** Los modelos favoritos, como `proveedor/modelo`. */
   favorites: string[];
@@ -73,6 +75,7 @@ export const initialState: State = {
   grants: [],
   approvals: [],
   providers: [],
+  distrosWsl: [],
   presets: [],
   favorites: [],
   terminals: [],
@@ -145,7 +148,7 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     case "terminal_removed":
       return { ...state, seq, terminals: state.terminals.filter((t) => t.id !== event.id) };
     case "providers_changed":
-      return { ...state, seq, providers: event.providers };
+      return { ...state, seq, providers: event.providers, distrosWsl: event.distros_wsl };
     case "choices_changed":
       return { ...state, seq, presets: event.presets, favorites: event.favorites };
     case "approval_changed": {
@@ -223,6 +226,7 @@ export function reducer(state: State, action: Action): State {
         grants: action.snapshot.grants,
         approvals: action.snapshot.approvals,
         providers: action.snapshot.providers,
+        distrosWsl: action.snapshot.distros_wsl,
         presets: action.snapshot.presets,
         favorites: action.snapshot.favorites,
         terminals: action.snapshot.terminals,

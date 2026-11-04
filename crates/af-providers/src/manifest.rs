@@ -47,6 +47,8 @@ pub struct Localizar {
     /// Rutas relativas a `%APPDATA%`.
     #[serde(default)]
     pub app_data: Vec<String>,
+    /// El comando en Linux, si se puede ejecutar en WSL. Sin valor, solo en Windows.
+    pub wsl: Option<String>,
 }
 
 /// Lo que recibe la CLI además de la lista blanca base.

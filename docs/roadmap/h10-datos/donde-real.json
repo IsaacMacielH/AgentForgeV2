@@ -1,0 +1,31 @@
+{
+  "fecha": "2026-11-04T15:28:13.283Z",
+  "automatico": {
+    "donde": {
+      "tipo": "automatico"
+    },
+    "ejecuta_en": "WSL · Ubuntu",
+    "estado": "disponible",
+    "detalle": null
+  },
+  "distros": [
+    "Ubuntu"
+  ],
+  "windows": {
+    "donde": {
+      "tipo": "windows"
+    },
+    "ejecuta_en": "Windows",
+    "estado": "disponible",
+    "detalle": null
+  },
+  "wsl": {
+    "donde": {
+      "tipo": "wsl",
+      "distro": "Ubuntu"
+    },
+    "ejecuta_en": "WSL · Ubuntu",
+    "estado": "disponible",
+    "detalle": null
+  }
+}

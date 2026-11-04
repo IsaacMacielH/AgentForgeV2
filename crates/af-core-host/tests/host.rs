@@ -13,9 +13,9 @@ use af_core::ipc::{
     SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, Efecto,
-    EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModoPermisos, OrigenRaiz, Parte, Raiz,
-    ResultadoRaiz, SessionId, Sujeto, Tarea,
+    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
+    Efecto, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModoPermisos, OrigenRaiz, Parte,
+    Raiz, ResultadoRaiz, SessionId, Sujeto, Tarea,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -606,6 +606,50 @@ async fn stopping_a_session_and_the_close_choice_are_kept() {
         core.client().await.snapshot().await.close_behavior,
         behavior
     );
+}
+
+/// H10-10: dónde se ejecuta cada CLI se guarda, se muestra y sobrevive a reiniciar. Agy no va a WSL.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn where_each_cli_runs_is_saved_and_agy_stays_in_windows() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let ubuntu = DondeEjecutar::Wsl {
+        distro: "Ubuntu".into(),
+    };
+    let set = |provider: &str, donde: &DondeEjecutar| Command::SetProviderPlace {
+        provider: provider.into(),
+        donde: donde.clone(),
+    };
+    assert_eq!(
+        client.call(set("codex", &ubuntu)).await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client.call(set("claude", &DondeEjecutar::Windows)).await,
+        CommandResult::Done
+    );
+    let agy = client.call(set("agy", &ubuntu)).await;
+    assert_eq!(error_code(&agy), Some(ErrorCode::BadRequest));
+    let nobody = client.call(set("nadie", &DondeEjecutar::Windows)).await;
+    assert_eq!(error_code(&nobody), Some(ErrorCode::ProviderMissing));
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+
+    core.restart();
+    let snapshot = core.client().await.snapshot().await;
+    let provider = |id: &str| {
+        snapshot
+            .providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(provider("codex").donde, ubuntu);
+    assert_eq!(provider("claude").donde, DondeEjecutar::Windows);
+    assert_eq!(provider("opencode").donde, DondeEjecutar::Automatico);
+    assert!(provider("codex").admite_wsl);
+    assert!(!provider("agy").admite_wsl);
 }
 
 /// Lo que hace el instalador antes de copiar o desinstalar (H10-03).

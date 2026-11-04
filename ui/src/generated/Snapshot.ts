@@ -66,4 +66,8 @@ avisos: Avisos,
 /**
  * Las tareas delegadas, de la más antigua a la más reciente.
  */
-tareas: Array<Tarea>, };
+tareas: Array<Tarea>, 
+/**
+ * Las distros de WSL que hay, para elegir dónde se ejecuta una CLI.
+ */
+distros_wsl: Array<string>, };

@@ -5,7 +5,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo};
-use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset, PresetId};
+use af_core::model::{
+    DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset, PresetId,
+};
 use af_providers::Manifest;
 use af_providers::discover::{self, Probe};
 use serde::{Deserialize, Serialize};
@@ -17,6 +19,7 @@ const PROVIDERS_KEY: &str = "proveedores";
 const PRESETS_KEY: &str = "presets";
 const FAVORITES_KEY: &str = "favoritos";
 const LAST_CHOICE_KEY: &str = "ultima_eleccion";
+const PLACES_KEY: &str = "donde_se_ejecuta";
 /// Abrir una TUI para leer modelos pesa: una vez al día, salvo que se pida.
 const MODELS_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -33,6 +36,9 @@ pub(crate) struct Known {
     modelos_ms: Option<u64>,
     limites: Vec<LimiteUso>,
     limites_ms: Option<u64>,
+    /// Dónde se encontró la última vez.
+    #[serde(default)]
+    ejecuta_en: Option<String>,
 }
 
 impl Default for Known {
@@ -45,6 +51,7 @@ impl Default for Known {
             modelos_ms: None,
             limites: Vec::new(),
             limites_ms: None,
+            ejecuta_en: None,
         }
     }
 }
@@ -67,9 +74,18 @@ pub(crate) struct Providers {
     probing: bool,
     /// Lo leído en esta ejecución: el resto viene de la última lectura guardada.
     fresh: Vec<String>,
+    /// Dónde eligió el usuario que se ejecute cada CLI. Sin entrada, «Automático» (H10-10).
+    pub places: HashMap<String, DondeEjecutar>,
+    /// Las distros de WSL que hay.
+    pub distros: Vec<String>,
 }
 
-fn info_of(manifest: &Manifest, known: Option<&Known>, fresh: bool) -> ProviderInfo {
+fn info_of(
+    manifest: &Manifest,
+    known: Option<&Known>,
+    fresh: bool,
+    donde: &DondeEjecutar,
+) -> ProviderInfo {
     let fallback: Vec<ModeloInfo> = manifest
         .modelos
         .iter()
@@ -109,6 +125,9 @@ fn info_of(manifest: &Manifest, known: Option<&Known>, fresh: bool) -> ProviderI
             .collect(),
         limites: known.map_or_else(Vec::new, |known| known.limites.clone()),
         limites_ms: known.and_then(|known| known.limites_ms),
+        donde: donde.clone(),
+        ejecuta_en: known.and_then(|known| known.ejecuta_en.clone()),
+        admite_wsl: manifest.localizar.wsl.is_some(),
     }
 }
 
@@ -136,6 +155,12 @@ impl Actor {
         self.providers.presets = self.read_setting(PRESETS_KEY).unwrap_or_default();
         self.providers.favorites = self.read_setting(FAVORITES_KEY).unwrap_or_default();
         self.providers.last_choice = self.read_setting(LAST_CHOICE_KEY);
+        self.providers.places = self.read_setting(PLACES_KEY).unwrap_or_default();
+    }
+
+    /// Dónde se ejecuta una CLI.
+    pub(crate) fn place_of(&self, id: &str) -> DondeEjecutar {
+        self.providers.places.get(id).cloned().unwrap_or_default()
     }
 
     fn save_known(&self) {
@@ -154,6 +179,7 @@ impl Actor {
                     manifest,
                     self.providers.known.get(&manifest.id),
                     self.providers.fresh.contains(&manifest.id),
+                    &self.place_of(&manifest.id),
                 )
             })
             .collect()
@@ -161,7 +187,79 @@ impl Actor {
 
     fn emit_providers(&mut self) {
         let providers = self.provider_infos();
-        self.emit(CoreEvent::ProvidersChanged { providers });
+        let distros_wsl = self.providers.distros.clone();
+        self.emit(CoreEvent::ProvidersChanged {
+            providers,
+            distros_wsl,
+        });
+    }
+
+    pub(crate) fn on_distros(&mut self, distros: Vec<String>) {
+        if self.providers.distros != distros {
+            self.providers.distros = distros;
+            self.emit_providers();
+        }
+    }
+
+    /// Elige dónde se ejecuta una CLI y la vuelve a comprobar ahí. Lo que ya localizó no se reutiliza.
+    pub(crate) fn set_place(&mut self, provider: &str, donde: DondeEjecutar) -> CommandResult {
+        let Some(manifest) = self.registry.get(provider) else {
+            return CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: format!("el proveedor {provider} no existe"),
+            };
+        };
+        match &donde {
+            DondeEjecutar::Wsl { .. } if manifest.localizar.wsl.is_none() => {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: format!("{} solo se puede ejecutar en Windows", manifest.nombre),
+                };
+            }
+            DondeEjecutar::Wsl { distro } if distro.trim().is_empty() => {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: "falta la distro de WSL".to_owned(),
+                };
+            }
+            _ => {}
+        }
+        if donde == DondeEjecutar::Automatico {
+            self.providers.places.remove(provider);
+        } else {
+            self.providers.places.insert(provider.to_owned(), donde);
+        }
+        if let Err(error) = self.write_setting(PLACES_KEY, &self.providers.places) {
+            return internal(&error);
+        }
+        self.located.remove(provider);
+        let known = self.providers.known.entry(provider.to_owned()).or_default();
+        known.ejecuta_en = None;
+        known.estado = EstadoProveedor::SinComprobar;
+        known.detalle = None;
+        self.save_known();
+        self.emit_providers();
+        self.probe_one(provider);
+        CommandResult::Done
+    }
+
+    /// Comprueba una sola CLI, donde se eligió.
+    fn probe_one(&self, provider: &str) {
+        if !self.config.discover {
+            return;
+        }
+        let registry = Arc::clone(&self.registry);
+        let messages: mpsc::Sender<Message> = self.messages.clone();
+        let base = self.config.data_dir.join("sondeos");
+        let id = provider.to_owned();
+        let donde = self.place_of(provider);
+        tokio::spawn(async move {
+            let Some(manifest) = registry.get(&id) else {
+                return;
+            };
+            let probe = discover::probe(manifest, &donde, &base.join(&id), true).await;
+            let _ = messages.send(Message::ProviderProbed { id, probe }).await;
+        });
     }
 
     /// Sondea en segundo plano, de uno en uno: lanzar cuatro CLIs a la vez pesa demasiado.
@@ -186,10 +284,17 @@ impl Actor {
         let registry = Arc::clone(&self.registry);
         let messages: mpsc::Sender<Message> = self.messages.clone();
         let base = self.config.data_dir.join("sondeos");
+        let places = self.providers.places.clone();
         tokio::spawn(async move {
+            let distros = af_providers::wsl::distros().await;
+            if messages.send(Message::WslDistros(distros)).await.is_err() {
+                return;
+            }
             for manifest in registry.all() {
                 let recent = recent.contains(&manifest.id);
-                let probe = discover::probe(manifest, &base.join(&manifest.id), recent).await;
+                let donde = places.get(&manifest.id).cloned().unwrap_or_default();
+                let probe =
+                    discover::probe(manifest, &donde, &base.join(&manifest.id), recent).await;
                 let message = Message::ProviderProbed {
                     id: manifest.id.clone(),
                     probe,
@@ -216,6 +321,7 @@ impl Actor {
             known.estado = probe.estado;
         }
         known.detalle = probe.detalle;
+        known.ejecuta_en = probe.ejecuta_en;
         if let Some(modelos) = probe.modelos {
             known.modelos = modelos;
             known.leidos = true;
@@ -352,7 +458,8 @@ mod tests {
     fn the_models_say_where_they_came_from() {
         let registry = Registry::load(None);
         let claude = registry.get("claude").unwrap();
-        let empty = info_of(claude, None, false);
+        let auto = DondeEjecutar::Automatico;
+        let empty = info_of(claude, None, false, &auto);
         assert_eq!(empty.origen_modelos, OrigenModelos::Manifiesto);
         assert!(!empty.modelos.is_empty());
         assert_eq!(empty.estado, EstadoProveedor::SinComprobar);
@@ -366,11 +473,11 @@ mod tests {
             ..Known::default()
         };
         assert_eq!(
-            info_of(claude, Some(&known), false).origen_modelos,
+            info_of(claude, Some(&known), false, &auto).origen_modelos,
             OrigenModelos::Ultima
         );
         assert_eq!(
-            info_of(claude, Some(&known), true).origen_modelos,
+            info_of(claude, Some(&known), true, &auto).origen_modelos,
             OrigenModelos::Cli
         );
     }
@@ -378,11 +485,14 @@ mod tests {
     #[test]
     fn each_mode_shows_what_its_manifest_says() {
         let registry = Registry::load(None);
-        let agy = info_of(registry.get("agy").unwrap(), None, false);
+        let auto = DondeEjecutar::Automatico;
+        let agy = info_of(registry.get("agy").unwrap(), None, false, &auto);
+        assert!(!agy.admite_wsl, "Agy solo en Windows (Q11)");
         assert!(agy.aviso.is_some());
         assert!(!agy.tarjetas);
         assert!(agy.modos.iter().all(|mode| !mode.barrera));
-        let opencode = info_of(registry.get("opencode").unwrap(), None, false);
+        let opencode = info_of(registry.get("opencode").unwrap(), None, false, &auto);
+        assert!(opencode.admite_wsl);
         assert!(
             !opencode
                 .modos

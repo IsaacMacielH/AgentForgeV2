@@ -126,6 +126,11 @@ export function AgentPicker({
           >
             <ProviderIcon provider={row.provider} />
             <span className="truncate font-medium">{row.provider.nombre}</span>
+            {row.provider.ejecuta_en && (
+              <span data-testid="provider-where" className="shrink-0 text-[12px] text-ink-faint">
+                {row.provider.ejecuta_en}
+              </span>
+            )}
             <span
               data-testid="provider-state"
               className={`ml-auto shrink-0 text-[12px] ${

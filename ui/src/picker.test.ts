@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderInfo } from "./generated/ProviderInfo";
-import { limitsLine, modelName, pickerRows, providerNotice, stateLabel } from "./picker";
+import {
+  limitsLine,
+  modelName,
+  pickerRows,
+  placeOf,
+  placeOptions,
+  placeValue,
+  providerNotice,
+  stateLabel,
+} from "./picker";
 
 const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
   id: "codex",
@@ -21,6 +30,9 @@ const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
   modos: [],
   limites: [],
   limites_ms: null,
+  donde: { tipo: "automatico" },
+  ejecuta_en: null,
+  admite_wsl: true,
   ...over,
 });
 
@@ -136,5 +148,26 @@ describe("los límites", () => {
     expect(line).toContain("5 horas: 40 %, reinicia");
     expect(line).toContain("12:30");
     expect(line).toContain("7 días: alcanzado");
+  });
+});
+
+describe("dónde se ejecuta una CLI", () => {
+  it("ofrece Automático, Windows y una opción por distro si la CLI puede ir a WSL", () => {
+    const values = placeOptions(provider({}), ["Ubuntu", "Debian"]).map((option) => option.label);
+    expect(values).toEqual(["Automático", "Windows (PowerShell)", "WSL · Ubuntu", "WSL · Debian"]);
+    const agy = placeOptions(provider({ admite_wsl: false }), ["Ubuntu"]);
+    expect(agy.map((option) => option.value)).toEqual(["automatico", "windows"]);
+  });
+
+  it("la distro elegida sale aunque ya no esté, y el valor va y vuelve", () => {
+    const elegida = provider({ donde: { tipo: "wsl", distro: "Vieja" } });
+    expect(placeOptions(elegida, []).at(-1)).toEqual({ value: "wsl:Vieja", label: "WSL · Vieja" });
+    for (const donde of [
+      { tipo: "automatico" as const },
+      { tipo: "windows" as const },
+      { tipo: "wsl" as const, distro: "Ubuntu-22.04" },
+    ]) {
+      expect(placeOf(placeValue(donde))).toEqual(donde);
+    }
   });
 });

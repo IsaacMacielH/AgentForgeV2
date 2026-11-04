@@ -16,6 +16,7 @@ reanudar = ["--standalone", "--session", "{id}"]
 
 [localizar]
 env = "AF_OPENCODE"
+wsl = "opencode"
 programas = ["opencode.exe", "opencode.cmd", "opencode.ps1"]
 app_data = ['npm\node_modules\@opencode\cli\bin\opencode.exe', 'npm\opencode.cmd']
 

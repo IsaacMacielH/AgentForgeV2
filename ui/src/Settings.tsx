@@ -6,7 +6,15 @@ import type { Efecto } from "./generated/Efecto";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Sujeto } from "./generated/Sujeto";
 import { grantScope, grantSubject, MODES } from "./permissions";
-import { limitsLine, originLabel, providerNotice, stateLabel } from "./picker";
+import {
+  limitsLine,
+  originLabel,
+  placeOf,
+  placeOptions,
+  placeValue,
+  providerNotice,
+  stateLabel,
+} from "./picker";
 import type { Versions } from "./store";
 
 const cell = "border-b border-line px-3 py-2 text-left align-top text-[13px]";
@@ -32,6 +40,7 @@ export function Settings({
   versions,
   grants,
   providers,
+  distros,
   avisos,
   disabled,
   run,
@@ -40,6 +49,7 @@ export function Settings({
   versions?: Versions;
   grants: Concesion[];
   providers: ProviderInfo[];
+  distros: string[];
   avisos: Avisos;
   disabled: boolean;
   run: (command: Command) => void;
@@ -281,6 +291,30 @@ export function Settings({
               </p>
               <p className="text-ink-soft" data-testid="provider-limits">
                 {limitsLine(provider)}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-2 text-ink-soft">
+                <label htmlFor={`donde-${provider.id}`}>Dónde se ejecuta</label>
+                <select
+                  id={`donde-${provider.id}`}
+                  data-testid="provider-place"
+                  data-provider={provider.id}
+                  disabled={disabled}
+                  value={placeValue(provider.donde)}
+                  onChange={(event) =>
+                    run({ type: "set_provider_place", provider: provider.id, donde: placeOf(event.target.value) })
+                  }
+                  className="rounded-control border border-line bg-surface px-2 py-1 text-[12px]"
+                >
+                  {placeOptions(provider, distros).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                <span data-testid="provider-runs-in">
+                  {provider.ejecuta_en ? `Ahora en ${provider.ejecuta_en}.` : "Aún sin localizar."}
+                </span>
+                {!provider.admite_wsl && <span>Solo en Windows.</span>}
               </p>
               {providerNotice(provider) && <p className="text-ink-soft">{providerNotice(provider)}</p>}
               {provider.aviso && <p className="text-attention">{provider.aviso}</p>}

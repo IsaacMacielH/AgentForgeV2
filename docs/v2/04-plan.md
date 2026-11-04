@@ -186,6 +186,10 @@ Cada proveedor combina:
 
 Descubrimiento (incluido WSL y MSIX), drivers y fixtures de las cuatro CLIs, redacción de secretos, entorno sin credenciales ajenas, compatibilidad por capacidades (ADR-0017) y la evidencia de `docs/providers/`.
 
+### Dónde se ejecuta cada CLI (2026-11-04, H10-10)
+
+En Ajustes, por CLI: «Automático» (Claude en WSL si está allí, las demás en Windows), «Windows» o una distro de WSL. Se guarda en el núcleo y vale al descubrir, en cada turno y en la TUI; cambiarla vuelve a comprobar esa CLI. Las variables `AF_CLAUDE`, `AF_CODEX`… siguen mandando. Agy, solo en Windows (Q11). El comando de cada CLI en Linux lo declara su manifiesto (`localizar.wsl`).
+
 ### Selector de modelos
 
 - Una sola elección en el compositor: **preset con nombre**, o proveedor y modelo. Por ejemplo, «Revisor rápido».

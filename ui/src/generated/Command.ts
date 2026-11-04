@@ -7,6 +7,7 @@ import type { BrowserReply } from "./BrowserReply";
 import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
+import type { DondeEjecutar } from "./DondeEjecutar";
 import type { Efecto } from "./Efecto";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
@@ -186,7 +187,15 @@ modelo: string,
 /**
  * Si lo es.
  */
-favorito: boolean, } | { "type": "refresh_providers" } | { "type": "open_terminal", 
+favorito: boolean, } | { "type": "refresh_providers" } | { "type": "set_provider_place", 
+/**
+ * El identificador de su manifiesto.
+ */
+provider: string, 
+/**
+ * Dónde.
+ */
+donde: DondeEjecutar, } | { "type": "open_terminal", 
 /**
  * El espacio.
  */
