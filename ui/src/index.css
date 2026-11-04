@@ -29,6 +29,14 @@ body,
   height: 100%;
 }
 
+/* La ventana es una aplicación, no una página: lo que se desplaza son sus paneles, nunca el documento.
+   Sin esto, en un trackpad el gesto horizontal o el rebote vertical mueven toda la interfaz. */
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 body {
   margin: 0;
   background: transparent;

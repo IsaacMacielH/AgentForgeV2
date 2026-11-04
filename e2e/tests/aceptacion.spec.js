@@ -62,7 +62,7 @@ test("cerrar y reabrir conserva el turno en curso, sin huérfanos", async () => 
     .poll(async () => (await transcript(segunda.page).textContent()).length, { timeout: 15_000 })
     .toBeGreaterThan(antes);
 
-  await segunda.page.getByTestId("stop-all").click();
+  await segunda.page.getByTestId("stop").click();
   await waitDead(agente);
   await closeEverything(segunda);
   expect(isAlive(nucleo)).toBe(false);
@@ -141,7 +141,7 @@ test("matar la ventana no afecta al núcleo", async () => {
 
   const segunda = await entorno.open();
   expect(await corePid(segunda.page)).toBe(nucleo);
-  await segunda.page.getByTestId("stop-all").click();
+  await segunda.page.getByTestId("stop").click();
   await waitDead(agente);
   await closeEverything(segunda);
 });

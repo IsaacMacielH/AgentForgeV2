@@ -64,7 +64,7 @@ async function elegir(page, proveedor, modelo = "", busqueda = proveedor) {
 }
 
 async function cerrar(ventana, entorno) {
-  await ventana.page.getByTestId("stop-all").click({ timeout: 2000 }).catch(() => {});
+  await ventana.page.getByTestId("stop").click({ timeout: 2000 }).catch(() => {});
   try {
     requestClose(ventana.child.pid);
     await ventana.page.getByTestId("close-stop").click({ timeout: 3000 }).catch(() => {});

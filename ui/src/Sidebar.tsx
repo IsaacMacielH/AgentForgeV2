@@ -1,7 +1,7 @@
 import { type Attention, attentionOf, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import { Inbox } from "./Inbox";
-import { hasActiveWork, type State } from "./store";
+import type { State } from "./store";
 
 function dotClass(attention: Attention): string {
   switch (attention) {
@@ -75,7 +75,6 @@ export function Sidebar({
   onDismiss,
   onNew,
   onSelect,
-  onStopAll,
   onForgetClose,
   onSettings,
 }: {
@@ -86,7 +85,6 @@ export function Sidebar({
   onDismiss: (conversation: string) => void;
   onNew: () => void;
   onSelect: (id: string) => void;
-  onStopAll: () => void;
   onForgetClose: () => void;
   onSettings: () => void;
 }) {
@@ -194,17 +192,6 @@ export function Sidebar({
           {state.connection.status === "connecting" && "Conectando con el núcleo…"}
           {state.connection.status === "lost" && "Sin núcleo"}
         </p>
-        {hasActiveWork(state) && (
-          <button
-            type="button"
-            data-testid="stop-all"
-            disabled={!connected}
-            onClick={onStopAll}
-            className="w-full rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50"
-          >
-            Detener todo
-          </button>
-        )}
         {state.closeBehavior && (
           <button
             type="button"

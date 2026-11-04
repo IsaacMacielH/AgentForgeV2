@@ -23,7 +23,7 @@ Cada error dice qué pasó y qué hacer, y si hay un botón que lo resuelve, apa
 |---|---|
 | **«El núcleo se cerró»** | «Arrancar el núcleo». Los turnos en curso se detuvieron; al seguir escribiendo, la CLI retoma la conversación |
 | **«El núcleo en marcha es de otra versión»** | «Reiniciar el núcleo». Pasa tras instalar otra versión con el núcleo abierto |
-| Ajustes dice que la ventana y el núcleo son de versiones distintas | Cierra AgentForge del todo, con «Detener todo», y vuelve a abrirlo |
+| Ajustes dice que la ventana y el núcleo son de versiones distintas | Cierra AgentForge del todo, eligiendo «Detener todo» al cerrar la ventana, y vuelve a abrirlo |
 | No se deja reiniciar | Cierra `af-core-host.exe` desde el Administrador de tareas |
 
 ## El navegador

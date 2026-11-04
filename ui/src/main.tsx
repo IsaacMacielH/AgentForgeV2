@@ -3,6 +3,16 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
 
+// Sin el menú del navegador («Actualizar», «Guardar como», «Imprimir»…). Solo se deja el de los campos de
+// texto, que es el que sirve para cortar, copiar y pegar.
+document.addEventListener("contextmenu", (event) => {
+  const target = event.target;
+  const editable =
+    target instanceof HTMLElement &&
+    (target.isContentEditable || target.closest("input, textarea") !== null);
+  if (!editable) event.preventDefault();
+});
+
 const root = document.getElementById("root");
 if (!root) throw new Error("falta #root");
 createRoot(root).render(

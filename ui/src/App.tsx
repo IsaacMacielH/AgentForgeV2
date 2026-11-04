@@ -515,7 +515,6 @@ export function App() {
         onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
         onNew={() => void newConversation()}
         onSelect={select}
-        onStopAll={() => void run({ type: "stop_all" })}
         onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
         onSettings={() => setSettings(true)}
       />

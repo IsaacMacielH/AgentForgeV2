@@ -26,7 +26,7 @@ El **núcleo** de AgentForge es el que lleva las CLIs, y sigue en marcha aunque 
 ![Al cerrar con trabajo en curso](capturas/16-cerrar-la-ventana.png)
 
 - **Seguir en segundo plano:** el trabajo continúa. Al volver a abrir la ventana, lo encuentras donde iba, y los avisos te dicen cuándo termina.
-- **Detener todo:** detiene los turnos y las terminales.
+- **Detener todo:** detiene los turnos y las terminales, y apaga el núcleo.
 - **Recordar mi elección** no vuelve a preguntar. «Volver a preguntar al cerrar», en la barra lateral, lo deshace.
 
-**«Detener todo»**, en la barra lateral, detiene en cualquier momento todo lo que esté en marcha.
+Para detener un turno concreto, usa el botón de detener del chat.
