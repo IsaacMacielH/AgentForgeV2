@@ -36,6 +36,7 @@ import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TerminalInfo } from "./generated/TerminalInfo";
+import { SearchPalette, type PaletteCommand } from "./SearchPalette";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { TitlePanel } from "./TitlePanel";
@@ -54,7 +55,7 @@ import { BrowserPanel } from "./BrowserPanel";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { isFinished, taskOfConversation } from "./tasks";
 import { RootsContext, TasksContext, Transcript } from "./Transcript";
-import { DiffPanel, FilesPanel } from "./ViewerPanels";
+import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 
 /** Dónde se recuerda si la barra lateral está desplegada. */
 const SIDEBAR_KEY = "af.sidebar.abierta";
@@ -135,8 +136,12 @@ export function App() {
     }
   }, [sidebarOpen]);
 
-  // El buscador (Ctrl+K o el botón de la lupa) lo monta H10-16: aquí solo se pide abrirlo.
-  const [, setSearchOpen] = useState(false);
+  /** El buscador (Ctrl+K o el botón de la lupa). */
+  const [searchOpen, setSearchOpen] = useState(false);
+  const searchOpenNow = useRef(false);
+  searchOpenNow.current = searchOpen;
+  /** El archivo que el buscador pidió abrir en el panel de archivos, hasta que el panel lo atiende. */
+  const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
 
   // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
   const latest = useRef(state);
@@ -339,6 +344,8 @@ export function App() {
     const onKey = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.shiftKey || event.altKey) return;
       const key = event.key.toLowerCase();
+      // Con el buscador abierto, Ctrl+K solo vuelve a él; los demás atajos esperan.
+      if (searchOpenNow.current && key !== "k") return;
       if (key === "j") jump.current();
       else if (key === "b") setSidebarOpen((open) => !open);
       else if (key === "k") setSearchOpen(true);
@@ -445,6 +452,15 @@ export function App() {
       return;
     }
     changeLayout(openBeside(now, { id: newId("panel"), kind, terminal }));
+  };
+
+  /** El buscador abre un archivo: el panel de archivos, ya en él. */
+  const openFile = (root: string, path: string) => {
+    if (!selectedId) return;
+    setSettings(false);
+    setChoosing(false);
+    setFileRequest({ conversation: selectedId, root, path });
+    openPanel("files");
   };
 
   const openTerminal = async () => {
@@ -559,6 +575,80 @@ export function App() {
       }
     }
   };
+
+  /** Lo que ofrece el buscador en el modo Comandos; lo que no aplica ahora, no sale. */
+  const paletteCommands: PaletteCommand[] = [];
+  const showCanvas = () => {
+    setSettings(false);
+    setChoosing(false);
+  };
+  if (connected) {
+    paletteCommands.push(
+      { id: "new-conversation", label: "Nueva conversación", run: newConversation },
+      { id: "new-project", label: "Crear nuevo proyecto", run: () => void openFolder() },
+    );
+  }
+  paletteCommands.push(
+    {
+      id: "toggle-sidebar",
+      label: "Mostrar u ocultar la barra lateral",
+      shortcut: "Ctrl + B",
+      run: () => setSidebarOpen((open) => !open),
+    },
+    { id: "settings", label: "Ajustes", run: () => setSettings(true) },
+  );
+  if (inbox.length > 0) {
+    paletteCommands.push({
+      id: "next",
+      label: "Ir a lo siguiente que te necesita",
+      shortcut: "Ctrl + J",
+      run: () => jump.current(),
+    });
+  }
+  if (current) {
+    if (connected) {
+      paletteCommands.push(
+        {
+          id: "terminal",
+          label: "Abrir terminal",
+          run: () => {
+            showCanvas();
+            void openTerminal();
+          },
+        },
+        { id: "tui", label: "Abrir en la terminal de la CLI", run: requestTui },
+      );
+    }
+    paletteCommands.push(
+      {
+        id: "diff",
+        label: "Ver cambios",
+        run: () => {
+          showCanvas();
+          openPanel("diff");
+        },
+      },
+      {
+        id: "files",
+        label: "Ver archivos",
+        run: () => {
+          showCanvas();
+          openPanel("files");
+        },
+      },
+      {
+        id: "browser",
+        label: "Abrir navegador",
+        run: () => {
+          showCanvas();
+          changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }));
+        },
+      },
+    );
+  }
+  if (state.conversations.some((info) => info.conversacion.sin_ver)) {
+    paletteCommands.push({ id: "mark-seen", label: "Marcar todo como visto", run: markAllSeen });
+  }
 
   return (
     <div
@@ -702,7 +792,15 @@ export function App() {
                 );
               }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
-              if (panel.kind === "files") return <FilesPanel conversation={current} />;
+              if (panel.kind === "files") {
+                return (
+                  <FilesPanel
+                    conversation={current}
+                    request={fileRequest}
+                    onHandled={() => setFileRequest(null)}
+                  />
+                );
+              }
               return (
           <>
             {/* Con el chat estrecho, los botones bajan de línea en vez de cortarse. */}
@@ -1164,6 +1262,18 @@ export function App() {
             </div>
           </div>
         </div>
+      )}
+      {searchOpen && (
+        <SearchPalette
+          state={state}
+          current={current}
+          projects={projects}
+          commands={paletteCommands}
+          onSelect={select}
+          onNewIn={(folder) => void startIn(folder)}
+          onOpenFile={openFile}
+          onClose={() => setSearchOpen(false)}
+        />
       )}
     </div>
   );

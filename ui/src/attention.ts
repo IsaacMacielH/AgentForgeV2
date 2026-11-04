@@ -18,6 +18,24 @@ export function attentionOf(info: ConversationInfo, approvals: PendingApproval[]
   return info.conversacion.sin_ver ? "done" : "idle";
 }
 
+/** El punto de color de una conversación. Ámbar solo para lo que requiere atención. */
+export function dotClass(attention: Attention): string {
+  switch (attention) {
+    case "blocked":
+      return "bg-attention";
+    case "failed":
+      return "bg-danger";
+    case "working":
+      return "bg-ink-soft animate-pulse";
+    case "done":
+      return "bg-ok";
+    case "unknown":
+      return "border border-ink-faint";
+    case "idle":
+      return "";
+  }
+}
+
 /** Lo peor de un grupo: un espacio muestra lo que más necesita de sus conversaciones. */
 export function rollup(list: Attention[]): Attention {
   return ORDER.find((candidate) => list.includes(candidate)) ?? "idle";

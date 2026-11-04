@@ -120,8 +120,19 @@ function join(folder: string, name: string): string {
   return folder ? `${folder}/${name}` : name;
 }
 
+/** Abrir el panel de archivos ya en este archivo (lo pide el buscador). */
+export type FileRequest = { conversation: string; root: string; path: string };
+
 /** Las carpetas y archivos de una raíz, de solo lectura. */
-export function FilesPanel({ conversation }: { conversation: ConversationInfo }) {
+export function FilesPanel({
+  conversation,
+  request,
+  onHandled,
+}: {
+  conversation: ConversationInfo;
+  request?: FileRequest | null;
+  onHandled?: () => void;
+}) {
   const [root, choose] = useRoot(conversation);
   const [folder, setFolder] = useState("");
   const [entries, setEntries] = useState<DirEntry[]>([]);
@@ -143,10 +154,10 @@ export function FilesPanel({ conversation }: { conversation: ConversationInfo })
     });
   }, [id, root, folder]);
 
-  const open = async (path: string) => {
+  const open = async (path: string, inRoot = root) => {
     setFile(path);
     setText("");
-    const result = await send({ type: "read_file", conversation: id, root, path });
+    const result = await send({ type: "read_file", conversation: id, root: inRoot, path });
     if (result.type === "file_text") {
       setText(result.texto);
       setProblem(null);
@@ -154,6 +165,16 @@ export function FilesPanel({ conversation }: { conversation: ConversationInfo })
       setProblem(result.message);
     }
   };
+
+  // El buscador pide un archivo concreto: se muestra su carpeta y su texto.
+  useEffect(() => {
+    if (!request || request.conversation !== id) return;
+    choose(request.root);
+    setFolder(request.path.includes("/") ? request.path.slice(0, request.path.lastIndexOf("/")) : "");
+    void open(request.path, request.root);
+    onHandled?.();
+    // biome-ignore lint: solo debe reaccionar a una petición nueva.
+  }, [request]);
 
   const parent = folder.includes("/") ? folder.slice(0, folder.lastIndexOf("/")) : "";
 

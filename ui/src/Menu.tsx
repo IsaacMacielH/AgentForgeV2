@@ -10,6 +10,10 @@ export type MenuItem =
     }
   | { kind: "check"; label: string; testId: string; checked: boolean; onToggle: () => void }
   | { kind: "action"; label: string; testId: string; disabled?: boolean; onAction: () => void }
+  /** Una opción de un grupo, directamente en el menú (se elige y se cierra). */
+  | { kind: "radio"; label: string; testId: string; checked: boolean; onSelect: () => void }
+  /** Un rótulo sin acción que titula las filas siguientes. */
+  | { kind: "heading"; label: string }
   | { kind: "separator" };
 
 const ROW = "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[13px] outline-none hover:bg-hover focus-visible:bg-hover disabled:opacity-40 disabled:hover:bg-transparent";
@@ -145,6 +149,34 @@ export function Menu({
     >
       {items.map((item, index) => {
         if (item.kind === "separator") return <hr key={index} role="separator" className="my-1 border-line" />;
+        if (item.kind === "heading") {
+          return (
+            <div key={index} role="presentation" className="px-3 pt-1.5 pb-1 text-[11px] text-ink-faint">
+              {item.label}
+            </div>
+          );
+        }
+        if (item.kind === "radio") {
+          return (
+            <button
+              key={index}
+              type="button"
+              role="menuitemradio"
+              aria-checked={item.checked}
+              data-mi="radio"
+              data-testid={item.testId}
+              tabIndex={-1}
+              className={ROW}
+              onClick={() => {
+                item.onSelect();
+                close();
+              }}
+            >
+              <span>{item.label}</span>
+              {item.checked && <Check />}
+            </button>
+          );
+        }
         if (item.kind === "action") {
           return (
             <button

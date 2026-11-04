@@ -70,6 +70,26 @@ body {
   }
 }
 
+/* El buscador (Ctrl + K) entra en ~150 ms; con movimiento reducido, sin animación. */
+@keyframes search-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.search-enter {
+  animation: search-in 150ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .search-enter {
+    animation: none;
+  }
+}
+
 /* Texto del agente. */
 .md {
   font-size: 14px;

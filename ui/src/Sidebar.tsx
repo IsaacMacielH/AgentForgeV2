@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { type Attention, attentionOf, type InboxItem, rollup } from "./attention";
+import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import { Inbox } from "./Inbox";
@@ -19,23 +19,6 @@ import {
 import type { State } from "./store";
 
 const COLLAPSED_KEY = "af.sidebar.proyectosPlegados";
-
-function dotClass(attention: Attention): string {
-  switch (attention) {
-    case "blocked":
-      return "bg-attention";
-    case "failed":
-      return "bg-danger";
-    case "working":
-      return "bg-ink-soft animate-pulse";
-    case "done":
-      return "bg-ok";
-    case "unknown":
-      return "border border-ink-faint";
-    case "idle":
-      return "";
-  }
-}
 
 // Iconos SVG en línea (stroke currentColor).
 const SVG = {
