@@ -38,6 +38,7 @@ import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
+import { TitlePanel } from "./TitlePanel";
 import {
   approvalsOf,
   hasActiveWork,
@@ -54,6 +55,9 @@ import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { isFinished, taskOfConversation } from "./tasks";
 import { RootsContext, TasksContext, Transcript } from "./Transcript";
 import { DiffPanel, FilesPanel } from "./ViewerPanels";
+
+/** Dónde se recuerda si la barra lateral está desplegada. */
+const SIDEBAR_KEY = "af.sidebar.abierta";
 
 const PAGE = 100;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
@@ -114,6 +118,25 @@ export function App() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Se abre la terminal en cuanto el turno que se detuvo termine. */
   const openTuiWhenIdle = useRef<string | null>(null);
+
+  /** Barra lateral desplegada (se recuerda). El panel del título no depende de ella. */
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== "false";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, String(sidebarOpen));
+    } catch {
+      /* sin almacenamiento: no se recuerda */
+    }
+  }, [sidebarOpen]);
+
+  // El buscador (Ctrl+K o el botón de la lupa) lo monta H10-16: aquí solo se pide abrirlo.
+  const [, setSearchOpen] = useState(false);
 
   // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
   const latest = useRef(state);
@@ -311,12 +334,16 @@ export function App() {
     const next = nextConversation(inbox, selectedId ?? null);
     if (next) select(next);
   };
+  // Atajos: Ctrl+J salta a lo siguiente que te necesita, Ctrl+B pliega la barra lateral, Ctrl+K busca.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "j") {
-        event.preventDefault();
-        jump.current();
-      }
+      if (!event.ctrlKey || event.shiftKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      if (key === "j") jump.current();
+      else if (key === "b") setSidebarOpen((open) => !open);
+      else if (key === "k") setSearchOpen(true);
+      else return;
+      event.preventDefault();
     };
     window.addEventListener("keydown", onKey, { capture: true });
     return () => window.removeEventListener("keydown", onKey, { capture: true });
@@ -524,34 +551,61 @@ export function App() {
     ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
     : undefined;
 
-  return (
-    <div className="flex h-full bg-canvas">
-      <Sidebar
-        state={state}
-        inbox={inbox}
-        onAllow={(approval) =>
-          void run({
-            type: "resolve_approval",
-            approvals: [approval],
-            decision: { type: "allow", remember: null },
-          })
-        }
-        onDeny={(approval) =>
-          void run({
-            type: "resolve_approval",
-            approvals: [approval],
-            decision: { type: "deny", message: null },
-          })
-        }
-        onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
-        onNew={newConversation}
-        onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
-        onSelect={select}
-        onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
-        onSettings={() => setSettings(true)}
-      />
+  // «marcar todo como visto»: recorre las conversaciones con sin_ver.
+  const markAllSeen = () => {
+    for (const info of state.conversations) {
+      if (info.conversacion.sin_ver) {
+        void run({ type: "mark_seen", conversation: info.conversacion.id });
+      }
+    }
+  };
 
-      <main className="flex min-w-0 flex-1 flex-col">
+  return (
+    <div
+      className={`grid h-full grid-rows-[auto_minmax(0,1fr)] bg-canvas ${
+        sidebarOpen ? "grid-cols-[272px_minmax(0,1fr)]" : "grid-cols-[minmax(0,1fr)]"
+      }`}
+    >
+      <TitlePanel
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        onSearch={() => setSearchOpen(true)}
+      />
+      {sidebarOpen && (
+        <Sidebar
+          state={state}
+          inbox={inbox}
+          onAllow={(approval) =>
+            void run({
+              type: "resolve_approval",
+              approvals: [approval],
+              decision: { type: "allow", remember: null },
+            })
+          }
+          onDeny={(approval) =>
+            void run({
+              type: "resolve_approval",
+              approvals: [approval],
+              decision: { type: "deny", message: null },
+            })
+          }
+          onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
+          onNew={newConversation}
+          onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
+          onSelect={select}
+          onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
+          onSettings={() => setSettings(true)}
+          onNewProject={() => void openFolder()}
+          onMarkAllSeen={markAllSeen}
+        />
+      )}
+
+      {/* Con la barra a la vista, el contenido ocupa toda la altura a su derecha; plegada, queda debajo del título. */}
+      <main
+        className={`flex min-w-0 flex-col ${
+          sidebarOpen ? "col-start-2 row-span-2 row-start-1" : "col-start-1 row-start-2"
+        }`}
+      >
         {state.connection.status === "lost" && state.connection.mismatch && (
           <div
             role="alert"

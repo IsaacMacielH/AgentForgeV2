@@ -1,0 +1,348 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import {
+  loadView,
+  saveView,
+  DEFAULT_VIEW,
+  applyFilters,
+  sortConversations as sortConvs,
+  groupByProject,
+  groupByStatus,
+  buildProjectTree,
+  isWorker,
+  orchestratorIdOf,
+  ATTENTION_LABEL,
+} from "./sidebarView";
+import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { Espacio } from "./generated/Espacio";
+import type { Tarea } from "./generated/Tarea";
+import type { PendingApproval } from "./generated/PendingApproval";
+
+// ---------------------------------------------------------------------------
+// Helpers de construcción de datos de prueba
+// ---------------------------------------------------------------------------
+
+function mkEspacio(id: string, nombre: string): Espacio {
+  return { id, nombre, carpeta_identidad: null, diseno_paneles: null };
+}
+
+function mkTurnState(state: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted"): ConversationInfo["turn"] {
+  if (state === "idle") return { state: "idle" };
+  if (state === "running") return { state: "running" };
+  if (state === "waiting_decision") return { state: "waiting_decision" };
+  if (state === "interrupted") return { state: "interrupted" };
+  if (state === "queued") return { state: "queued", reason: "", can_use_worktree: false };
+  // failed
+  return { state: "failed", kind: "other", message: "" };
+}
+
+function mkInfo(
+  id: string,
+  espacioId: string,
+  opts: {
+    titulo?: string;
+    sin_ver?: boolean;
+    turnState?: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted";
+    updated_at_ms?: number;
+    tarea?: string | null;
+  } = {},
+): ConversationInfo {
+  return {
+    conversacion: {
+      id,
+      espacio: espacioId,
+      titulo: opts.titulo ?? id,
+      raices: [],
+      forma_trabajo: "directo",
+      modo_permisos: "preguntar",
+      agente: "fake",
+      modelo: null,
+      sin_ver: opts.sin_ver ?? false,
+      tarea: opts.tarea ?? null,
+      trabajadores: [],
+    },
+    turn: mkTurnState(opts.turnState ?? "idle"),
+    updated_at_ms: opts.updated_at_ms ?? 1000,
+  };
+}
+
+function mkTarea(id: string, conversacion: string, orquestador: string): Tarea {
+  return {
+    id,
+    conversacion,
+    padre: null,
+    profundidad: 1,
+    agente: "fake",
+    raices: [],
+    estado: "en_curso",
+    encargo: "test",
+    resultado: null,
+    orquestador,
+    depende_de: [],
+    worktree: null,
+    worktree_pendiente: null,
+    entregado: null,
+    notificada: false,
+    nota: null,
+    push_permitido: false,
+    creada_ms: 0,
+  };
+}
+
+function mkApproval(id: string, conversation: string): PendingApproval {
+  return {
+    id,
+    conversation,
+    created_at_ms: 0,
+    tool: "write_file",
+    summary: "quiere escribir",
+    reason: "prueba",
+    preview: { type: "file", path: "a.txt", content: null },
+    remember_subject: null,
+    remember_blocked: null,
+    durable: false,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tests de loadView / saveView
+// ---------------------------------------------------------------------------
+
+describe("loadView / saveView", () => {
+  const storeFn: Record<string, string> = {};
+
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storeFn[k] ?? null,
+      setItem: (k: string, v: string) => { storeFn[k] = v; },
+      removeItem: (k: string) => { delete storeFn[k]; },
+    });
+    Object.keys(storeFn).forEach((k) => delete storeFn[k]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("devuelve los valores por defecto si no hay nada guardado", () => {
+    const v = loadView();
+    expect(v).toEqual(DEFAULT_VIEW);
+  });
+
+  it("roundtrip: lo que se guarda se puede leer", () => {
+    const custom = { ...DEFAULT_VIEW, groupBy: "none" as const, filterUnread: true };
+    saveView(custom);
+    expect(loadView()).toEqual(custom);
+  });
+
+  it("valores inválidos vuelven a los por defecto", () => {
+    localStorage.setItem("af.sidebar.vista", JSON.stringify({ groupBy: "INVALIDO" }));
+    expect(loadView().groupBy).toBe(DEFAULT_VIEW.groupBy);
+  });
+
+  it("JSON corrupto vuelve a los por defecto", () => {
+    localStorage.setItem("af.sidebar.vista", "{ corrupto");
+    expect(loadView()).toEqual(DEFAULT_VIEW);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de applyFilters
+// ---------------------------------------------------------------------------
+
+describe("applyFilters", () => {
+  const noApprovals: PendingApproval[] = [];
+  const noTareas: Tarea[] = [];
+
+  it("sin filtros, pasa todo", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1", { sin_ver: true })];
+    const result = applyFilters(convs, noApprovals, noTareas, { ...DEFAULT_VIEW });
+    expect(result).toHaveLength(2);
+  });
+
+  it("filterUnread: solo las sin ver", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1", { sin_ver: true })];
+    const result = applyFilters(convs, noApprovals, noTareas, { ...DEFAULT_VIEW, filterUnread: true });
+    expect(result).toHaveLength(1);
+    expect(result[0].conversacion.id).toBe("c2");
+  });
+
+  it("filterBlocked: solo las bloqueadas (waiting_decision o approval pendiente)", () => {
+    const convs = [
+      mkInfo("c1", "e1"),
+      mkInfo("c2", "e1", { turnState: "waiting_decision" }),
+      mkInfo("c3", "e1"),
+    ];
+    const approvals = [mkApproval("a1", "c3")];
+    const result = applyFilters(convs, approvals, noTareas, { ...DEFAULT_VIEW, filterBlocked: true });
+    expect(result.map((c) => c.conversacion.id)).toEqual(expect.arrayContaining(["c2", "c3"]));
+    expect(result).toHaveLength(2);
+  });
+
+  it("filterHideWorkers: oculta los workers", () => {
+    const tarea = mkTarea("t1", "worker1", "orq1");
+    const convs = [mkInfo("orq1", "e1"), mkInfo("worker1", "e1", { tarea: "t1" })];
+    const result = applyFilters(convs, noApprovals, [tarea], {
+      ...DEFAULT_VIEW,
+      filterHideWorkers: true,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].conversacion.id).toBe("orq1");
+  });
+
+  it("filtros combinados: sin ver y sin workers", () => {
+    const tarea = mkTarea("t1", "w1", "o1");
+    const convs = [
+      mkInfo("o1", "e1", { sin_ver: true }),
+      mkInfo("w1", "e1", { tarea: "t1", sin_ver: true }),
+      mkInfo("c3", "e1"),
+    ];
+    const result = applyFilters(convs, noApprovals, [tarea], {
+      ...DEFAULT_VIEW,
+      filterUnread: true,
+      filterHideWorkers: true,
+    });
+    expect(result).toHaveLength(1);
+    expect(result[0].conversacion.id).toBe("o1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de sortConversations
+// ---------------------------------------------------------------------------
+
+describe("sortConversations", () => {
+  it("por actividad: la más reciente arriba", () => {
+    const convs = [
+      mkInfo("c1", "e1", { updated_at_ms: 1000 }),
+      mkInfo("c2", "e1", { updated_at_ms: 3000 }),
+      mkInfo("c3", "e1", { updated_at_ms: 2000 }),
+    ];
+    const sorted = sortConvs(convs, "activity");
+    expect(sorted.map((c) => c.conversacion.id)).toEqual(["c2", "c3", "c1"]);
+  });
+
+  it("por título: A–Z en español", () => {
+    const convs = [
+      mkInfo("c1", "e1", { titulo: "Zorro" }),
+      mkInfo("c2", "e1", { titulo: "Ángel" }),
+      mkInfo("c3", "e1", { titulo: "Mapa" }),
+    ];
+    const sorted = sortConvs(convs, "title");
+    // localeCompare con es: Ángel < Mapa < Zorro
+    expect(sorted[0].conversacion.titulo).toBe("Ángel");
+    expect(sorted[2].conversacion.titulo).toBe("Zorro");
+  });
+
+  it("no muta el array original", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1")];
+    const copy = [...convs];
+    sortConvs(convs, "activity");
+    expect(convs).toEqual(copy);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de groupByProject
+// ---------------------------------------------------------------------------
+
+describe("groupByProject", () => {
+  const e1 = mkEspacio("e1", "Zeta");
+  const e2 = mkEspacio("e2", "Alpha");
+
+  it("omite proyectos sin conversaciones visibles", () => {
+    const convs = [mkInfo("c1", "e1")];
+    const groups = groupByProject(convs, [e1, e2], "name", "activity");
+    expect(groups).toHaveLength(1);
+    expect(groups[0].espacio.id).toBe("e1");
+  });
+
+  it("ordena proyectos por nombre A–Z", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e2")];
+    const groups = groupByProject(convs, [e1, e2], "name", "activity");
+    expect(groups[0].espacio.id).toBe("e2"); // Alpha < Zeta
+    expect(groups[1].espacio.id).toBe("e1");
+  });
+
+  it("ordena proyectos por última actividad", () => {
+    const convs = [
+      mkInfo("c1", "e1", { updated_at_ms: 1000 }),
+      mkInfo("c2", "e2", { updated_at_ms: 2000 }),
+    ];
+    const groups = groupByProject(convs, [e1, e2], "activity", "activity");
+    expect(groups[0].espacio.id).toBe("e2"); // más reciente
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de groupByStatus
+// ---------------------------------------------------------------------------
+
+describe("groupByStatus", () => {
+  it("agrupa por atención y omite secciones vacías", () => {
+    const convs = [
+      mkInfo("c1", "e1", { turnState: "running" }),
+      mkInfo("c2", "e1", { sin_ver: true }),
+      mkInfo("c3", "e1"), // idle, sin_ver false
+    ];
+    const groups = groupByStatus(convs, [], "activity");
+    // working, done, idle
+    const labels = groups.map((g) => g.label);
+    expect(labels).toContain(ATTENTION_LABEL["working"]);
+    expect(labels).toContain(ATTENTION_LABEL["done"]);
+    expect(labels).toContain(ATTENTION_LABEL["idle"]);
+    expect(labels).not.toContain(ATTENTION_LABEL["blocked"]);
+  });
+
+  it("blocked aparece primero", () => {
+    const convs = [
+      mkInfo("c1", "e1"),
+      mkInfo("c2", "e1", { turnState: "waiting_decision" }),
+    ];
+    const groups = groupByStatus(convs, [], "activity");
+    expect(groups[0].attention).toBe("blocked");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de buildProjectTree
+// ---------------------------------------------------------------------------
+
+describe("buildProjectTree", () => {
+  it("separa top de workers", () => {
+    const tarea = mkTarea("t1", "w1", "o1");
+    const convs = [mkInfo("o1", "e1"), mkInfo("w1", "e1", { tarea: "t1" })];
+    const { top, workersOf } = buildProjectTree(convs, [tarea]);
+    expect(top.map((c) => c.conversacion.id)).toEqual(["o1"]);
+    expect(workersOf("o1").map((c) => c.conversacion.id)).toEqual(["w1"]);
+  });
+
+  it("un worker cuyo orquestador no está en la lista queda en top", () => {
+    const tarea = mkTarea("t1", "w1", "EXTERNO");
+    const convs = [mkInfo("w1", "e1", { tarea: "t1" })];
+    const { top } = buildProjectTree(convs, [tarea]);
+    expect(top).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de isWorker / orchestratorIdOf
+// ---------------------------------------------------------------------------
+
+describe("isWorker / orchestratorIdOf", () => {
+  it("isWorker es false si no hay tarea", () => {
+    const info = mkInfo("c1", "e1");
+    expect(isWorker(info, [])).toBe(false);
+  });
+
+  it("isWorker es true si hay tarea correspondiente", () => {
+    const tarea = mkTarea("t1", "w1", "o1");
+    const info = mkInfo("w1", "e1", { tarea: "t1" });
+    expect(isWorker(info, [tarea])).toBe(true);
+  });
+
+  it("orchestratorIdOf devuelve el orquestador correcto", () => {
+    const tarea = mkTarea("t1", "w1", "o1");
+    const info = mkInfo("w1", "e1", { tarea: "t1" });
+    expect(orchestratorIdOf(info, [tarea])).toBe("o1");
+  });
+});

@@ -1,0 +1,248 @@
+// Lógica pura de agrupación, ordenación, filtrado y persistencia de la vista de la barra lateral.
+// Sidebar.tsx solo pinta: todo lo que se puede probar sin el DOM vive aquí.
+import { type Attention, attentionOf } from "./attention";
+import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { Espacio } from "./generated/Espacio";
+import type { PendingApproval } from "./generated/PendingApproval";
+import type { Tarea } from "./generated/Tarea";
+
+// ---------------------------------------------------------------------------
+// Tipos de la vista
+// ---------------------------------------------------------------------------
+
+export type GroupBy = "project" | "status" | "none";
+export type SortConversations = "activity" | "title";
+export type SortProjects = "name" | "activity";
+
+export type SidebarView = {
+  groupBy: GroupBy;
+  sortConversations: SortConversations;
+  sortProjects: SortProjects;
+  filterUnread: boolean;
+  filterBlocked: boolean;
+  filterHideWorkers: boolean;
+  showProject: boolean;
+};
+
+const LS_KEY = "af.sidebar.vista";
+
+export const DEFAULT_VIEW: SidebarView = {
+  groupBy: "project",
+  sortConversations: "activity",
+  sortProjects: "name",
+  filterUnread: false,
+  filterBlocked: false,
+  filterHideWorkers: false,
+  showProject: true,
+};
+
+// ---------------------------------------------------------------------------
+// Persistencia
+// ---------------------------------------------------------------------------
+
+export function loadView(): SidebarView {
+  try {
+    const raw = localStorage.getItem(LS_KEY);
+    if (!raw) return { ...DEFAULT_VIEW };
+    const parsed = JSON.parse(raw) as Partial<SidebarView>;
+    return {
+      groupBy: isGroupBy(parsed.groupBy) ? parsed.groupBy : DEFAULT_VIEW.groupBy,
+      sortConversations: isSortConversations(parsed.sortConversations)
+        ? parsed.sortConversations
+        : DEFAULT_VIEW.sortConversations,
+      sortProjects: isSortProjects(parsed.sortProjects)
+        ? parsed.sortProjects
+        : DEFAULT_VIEW.sortProjects,
+      filterUnread: typeof parsed.filterUnread === "boolean" ? parsed.filterUnread : DEFAULT_VIEW.filterUnread,
+      filterBlocked: typeof parsed.filterBlocked === "boolean" ? parsed.filterBlocked : DEFAULT_VIEW.filterBlocked,
+      filterHideWorkers:
+        typeof parsed.filterHideWorkers === "boolean"
+          ? parsed.filterHideWorkers
+          : DEFAULT_VIEW.filterHideWorkers,
+      showProject: typeof parsed.showProject === "boolean" ? parsed.showProject : DEFAULT_VIEW.showProject,
+    };
+  } catch {
+    return { ...DEFAULT_VIEW };
+  }
+}
+
+export function saveView(view: SidebarView): void {
+  try {
+    localStorage.setItem(LS_KEY, JSON.stringify(view));
+  } catch {
+    // localStorage puede no estar disponible en algunos entornos de test
+  }
+}
+
+function isGroupBy(v: unknown): v is GroupBy {
+  return v === "project" || v === "status" || v === "none";
+}
+function isSortConversations(v: unknown): v is SortConversations {
+  return v === "activity" || v === "title";
+}
+function isSortProjects(v: unknown): v is SortProjects {
+  return v === "name" || v === "activity";
+}
+
+// ---------------------------------------------------------------------------
+// Helpers de worker
+// ---------------------------------------------------------------------------
+
+/** Devuelve el id del orquestador de una conversación, si es un worker. */
+export function orchestratorIdOf(info: ConversationInfo, tareas: Tarea[]): string | undefined {
+  return tareas.find((t) => t.id === info.conversacion.tarea)?.orquestador;
+}
+
+/** Cierto si la conversación es el hilo de un worker. */
+export function isWorker(info: ConversationInfo, tareas: Tarea[]): boolean {
+  return orchestratorIdOf(info, tareas) !== undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Filtrado
+// ---------------------------------------------------------------------------
+
+export function applyFilters(
+  conversations: ConversationInfo[],
+  approvals: PendingApproval[],
+  tareas: Tarea[],
+  view: SidebarView,
+): ConversationInfo[] {
+  return conversations.filter((info) => {
+    const attention = attentionOf(info, approvals);
+    if (view.filterUnread && !info.conversacion.sin_ver) return false;
+    if (view.filterBlocked && attention !== "blocked") return false;
+    if (view.filterHideWorkers && isWorker(info, tareas)) return false;
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Ordenación de conversaciones
+// ---------------------------------------------------------------------------
+
+export function sortConversations(
+  conversations: ConversationInfo[],
+  sort: SortConversations,
+): ConversationInfo[] {
+  const copy = [...conversations];
+  if (sort === "activity") {
+    copy.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+  } else {
+    copy.sort((a, b) => a.conversacion.titulo.localeCompare(b.conversacion.titulo, "es"));
+  }
+  return copy;
+}
+
+// ---------------------------------------------------------------------------
+// Agrupación por proyecto
+// ---------------------------------------------------------------------------
+
+export type ProjectGroup = {
+  kind: "project";
+  espacio: Espacio;
+  conversations: ConversationInfo[];
+};
+
+/** Ordena proyectos y construye grupos por proyecto. */
+export function groupByProject(
+  conversations: ConversationInfo[],
+  espacios: Espacio[],
+  sortProjects: SortProjects,
+  sortConvs: SortConversations,
+): ProjectGroup[] {
+  // Recopilar espacios que tienen conversaciones visibles
+  const groups: ProjectGroup[] = [];
+  for (const espacio of espacios) {
+    const convs = conversations.filter((c) => c.conversacion.espacio === espacio.id);
+    if (convs.length === 0) continue;
+    groups.push({ kind: "project", espacio, conversations: sortConversations(convs, sortConvs) });
+  }
+
+  // Ordenar proyectos
+  if (sortProjects === "name") {
+    groups.sort((a, b) => a.espacio.nombre.localeCompare(b.espacio.nombre, "es"));
+  } else {
+    // Última actividad: el proyecto con la conversación más reciente arriba
+    const latestOf = (g: ProjectGroup) =>
+      g.conversations.reduce((max, c) => Math.max(max, c.updated_at_ms), 0);
+    groups.sort((a, b) => latestOf(b) - latestOf(a));
+  }
+  return groups;
+}
+
+// ---------------------------------------------------------------------------
+// Agrupación por estado (Attention)
+// ---------------------------------------------------------------------------
+
+/** El orden en que aparecen las secciones de estado. */
+const STATUS_ORDER: Attention[] = ["blocked", "working", "failed", "done", "unknown", "idle"];
+
+export type StatusGroup = {
+  kind: "status";
+  attention: Attention;
+  label: string;
+  conversations: ConversationInfo[];
+};
+
+export const ATTENTION_LABEL: Record<Attention, string> = {
+  blocked: "Te necesita",
+  failed: "Falló",
+  working: "Trabajando",
+  done: "Terminó, sin ver",
+  unknown: "Estado desconocido",
+  idle: "En reposo",
+};
+
+export function groupByStatus(
+  conversations: ConversationInfo[],
+  approvals: PendingApproval[],
+  sortConvs: SortConversations,
+): StatusGroup[] {
+  const groups: StatusGroup[] = [];
+  for (const attention of STATUS_ORDER) {
+    const convs = conversations.filter((c) => attentionOf(c, approvals) === attention);
+    if (convs.length === 0) continue;
+    groups.push({
+      kind: "status",
+      attention,
+      label: ATTENTION_LABEL[attention],
+      conversations: sortConversations(convs, sortConvs),
+    });
+  }
+  return groups;
+}
+
+// ---------------------------------------------------------------------------
+// Nombre del espacio de una conversación
+// ---------------------------------------------------------------------------
+
+export function espacioName(info: ConversationInfo, espacios: Espacio[]): string {
+  return espacios.find((e) => e.id === info.conversacion.espacio)?.nombre ?? "";
+}
+
+// ---------------------------------------------------------------------------
+// Helpers para workers dentro del árbol de proyecto
+// ---------------------------------------------------------------------------
+
+/**
+ * Dentro de un grupo de proyecto, construye el árbol orquestador→workers.
+ * Devuelve las conversaciones «top» (no son workers de nadie en este grupo)
+ * y una función para obtener los workers de cada una.
+ */
+export function buildProjectTree(
+  conversations: ConversationInfo[],
+  tareas: Tarea[],
+): {
+  top: ConversationInfo[];
+  workersOf: (id: string) => ConversationInfo[];
+} {
+  const known = new Set(conversations.map((c) => c.conversacion.id));
+  const top = conversations.filter((c) => {
+    const orch = orchestratorIdOf(c, tareas);
+    return !orch || !known.has(orch);
+  });
+  const workersOf = (id: string) =>
+    conversations.filter((c) => orchestratorIdOf(c, tareas) === id);
+  return { top, workersOf };
+}
