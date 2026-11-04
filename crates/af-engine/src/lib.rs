@@ -13,6 +13,7 @@ mod orchestration;
 mod providers;
 mod results;
 mod roots;
+mod session_files;
 mod terminals;
 mod transcript;
 mod viewer;
@@ -182,6 +183,7 @@ impl Engine {
             turn_tokens: HashMap::new(),
             resume_prompts: HashMap::new(),
             instructions_sent: HashMap::new(),
+            session_place: HashMap::new(),
             writers: Vec::new(),
             queue: VecDeque::new(),
             registry: Arc::new(registry),
@@ -381,6 +383,8 @@ struct Actor {
     resume_prompts: HashMap<ConversacionId, Vec<String>>,
     /// La huella de las instrucciones que ya recibió cada conversación.
     instructions_sent: HashMap<ConversacionId, u64>,
+    /// Dónde se usó por última vez la sesión de Claude de cada conversación.
+    session_place: HashMap<ConversacionId, String>,
     /// Quién escribe en cada carpeta, con su ruta canónica (Q18).
     writers: Vec<(String, ConversacionId)>,
     queue: VecDeque<writers::QueuedTurn>,
@@ -1372,6 +1376,7 @@ impl Actor {
         }
         let info = state.info.clone();
         self.instructions_sent.remove(id);
+        self.session_place.remove(id);
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
         self.remember_choice(&chosen.0, chosen.1.as_deref());
@@ -2079,6 +2084,35 @@ impl Actor {
                 return;
             }
         };
+        // La sesión de Claude no vive en el otro sitio: al cambiar de sitio, se lleva antes de que la CLI
+        // la busque. Si no cambió, la que hay ya es la buena.
+        if is_claude {
+            let place = session_files::place_key(&executable);
+            if self
+                .session_place
+                .get(&id)
+                .is_none_or(|known| known != &place)
+            {
+                let synced = if let Some(session) = resume.as_deref() {
+                    let distros = if executable.wsl().is_none() {
+                        if self.providers.distros.is_empty() {
+                            af_providers::wsl::distros().await
+                        } else {
+                            self.providers.distros.clone()
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    session_files::sync_claude_session(&executable, &visible_cwd, session, &distros)
+                        .await
+                } else {
+                    true
+                };
+                if synced {
+                    self.session_place.insert(id.clone(), place);
+                }
+            }
+        }
         let wsl_distro = executable.wsl().map(|target| target.distro().to_owned());
         let mut spec = ProcessSpec::new(executable, cwd).args(plan.args);
         spec.env = EnvSpec::allowlist(TargetOs::current())

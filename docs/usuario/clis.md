@@ -12,6 +12,8 @@ En **Ajustes → Proveedores**, cada CLI tiene «Dónde se ejecuta»:
 
 Al cambiarlo, AgentForge vuelve a comprobar esa CLI, y Ajustes y el selector de agente dicen dónde la encontró («Windows» o «WSL · Ubuntu»). Vale para los turnos y para «Abrir en terminal». Si no está donde elegiste, el error lo dice.
 
+Una conversación de Claude sigue al cambiar de sitio: AgentForge lleva su sesión al otro lado antes de reanudarla, también al abrirla en terminal. No se pierde el hilo por pasar de Windows a WSL o al revés.
+
 **Agy solo se ejecuta en Windows.**
 
 | CLI | Iniciar sesión | Tarjetas de permiso |

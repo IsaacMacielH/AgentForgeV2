@@ -316,6 +316,46 @@ impl Actor {
             }
             Err(error) => return internal(&error.to_string()),
         };
+        // La terminal también reanuda: al cambiar de sitio, la sesión de Claude se lleva antes de abrirla.
+        if manifest.familia == af_providers::Familia::ClaudeStreamJson {
+            let place = crate::session_files::place_key(&executable);
+            if self
+                .session_place
+                .get(&id)
+                .is_none_or(|known| known != &place)
+            {
+                let synced = if let Some(session) = session.as_deref() {
+                    let visible_cwd = match executable.wsl() {
+                        Some(target) => target.linux_path(Path::new(&cwd)).map_or_else(
+                            |_| cwd.clone(),
+                            |path| path.to_string_lossy().into_owned(),
+                        ),
+                        None => cwd.clone(),
+                    };
+                    let distros = if executable.wsl().is_none() {
+                        if self.providers.distros.is_empty() {
+                            af_providers::wsl::distros().await
+                        } else {
+                            self.providers.distros.clone()
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    crate::session_files::sync_claude_session(
+                        &executable,
+                        &visible_cwd,
+                        session,
+                        &distros,
+                    )
+                    .await
+                } else {
+                    true
+                };
+                if synced {
+                    self.session_place.insert(id.clone(), place);
+                }
+            }
+        }
         if manifest.familia != af_providers::Familia::ClaudeStreamJson
             && let Err(error) = std::fs::create_dir_all(&state_dir)
         {

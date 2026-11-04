@@ -85,7 +85,11 @@ pub(crate) struct Providers {
 fn vigentes(limites: &[LimiteUso], ahora_ms: u64) -> Vec<LimiteUso> {
     limites
         .iter()
-        .filter(|limite| limite.reinicia_ms.is_none_or(|reinicia| reinicia > ahora_ms))
+        .filter(|limite| {
+            limite
+                .reinicia_ms
+                .is_none_or(|reinicia| reinicia > ahora_ms)
+        })
         .cloned()
         .collect()
 }
@@ -516,7 +520,10 @@ mod tests {
             limite("sin reinicio", None, true),
         ];
         let vivos = vigentes(&limites, 2_000);
-        let etiquetas: Vec<&str> = vivos.iter().map(|limite| limite.etiqueta.as_str()).collect();
+        let etiquetas: Vec<&str> = vivos
+            .iter()
+            .map(|limite| limite.etiqueta.as_str())
+            .collect();
         assert_eq!(etiquetas, ["7 días", "sin reinicio"]);
     }
 
