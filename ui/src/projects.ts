@@ -1,10 +1,6 @@
-// Proyectos y conversaciones en blanco, para empezar una conversación sin volver a elegir carpeta.
-import type { ConversationInfo } from "./generated/ConversationInfo";
+// Los proyectos conocidos, para empezar una conversación sin volver a elegir carpeta.
 import type { Espacio } from "./generated/Espacio";
 import type { State } from "./store";
-
-/** El título con el que el núcleo crea una conversación, hasta que llega el primer mensaje. */
-export const BLANK_TITLE = "Nueva conversación";
 
 /** Un proyecto: un espacio con carpeta, con lo último que hubo en él. */
 export type Project = {
@@ -26,24 +22,5 @@ export function projectsOf(state: Pick<State, "espacios" | "conversations">): Pr
   }
   return projects.sort(
     (a, b) => b.lastMs - a.lastMs || a.espacio.nombre.localeCompare(b.espacio.nombre),
-  );
-}
-
-/**
- * Una conversación de ese proyecto que aún no tiene ningún mensaje.
- *
- * Abrirla en vez de crear otra evita llenar la barra lateral de conversaciones vacías cada vez que se
- * pulsa «+». Los hilos de los workers no cuentan: los escribe su orquestador.
- */
-export function blankConversation(
-  state: Pick<State, "conversations">,
-  espacio: string,
-): ConversationInfo | undefined {
-  return state.conversations.find(
-    (info) =>
-      info.conversacion.espacio === espacio &&
-      info.conversacion.titulo === BLANK_TITLE &&
-      !info.conversacion.tarea &&
-      info.turn.state === "idle",
   );
 }

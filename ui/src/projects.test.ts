@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
-import { BLANK_TITLE, blankConversation, projectsOf } from "./projects";
+import { projectsOf } from "./projects";
 
 const espacio = (id: string, nombre: string, carpeta: string | null): Espacio => ({
   id,
@@ -56,28 +56,5 @@ describe("projectsOf", () => {
       conversations: [],
     });
     expect(projects.map((project) => project.espacio.nombre)).toEqual(["a", "b"]);
-  });
-});
-
-describe("blankConversation", () => {
-  it("encuentra la conversación sin mensajes de ese proyecto", () => {
-    const blank = conversation("c2", "e1", { titulo: BLANK_TITLE });
-    const state = { conversations: [conversation("c1", "e1"), blank] };
-    expect(blankConversation(state, "e1")).toBe(blank);
-  });
-
-  it("no la toma de otro proyecto ni la que tiene el turno ocupado", () => {
-    const state = {
-      conversations: [
-        conversation("c1", "e2", { titulo: BLANK_TITLE }),
-        conversation("c2", "e1", { titulo: BLANK_TITLE, turn: { state: "running" } }),
-      ],
-    };
-    expect(blankConversation(state, "e1")).toBeUndefined();
-  });
-
-  it("no toma el hilo de un worker", () => {
-    const state = { conversations: [conversation("c1", "e1", { titulo: BLANK_TITLE, tarea: "t1" })] };
-    expect(blankConversation(state, "e1")).toBeUndefined();
   });
 });

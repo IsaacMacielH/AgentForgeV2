@@ -30,7 +30,7 @@ import {
 } from "./layout";
 import { NewConversation } from "./NewConversation";
 import { providerNotice } from "./picker";
-import { blankConversation, projectsOf } from "./projects";
+import { projectsOf } from "./projects";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
@@ -338,11 +338,9 @@ export function App() {
     if (folder) await createIn(folder);
   };
 
-  /** El «+» de un proyecto: su conversación en blanco si ya hay una, y si no, una nueva. */
-  const startIn = async (espacio: string, folder: string | null) => {
-    const blank = blankConversation(state, espacio);
-    if (blank) select(blank.conversacion.id);
-    else if (folder) await createIn(folder);
+  /** El «+» de un proyecto: siempre una conversación nueva en su carpeta. */
+  const startIn = async (folder: string | null) => {
+    if (folder) await createIn(folder);
     else await openFolder();
   };
 
@@ -542,7 +540,7 @@ export function App() {
         }
         onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
         onNew={newConversation}
-        onNewIn={(espacio) => void startIn(espacio.id, espacio.carpeta_identidad)}
+        onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
         onSelect={select}
         onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
         onSettings={() => setSettings(true)}
@@ -954,7 +952,7 @@ export function App() {
             projects={projects}
             connecting={state.connection.status === "connecting"}
             disabled={!connected}
-            onProject={(project) => void startIn(project.espacio.id, project.carpeta)}
+            onProject={(project) => void startIn(project.carpeta)}
             onFolder={() => void openFolder()}
             onCancel={current ? () => setChoosing(false) : undefined}
           />

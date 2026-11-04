@@ -1,4 +1,4 @@
-// H10-12: empezar una conversación nueva dentro de un proyecto, sin volver a elegir carpeta.
+// H10-12 y H10-13: empezar una conversación nueva dentro de un proyecto, sin volver a elegir carpeta.
 import { expect as base, test } from "@playwright/test";
 import { Entorno, say } from "../harness.js";
 
@@ -25,7 +25,7 @@ async function sayDone(page, text) {
   await idle(page);
 }
 
-test("el «+» del proyecto abre una conversación en él, y «Nueva conversación» deja elegir proyecto", async () => {
+test("el «+» del proyecto abre siempre una conversación nueva en él, con o sin una en blanco", async () => {
   const { page } = await entorno.open();
 
   // Sin proyectos, solo queda elegir una carpeta: se abre directamente.
@@ -44,9 +44,10 @@ test("el «+» del proyecto abre una conversación en él, y «Nueva conversaci�
   await expect(current(page)).toContainText("Nueva conversación");
   await expect(page.getByTestId("composer-input")).toBeVisible();
 
-  // Pulsarlo otra vez no apila conversaciones vacías: vuelve a la que está en blanco.
+  // Aunque la actual esté en blanco, otro «+» abre otra: nunca lleva a una existente.
   await plus.click({ force: true });
-  await expect(conversations(page)).toHaveCount(2);
+  await expect(conversations(page)).toHaveCount(3);
+  await expect(current(page)).toContainText("Nueva conversación");
 
   // Con proyectos conocidos, «Nueva conversación» ofrece elegir uno (o volver).
   await page.getByTestId("new-conversation").click();
@@ -55,16 +56,11 @@ test("el «+» del proyecto abre una conversación en él, y «Nueva conversaci�
   await expect(page.getByTestId("open-folder")).toBeVisible();
   await page.getByTestId("new-cancel").click();
   await expect(page.getByTestId("composer-input")).toBeVisible();
-
-  // Con la conversación en uso, el «+» sí crea una nueva.
-  await sayDone(page, "segundo");
-  await plus.click({ force: true });
   await expect(conversations(page)).toHaveCount(3);
-  await expect(current(page)).toContainText("Nueva conversación");
 
-  // Elegir el proyecto desde la pantalla de nueva conversación: reutiliza la que sigue en blanco.
+  // Elegir el proyecto desde esa pantalla también abre una nueva.
   await page.getByTestId("new-conversation").click();
   await page.getByTestId("project-choice").click();
-  await expect(conversations(page)).toHaveCount(3);
+  await expect(conversations(page)).toHaveCount(4);
   await expect(current(page)).toContainText("Nueva conversación");
 });

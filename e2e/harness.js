@@ -158,8 +158,7 @@ export const corePid = async (page) =>
 
 /**
  * Empieza una conversación nueva en la carpeta de la prueba. Sin proyectos, «Nueva conversación» la abre
- * directamente; con alguno, ofrece elegir, y aquí se pide siempre una carpeta (una conversación nueva, no
- * la que esté en blanco).
+ * directamente; con alguno, ofrece elegir, y aquí se pide una carpeta.
  */
 export async function newConversation(page) {
   await page.getByTestId("new-conversation").click();

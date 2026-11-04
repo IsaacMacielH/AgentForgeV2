@@ -11,7 +11,7 @@ No hay que decidir nada más antes de enviar: el agente y el modo tienen valores
 
 ## Otra conversación en el mismo proyecto
 
-- **Desde el proyecto:** pasa el ratón por su nombre en la barra lateral y pulsa el **«+»** que aparece. Abre una conversación nueva en esa carpeta, sin volver a elegirla. Si ya tienes una en blanco, te lleva a ella en vez de crear otra.
+- **Desde el proyecto:** pasa el ratón por su nombre en la barra lateral y pulsa el **«+»** que aparece. Abre siempre una conversación nueva en esa carpeta, sin volver a elegirla.
 - **Desde «+ Nueva conversación»:** con proyectos ya abiertos, te deja elegir uno de la lista (el más reciente primero) o **«Elegir otra carpeta…»**. «Volver» regresa a la conversación en la que estabas.
 
 El agente y el modelo se cambian en el propio chat, antes del primer mensaje. Dónde se ejecuta cada CLI (Windows o WSL) está en **Ajustes → Proveedores**.
