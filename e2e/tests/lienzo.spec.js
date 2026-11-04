@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { Entorno, expectNoProcesses, openConversation, requestClose, say, waitDead } from "../harness.js";
+import { Entorno, expectNoProcesses, newConversation, openConversation, requestClose, say, waitDead } from "../harness.js";
 
 let entorno;
 
@@ -68,7 +68,7 @@ test("una terminal escribe, cambia de tamaño con su panel y sigue al cambiar de
     .not.toBe(antes);
 
   // Es del espacio: otra conversación en la misma carpeta la sigue viendo, con lo que tenía.
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("conversation")).toHaveCount(2);
   await veo(page, id, "<echo:hola>");
 });
@@ -129,7 +129,7 @@ test("la TUI abre aunque otra conversación trabaje, reanuda y bloquea solo la s
   await sayDone(page, "hola");
 
   // Otra conversación, trabajando.
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("conversation")).toHaveCount(2);
   await say(page, "slow");
   await expect(page.getByTestId("stop")).toBeVisible();

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { chromium, expect, test } from "@playwright/test";
-import { Entorno, openConversation, requestClose, say, target, waitDead } from "../harness.js";
+import { Entorno, newConversation, openConversation, requestClose, say, target, waitDead } from "../harness.js";
 
 const PROTOCOL = 12;
 let entorno;
@@ -55,7 +55,7 @@ const sinFoco = (page) => page.evaluate(() => window.dispatchEvent(new Event("bl
 /** Dos conversaciones en la misma carpeta sería una cola: la segunda usa otro mensaje, sin escritura. */
 async function dosConversaciones(page) {
   await openConversation(page);
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("conversation")).toHaveCount(2);
   return page.getByTestId("conversation");
 }
@@ -133,8 +133,8 @@ test("un fallo se ve en el Inbox y se puede marcar como visto", async () => {
 test("Ctrl+J salta a lo siguiente, y el espacio y la conversación muestran su estado", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
-  await page.getByTestId("new-conversation").click();
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
+  await newConversation(page);
   const lista = page.getByTestId("conversation");
   await expect(lista).toHaveCount(3);
   await sinFoco(page);

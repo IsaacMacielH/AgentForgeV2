@@ -156,8 +156,20 @@ export async function waitDead(pid) {
 export const corePid = async (page) =>
   Number(await page.getByTestId("connection").getAttribute("data-core-pid"));
 
-export async function openConversation(page) {
+/**
+ * Empieza una conversación nueva en la carpeta de la prueba. Sin proyectos, «Nueva conversación» la abre
+ * directamente; con alguno, ofrece elegir, y aquí se pide siempre una carpeta (una conversación nueva, no
+ * la que esté en blanco).
+ */
+export async function newConversation(page) {
   await page.getByTestId("new-conversation").click();
+  if (await page.getByTestId("project-choice").first().isVisible()) {
+    await page.getByTestId("open-folder").click();
+  }
+}
+
+export async function openConversation(page) {
+  await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
 }
 

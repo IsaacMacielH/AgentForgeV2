@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect as base, test } from "@playwright/test";
-import { corePid, Entorno, forceKill, say, waitDead } from "../harness.js";
+import { Entorno, corePid, forceKill, newConversation, say, waitDead } from "../harness.js";
 
 // Orquestar encadena varios turnos, cada uno con su foto de Git: con Git lento, 5 s no bastan.
 const expect = base.configure({ timeout: 90_000 });
@@ -43,7 +43,7 @@ const workers = (page) => page.locator('[data-testid="conversation"][data-worker
 
 /** Una conversación en Orquestar. */
 async function orquestador(page) {
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await page.getByTestId("work-mode").click();
   await page.getByTestId("work-mode-orquestar").click();

@@ -2,7 +2,7 @@
 // aceptacion.spec.js («Arrancar el núcleo»).
 import { join } from "node:path";
 import { expect as base, test } from "@playwright/test";
-import { Entorno, say } from "../harness.js";
+import { Entorno, newConversation, say } from "../harness.js";
 
 const expect = base.configure({ timeout: 30_000 });
 
@@ -23,7 +23,7 @@ function con(variables) {
 }
 
 async function conversacion(page) {
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
 }
 
@@ -80,7 +80,7 @@ test("una CLI que no está: el fallo dice qué hacer", async () => {
 test("una carpeta que no existe: dice qué hacer", async () => {
   con({ AF_E2E_FOLDER: join(entorno.dir, "no-existe") });
   const { page } = await entorno.open();
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("command-error")).toContainText(
     "Elige una carpeta que exista y en la que puedas escribir.",
   );

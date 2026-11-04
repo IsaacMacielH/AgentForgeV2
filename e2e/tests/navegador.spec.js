@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { expect as base, test } from "@playwright/test";
-import { Entorno, say } from "../harness.js";
+import { Entorno, newConversation, say } from "../harness.js";
 
 const PROTOCOL = 12;
 const expect = base.configure({ timeout: 30_000 });
@@ -71,7 +71,7 @@ const transcript = (page) => page.getByTestId("transcript");
 
 /** Una conversación con el panel del navegador abierto en esa dirección. */
 async function conNavegador(page, url) {
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await page.getByTestId("open-browser").click();
   await expect(page.getByTestId("browser")).toBeVisible();
@@ -131,7 +131,7 @@ test("un dominio externo muestra su tarjeta y, rechazada, no se abre", async () 
 
 test("abrir la terminal y el navegador seguidos deja los dos", async () => {
   const { page } = await entorno.open();
-  await page.getByTestId("new-conversation").click();
+  await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
   // La terminal espera al núcleo: al volver no debe pisar el navegador abierto mientras.
   await page.getByTestId("open-terminal").click();

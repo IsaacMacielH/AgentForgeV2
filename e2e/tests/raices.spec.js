@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import {
   Entorno,
   expectNoProcesses,
+  newConversation,
   openConversation,
   requestClose,
   say,
@@ -197,7 +198,7 @@ test("no cargar se recuerda para esa carpeta, también en otra conversación", a
   await sayDone(ventana.page, "hola");
   expect(existsSync(file("hook-ejecutado.txt"))).toBe(false);
 
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await expect(ventana.page.getByTestId("repo-config-notice")).toBeHidden();
   await expect(ventana.page.getByTestId("config-load-later")).toBeVisible();
@@ -236,7 +237,7 @@ test("dos conversaciones en la misma carpeta: la segunda espera con el motivo vi
   await say(ventana.page, "slow");
   await expect(ventana.page.getByTestId("transcript")).toContainText("trozo 2", { timeout: 15_000 });
 
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await say(ventana.page, "hola");
   const cola = ventana.page.getByTestId("turn-queued");
@@ -261,7 +262,7 @@ test("detener un turno en cola no lo llega a empezar", async () => {
   await openConversation(ventana.page);
   await say(ventana.page, "slow");
   await expect(ventana.page.getByTestId("transcript")).toContainText("trozo 2", { timeout: 15_000 });
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await say(ventana.page, "edit nunca.txt");
   await expect(ventana.page.getByTestId("turn-queued")).toBeVisible();
@@ -284,7 +285,7 @@ test("«Usar un worktree» desbloquea el turno, sin tocar la carpeta original", 
   await say(ventana.page, "slow");
   await expect(ventana.page.getByTestId("transcript")).toContainText("trozo 2", { timeout: 15_000 });
 
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await ventana.page.getByTestId("mode-select").selectOption("aceptar_ediciones");
   await say(ventana.page, "edit nuevo.txt");

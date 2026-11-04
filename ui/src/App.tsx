@@ -28,7 +28,9 @@ import {
   setActive,
   updatePanel,
 } from "./layout";
+import { NewConversation } from "./NewConversation";
 import { providerNotice } from "./picker";
+import { blankConversation, projectsOf } from "./projects";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
@@ -103,6 +105,8 @@ export function App() {
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<Problem | null>(null);
   const [settings, setSettings] = useState(false);
+  /** La pantalla de elegir proyecto para una conversación nueva. */
+  const [choosing, setChoosing] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const [confirmTui, setConfirmTui] = useState(false);
   /** Lo último de cada espacio, sin esperar a que vuelva del núcleo. */
@@ -258,6 +262,7 @@ export function App() {
   const select = useCallback((conversation: string) => {
     setCommandError(null);
     setSettings(false);
+    setChoosing(false);
     dispatch({ type: "select", conversation });
     void send({ type: "mark_seen", conversation });
   }, []);
@@ -323,11 +328,34 @@ export function App() {
     if (!state.selected && newest) select(newest);
   }, [state.selected, newest, select]);
 
-  const newConversation = async () => {
-    const folder = await pickFolder();
-    if (!folder) return;
+  const createIn = async (folder: string) => {
     const result = await run({ type: "create_conversation", folder });
     if (result.type === "conversation") select(result.info.conversacion.id);
+  };
+
+  const openFolder = async () => {
+    const folder = await pickFolder();
+    if (folder) await createIn(folder);
+  };
+
+  /** El «+» de un proyecto: su conversación en blanco si ya hay una, y si no, una nueva. */
+  const startIn = async (espacio: string, folder: string | null) => {
+    const blank = blankConversation(state, espacio);
+    if (blank) select(blank.conversacion.id);
+    else if (folder) await createIn(folder);
+    else await openFolder();
+  };
+
+  const projects = useMemo(() => projectsOf(state), [state.espacios, state.conversations]);
+
+  /** «Nueva conversación»: con proyectos conocidos se elige uno; sin ninguno, solo queda elegir carpeta. */
+  const newConversation = () => {
+    if (projects.length === 0) {
+      void openFolder();
+      return;
+    }
+    setSettings(false);
+    setChoosing(true);
   };
 
   const loadOlder = async () => {
@@ -513,7 +541,8 @@ export function App() {
           })
         }
         onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
-        onNew={() => void newConversation()}
+        onNew={newConversation}
+        onNewIn={(espacio) => void startIn(espacio.id, espacio.carpeta_identidad)}
         onSelect={select}
         onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
         onSettings={() => setSettings(true)}
@@ -587,7 +616,7 @@ export function App() {
             run={(command) => void run(command)}
             onClose={() => setSettings(false)}
           />
-        ) : current ? (
+        ) : current && !choosing ? (
           <Canvas
             layout={layout}
             onChange={changeLayout}
@@ -921,25 +950,14 @@ export function App() {
             }}
           />
         ) : (
-          <div className="flex flex-1 items-center justify-center p-8 text-center" data-testid="empty">
-            <div>
-              <p className="text-[30px] font-medium">
-                {state.connection.status === "connecting"
-                  ? "Conectando con el núcleo…"
-                  : "¿En qué carpeta trabajamos?"}
-              </p>
-              {connected && (
-                <button
-                  type="button"
-                  className={`${button} mt-6`}
-                  data-testid="open-folder"
-                  onClick={() => void newConversation()}
-                >
-                  Abrir una carpeta
-                </button>
-              )}
-            </div>
-          </div>
+          <NewConversation
+            projects={projects}
+            connecting={state.connection.status === "connecting"}
+            disabled={!connected}
+            onProject={(project) => void startIn(project.espacio.id, project.carpeta)}
+            onFolder={() => void openFolder()}
+            onCancel={current ? () => setChoosing(false) : undefined}
+          />
         )}
       </main>
 

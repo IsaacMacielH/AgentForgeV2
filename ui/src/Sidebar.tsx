@@ -1,5 +1,6 @@
 import { type Attention, attentionOf, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { Espacio } from "./generated/Espacio";
 import { Inbox } from "./Inbox";
 import type { State } from "./store";
 
@@ -74,6 +75,7 @@ export function Sidebar({
   onDeny,
   onDismiss,
   onNew,
+  onNewIn,
   onSelect,
   onForgetClose,
   onSettings,
@@ -84,6 +86,8 @@ export function Sidebar({
   onDeny: (approval: string) => void;
   onDismiss: (conversation: string) => void;
   onNew: () => void;
+  /** Empieza una conversación en ese proyecto. */
+  onNewIn: (espacio: Espacio) => void;
   onSelect: (id: string) => void;
   onForgetClose: () => void;
   onSettings: () => void;
@@ -140,18 +144,32 @@ export function Sidebar({
           );
           return (
             <section key={espacio.id} className="mb-3">
-              <h2
-                className="flex items-center gap-2 px-3 py-1 text-[13px] font-medium"
-                title={espacio.carpeta_identidad ?? undefined}
-              >
-                <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
-                <span
-                  data-testid="espacio-state"
-                  data-attention={worst}
-                  aria-label={ATTENTION_LABEL[worst]}
-                  className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
-                />
-              </h2>
+              <div className="group flex items-center pr-1">
+                <h2
+                  className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-[13px] font-medium"
+                  title={espacio.carpeta_identidad ?? undefined}
+                >
+                  <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
+                  <span
+                    data-testid="espacio-state"
+                    data-attention={worst}
+                    aria-label={ATTENTION_LABEL[worst]}
+                    className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
+                  />
+                </h2>
+                <button
+                  type="button"
+                  data-testid="project-new"
+                  data-project={espacio.id}
+                  disabled={!connected}
+                  aria-label={`Nueva conversación en ${espacio.nombre}`}
+                  title="Nueva conversación en este proyecto"
+                  onClick={() => onNewIn(espacio)}
+                  className="flex size-6 shrink-0 items-center justify-center rounded-control text-ink-soft opacity-0 hover:bg-hover hover:text-ink focus-visible:opacity-100 disabled:opacity-0 group-hover:opacity-100"
+                >
+                  <span aria-hidden>+</span>
+                </button>
+              </div>
               {top.map((info) => [
                 button(info),
                 ...conversations

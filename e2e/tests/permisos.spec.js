@@ -3,10 +3,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
-  corePid,
   Entorno,
+  corePid,
   expectNoProcesses,
   forceKill,
+  newConversation,
   openConversation,
   requestClose,
   say,
@@ -102,7 +103,7 @@ test("«esta conversación» evita repetirla, y solo en ella", async () => {
   expect(existsSync(file("dos.txt"))).toBe(true);
   await expect(card(ventana.page)).toBeHidden();
 
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await say(ventana.page, "edit tres.txt");
   await expect(card(ventana.page)).toBeVisible();
@@ -194,7 +195,7 @@ test("una regla de rechazo gana en todos los modos, y Acceso total pide confirma
   }
 
   // Acceso total no queda de predeterminado.
-  await ventana.page.getByTestId("new-conversation").click();
+  await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("mode-select")).toHaveValue("preguntar");
   await closeEverything(ventana);
 });
