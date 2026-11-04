@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod attachments;
 mod bridge;
 mod browser;
 mod link;
@@ -160,6 +161,9 @@ fn main() {
             window_focus,
             initial_link,
             pick_folder,
+            attachments::pick_files,
+            attachments::attachment_inspect,
+            attachments::attachment_image,
             browser::browser_open,
             browser::browser_place,
             browser::browser_navigate,

@@ -6,6 +6,7 @@ Una conversación puede trabajar en varias carpetas a la vez. La primera es su d
 
 - **«Añadir carpeta»**, en esa línea, abre el selector. No pide permiso: la eliges tú.
 - **Escribir la ruta en el mensaje** también la añade, si existe. Por ejemplo: «mira también `D:\otro\proyecto`». En el hilo aparece una línea que lo dice, con un botón para quitarla si no querías añadirla.
+- **Adjuntar un archivo** añade su carpeta (ver [Adjuntar archivos](adjuntos.md)).
 - **Una ruta que aparezca en un archivo o en la respuesta del agente no se añade:** solo cuenta lo que escribes tú.
 
 Las carpetas añadidas se recuerdan al cerrar y volver a abrir.

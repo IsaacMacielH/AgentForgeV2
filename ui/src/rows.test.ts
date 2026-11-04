@@ -61,7 +61,34 @@ describe("filas", () => {
         creado_ms: 1,
       },
     ]);
-    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola" }]);
+    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [] }]);
+  });
+
+  it("los adjuntos del usuario van en su fila, por su nombre", () => {
+    const rows = buildRows([
+      {
+        id: "u",
+        parent_id: null,
+        autor: { tipo: "usuario" },
+        partes: [
+          text("mira"),
+          { tipo: "adjunto", nombre: "captura.png", tipo_adjunto: "imagen" },
+          { tipo: "adjunto", nombre: "notas.txt", tipo_adjunto: "texto" },
+        ],
+        creado_ms: 1,
+      },
+    ]);
+    expect(rows).toEqual([
+      {
+        kind: "user",
+        key: "u",
+        text: "mira",
+        files: [
+          { name: "captura.png", kind: "imagen" },
+          { name: "notas.txt", kind: "texto" },
+        ],
+      },
+    ]);
   });
 
   it("cada texto es su fila y la actividad seguida se agrupa", () => {

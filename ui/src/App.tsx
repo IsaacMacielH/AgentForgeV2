@@ -479,7 +479,12 @@ export function App() {
     if (action === "settings") setSettings(true);
     else if (action === "terminal") void openTerminal();
     else if (current && retryText) {
-      void run({ type: "send_message", conversation: current.conversacion.id, text: retryText });
+      void run({
+        type: "send_message",
+        conversation: current.conversacion.id,
+        text: retryText,
+        attachments: [],
+      });
     }
   };
   // Si el turno ya falló por la sesión, su recuadro lo dice con su botón: el aviso del proveedor sobra.
@@ -918,9 +923,15 @@ export function App() {
               onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
               onRefresh={() => void run({ type: "refresh_providers" })}
               disabled={!connected}
-              onSend={(text) =>
-                void run({ type: "send_message", conversation: current.conversacion.id, text })
-              }
+              onSend={async (text, attachments) => {
+                const result = await run({
+                  type: "send_message",
+                  conversation: current.conversacion.id,
+                  text,
+                  attachments,
+                });
+                return result.type !== "error";
+              }}
               onStop={() =>
                 void run({ type: "cancel_turn", conversation: current.conversacion.id })
               }

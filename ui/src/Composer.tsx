@@ -1,5 +1,9 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AgentPicker } from "./AgentPicker";
+import { AttachmentStrip } from "./AttachmentStrip";
+import { addAttachments, type Attachment, inside, removeAttachment } from "./attachments";
+import { inspectAttachment, pickFiles } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
@@ -227,7 +231,8 @@ export function Composer({
   onRemovePreset: (preset: string) => void;
   onRefresh: () => void;
   disabled: boolean;
-  onSend: (text: string) => void;
+  /** Envía el mensaje. Resuelve `false` si el núcleo lo rechazó: entonces se recupera lo escrito. */
+  onSend: (text: string, attachments: string[]) => Promise<boolean>;
   onStop: () => void;
   onMode: (mode: ModoPermisos) => void;
   onAddRoot: () => void;
@@ -237,7 +242,11 @@ export function Composer({
   onWorkMode: (forma: FormaTrabajo, trabajadores: string[]) => void;
 }) {
   const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const running = isBusy(conversation.turn);
   const queued = conversation.turn.state === "queued";
   const mode = conversation.conversacion.modo_permisos;
@@ -254,21 +263,100 @@ export function Composer({
     element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
   });
 
+  const canAttach = !disabled && !running && !locked;
+
+  const attach = async (paths: string[]) => {
+    const results = await Promise.allSettled(paths.map(inspectAttachment));
+    const accepted = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    const refused = results.find((result) => result.status === "rejected");
+    let error = refused ? String(refused.reason) : null;
+    setAttachments((current) => {
+      const added = addAttachments(current, accepted);
+      error = error ?? added.error;
+      return added.list;
+    });
+    setAttachError(error);
+  };
+
+  // Tauri recibe el arrastre de Windows y da las rutas: vale soltar en cualquier parte del chat.
+  const attachRef = useRef(attach);
+  attachRef.current = attach;
+  const canAttachRef = useRef(canAttach);
+  canAttachRef.current = canAttach;
+  useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const over = (position: { x: number; y: number }) => {
+      const zone = root.current?.closest("main") ?? root.current;
+      const ratio = window.devicePixelRatio || 1;
+      return !!zone && inside(zone.getBoundingClientRect(), position.x / ratio, position.y / ratio);
+    };
+    const unlisten = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "leave") {
+        setDropping(false);
+        return;
+      }
+      const here = canAttachRef.current && over(payload.position);
+      if (payload.type === "drop") {
+        setDropping(false);
+        if (here) void attachRef.current(payload.paths);
+      } else {
+        setDropping(here);
+      }
+    });
+    return () => {
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  const hasContent = !!text.trim() || attachments.length > 0;
   const submit = () => {
-    if (disabled || running || locked || !text.trim()) return;
-    onSend(text);
+    if (disabled || running || locked || !hasContent) return;
+    const sentText = text;
+    const sent = attachments;
     setText("");
+    setAttachments([]);
+    setAttachError(null);
+    void onSend(
+      sentText,
+      sent.map((attachment) => attachment.ruta),
+    ).then((ok) => {
+      if (ok) return;
+      setText((current) => current || sentText);
+      setAttachments((current) => (current.length > 0 ? current : sent));
+    });
   };
 
   return (
-    <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
+    <div ref={root} className="mx-auto w-full max-w-[760px] px-6 pb-5">
       <form
-        className="rounded-[16px] border border-line-strong bg-surface focus-within:border-ink-faint"
+        data-testid="composer"
+        data-dropping={dropping || undefined}
+        className={`rounded-[16px] border bg-surface focus-within:border-ink-faint ${
+          dropping ? "border-ink ring-2 ring-ink/30" : "border-line-strong"
+        }`}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
       >
+        <AttachmentStrip
+          attachments={attachments}
+          disabled={!canAttach}
+          onRemove={(path) => {
+            setAttachments((current) => removeAttachment(current, path));
+            setAttachError(null);
+          }}
+        />
+        {dropping && (
+          <p data-testid="drop-hint" className="px-4 pt-2 text-xs text-ink-soft">
+            Suelta para adjuntar
+          </p>
+        )}
+        {attachError && (
+          <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-xs text-attention">
+            {attachError}
+          </p>
+        )}
         <label className="sr-only" htmlFor="composer">
           Mensaje para {agent}
         </label>
@@ -346,7 +434,7 @@ export function Composer({
               type="submit"
               aria-label="Enviar"
               data-testid="send"
-              disabled={disabled || locked || !text.trim()}
+              disabled={disabled || locked || !hasContent}
               className="flex size-8 items-center justify-center rounded-full bg-ink text-sidebar disabled:opacity-30"
             >
               <span aria-hidden>↑</span>
@@ -374,6 +462,20 @@ export function Composer({
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-3">
+            <button
+              type="button"
+              data-testid="add-files"
+              disabled={!canAttach}
+              title="También puedes arrastrarlos sobre el chat"
+              onClick={() => {
+                void pickFiles().then((paths) => {
+                  if (paths.length > 0) void attach(paths);
+                });
+              }}
+              className={smallButton}
+            >
+              Añadir archivos
+            </button>
             <button
               type="button"
               data-testid="add-root"

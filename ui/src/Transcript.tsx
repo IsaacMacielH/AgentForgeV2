@@ -286,6 +286,21 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
             className="max-w-[85%] rounded-card bg-raised px-3.5 py-2 text-[15px] whitespace-pre-wrap break-words"
           >
             {row.text}
+            {row.files.length > 0 && (
+              <ul aria-label="Archivos adjuntos" className={`flex flex-wrap gap-1.5 ${row.text ? "mt-1.5" : ""}`}>
+                {row.files.map((file, index) => (
+                  <li
+                    key={index}
+                    data-testid="message-attachment"
+                    data-kind={file.kind}
+                    className="rounded-control border border-line px-2 py-0.5 text-xs text-ink-soft"
+                  >
+                    <span aria-hidden>📎 </span>
+                    {file.name}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
       );

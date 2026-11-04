@@ -1,5 +1,6 @@
 // La vía hacia el núcleo, a través de la ventana.
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Attachment } from "./attachments";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
@@ -73,4 +74,19 @@ export function browserClose(tab: string): Promise<void> {
 /** El selector de carpetas del sistema. `null` si se cancela. */
 export function pickFolder(added = false): Promise<string | null> {
   return invoke<string | null>("pick_folder", { added });
+}
+
+/** Archivos elegidos en el diálogo para adjuntar. */
+export function pickFiles(): Promise<string[]> {
+  return invoke<string[]>("pick_files");
+}
+
+/** El tipo de un archivo; si no se puede adjuntar, la promesa falla con el motivo. */
+export function inspectAttachment(path: string): Promise<Attachment> {
+  return invoke<Attachment>("attachment_inspect", { path });
+}
+
+/** Los bytes de una imagen adjunta, para verla. */
+export function attachmentImage(path: string): Promise<ArrayBuffer> {
+  return invoke<ArrayBuffer>("attachment_image", { path });
 }

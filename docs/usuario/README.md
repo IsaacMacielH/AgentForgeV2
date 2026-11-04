@@ -9,12 +9,13 @@ AgentForge V2 es un entorno de escritorio para Windows en el que trabajas con la
 1. [Instalar, actualizar y desinstalar](instalar.md)
 2. [Primeros pasos](primeros-pasos.md): abrir una carpeta, escribir, elegir agente y modelo.
 3. [Carpetas y rutas](carpetas.md): varias carpetas en una conversación, Git y worktrees.
-4. [Permisos](permisos.md): los modos, las tarjetas y las concesiones.
-5. [Directo y Orquestar](orquestar.md): una CLI sola, o repartiendo el trabajo entre varias.
-6. [Paneles](paneles.md): terminal, la TUI de cada CLI, cambios, archivos y navegador.
-7. [Inbox, avisos y cerrar la ventana](inbox.md)
-8. [Las CLIs](clis.md): qué controla AgentForge en cada una.
-9. [Cuando algo falla](errores.md)
+4. [Adjuntar archivos](adjuntos.md): imágenes, PDF y texto en un mensaje.
+5. [Permisos](permisos.md): los modos, las tarjetas y las concesiones.
+6. [Directo y Orquestar](orquestar.md): una CLI sola, o repartiendo el trabajo entre varias.
+7. [Paneles](paneles.md): terminal, la TUI de cada CLI, cambios, archivos y navegador.
+8. [Inbox, avisos y cerrar la ventana](inbox.md)
+9. [Las CLIs](clis.md): qué controla AgentForge en cada una.
+10. [Cuando algo falla](errores.md)
 
 ## Lo esencial
 

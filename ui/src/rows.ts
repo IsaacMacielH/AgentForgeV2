@@ -2,11 +2,12 @@
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
 import type { ResultadoRaiz } from "./generated/ResultadoRaiz";
+import type { TipoAdjunto } from "./generated/TipoAdjunto";
 
 export type ToolPart = Extract<Parte, { tipo: "tool_call" }>;
 
 export type Row =
-  | { kind: "user"; key: string; text: string }
+  | { kind: "user"; key: string; text: string; files: { name: string; kind: TipoAdjunto }[] }
   | { kind: "text"; key: string; text: string }
   | { kind: "activity"; key: string; parts: Parte[]; summary: string }
   | { kind: "denied"; key: string; tool: ToolPart }
@@ -57,7 +58,10 @@ export function buildRows(messages: Mensaje[]): Row[] {
       const text = message.partes
         .flatMap((part) => (part.tipo === "text" ? [part.texto] : []))
         .join("\n");
-      rows.push({ kind: "user", key: message.id, text });
+      const files = message.partes.flatMap((part) =>
+        part.tipo === "adjunto" ? [{ name: part.nombre, kind: part.tipo_adjunto }] : [],
+      );
+      rows.push({ kind: "user", key: message.id, text, files });
       continue;
     }
     let activity: Parte[] = [];
