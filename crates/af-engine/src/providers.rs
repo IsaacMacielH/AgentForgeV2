@@ -80,6 +80,22 @@ pub(crate) struct Providers {
     pub distros: Vec<String>,
 }
 
+/// Una ventana que ya se reinició no dice nada del presente: se deja de mostrar hasta que la CLI vuelva a
+/// hablar de ella.
+fn vigentes(limites: &[LimiteUso], ahora_ms: u64) -> Vec<LimiteUso> {
+    limites
+        .iter()
+        .filter(|limite| limite.reinicia_ms.is_none_or(|reinicia| reinicia > ahora_ms))
+        .cloned()
+        .collect()
+}
+
+/// Lo medido en un sitio no vale en otro: al cambiar de sitio, se olvida hasta que hable la CLI nueva.
+fn forget_limits(known: &mut Known) {
+    known.limites.clear();
+    known.limites_ms = None;
+}
+
 fn info_of(
     manifest: &Manifest,
     known: Option<&Known>,
@@ -123,7 +139,7 @@ fn info_of(
                 barrera: entry.barrera,
             })
             .collect(),
-        limites: known.map_or_else(Vec::new, |known| known.limites.clone()),
+        limites: known.map_or_else(Vec::new, |known| vigentes(&known.limites, now_ms())),
         limites_ms: known.and_then(|known| known.limites_ms),
         donde: donde.clone(),
         ejecuta_en: known.and_then(|known| known.ejecuta_en.clone()),
@@ -237,6 +253,7 @@ impl Actor {
         known.ejecuta_en = None;
         known.estado = EstadoProveedor::SinComprobar;
         known.detalle = None;
+        forget_limits(known);
         self.save_known();
         self.emit_providers();
         self.probe_one(provider);
@@ -480,6 +497,39 @@ mod tests {
             info_of(claude, Some(&known), true, &auto).origen_modelos,
             OrigenModelos::Cli
         );
+    }
+
+    fn limite(etiqueta: &str, reinicia_ms: Option<u64>, alcanzado: bool) -> LimiteUso {
+        LimiteUso {
+            etiqueta: etiqueta.to_owned(),
+            usado_pct: Some(100),
+            reinicia_ms,
+            alcanzado,
+        }
+    }
+
+    #[test]
+    fn a_window_that_already_reset_is_no_longer_shown() {
+        let limites = [
+            limite("5 horas", Some(1_000), true),
+            limite("7 días", Some(3_000), false),
+            limite("sin reinicio", None, true),
+        ];
+        let vivos = vigentes(&limites, 2_000);
+        let etiquetas: Vec<&str> = vivos.iter().map(|limite| limite.etiqueta.as_str()).collect();
+        assert_eq!(etiquetas, ["7 días", "sin reinicio"]);
+    }
+
+    #[test]
+    fn changing_place_forgets_the_limits_of_the_old_one() {
+        let mut known = Known {
+            limites: vec![limite("5 horas", Some(9_999), true)],
+            limites_ms: Some(1_000),
+            ..Known::default()
+        };
+        forget_limits(&mut known);
+        assert!(known.limites.is_empty());
+        assert_eq!(known.limites_ms, None);
     }
 
     #[test]

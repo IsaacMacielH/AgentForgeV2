@@ -149,6 +149,35 @@ describe("los límites", () => {
     expect(line).toContain("12:30");
     expect(line).toContain("7 días: alcanzado");
   });
+
+  it("no repite lo alcanzado de una ventana que ya se reinició", () => {
+    const expired = provider({
+      limites: [
+        {
+          etiqueta: "5 horas",
+          usado_pct: 100,
+          reinicia_ms: new Date(2026, 10, 1, 9, 0).getTime(),
+          alcanzado: true,
+        },
+      ],
+    });
+    expect(limitsLine(expired, now)).toBe("Codex: aún no hay datos de uso.");
+
+    const mixed = provider({
+      limites: [
+        {
+          etiqueta: "5 horas",
+          usado_pct: 100,
+          reinicia_ms: new Date(2026, 10, 1, 9, 0).getTime(),
+          alcanzado: true,
+        },
+        { etiqueta: "7 días", usado_pct: 17, reinicia_ms: null, alcanzado: false },
+      ],
+    });
+    const line = limitsLine(mixed, now);
+    expect(line).not.toContain("5 horas");
+    expect(line).toContain("7 días: 17 %");
+  });
 });
 
 describe("dónde se ejecuta una CLI", () => {

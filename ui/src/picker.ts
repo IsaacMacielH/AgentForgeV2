@@ -162,10 +162,16 @@ function limitText(limit: LimiteUso, now: Date): string {
   return `${limit.etiqueta}: ${used}, reinicia ${when}`;
 }
 
+/** Una ventana que ya se reinició no dice nada del presente. */
+function stillValid(limit: LimiteUso, now: Date): boolean {
+  return limit.reinicia_ms === null || limit.reinicia_ms > now.getTime();
+}
+
 /** Los límites en una línea. Quien no informa lo dice: no es un cero. */
 export function limitsLine(provider: ProviderInfo | undefined, now = new Date()): string | null {
   if (!provider) return null;
   if (!provider.informa_limites) return `${provider.nombre} no informa de sus límites de uso.`;
-  if (provider.limites.length === 0) return `${provider.nombre}: aún no hay datos de uso.`;
-  return `${provider.nombre}. ${provider.limites.map((limit) => limitText(limit, now)).join(" · ")}`;
+  const vigentes = provider.limites.filter((limit) => stillValid(limit, now));
+  if (vigentes.length === 0) return `${provider.nombre}: aún no hay datos de uso.`;
+  return `${provider.nombre}. ${vigentes.map((limit) => limitText(limit, now)).join(" · ")}`;
 }
