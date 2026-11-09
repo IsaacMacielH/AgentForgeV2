@@ -78,6 +78,14 @@ nota: string | null,
  */
 push_permitido: boolean, 
 /**
+ * El nombre de su rol.
+ */
+rol: string | null, 
+/**
+ * Las instrucciones de su rol al delegarla: si se reanuda, se le dicen las mismas.
+ */
+instrucciones_rol: string | null, 
+/**
  * Creación, en milisegundos desde 1970.
  */
 creada_ms: number, };

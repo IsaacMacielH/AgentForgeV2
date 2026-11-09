@@ -662,6 +662,7 @@ mod tests {
             nombre: "Apps".into(),
             carpeta_identidad: Some("D:\\Apps".into()),
             diseno_paneles: None,
+            equipo: None,
         }
     }
 
@@ -688,6 +689,7 @@ mod tests {
                 fijada: false,
                 archivada: false,
                 tarea: None,
+                equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
             },
             turn,
@@ -774,6 +776,8 @@ mod tests {
             notificada: false,
             nota: None,
             push_permitido: false,
+            rol: None,
+            instrucciones_rol: None,
             creada_ms: 5,
         };
         {
@@ -836,7 +840,10 @@ mod tests {
                 .save_conversation(&conversation(id, TurnState::Idle, 1), None)
                 .unwrap();
             storage
-                .save_message(&ConversacionId(id.into()), &message(&format!("{id}-1"), "hola"))
+                .save_message(
+                    &ConversacionId(id.into()),
+                    &message(&format!("{id}-1"), "hola"),
+                )
                 .unwrap();
         }
         let gone = ConversacionId("a".into());
@@ -845,7 +852,13 @@ mod tests {
         let left = storage.conversations().unwrap();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].0.conversacion.id.0, "b");
-        assert!(storage.messages_page(&gone, None, 10, 1 << 20).unwrap().0.is_empty());
+        assert!(
+            storage
+                .messages_page(&gone, None, 10, 1 << 20)
+                .unwrap()
+                .0
+                .is_empty()
+        );
         assert_eq!(
             storage
                 .messages_page(&ConversacionId("b".into()), None, 10, 1 << 20)

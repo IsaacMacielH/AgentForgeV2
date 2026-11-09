@@ -9,12 +9,15 @@ import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
 import type { DondeEjecutar } from "./DondeEjecutar";
 import type { Efecto } from "./Efecto";
+import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { MensajeId } from "./MensajeId";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
+import type { Rol } from "./Rol";
+import type { RolId } from "./RolId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
 import type { TareaId } from "./TareaId";
@@ -149,9 +152,21 @@ conversation: ConversacionId,
  */
 forma: FormaTrabajo, 
 /**
- * Las CLIs que pueden trabajar. Vacío: todas las instaladas.
+ * Quién puede trabajar.
  */
-trabajadores: Array<string>, } | { "type": "cancel_task", 
+equipo: Equipo, } | { "type": "save_role", 
+/**
+ * El rol.
+ */
+rol: Rol, } | { "type": "remove_role", 
+/**
+ * El rol.
+ */
+rol: RolId, } | { "type": "set_orchestrator_instructions", 
+/**
+ * El texto.
+ */
+instrucciones: string, } | { "type": "cancel_task", 
 /**
  * La tarea.
  */

@@ -12,13 +12,13 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
-    DondeEjecutar, Efecto, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso, Mensaje,
-    MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, SessionId,
-    Sujeto, Tarea, TareaId,
+    DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso,
+    Mensaje, MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, Rol,
+    RolId, SessionId, Sujeto, Tarea, TareaId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 14;
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -161,14 +161,29 @@ pub enum Command {
         /// Sus argumentos, en JSON.
         arguments: String,
     },
-    /// Directo u Orquestar, con las CLIs que pueden trabajar. Entre turnos.
+    /// Directo u Orquestar, con su equipo. Entre turnos. El equipo queda también como el de su espacio.
     SetWorkMode {
         /// La conversación.
         conversation: ConversacionId,
         /// La forma de trabajo.
         forma: FormaTrabajo,
-        /// Las CLIs que pueden trabajar. Vacío: todas las instaladas.
-        trabajadores: Vec<String>,
+        /// Quién puede trabajar.
+        equipo: Equipo,
+    },
+    /// Crea un rol, con el id vacío, o cambia uno que existe.
+    SaveRole {
+        /// El rol.
+        rol: Rol,
+    },
+    /// Borra un rol.
+    RemoveRole {
+        /// El rol.
+        rol: RolId,
+    },
+    /// Lo que se le dice a todo orquestador. Vacío: nada.
+    SetOrchestratorInstructions {
+        /// El texto.
+        instrucciones: String,
     },
     /// Cancela una tarea delegada: si corre, se detiene, y si espera, no empieza.
     CancelTask {
@@ -590,6 +605,10 @@ pub struct Snapshot {
     pub providers: Vec<ProviderInfo>,
     /// Los presets.
     pub presets: Vec<Preset>,
+    /// Los roles de worker.
+    pub roles: Vec<Rol>,
+    /// Lo que se le dice a todo orquestador.
+    pub instrucciones_orquestador: String,
     /// Los modelos favoritos, como `proveedor/modelo`.
     pub favorites: Vec<String>,
     /// Las terminales abiertas.
@@ -1013,6 +1032,13 @@ pub enum CoreEvent {
         /// Los favoritos.
         favorites: Vec<String>,
     },
+    /// Cambiaron los roles o las instrucciones del orquestador.
+    RolesChanged {
+        /// Los roles.
+        roles: Vec<Rol>,
+        /// Lo que se le dice a todo orquestador.
+        instrucciones_orquestador: String,
+    },
     /// Una sesión nueva, o una que cambió de estado.
     SessionChanged {
         /// La sesión.
@@ -1273,7 +1299,30 @@ mod tests {
             Command::SetWorkMode {
                 conversation: ConversacionId("c".into()),
                 forma: FormaTrabajo::Orquestar,
-                trabajadores: vec!["codex".into()],
+                equipo: Equipo {
+                    apagados: vec![RolId("r".into())],
+                    modelos: vec![crate::model::ModelosRol {
+                        rol: RolId("q".into()),
+                        modelos: vec!["haiku".into()],
+                    }],
+                },
+            },
+            Command::SaveRole {
+                rol: Rol {
+                    id: RolId(String::new()),
+                    nombre: "QA".into(),
+                    descripcion: "Prueba".into(),
+                    instrucciones: "No cambies código".into(),
+                    agente: "claude".into(),
+                    modelos: vec!["haiku".into()],
+                    permisos: Some(ModoPermisos::SoloLectura),
+                },
+            },
+            Command::RemoveRole {
+                rol: RolId("r".into()),
+            },
+            Command::SetOrchestratorInstructions {
+                instrucciones: "Reparte".into(),
             },
             Command::CancelTask {
                 task: TareaId("t".into()),
@@ -1345,6 +1394,8 @@ mod tests {
                     snapshot: Snapshot {
                         providers: vec![],
                         presets: vec![],
+                        roles: vec![],
+                        instrucciones_orquestador: String::new(),
                         favorites: vec![],
                         terminals: vec![],
                         avisos: Avisos::default(),

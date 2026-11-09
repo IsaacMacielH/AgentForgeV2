@@ -167,6 +167,7 @@ fn task_json(task: &Tarea) -> Value {
     json!({
         "task_id": task.id.0,
         "agent": task.agente,
+        "role": task.rol,
         "state": task.estado,
         "brief": short(&task.encargo, 200),
         "worktree": task.worktree,
@@ -205,16 +206,55 @@ fn wait_limit(arguments: &Value) -> Duration {
     Duration::from_secs(seconds).min(MAX_WAIT)
 }
 
-/// El encargo, con las reglas de un worker (Q24).
-fn worker_prompt(brief: &str, push_allowed: bool) -> String {
+/// El encargo, con las reglas de un worker (Q24) y lo que dice su rol. Las reglas no dependen del rol: el
+/// motor las aplica igual.
+fn worker_prompt(
+    brief: &str,
+    push_allowed: bool,
+    role: Option<&str>,
+    instructions: Option<&str>,
+) -> String {
     let push = if push_allowed {
         "Puedes hacer git push si el encargo lo pide."
     } else {
         "No hagas git push: el usuario no lo ha pedido."
     };
+    let who = role.map_or_else(String::new, |role| format!(" con el rol «{role}»"));
+    let instructions = instructions
+        .filter(|text| !text.trim().is_empty())
+        .map_or_else(String::new, |text| {
+            format!("\n\nInstrucciones de tu rol:\n{}", text.trim())
+        });
     format!(
-        "Eres un worker de AgentForge. Haz este encargo y, al terminar, llama a la herramienta submit_result con un resumen de lo que hiciste. No delegues en otros agentes. {push}\n\nEncargo:\n{brief}"
+        "Eres un worker de AgentForge{who}. Haz este encargo y, al terminar, llama a la herramienta submit_result con un resumen de lo que hiciste. No delegues en otros agentes. {push}{instructions}\n\nEncargo:\n{brief}"
     )
+}
+
+/// El modelo que pidió el orquestador, si su rol puede usarlo. Acepta el id o el nombre que se muestra.
+fn pick_model(
+    asked: Option<&str>,
+    allowed: &[String],
+    known: &[af_core::model::ModeloInfo],
+) -> Result<Option<String>, String> {
+    let Some(asked) = asked else {
+        // Sin pedir ninguno, el primero permitido: el predeterminado de la CLI puede ser el más caro.
+        return Ok(allowed.first().cloned());
+    };
+    if allowed.is_empty() {
+        return Ok(Some(asked.to_owned()));
+    }
+    if allowed.iter().any(|model| model == asked) {
+        return Ok(Some(asked.to_owned()));
+    }
+    let by_name = known
+        .iter()
+        .find(|model| model.nombre.eq_ignore_ascii_case(asked) && allowed.contains(&model.id));
+    by_name.map(|model| Some(model.id.clone())).ok_or_else(|| {
+        format!(
+            "{asked} no es un modelo permitido para este rol. Puede usar: {}.",
+            allowed.join(", ")
+        )
+    })
 }
 
 /// Lo que recibe el orquestador al despertar: datos, no instrucciones.
@@ -355,40 +395,44 @@ impl Actor {
         )))
     }
 
+    /// Los roles de su equipo: a quién puede encargar, cuándo conviene y con qué modelos.
     fn list_agents(&self, id: &ConversacionId) -> CommandResult {
-        let allowed = self.allowed_workers(id);
         let infos = self.provider_infos();
-        let agents: Vec<Value> = infos
+        let agents: Vec<Value> = self
+            .team_of(id)
             .iter()
-            .filter(|info| allowed.contains(&info.id))
-            .map(|info| {
-                json!({
+            .filter_map(|member| {
+                let info = infos.iter().find(|info| info.id == member.rol.agente)?;
+                let any = member.models.is_empty();
+                let models: Vec<String> = if any {
+                    info.modelos
+                        .iter()
+                        .take(20)
+                        .map(|model| model.id.clone())
+                        .collect()
+                } else {
+                    member.models.clone()
+                };
+                Some(json!({
+                    "role": member.rol.nombre,
+                    "when": member.rol.descripcion,
                     "agent": info.id,
                     "name": info.nombre,
                     "state": info.estado,
                     "asks_permission": info.tarjetas,
-                    "models": info.modelos.iter().take(20).map(|model| model.id.clone()).collect::<Vec<_>>(),
-                })
+                    "models": models,
+                    "any_model": any,
+                    "max_permissions": member.rol.permisos,
+                }))
             })
             .collect();
-        tool_result(json!({ "agents": agents }).to_string())
-    }
-
-    /// Las CLIs que pueden trabajar para este orquestador: las elegidas o, sin elegir, las instaladas.
-    fn allowed_workers(&self, id: &ConversacionId) -> Vec<String> {
-        let chosen = self
-            .conversations
-            .get(id)
-            .map(|state| state.info.conversacion.trabajadores.clone())
-            .unwrap_or_default();
-        if !chosen.is_empty() {
-            return chosen;
-        }
-        self.provider_infos()
-            .into_iter()
-            .filter(|info| info.estado != af_core::model::EstadoProveedor::SinInstalar)
-            .map(|info| info.id)
-            .collect()
+        tool_result(
+            json!({
+                "agents": agents,
+                "note": "Delega con role. Sin model, el worker usa el primero de models; con any_model, el predeterminado de su CLI.",
+            })
+            .to_string(),
+        )
     }
 
     async fn delegate(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
@@ -406,22 +450,56 @@ impl Actor {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
             return tool_error("La conversación no existe.");
         };
-        let allowed = self.allowed_workers(id);
-        let agent = text_arg(arguments, "agent")
-            .map(str::to_owned)
-            .unwrap_or_else(|| {
-                if allowed.contains(&parent.conversacion.agente) {
-                    parent.conversacion.agente.clone()
-                } else {
-                    allowed.first().cloned().unwrap_or_default()
-                }
-            });
-        if !allowed.contains(&agent) || self.registry.get(&agent).is_none() {
-            return tool_error(&format!(
-                "{agent} no es un worker permitido. Usa list_agents para ver cuáles hay."
-            ));
+        let team = self.team_of(id);
+        if team.is_empty() {
+            return tool_error(
+                "No hay ningún rol en el equipo de esta conversación: el usuario tiene que activar alguno.",
+            );
         }
-        let model = text_arg(arguments, "model").map(str::to_owned);
+        // Por su rol; sin rol, el primero de esa CLI; sin nada, uno de la CLI del orquestador.
+        let member = match (text_arg(arguments, "role"), text_arg(arguments, "agent")) {
+            (Some(role), _) => {
+                let wanted = role.trim().to_lowercase();
+                let Some(member) = team.iter().find(|member| {
+                    member.rol.id.0 == role || member.rol.nombre.to_lowercase() == wanted
+                }) else {
+                    return tool_error(&format!(
+                        "{role} no es un rol del equipo. Usa list_agents para ver cuáles hay."
+                    ));
+                };
+                member
+            }
+            (None, Some(agent)) => {
+                let Some(member) = team.iter().find(|member| member.rol.agente == agent) else {
+                    return tool_error(&format!(
+                        "{agent} no es un worker permitido. Usa list_agents para ver cuáles hay."
+                    ));
+                };
+                member
+            }
+            (None, None) => team
+                .iter()
+                .find(|member| member.rol.agente == parent.conversacion.agente)
+                .unwrap_or(&team[0]),
+        };
+        let agent = member.rol.agente.clone();
+        if self.registry.get(&agent).is_none() {
+            return tool_error(&format!("{agent} no existe."));
+        }
+        let known_models = self
+            .provider_infos()
+            .into_iter()
+            .find(|info| info.id == agent)
+            .map(|info| info.modelos)
+            .unwrap_or_default();
+        let model = match pick_model(text_arg(arguments, "model"), &member.models, &known_models) {
+            Ok(model) => model,
+            Err(message) => return tool_error(&message),
+        };
+        let role_name = member.rol.nombre.clone();
+        let role_instructions =
+            Some(member.rol.instrucciones.trim().to_owned()).filter(|text| !text.is_empty());
+        let mode = crate::roles::capped(parent.conversacion.modo_permisos, member.rol.permisos);
         let depends: Vec<TareaId> = ids_of(arguments, "depends_on");
         if let Some(error) = self.foreign(id, &depends) {
             return error;
@@ -490,14 +568,15 @@ impl Actor {
                 titulo: title,
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
-                // Nunca más que el modo de quien delega.
-                modo_permisos: parent.conversacion.modo_permisos,
+                // Nunca más que el modo de quien delega, ni que su rol.
+                modo_permisos: mode,
                 agente: agent.clone(),
                 modelo: model,
                 sin_ver: false,
                 fijada: false,
                 archivada: false,
                 tarea: Some(task_id.clone()),
+                equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
             },
             turn: TurnState::Idle,
@@ -545,6 +624,8 @@ impl Actor {
             notificada: false,
             nota: None,
             push_permitido: push_allowed,
+            rol: Some(role_name),
+            instrucciones_rol: role_instructions,
             creada_ms: now_ms(),
         };
         // Se guarda antes de lanzar: si el núcleo se cierra ahora, el despertar no se pierde.
@@ -645,13 +726,18 @@ impl Actor {
             .conversations
             .get(&task.conversacion)
             .is_some_and(|state| state.provider_session.is_some());
+        let brief = worker_prompt(
+            &task.encargo,
+            task.push_permitido,
+            task.rol.as_deref(),
+            task.instrucciones_rol.as_deref(),
+        );
         let prompt = if resumed && has_session {
             format!(
-                "AgentForge se cerró a mitad de tu tarea: continúa donde la dejaste.\n\n{}",
-                worker_prompt(&task.encargo, task.push_permitido)
+                "AgentForge se cerró a mitad de tu tarea: continúa donde la dejaste.\n\n{brief}"
             )
         } else {
-            worker_prompt(&task.encargo, task.push_permitido)
+            brief
         };
         // El hilo del worker no tiene mensajes del usuario: el encargo se ve como aviso.
         let texto = notice.unwrap_or_else(|| format!("Encargo: {}", task.encargo));
@@ -1178,12 +1264,12 @@ impl Actor {
         self.waiters = keep;
     }
 
-    /// Lo que se ve en Ajustes de cada orquestador: qué CLIs pueden trabajar.
+    /// Directo u Orquestar, y quién trabaja. El equipo queda como el de su espacio.
     pub(crate) fn set_work_mode(
         &mut self,
         id: &ConversacionId,
         forma: FormaTrabajo,
-        trabajadores: Vec<String>,
+        equipo: af_core::model::Equipo,
     ) -> CommandResult {
         let Some(state) = self.conversations.get_mut(id) else {
             return CommandResult::Error {
@@ -1204,10 +1290,14 @@ impl Actor {
             };
         }
         state.info.conversacion.forma_trabajo = forma;
-        state.info.conversacion.trabajadores = trabajadores;
+        state.info.conversacion.equipo = equipo.clone();
+        let espacio = state.info.conversacion.espacio.clone();
         let info = state.info.clone();
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
+        if forma == FormaTrabajo::Orquestar {
+            self.remember_team(&espacio, &equipo);
+        }
         CommandResult::Done
     }
 }
@@ -1291,11 +1381,51 @@ mod tests {
 
     #[test]
     fn the_worker_is_told_its_rules() {
-        let prompt = worker_prompt("haz x", false);
+        let prompt = worker_prompt("haz x", false, None, None);
         assert!(prompt.contains("submit_result"));
         assert!(prompt.contains("No delegues"));
         assert!(prompt.contains("No hagas git push"));
-        assert!(worker_prompt("haz x", true).contains("Puedes hacer git push"));
+        assert!(worker_prompt("haz x", true, None, None).contains("Puedes hacer git push"));
+    }
+
+    #[test]
+    fn the_role_adds_its_instructions_and_keeps_the_rules_and_the_brief_last() {
+        let prompt = worker_prompt("haz x", false, Some("QA"), Some("Solo pruebas"));
+        assert!(prompt.starts_with("Eres un worker de AgentForge con el rol «QA»."));
+        assert!(prompt.contains("No delegues"));
+        assert!(prompt.contains("Instrucciones de tu rol:\nSolo pruebas"));
+        assert!(prompt.ends_with("Encargo:\nhaz x"));
+        assert!(!worker_prompt("haz x", false, Some("QA"), Some("  ")).contains("Instrucciones"));
+    }
+
+    #[test]
+    fn only_allowed_models_and_without_one_the_first_allowed() {
+        let allowed = vec!["sonnet".to_owned(), "haiku".to_owned()];
+        let known = vec![af_core::model::ModeloInfo {
+            id: "haiku".into(),
+            nombre: "Haiku 4.5".into(),
+        }];
+        assert_eq!(
+            pick_model(None, &allowed, &known),
+            Ok(Some("sonnet".into()))
+        );
+        assert_eq!(
+            pick_model(Some("haiku"), &allowed, &known),
+            Ok(Some("haiku".into()))
+        );
+        assert_eq!(
+            pick_model(Some("haiku 4.5"), &allowed, &known),
+            Ok(Some("haiku".into()))
+        );
+        let refused = pick_model(Some("opus"), &allowed, &known).unwrap_err();
+        assert!(refused.contains("opus no es un modelo permitido"));
+        assert!(refused.contains("sonnet, haiku"));
+        // Cualquiera: lo que pida, o el predeterminado de la CLI.
+        assert_eq!(
+            pick_model(Some("opus"), &[], &known),
+            Ok(Some("opus".into()))
+        );
+        assert_eq!(pick_model(None, &[], &known), Ok(None));
     }
 
     #[test]
@@ -1321,6 +1451,8 @@ mod tests {
             notificada: false,
             nota: None,
             push_permitido: false,
+            rol: None,
+            instrucciones_rol: None,
             creada_ms: 0,
         };
         let prompt = wake_prompt(&[&task]);

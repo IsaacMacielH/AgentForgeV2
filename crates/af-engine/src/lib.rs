@@ -13,6 +13,7 @@ mod orchestration;
 mod organize;
 mod providers;
 mod results;
+mod roles;
 mod roots;
 mod session_files;
 mod terminals;
@@ -190,6 +191,7 @@ impl Engine {
             registry: Arc::new(registry),
             located: HashMap::new(),
             providers: providers::Providers::default(),
+            roles: roles::Roles::default(),
             terminals: terminals::Terminals::new(),
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
@@ -201,6 +203,7 @@ impl Engine {
             messages: messages.clone(),
         };
         actor.load_providers();
+        actor.load_roles();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
@@ -393,6 +396,8 @@ struct Actor {
     /// Lo localizado de cada proveedor.
     located: HashMap<String, Arc<OnceCell<Executable>>>,
     providers: providers::Providers,
+    /// Los roles de worker.
+    roles: roles::Roles,
     terminals: terminals::Terminals,
     attention: attention::Attention,
     /// Las tareas delegadas.
@@ -572,8 +577,13 @@ impl Actor {
             Command::SetWorkMode {
                 conversation,
                 forma,
-                trabajadores,
-            } => self.set_work_mode(&conversation, forma, trabajadores),
+                equipo,
+            } => self.set_work_mode(&conversation, forma, equipo),
+            Command::SaveRole { rol } => self.save_role(rol),
+            Command::RemoveRole { rol } => self.remove_role(&rol),
+            Command::SetOrchestratorInstructions { instrucciones } => {
+                self.set_orchestrator_instructions(instrucciones)
+            }
             Command::CancelTask { task } => self.cancel_task(&task),
             Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {
@@ -722,6 +732,8 @@ impl Actor {
                 close_behavior,
                 providers: self.provider_infos(),
                 presets: self.providers.presets.clone(),
+                roles: self.roles.list.clone(),
+                instrucciones_orquestador: self.roles.orchestrator.clone(),
                 favorites: self.providers.favorites.clone(),
                 terminals: self.terminal_infos(),
                 avisos: self.attention.avisos,
@@ -1685,6 +1697,7 @@ impl Actor {
                     nombre,
                     carpeta_identidad: Some(ruta.clone()),
                     diseno_paneles: None,
+                    equipo: None,
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());
@@ -1706,6 +1719,8 @@ impl Actor {
                 || ("claude".to_owned(), None),
                 |choice| (choice.agent.clone(), choice.model.clone()),
             );
+        // El último equipo que se eligió en este proyecto.
+        let equipo = espacio.equipo.clone().unwrap_or_default();
         let info = ConversationInfo {
             conversacion: Conversacion {
                 id: ConversacionId(self.next_id("c")),
@@ -1728,6 +1743,7 @@ impl Actor {
                 fijada: false,
                 archivada: false,
                 tarea: None,
+                equipo,
                 trabajadores: Vec::new(),
             },
             turn: TurnState::Idle,
@@ -2010,14 +2026,20 @@ impl Actor {
             af_workspace::config::instructions(Path::new(&cwd)),
             repo_settings && is_claude,
         );
-        let print = context::fingerprint(&selected);
+        // Lo que pediste en Ajustes para orquestar va con las instrucciones: se repite si cambia.
+        let note = self.orchestrator_note(&id);
+        let mut printed = selected.clone();
+        if let Some(note) = &note {
+            printed.push(("orquestador", note.clone()));
+        }
+        let print = context::fingerprint(&printed);
         // En una sesión reanudada, Claude ya las recibió si no han cambiado.
         let send_instructions = resume.is_none() || self.instructions_sent.get(&id) != Some(&print);
         self.instructions_sent.insert(id.clone(), print);
-        let instructions = if send_instructions {
-            selected
+        let (instructions, note) = if send_instructions {
+            (selected, note)
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
         let model = state
             .info
@@ -2082,7 +2104,7 @@ impl Actor {
             mode,
             model: model.as_deref(),
             resume: resume.as_deref(),
-            prompt: context::prompt(&manifest_roots, &instructions, &text),
+            prompt: context::prompt(&manifest_roots, &instructions, note.as_deref(), &text),
             attachments,
             cwd: &visible_cwd,
             add_dirs: &add_dirs,

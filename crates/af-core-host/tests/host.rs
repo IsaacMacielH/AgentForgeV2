@@ -15,8 +15,8 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
-    Efecto, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModoPermisos, OrigenRaiz, Parte,
-    Raiz, ResultadoRaiz, SessionId, Sujeto, Tarea,
+    Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModelosRol, ModoPermisos,
+    OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -3621,12 +3621,25 @@ impl Client {
             self.call(Command::SetWorkMode {
                 conversation: id.clone(),
                 forma: FormaTrabajo::Orquestar,
-                trabajadores: Vec::new(),
+                equipo: Equipo::default(),
             })
             .await,
             CommandResult::Done
         );
         id
+    }
+
+    /// Cambia el equipo de un orquestador.
+    async fn set_team(&mut self, id: &ConversacionId, equipo: Equipo) {
+        assert_eq!(
+            self.call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Orquestar,
+                equipo,
+            })
+            .await,
+            CommandResult::Done
+        );
     }
 
     async fn tasks(&mut self) -> Vec<Tarea> {
@@ -4182,22 +4195,21 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
         .call(Command::SetWorkMode {
             conversation: tasks[0].conversacion.clone(),
             forma: FormaTrabajo::Orquestar,
-            trabajadores: Vec::new(),
+            equipo: Equipo::default(),
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
-    // Solo las CLIs elegidas trabajan.
+    // Solo los roles encendidos trabajan.
     client.wait_turn(&boss).await;
-    assert_eq!(
-        client
-            .call(Command::SetWorkMode {
-                conversation: boss.clone(),
-                forma: FormaTrabajo::Orquestar,
-                trabajadores: vec!["opencode".into()],
-            })
-            .await,
-        CommandResult::Done
-    );
+    client
+        .set_team(
+            &boss,
+            Equipo {
+                apagados: vec![RolId("general-codex".into())],
+                modelos: Vec::new(),
+            },
+        )
+        .await;
     client
         .say(
             &boss,
@@ -4206,6 +4218,202 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
         .await;
     let reply = client.wait_text(&boss, "no es un worker permitido").await;
     assert!(reply.contains("delegate_task (error): codex no es un worker permitido"));
+}
+
+fn delegate_with(arguments: serde_json::Value) -> String {
+    orquesta(&serde_json::json!([{"tool": "delegate_task", "arguments": arguments}]))
+}
+
+/// H10-19: un rol solo usa los modelos que le permite el equipo y, sin pedir ninguno, el primero de ellos.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_only_uses_the_models_its_team_allows() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .set_team(
+            &boss,
+            Equipo {
+                apagados: Vec::new(),
+                modelos: vec![ModelosRol {
+                    rol: RolId("general-codex".into()),
+                    modelos: vec!["otro-falso".into()],
+                }],
+            },
+        )
+        .await;
+    client
+        .say(
+            &boss,
+            &delegate_with(serde_json::json!({
+                "prompt": "hola",
+                "role": "General · Codex",
+                "model": "modelo-falso",
+            })),
+        )
+        .await;
+    let reply = client.wait_text(&boss, "no es un modelo permitido").await;
+    assert!(
+        reply.contains(
+            "modelo-falso no es un modelo permitido para este rol. Puede usar: otro-falso."
+        )
+    );
+    client
+        .say(
+            &boss,
+            &delegate_with(serde_json::json!({"prompt": "hola", "role": "general-codex"})),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la tarea termina", |tasks| all_notified(tasks, 1))
+        .await;
+    assert_eq!(tasks[0].rol.as_deref(), Some("General · Codex"));
+    let snapshot = client.snapshot().await;
+    let worker = snapshot
+        .conversations
+        .iter()
+        .find(|info| info.conversacion.id == tasks[0].conversacion)
+        .unwrap();
+    assert_eq!(worker.conversacion.modelo.as_deref(), Some("otro-falso"));
+    client.wait_turn(&boss).await;
+    client
+        .say(
+            &boss,
+            &delegate_with(serde_json::json!({"prompt": "hola", "role": "Diseño"})),
+        )
+        .await;
+    let reply = client.wait_text(&boss, "no es un rol del equipo").await;
+    assert!(reply.contains("Diseño no es un rol del equipo"));
+}
+
+/// H10-19: un rol propio lleva su nombre a la tarea y nunca da más permisos de los suyos.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_role_names_its_task_and_caps_the_worker_mode() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let qa = || Rol {
+        id: RolId(String::new()),
+        nombre: "QA".into(),
+        descripcion: "Revisa y prueba".into(),
+        instrucciones: "No cambies código".into(),
+        agente: "codex".into(),
+        modelos: Vec::new(),
+        permisos: Some(ModoPermisos::SoloLectura),
+    };
+    assert_eq!(
+        client.call(Command::SaveRole { rol: qa() }).await,
+        CommandResult::Done
+    );
+    // Dos con el mismo nombre no se distinguirían.
+    let twice = client.call(Command::SaveRole { rol: qa() }).await;
+    assert_eq!(error_code(&twice), Some(ErrorCode::BadRequest));
+    let snapshot = client.snapshot().await;
+    let saved = snapshot
+        .roles
+        .iter()
+        .find(|rol| rol.nombre == "QA")
+        .unwrap()
+        .clone();
+    assert!(saved.id.0.starts_with("rol"));
+    assert!(
+        snapshot
+            .roles
+            .iter()
+            .any(|rol| rol.id.0 == "general-claude")
+    );
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::AceptarEdiciones)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([
+                {"tool": "list_agents", "arguments": {}},
+                {"tool": "delegate_task", "arguments": {"prompt": "hola", "role": "qa"}},
+            ])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("la tarea termina", |tasks| all_notified(tasks, 1))
+        .await;
+    assert_eq!(tasks[0].rol.as_deref(), Some("QA"));
+    assert_eq!(
+        tasks[0].instrucciones_rol.as_deref(),
+        Some("No cambies código")
+    );
+    let reply = client.wait_text(&boss, "Revisa y prueba").await;
+    assert!(reply.contains(r#""role":"QA""#));
+    let snapshot = client.snapshot().await;
+    let worker = snapshot
+        .conversations
+        .iter()
+        .find(|info| info.conversacion.id == tasks[0].conversacion)
+        .unwrap();
+    assert_eq!(worker.conversacion.modo_permisos, ModoPermisos::SoloLectura);
+    assert_eq!(
+        client.call(Command::RemoveRole { rol: saved.id }).await,
+        CommandResult::Done
+    );
+    assert!(
+        !client
+            .snapshot()
+            .await
+            .roles
+            .iter()
+            .any(|rol| rol.nombre == "QA")
+    );
+}
+
+/// H10-19: el equipo se guarda en el proyecto, la conversación nueva empieza con él y sobrevive a reiniciar.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_conversation_starts_with_the_last_team_of_its_project() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    let team = Equipo {
+        apagados: vec![RolId("general-agy".into())],
+        modelos: vec![ModelosRol {
+            rol: RolId("general-claude".into()),
+            modelos: vec!["haiku".into()],
+        }],
+    };
+    client.set_team(&boss, team.clone()).await;
+    assert_eq!(
+        client
+            .call(Command::SetOrchestratorInstructions {
+                instrucciones: "  Reparte poco  ".into(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let next = client.new_conversation(&folder).await;
+    let equipo_of = |snapshot: &Snapshot, id: &ConversacionId| {
+        snapshot
+            .conversations
+            .iter()
+            .find(|info| info.conversacion.id == *id)
+            .unwrap()
+            .conversacion
+            .equipo
+            .clone()
+    };
+    let snapshot = client.snapshot().await;
+    assert_eq!(equipo_of(&snapshot, &next), team);
+    assert_eq!(snapshot.espacios[0].equipo.as_ref(), Some(&team));
+    assert_eq!(snapshot.instrucciones_orquestador, "Reparte poco");
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let snapshot = core.client().await.snapshot().await;
+    assert_eq!(equipo_of(&snapshot, &boss), team);
+    assert_eq!(snapshot.instrucciones_orquestador, "Reparte poco");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -4807,8 +5015,18 @@ async fn deleting_a_conversation_removes_it_and_its_messages_for_good() {
         CommandResult::Done
     );
     let snapshot = client.snapshot().await;
-    assert!(snapshot.conversations.iter().all(|info| info.conversacion.id != id));
-    assert!(snapshot.conversations.iter().any(|info| info.conversacion.id == keep));
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .all(|info| info.conversacion.id != id)
+    );
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .any(|info| info.conversacion.id == keep)
+    );
     let gone = client
         .call(Command::GetMessages {
             conversation: id.clone(),
@@ -4832,6 +5050,16 @@ async fn deleting_a_conversation_removes_it_and_its_messages_for_good() {
     core.restart();
     let mut client = core.client().await;
     let snapshot = client.snapshot().await;
-    assert!(snapshot.conversations.iter().all(|info| info.conversacion.id != id));
-    assert!(snapshot.conversations.iter().any(|info| info.conversacion.id == keep));
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .all(|info| info.conversacion.id != id)
+    );
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .any(|info| info.conversacion.id == keep)
+    );
 }

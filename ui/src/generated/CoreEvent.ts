@@ -13,6 +13,7 @@ import type { OutputLine } from "./OutputLine";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
+import type { Rol } from "./Rol";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
 import type { Tarea } from "./Tarea";
@@ -62,7 +63,15 @@ presets: Array<Preset>,
 /**
  * Los favoritos.
  */
-favorites: Array<string>, } | { "type": "session_changed", 
+favorites: Array<string>, } | { "type": "roles_changed", 
+/**
+ * Los roles.
+ */
+roles: Array<Rol>, 
+/**
+ * Lo que se le dice a todo orquestador.
+ */
+instrucciones_orquestador: string, } | { "type": "session_changed", 
 /**
  * La sesión.
  */

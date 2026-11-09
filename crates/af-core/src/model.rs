@@ -30,6 +30,8 @@ id!(
     SessionId,
     /// Identificador de una petición de permiso.
     AprobacionId,
+    /// Identificador de un rol de worker.
+    RolId,
 );
 
 /// Lugar de trabajo. Sin confianza ni autorización.
@@ -44,6 +46,74 @@ pub struct Espacio {
     pub carpeta_identidad: Option<String>,
     /// Diseño de paneles, en JSON.
     pub diseno_paneles: Option<String>,
+    /// El último equipo que se eligió al orquestar aquí: con él empiezan las conversaciones nuevas. Sin
+    /// valor, todos los roles con sus modelos por defecto.
+    #[serde(default)]
+    pub equipo: Option<Equipo>,
+}
+
+/// Un rol de worker: cuándo llamarlo, con qué CLI y modelos, y qué se le dice (H10-19). Son globales.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Rol {
+    /// Identificador. Vacío al crearlo: lo pone el núcleo.
+    pub id: RolId,
+    /// Su nombre, como «Frontend».
+    pub nombre: String,
+    /// Cuándo conviene llamarlo. Lo lee el orquestador.
+    #[serde(default)]
+    pub descripcion: String,
+    /// Lo que se le dice a cada worker de este rol, delante del encargo.
+    #[serde(default)]
+    pub instrucciones: String,
+    /// La CLI: el identificador de su manifiesto.
+    pub agente: String,
+    /// Los modelos que puede usar si el equipo no dice otros. Vacío: cualquiera.
+    #[serde(default)]
+    pub modelos: Vec<String>,
+    /// Lo más que puede hacer. Sin valor, lo que permita la conversación; nunca más que ella.
+    #[serde(default)]
+    pub permisos: Option<ModoPermisos>,
+}
+
+/// Los modelos que puede usar un rol en un equipo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModelosRol {
+    /// El rol.
+    pub rol: RolId,
+    /// Sus modelos. Vacío: cualquiera.
+    pub modelos: Vec<String>,
+}
+
+/// Quién puede trabajar para un orquestador. Se guarda lo que difiere de los roles: un rol nuevo entra
+/// encendido.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Equipo {
+    /// Los roles que no trabajan aquí.
+    #[serde(default)]
+    pub apagados: Vec<RolId>,
+    /// Los roles con otros modelos que los suyos por defecto.
+    #[serde(default)]
+    pub modelos: Vec<ModelosRol>,
+}
+
+impl Equipo {
+    /// Los modelos de un rol en este equipo. Vacío: cualquiera.
+    #[must_use]
+    pub fn modelos_de<'a>(&'a self, rol: &'a Rol) -> &'a [String] {
+        self.modelos
+            .iter()
+            .find(|entry| entry.rol == rol.id)
+            .map_or(rol.modelos.as_slice(), |entry| entry.modelos.as_slice())
+    }
+
+    /// Si el rol trabaja aquí.
+    #[must_use]
+    pub fn activo(&self, rol: &RolId) -> bool {
+        !self.apagados.contains(rol)
+    }
 }
 
 /// Permisos de la conversación (Q7).
@@ -109,8 +179,13 @@ pub struct Conversacion {
     /// Si es el hilo de un worker, su tarea. Su orquestador es quien la delegó.
     #[serde(default)]
     pub tarea: Option<TareaId>,
-    /// En Orquestar, las CLIs que pueden trabajar. Vacío: todas las instaladas.
+    /// En Orquestar, quién puede trabajar.
     #[serde(default)]
+    pub equipo: Equipo,
+    /// Lo que se guardaba antes de los roles: las CLIs que podían trabajar. Solo se lee, para pasarlo al
+    /// equipo al arrancar.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
     pub trabajadores: Vec<String>,
 }
 
@@ -507,6 +582,12 @@ pub struct Tarea {
     /// Si el usuario pidió push en su mensaje al orquestador (Q24).
     #[serde(default)]
     pub push_permitido: bool,
+    /// El nombre de su rol.
+    #[serde(default)]
+    pub rol: Option<String>,
+    /// Las instrucciones de su rol al delegarla: si se reanuda, se le dicen las mismas.
+    #[serde(default)]
+    pub instrucciones_rol: Option<String>,
     /// Creación, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub creada_ms: u64,
@@ -704,9 +785,19 @@ mod tests {
             fijada: false,
             archivada: false,
             tarea: None,
+            equipo: Equipo::default(),
             trabajadores: Vec::new(),
         };
-        assert_eq!(ida_y_vuelta(&conversacion)["modo_permisos"], "preguntar");
+        let json = ida_y_vuelta(&conversacion);
+        assert_eq!(json["modo_permisos"], "preguntar");
+        assert!(json.get("trabajadores").is_none());
+        // Una guardada antes de los roles se lee con sus CLIs, para pasarlas al equipo.
+        let mut antigua = json;
+        antigua.as_object_mut().unwrap().remove("equipo");
+        antigua["trabajadores"] = serde_json::json!(["codex"]);
+        let antigua: Conversacion = serde_json::from_value(antigua).unwrap();
+        assert_eq!(antigua.trabajadores, ["codex"]);
+        assert_eq!(antigua.equipo, Equipo::default());
     }
 
     #[test]
@@ -748,6 +839,8 @@ mod tests {
             notificada: false,
             nota: None,
             push_permitido: false,
+            rol: Some("QA".into()),
+            instrucciones_rol: None,
             creada_ms: 1,
         };
         assert_eq!(ida_y_vuelta(&tarea)["resultado"]["declarado"], "listo");

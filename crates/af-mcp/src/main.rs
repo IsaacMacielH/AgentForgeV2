@@ -273,7 +273,7 @@ fn orchestrator_definitions() -> Vec<Value> {
     vec![
         define(
             "list_agents",
-            "Las CLIs que pueden trabajar para ti, con sus modelos.",
+            "Los roles de tu equipo: cuándo conviene cada uno (when), su CLI y los modelos que puede usar. Elige el rol según el encargo.",
             &json!({}),
             &[],
         ),
@@ -282,8 +282,9 @@ fn orchestrator_definitions() -> Vec<Value> {
             "Delega una tarea en un worker. Responde enseguida con su task_id: no esperes dentro del turno; AgentForge te despierta con los resultados cuando terminen todas tus tareas o falle una.",
             &json!({
                 "prompt": {"type": "string", "description": "El encargo, completo: el worker no ve esta conversación."},
-                "agent": {"type": "string", "description": "La CLI, de list_agents. Sin valor, la tuya si está permitida."},
-                "model": {"type": "string"},
+                "role": {"type": "string", "description": "El rol, de list_agents. Decide la CLI y los modelos que puede usar."},
+                "agent": {"type": "string", "description": "Sin role: el primer rol de esta CLI. Sin ninguno de los dos, uno de la tuya."},
+                "model": {"type": "string", "description": "Uno de los models de su rol. Sin valor, el primero."},
                 "title": {"type": "string", "description": "Un título corto."},
                 "roots": {"type": "array", "items": {"type": "string"}, "description": "Carpetas de esta conversación, o dentro de ellas. Sin valor, todas."},
                 "worktree": {"type": "boolean", "description": "Un worktree de Git propio en la primera carpeta, para escribir a la vez que otros."},
