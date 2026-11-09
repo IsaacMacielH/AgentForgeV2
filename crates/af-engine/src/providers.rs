@@ -176,6 +176,42 @@ impl Actor {
         self.providers.favorites = self.read_setting(FAVORITES_KEY).unwrap_or_default();
         self.providers.last_choice = self.read_setting(LAST_CHOICE_KEY);
         self.providers.places = self.read_setting(PLACES_KEY).unwrap_or_default();
+        self.repair_legacy_models();
+    }
+
+    /// Una versión anterior leyó «Opus» como el modelo `claude-opus`, que no existe. Esa lista se descarta para que
+    /// se lea otra vez al arrancar, y lo último que se eligió vuelve al alias que sí vale.
+    fn repair_legacy_models(&mut self) {
+        let mut repaired = false;
+        if let Some(known) = self.providers.known.get_mut("claude")
+            && known
+                .modelos
+                .iter()
+                .any(|model| af_providers::claude::legacy_alias(&model.id).is_some())
+        {
+            known.modelos.clear();
+            known.leidos = false;
+            known.modelos_ms = None;
+            repaired = true;
+        }
+        if let Some(choice) = self.providers.last_choice.as_mut()
+            && choice.agent == "claude"
+            && let Some(alias) = choice
+                .model
+                .as_deref()
+                .and_then(af_providers::claude::legacy_alias)
+        {
+            choice.model = Some(alias.to_owned());
+            repaired = true;
+        }
+        if repaired {
+            self.save_known();
+            if let Some(choice) = self.providers.last_choice.clone()
+                && let Err(error) = self.write_setting(LAST_CHOICE_KEY, &choice)
+            {
+                tracing::error!(%error, "no se pudo guardar la última elección");
+            }
+        }
     }
 
     /// Dónde se ejecuta una CLI.

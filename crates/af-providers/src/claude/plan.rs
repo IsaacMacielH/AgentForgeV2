@@ -106,7 +106,11 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
         Ok(())
     };
     value("--resume", request.resume)?;
-    value("--model", request.model)?;
+    // Una conversación guardada con `claude-opus` (un id que una versión anterior inventó) sigue funcionando.
+    value(
+        "--model",
+        request.model.map(|model| super::legacy_alias(model).unwrap_or(model)),
+    )?;
     value("--max-budget-usd", request.max_budget_usd)?;
     Ok(args)
 }
@@ -133,6 +137,16 @@ mod tests {
         assert!(args.contains(&"--include-partial-messages"));
         assert!(!args.contains(&"--resume"));
         assert!(!args.contains(&"--model"));
+    }
+
+    #[test]
+    fn a_model_id_an_older_version_invented_is_sent_as_its_alias() {
+        let args = args(&TurnRequest {
+            model: Some("claude-opus"),
+            ..TurnRequest::default()
+        })
+        .unwrap();
+        assert!(text(&args).windows(2).any(|w| w == ["--model", "opus"]));
     }
 
     #[test]

@@ -85,18 +85,30 @@ fn parse_row(row: &str) -> Option<ModeloInfo> {
         return None;
     }
     let rest = rest.trim_start();
-    let name = rest
-        .find("  ")
-        .map_or(rest, |at| &rest[..at])
-        .trim()
-        .trim_end_matches('✔')
-        .trim();
-    let valid = name
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '.');
-    if name.is_empty() || !valid || name.starts_with("Default") {
+    let (label, description) = rest.find("  ").map_or((rest, ""), |at| rest.split_at(at));
+    let label = label.trim().trim_end_matches('✔').trim();
+    let valid = |text: &str| {
+        text.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '.')
+    };
+    if label.is_empty() || !valid(label) || label.starts_with("Default") {
         return None;
     }
+    // Las versiones recientes de la TUI listan alias (`Opus`, `Sonnet`…) y ponen la versión en la descripción
+    // (`Opus 5.5 · …`). `claude-opus` no existe: el id sale del nombre con versión, y si no lo trae no se ofrece.
+    let name = if label.bytes().any(|b| b.is_ascii_digit()) {
+        label
+    } else {
+        let versioned = description.split('·').next().unwrap_or("").trim();
+        let same_family = versioned
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case(label));
+        if !same_family || !valid(versioned) || !versioned.bytes().any(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        versioned
+    };
     let slug: String = name
         .to_ascii_lowercase()
         .chars()
@@ -114,6 +126,14 @@ fn parse_rows(rows: &[String]) -> Vec<ModeloInfo> {
         .filter_map(|row| parse_row(row))
         .filter(|model| seen.insert(model.id.clone()))
         .collect()
+}
+
+/// Un alias que una versión anterior guardó como id (`claude-opus`): no existe, y la CLI lo rechaza. Devuelve el
+/// alias que sí acepta (`opus`).
+pub fn legacy_alias(id: &str) -> Option<&'static str> {
+    ["opus", "sonnet", "haiku", "fable"]
+        .into_iter()
+        .find(|alias| id.strip_prefix("claude-") == Some(alias))
 }
 
 /// Las respuestas a lo que pregunta la TUI: algunas no pintan hasta recibirlas.
@@ -285,6 +305,43 @@ mod tests {
         let model = parse_row("  ❯ 2.  Opus 5.5 ✔   For complex work").unwrap();
         assert_eq!(model.id, "claude-opus-5-5");
         assert_eq!(model.nombre, "Opus 5.5");
+    }
+
+    #[test]
+    fn an_alias_row_takes_its_id_from_the_version_in_its_description() {
+        let rows = lines(&[
+            "     1. Default (recommended)  Opus 5.5 · Best for everyday, complex tasks",
+            "   ❯ 2. Opus                   Opus 5.5 · Best for everyday, complex tasks · ~2× usage vs Sonnet",
+            "     3. Fable                  Fable 5.1 · Most capable for your hardest tasks",
+            "     4. Sonnet ✔               Sonnet 5.5 · Efficient for routine tasks",
+            "     5. Haiku                  Haiku 5.5 · Fastest for quick answers",
+        ]);
+        let found = parse_rows(&rows);
+        let ids: Vec<&str> = found.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"]
+        );
+        assert_eq!(found[0].nombre, "Opus 5.5");
+    }
+
+    #[test]
+    fn ids_saved_by_an_older_version_map_back_to_their_alias() {
+        assert_eq!(legacy_alias("claude-opus"), Some("opus"));
+        assert_eq!(legacy_alias("claude-fable"), Some("fable"));
+        assert_eq!(legacy_alias("claude-opus-5-5"), None);
+        assert_eq!(legacy_alias("opus"), None);
+    }
+
+    #[test]
+    fn an_alias_without_a_version_is_not_offered() {
+        for row in [
+            "  2. Opus                   Best for everyday tasks",
+            "  2. Opus",
+            "  2. Opus                   Sonnet 5.5 · otra familia",
+        ] {
+            assert_eq!(parse_row(row), None, "{row}");
+        }
     }
 
     #[test]

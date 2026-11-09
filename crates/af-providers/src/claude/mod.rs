@@ -7,5 +7,5 @@ mod plan;
 
 pub use decode::Decoder;
 pub use locate::{LocateError, locate};
-pub use models::read_models;
+pub use models::{legacy_alias, read_models};
 pub use plan::{TurnRequest, args};
