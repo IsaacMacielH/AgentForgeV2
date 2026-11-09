@@ -5,14 +5,17 @@ import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
 import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { Equipo } from "./generated/Equipo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
+import type { Rol } from "./generated/Rol";
 import { MODES, modeLabel } from "./permissions";
 import { isBusy } from "./store";
-import { canWork, toggleWorker, workerChoices } from "./tasks";
+import { teamRows, workModeLabel } from "./roles";
+import { TeamPicker } from "./Team";
 
 const smallButton = "shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50";
 
@@ -94,23 +97,26 @@ function RootChip({
   );
 }
 
-/** Directo u Orquestar, con las CLIs que pueden trabajar. */
+/** Directo u Orquestar, con su equipo: qué roles trabajan y con qué modelos. */
 function WorkMode({
   conversation,
   providers,
+  roles,
   disabled,
   onChange,
+  onEditRoles,
 }: {
   conversation: ConversationInfo;
   providers: ProviderInfo[];
+  roles: Rol[];
   disabled: boolean;
-  onChange: (forma: FormaTrabajo, trabajadores: string[]) => void;
+  onChange: (forma: FormaTrabajo, equipo: Equipo) => void;
+  onEditRoles: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const forma = conversation.conversacion.forma_trabajo;
-  const chosen = conversation.conversacion.trabajadores;
-  const choices = workerChoices(providers);
-  const all = choices.map((provider) => provider.id);
+  const team = conversation.conversacion.equipo;
+  const rows = teamRows(roles, team, providers);
   const panel = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!open) return;
@@ -140,14 +146,14 @@ function WorkMode({
         onClick={() => setOpen(!open)}
         className={`${smallButton} no-underline`}
       >
-        {forma === "orquestar" ? "Orquestar" : "Directo"} <span aria-hidden>▾</span>
+        {workModeLabel(forma === "orquestar", rows)} <span aria-hidden>▾</span>
       </button>
       {open && (
         <div
           role="dialog"
           aria-label="Forma de trabajo"
           data-testid="work-mode-panel"
-          className="absolute right-0 bottom-full z-20 mb-2 w-72 rounded-card border border-line-strong bg-surface p-3 text-[13px] text-ink shadow-lg"
+          className="absolute right-0 bottom-full z-20 mb-2 max-h-[70vh] w-80 overflow-y-auto rounded-card border border-line-strong bg-surface p-3 text-[13px] text-ink shadow-lg"
         >
           <fieldset className="space-y-1.5">
             <legend className="sr-only">Forma de trabajo</legend>
@@ -163,7 +169,7 @@ function WorkMode({
                   name="forma"
                   data-testid={`work-mode-${value}`}
                   checked={forma === value}
-                  onChange={() => onChange(value, chosen)}
+                  onChange={() => onChange(value, team)}
                   className="mt-0.5"
                 />
                 <span>
@@ -174,21 +180,15 @@ function WorkMode({
             ))}
           </fieldset>
           {forma === "orquestar" && (
-            <fieldset className="mt-3 border-t border-line pt-2">
-              <legend className="text-[12px] text-ink-soft">Pueden trabajar</legend>
-              {choices.map((provider) => (
-                <label key={provider.id} className="flex cursor-pointer items-center gap-2 py-0.5">
-                  <input
-                    type="checkbox"
-                    data-testid="worker-option"
-                    data-agent={provider.id}
-                    checked={canWork(chosen, provider.id)}
-                    onChange={() => onChange("orquestar", toggleWorker(chosen, all, provider.id))}
-                  />
-                  {provider.nombre}
-                </label>
-              ))}
-            </fieldset>
+            <TeamPicker
+              rows={rows}
+              team={team}
+              onChange={(next) => onChange("orquestar", next)}
+              onEditRoles={() => {
+                setOpen(false);
+                onEditRoles();
+              }}
+            />
           )}
         </div>
       )}
@@ -217,6 +217,8 @@ export function Composer({
   onGitInit,
   onRepoConfig,
   onWorkMode,
+  roles,
+  onEditRoles,
   autoFocus = true,
 }: {
   conversation: ConversationInfo;
@@ -240,7 +242,11 @@ export function Composer({
   onRemoveRoot: (root: string) => void;
   onGitInit: (root: string) => void;
   onRepoConfig: (load: boolean) => void;
-  onWorkMode: (forma: FormaTrabajo, trabajadores: string[]) => void;
+  onWorkMode: (forma: FormaTrabajo, equipo: Equipo) => void;
+  /** Los roles de worker, para el equipo de Orquestar. */
+  roles: Rol[];
+  /** Abre Ajustes en sus roles. */
+  onEditRoles: () => void;
   /** Toma el foco al aparecer. Con varios chats a la vez, solo el activo. */
   autoFocus?: boolean;
 }) {
@@ -506,8 +512,10 @@ export function Composer({
             <WorkMode
               conversation={conversation}
               providers={providers}
+              roles={roles}
               disabled={disabled || running}
               onChange={onWorkMode}
+              onEditRoles={onEditRoles}
             />
           </div>
         </div>

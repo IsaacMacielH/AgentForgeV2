@@ -93,6 +93,14 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
     >
       <p className="flex items-center gap-2 text-[13px]">
         <span className="min-w-0 flex-1 truncate font-medium">{titleOf(task.conversacion)}</span>
+        {task.rol && (
+          <span
+            data-testid="delegation-role"
+            className="shrink-0 rounded-control border border-line px-1.5 text-[12px] text-ink-soft"
+          >
+            {task.rol}
+          </span>
+        )}
         <span className="shrink-0 text-ink-faint">{agentName(task.agente)}</span>
         <span
           data-testid="delegation-state"

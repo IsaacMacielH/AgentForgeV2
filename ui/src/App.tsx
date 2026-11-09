@@ -128,6 +128,11 @@ export function App() {
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<Problem | null>(null);
   const [settings, setSettings] = useState(false);
+  /** Ajustes, ya en sus roles. */
+  const openRoles = useCallback(() => {
+    setSettings(true);
+    requestAnimationFrame(() => document.getElementById("settings-roles")?.scrollIntoView({ block: "start" }));
+  }, []);
   /** La pantalla de elegir proyecto para una conversación nueva. */
   const [choosing, setChoosing] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -858,8 +863,11 @@ export function App() {
             providers={state.providers}
             distros={state.distrosWsl}
             avisos={state.avisos}
+            roles={state.roles}
+            orchestratorInstructions={state.orchestratorInstructions}
             disabled={!connected}
             run={(command) => void run(command)}
+            save={run}
             onClose={() => setSettings(false)}
           />
         ) : current && !choosing ? (
@@ -913,6 +921,7 @@ export function App() {
                   loadThread={loadThread}
                   loadOlder={loadOlder}
                   onSettings={() => setSettings(true)}
+                  onEditRoles={openRoles}
                   onOpenTerminal={() => void openTerminal()}
                   onCloseTerminal={closeTui}
                   onMode={changeMode}

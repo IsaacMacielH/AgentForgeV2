@@ -9,6 +9,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
+import type { Rol } from "./generated/Rol";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Tarea } from "./generated/Tarea";
@@ -41,6 +42,10 @@ export type State = {
   presets: Preset[];
   /** Los modelos favoritos, como `proveedor/modelo`. */
   favorites: string[];
+  /** Los roles de worker, globales. */
+  roles: Rol[];
+  /** Lo que se le dice a todo orquestador. */
+  orchestratorInstructions: string;
   terminals: TerminalInfo[];
   avisos: Avisos;
   /** Las tareas delegadas, de la más antigua a la más reciente. */
@@ -78,6 +83,8 @@ export const initialState: State = {
   distrosWsl: [],
   presets: [],
   favorites: [],
+  roles: [],
+  orchestratorInstructions: "",
   terminals: [],
   avisos: { escritorio: true, sonido: false },
   tareas: [],
@@ -151,6 +158,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, providers: event.providers, distrosWsl: event.distros_wsl };
     case "choices_changed":
       return { ...state, seq, presets: event.presets, favorites: event.favorites };
+    case "roles_changed":
+      return { ...state, seq, roles: event.roles, orchestratorInstructions: event.instrucciones_orquestador };
     case "approval_changed": {
       const others = state.approvals.filter((a) => a.id !== event.approval.id);
       const approvals = [...others, event.approval].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -241,6 +250,8 @@ export function reducer(state: State, action: Action): State {
         distrosWsl: action.snapshot.distros_wsl,
         presets: action.snapshot.presets,
         favorites: action.snapshot.favorites,
+        roles: action.snapshot.roles,
+        orchestratorInstructions: action.snapshot.instrucciones_orquestador,
         terminals: action.snapshot.terminals,
         avisos: action.snapshot.avisos,
         tareas: action.snapshot.tareas,

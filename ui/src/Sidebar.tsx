@@ -30,6 +30,7 @@ import {
   sortConversations,
 } from "./sidebarView";
 import type { State } from "./store";
+import { taskOfConversation, workerName } from "./tasks";
 
 const COLLAPSED_KEY = "af.sidebar.proyectosPlegados";
 
@@ -642,9 +643,11 @@ export function Sidebar({
               row(info),
               ...workersOf(info.conversacion.id).map((worker) =>
                 row(worker, {
-                  worker:
+                  worker: workerName(
+                    taskOfConversation(state.tareas, worker.conversacion.id),
                     state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ??
-                    worker.conversacion.agente,
+                      worker.conversacion.agente,
+                  ),
                 }),
               ),
             ])}

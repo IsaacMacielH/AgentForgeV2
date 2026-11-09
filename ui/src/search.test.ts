@@ -30,6 +30,7 @@ const espacio = (id: string, nombre: string, carpeta: string | null = null): Esp
   nombre,
   carpeta_identidad: carpeta,
   diseno_paneles: null,
+  equipo: null,
 });
 
 function info(
@@ -52,7 +53,7 @@ function info(
       fijada: false,
       archivada: false,
       tarea: opts.tarea ?? null,
-      trabajadores: [],
+      equipo: { apagados: [], modelos: [] },
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },
     updated_at_ms: opts.ms ?? 1000,

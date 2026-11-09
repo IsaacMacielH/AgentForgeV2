@@ -18,7 +18,7 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     fijada: false,
     archivada: false,
     tarea: null,
-    trabajadores: [],
+    equipo: { apagados: [], modelos: [] },
   },
   turn,
   updated_at_ms: updated,

@@ -205,12 +205,14 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 
 **Se activa con Orquestar.** Cualquier proveedor puede ser orquestador. El usuario elige los perfiles de worker permitidos.
 
+**Roles y equipo (2026-11-09, H10-19).** Los perfiles de worker son **roles** globales: nombre, cuándo usarlo (lo lee el orquestador), CLI, modelos por defecto (vacío: cualquiera), tope de permisos e instrucciones, en Ajustes → Roles, junto a unas instrucciones para todo orquestador. El **equipo** de una conversación guarda solo lo que difiere: los roles apagados y los modelos de cada rol; un rol nuevo entra encendido. Cambiarlo en una conversación lo guarda también en su espacio, y las conversaciones nuevas del espacio empiezan con él. El motor aplica la elección: `list_agents` devuelve los roles del equipo, `delegate_task` recibe `role`, rechaza un modelo no permitido y, sin modelo, usa el primero permitido en lugar del predeterminado de la CLI. Las instrucciones del rol van delante del encargo, sin quitar las reglas de abajo, y el modo del worker es el menor entre la conversación y el rol. Al pasar a roles, cada CLI recibió un rol «General» con cualquier modelo, y las CLIs que una conversación tenía elegidas pasaron a su equipo.
+
 ### Herramientas MCP del orquestador
 
 | Herramienta | Función |
 |---|---|
-| `list_agents` | Workers permitidos y sus capacidades |
-| `delegate_task` | Lanza una tarea, con encargo, raíces, worktree opcional y dependencias. **Responde de inmediato** |
+| `list_agents` | Roles del equipo: cuándo usarlos, su CLI y sus modelos permitidos |
+| `delegate_task` | Lanza una tarea, con rol, modelo permitido, encargo, raíces, worktree opcional y dependencias. **Responde de inmediato** |
 | `create_worktree` | Crea un destino, con el modelo de concesiones |
 | `get_task_status`, `get_task_tail`, `wait_for_task_output` | Observar sin bloquear; las esperas tienen un máximo de 120 s |
 | `wait_for_tasks` | Espera acotada |

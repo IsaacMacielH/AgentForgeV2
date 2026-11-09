@@ -25,6 +25,7 @@ export function ConversationPane({
   loadThread,
   loadOlder,
   onSettings,
+  onEditRoles,
   onOpenTerminal,
   onCloseTerminal,
   onMode,
@@ -40,6 +41,8 @@ export function ConversationPane({
   /** Trae los mensajes anteriores. */
   loadOlder: (conversation: string) => Promise<void>;
   onSettings: () => void;
+  /** Abre Ajustes en sus roles. */
+  onEditRoles: () => void;
   /** Abre una terminal en la carpeta de esta conversación. */
   onOpenTerminal: () => void;
   /** Cierra la terminal donde sigue su CLI. */
@@ -316,9 +319,9 @@ export function ConversationPane({
           onRemoveRoot={removeRoot}
           onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
           onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
-          onWorkMode={(forma, trabajadores) =>
-            void run({ type: "set_work_mode", conversation: id, forma, trabajadores })
-          }
+          onWorkMode={(forma, equipo) => void run({ type: "set_work_mode", conversation: id, forma, equipo })}
+          roles={state.roles}
+          onEditRoles={onEditRoles}
         />
       )}
     </>

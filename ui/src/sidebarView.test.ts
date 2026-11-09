@@ -22,7 +22,7 @@ import type { PendingApproval } from "./generated/PendingApproval";
 // ---------------------------------------------------------------------------
 
 function mkEspacio(id: string, nombre: string): Espacio {
-  return { id, nombre, carpeta_identidad: null, diseno_paneles: null };
+  return { id, nombre, carpeta_identidad: null, diseno_paneles: null, equipo: null };
 }
 
 function mkTurnState(state: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted"): ConversationInfo["turn"] {
@@ -62,7 +62,7 @@ function mkInfo(
       fijada: opts.fijada ?? false,
       archivada: opts.archivada ?? false,
       tarea: opts.tarea ?? null,
-      trabajadores: [],
+      equipo: { apagados: [], modelos: [] },
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
@@ -88,6 +88,8 @@ function mkTarea(id: string, conversacion: string, orquestador: string): Tarea {
     notificada: false,
     nota: null,
     push_permitido: false,
+    rol: null,
+    instrucciones_rol: null,
     creada_ms: 0,
   };
 }

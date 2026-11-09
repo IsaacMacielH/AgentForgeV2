@@ -1,7 +1,8 @@
 // Los criterios de H8 (docs/roadmap/h8.md), contra la ventana real, con fake-agent.
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect as base, test } from "@playwright/test";
 import { Entorno, corePid, forceKill, newConversation, say, waitDead } from "../harness.js";
 
@@ -10,6 +11,12 @@ const expect = base.configure({ timeout: 90_000 });
 test.describe.configure({ timeout: 480_000 });
 
 let entorno;
+
+const capturas = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "roadmap", "h10-capturas");
+async function captura(page, nombre) {
+  mkdirSync(capturas, { recursive: true });
+  await page.screenshot({ path: join(capturas, `h10-19-${nombre}.png`) });
+}
 
 let ventana;
 
@@ -64,12 +71,15 @@ function repositorio(carpeta) {
 test("Orquestar delega: el worker cuelga de su orquestador, pide permiso con su nombre y su resultado separa hechos de lo declarado", async () => {
   const { page } = await entorno.open();
   await orquestador(page);
-  // Las CLIs que pueden trabajar se eligen aquí.
+  // Quién trabaja se elige aquí: de entrada, un rol «General» por CLI.
   await page.getByTestId("work-mode").click();
-  await expect(page.getByTestId("worker-option")).toHaveCount(4);
-  await page.locator('[data-testid="worker-option"][data-agent="agy"]').click();
-  await expect(page.locator('[data-testid="worker-option"][data-agent="agy"]')).not.toBeChecked();
-  await expect(page.locator('[data-testid="worker-option"][data-agent="claude"]')).toBeChecked();
+  await expect(page.getByTestId("team-role")).toHaveCount(4);
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 4 roles");
+  const rolToggle = (id) => page.locator(`[data-testid="team-role"][data-role="${id}"] [data-testid="team-role-toggle"]`);
+  await rolToggle("general-agy").click();
+  await expect(rolToggle("general-agy")).not.toBeChecked();
+  await expect(rolToggle("general-claude")).toBeChecked();
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 3 roles");
   await page.keyboard.press("Escape");
 
   await say(page, orquesta(delegate("edit hecho.txt", "claude", { title: "Escribe hecho" })));
@@ -167,4 +177,70 @@ test("un worker se detiene desde su hilo, y no puede delegar", async () => {
     "delegar: herramienta desconocida (error: true)",
   );
   await expect(card(page)).toHaveCount(1);
+});
+
+test("H10-19: un rol se crea en Ajustes, el equipo limita sus modelos y una conversación nueva hereda el equipo", async () => {
+  // Con sondeo: los modelos de Codex se leen de su CLI falsa.
+  const base = entorno.env.bind(entorno);
+  entorno.env = (port) => {
+    const env = base(port);
+    delete env.AF_NO_DISCOVERY;
+    return env;
+  };
+  const { page } = await entorno.open();
+  await orquestador(page);
+  const fila = (id) => page.locator(`[data-testid="team-role"][data-role="${id}"]`);
+
+  // Desde el equipo se va a Ajustes → Roles, y se crea uno.
+  await page.getByTestId("work-mode").click();
+  await page.getByTestId("edit-roles").click();
+  await expect(page.getByTestId("roles-settings")).toBeVisible();
+  await expect(page.getByTestId("role-row")).toHaveCount(4);
+  await page.getByTestId("role-new").click();
+  await page.getByTestId("role-name").fill("QA");
+  await page.getByTestId("role-description").fill("Revisa y prueba");
+  await page.getByTestId("role-agent").selectOption("codex");
+  await page.getByTestId("role-permissions").selectOption("solo_lectura");
+  await page.locator('[data-testid="role-model"][data-model="otro-falso"]').click();
+  await page.getByTestId("role-instructions").fill("No cambies código");
+  await page.getByTestId("role-editor").scrollIntoViewIfNeeded();
+  await captura(page, "editor-rol");
+  await page.getByTestId("role-save").click();
+  await expect(page.getByTestId("role-editor")).toHaveCount(0);
+  const qa = page.locator('[data-testid="role-row"]', { hasText: "QA" });
+  await expect(qa.getByTestId("role-models")).toContainText("Otro falso · Solo lectura");
+  await page.getByTestId("roles-settings").scrollIntoViewIfNeeded();
+  await captura(page, "roles");
+  // Un nombre repetido no se guarda y lo dice.
+  await page.getByTestId("role-new").click();
+  await page.getByTestId("role-name").fill("qa");
+  await page.getByTestId("role-save").click();
+  await expect(page.getByTestId("role-editor")).toContainText("ya hay un rol que se llama qa");
+  await page.getByTestId("role-cancel").click();
+  await page.getByTestId("close-settings").click();
+
+  // En el equipo: el rol nuevo entra encendido, y los modelos de Codex se limitan aquí.
+  await page.getByTestId("work-mode").click();
+  await expect(page.getByTestId("team-role")).toHaveCount(5);
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 5 roles");
+  await expect(fila("general-codex").getByTestId("team-role-models")).toContainText("Cualquier modelo");
+  await fila("general-codex").getByTestId("team-role-models").click();
+  await fila("general-codex").locator('[data-testid="team-model"][data-model="modelo-falso"]').click();
+  await expect(fila("general-codex").getByTestId("team-role-models")).toContainText("Modelo falso");
+  await captura(page, "equipo");
+  await page.keyboard.press("Escape");
+
+  await say(page, orquesta({ tool: "delegate_task", arguments: { prompt: "hola", role: "General · Codex", model: "otro-falso" } }));
+  await expect(page.getByTestId("transcript")).toContainText("otro-falso no es un modelo permitido para este rol");
+  await expect(page.getByTestId("send")).toBeVisible();
+  await say(page, orquesta({ tool: "delegate_task", arguments: { prompt: "hola", role: "QA" } }));
+  await expect(page.getByTestId("delegation-role")).toHaveText("QA");
+  await expect(card(page)).toHaveAttribute("data-state", "terminada");
+  await expect(workers(page)).toHaveAttribute("title", /Worker · QA/);
+  await captura(page, "delegacion");
+
+  // Otra conversación del mismo proyecto empieza con ese equipo.
+  await orquestador(page);
+  await page.getByTestId("work-mode").click();
+  await expect(fila("general-codex").getByTestId("team-role-models")).toContainText("Modelo falso");
 });

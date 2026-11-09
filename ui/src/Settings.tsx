@@ -1,9 +1,11 @@
 import { useState } from "react";
 import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
+import type { CommandResult } from "./generated/CommandResult";
 import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
 import type { ProviderInfo } from "./generated/ProviderInfo";
+import type { Rol } from "./generated/Rol";
 import type { Sujeto } from "./generated/Sujeto";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
@@ -15,6 +17,7 @@ import {
   providerNotice,
   stateLabel,
 } from "./picker";
+import { RolesSettings } from "./RolesSettings";
 import type { Versions } from "./store";
 
 const cell = "border-b border-line px-3 py-2 text-left align-top text-[13px]";
@@ -42,8 +45,11 @@ export function Settings({
   providers,
   distros,
   avisos,
+  roles,
+  orchestratorInstructions,
   disabled,
   run,
+  save,
   onClose,
 }: {
   versions?: Versions;
@@ -51,8 +57,12 @@ export function Settings({
   providers: ProviderInfo[];
   distros: string[];
   avisos: Avisos;
+  roles: Rol[];
+  orchestratorInstructions: string;
   disabled: boolean;
   run: (command: Command) => void;
+  /** Como `run`, pero dice cómo fue: el editor de roles sigue abierto si falla. */
+  save: (command: Command) => Promise<CommandResult>;
   onClose: () => void;
 }) {
   const [efecto, setEfecto] = useState<Efecto>("deny");
@@ -219,6 +229,14 @@ export function Settings({
             Con sonido
           </label>
         </div>
+
+        <RolesSettings
+          roles={roles}
+          orchestratorInstructions={orchestratorInstructions}
+          providers={providers}
+          disabled={disabled}
+          save={save}
+        />
 
         <h3 className="mt-8 text-[15px] font-medium">Modos</h3>
         <dl className="mt-2 space-y-1 text-[13px]">

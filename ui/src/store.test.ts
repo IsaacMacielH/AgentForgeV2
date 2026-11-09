@@ -22,7 +22,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     fijada: false,
     archivada: false,
     tarea: null,
-    trabajadores: [],
+    equipo: { apagados: [], modelos: [] },
   },
   turn,
   updated_at_ms: 1,
@@ -37,6 +37,8 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   close_behavior: null,
   providers: [],
   presets: [],
+  roles: [],
+  instrucciones_orquestador: "",
   favorites: [],
   terminals: [],
   avisos: { escritorio: true, sonido: false },
@@ -61,6 +63,8 @@ const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso
   notificada: false,
   nota: null,
   push_permitido: false,
+  rol: null,
+  instrucciones_rol: null,
   creada_ms,
 });
 const message = (id: string, texto = ""): Mensaje => ({
