@@ -19,6 +19,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     agente: "claude",
     modelo: null,
     sin_ver: false,
+    fijada: false,
+    archivada: false,
     tarea: null,
     trabajadores: [],
   },
@@ -153,6 +155,33 @@ describe("instantánea y eventos", () => {
     ]);
     expect(next.conversations.map((c) => c.conversacion.id)).toEqual(["b", "a"]);
     expect(hasActiveWork(next)).toBe(true);
+  });
+});
+
+describe("conversaciones eliminadas", () => {
+  const base = () =>
+    reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1, conversation("a"), conversation("b")), tareas: [task("t1", 1)] },
+    });
+
+  it("desaparece con su hilo, sus tareas y sus peticiones", () => {
+    let state = reducer(base(), { type: "select", conversation: "b" });
+    state = reducer(state, { type: "messages", conversation: "a", messages: [message("m")], hasMore: false });
+    state = events(state, [2, { type: "approval_changed", approval: approval("p", "a") }]);
+    const next = events(state, [3, { type: "conversation_removed", conversation: "a" }]);
+    expect(next.conversations.map((c) => c.conversacion.id)).toEqual(["b"]);
+    expect(next.threads.a).toBeUndefined();
+    expect(next.approvals).toEqual([]);
+    expect(next.selected).toBe("b");
+  });
+
+  it("quita las tareas que delegó, o que llevaba, y suelta la selección si era la suya", () => {
+    const withTask = { ...base(), tareas: [{ ...task("t1", 1), orquestador: "a" }] };
+    const selected = reducer(withTask, { type: "select", conversation: "a" });
+    const next = events(selected, [2, { type: "conversation_removed", conversation: "a" }]);
+    expect(next.tareas).toEqual([]);
+    expect(next.selected).toBeNull();
   });
 });
 

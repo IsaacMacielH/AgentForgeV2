@@ -168,6 +168,18 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       );
       return { ...state, seq, conversations: [event.info, ...others] };
     }
+    case "conversation_removed": {
+      const id = event.conversation;
+      return {
+        ...state,
+        seq,
+        conversations: state.conversations.filter((c) => c.conversacion.id !== id),
+        threads: Object.fromEntries(Object.entries(state.threads).filter(([key]) => key !== id)),
+        tareas: state.tareas.filter((task) => task.conversacion !== id && task.orquestador !== id),
+        approvals: state.approvals.filter((approval) => approval.conversation !== id),
+        selected: state.selected === id ? null : state.selected,
+      };
+    }
     case "message_changed": {
       const thread = state.threads[event.conversation];
       if (!thread) return { ...state, seq };

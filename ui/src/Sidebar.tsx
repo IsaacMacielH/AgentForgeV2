@@ -2,6 +2,19 @@ import { useRef, useState } from "react";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
+import {
+  IconArchive,
+  IconCopy,
+  IconEdit,
+  IconMarkRead,
+  IconMarkUnread,
+  IconMore,
+  IconPin,
+  IconPinOff,
+  IconRestore,
+  IconSplit,
+  IconTrash,
+} from "./icons";
 import { Inbox } from "./Inbox";
 import { Menu, type MenuItem } from "./Menu";
 import {
@@ -65,6 +78,59 @@ function IconChevron({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+const ROW_BUTTON =
+  "flex size-6 items-center justify-center rounded-control text-ink-faint hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-faint";
+
+/** El título de una conversación, para cambiarlo en su sitio: Intro lo guarda y Escape lo deja como estaba. */
+function RenameField({
+  title,
+  className,
+  onCommit,
+  onCancel,
+}: {
+  title: string;
+  className: string;
+  onCommit: (title: string) => void;
+  onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(title);
+  /** Intro y Escape ya decidieron: el `blur` que sigue a quitar el campo no cuenta. */
+  const done = useRef(false);
+  const finish = (save: boolean) => {
+    if (done.current) return;
+    done.current = true;
+    const next = draft.trim();
+    if (save && next !== "" && next !== title) onCommit(next);
+    else onCancel();
+  };
+  return (
+    <div className={`flex w-full items-center py-1 pr-2 ${className}`}>
+      <input
+        // biome-ignore lint: el foco entra al empezar a renombrar, que es lo que se pidió.
+        autoFocus
+        data-testid="conversation-rename"
+        aria-label="Título de la conversación"
+        value={draft}
+        maxLength={200}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => finish(true)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(true);
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            finish(false);
+          }
+        }}
+        className="min-w-0 flex-1 rounded-control border border-line-strong bg-canvas px-2 py-0.5 text-[13px] outline-none focus-visible:border-attention"
+      />
+    </div>
+  );
+}
+
 function ConversationButton({
   info,
   current,
@@ -72,7 +138,14 @@ function ConversationButton({
   attention,
   worker,
   projectLabel,
+  editing,
+  menuOpen,
   onSelect,
+  onArchive,
+  onPin,
+  onMenu,
+  onRename,
+  onCancelRename,
 }: {
   info: ConversationInfo;
   current: boolean;
@@ -85,32 +158,135 @@ function ConversationButton({
    * texto, con el nombre del proyecto debajo.
    */
   projectLabel?: string | null;
+  /** Su título se está cambiando. */
+  editing: boolean;
+  /** Su menú de opciones está abierto: los botones no se esconden. */
+  menuOpen: boolean;
   onSelect: () => void;
+  /** Archiva, o restaura si ya está archivada. */
+  onArchive: () => void;
+  onPin: () => void;
+  onMenu: (button: HTMLElement) => void;
+  onRename: (title: string) => void;
+  onCancelRename: () => void;
 }) {
   // Ámbar solo para lo que requiere atención.
   const dot = dotClass(attention);
   const indent = worker ? "pl-11 text-ink-soft" : projectLabel === undefined ? "pl-7" : "pl-3";
+  const conversation = info.conversacion;
+  // Con un turno en curso o una petición sin responder no se archiva ni se elimina.
+  const busy = attention === "working" || attention === "blocked";
+  if (editing) {
+    return (
+      <RenameField title={conversation.titulo} className={indent} onCommit={onRename} onCancel={onCancelRename} />
+    );
+  }
+  // Las acciones de una fila aparecen al pasar el ratón o al enfocarla con el teclado.
+  const shown = menuOpen
+    ? "opacity-100"
+    : "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100";
   return (
-    <button
-      type="button"
-      data-testid="conversation"
-      data-turn={info.turn.state}
-      data-waiting={waiting}
-      data-attention={attention}
-      data-worker={worker !== undefined}
-      title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
-      aria-current={current}
-      onClick={onSelect}
-      className={`flex w-full flex-col rounded-control py-1.5 pr-3 text-left text-[13px] hover:bg-hover aria-[current=true]:bg-raised ${indent}`}
+    <div
+      className="group/row relative"
+      data-testid="conversation-row"
+      data-pinned={conversation.fijada}
+      data-archived={conversation.archivada}
     >
-      <span className="flex w-full items-center gap-2">
-        {worker && <span className="sr-only">Worker de {worker}: </span>}
-        <span className="min-w-0 flex-1 truncate">{info.conversacion.titulo}</span>
-        {dot && <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />}
+      <button
+        type="button"
+        data-testid="conversation"
+        data-turn={info.turn.state}
+        data-waiting={waiting}
+        data-attention={attention}
+        data-worker={worker !== undefined}
+        title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
+        aria-current={current}
+        onClick={onSelect}
+        className={`flex w-full flex-col rounded-control py-1.5 pr-3 text-left text-[13px] hover:bg-hover group-hover/row:bg-hover group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-raised ${
+          menuOpen ? "pr-[88px]" : ""
+        } ${indent}`}
+      >
+        <span className="flex w-full items-center gap-2">
+          {worker && <span className="sr-only">Worker de {worker}: </span>}
+          {conversation.fijada && (
+            <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-ink-faint">
+              <IconPin />
+            </span>
+          )}
+          <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
+          {dot && (
+            <span
+              aria-hidden
+              className={`size-2 shrink-0 rounded-full group-hover/row:invisible group-focus-within/row:invisible ${dot}`}
+            />
+          )}
+        </span>
+        {projectLabel && <span className="truncate text-[11px] text-ink-faint">{projectLabel}</span>}
+      </button>
+      <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
+        {conversation.archivada ? (
+          <button
+            type="button"
+            data-testid="conversation-restore"
+            aria-label="Restaurar"
+            title="Restaurar"
+            onClick={onArchive}
+            className={ROW_BUTTON}
+          >
+            <IconRestore />
+          </button>
+        ) : (
+          worker === undefined && (
+            <>
+              <button
+                type="button"
+                data-testid="conversation-archive"
+                aria-label="Archivar"
+                title={busy ? "Espera a que termine o detén el turno para archivar" : "Archivar"}
+                disabled={busy}
+                onClick={onArchive}
+                className={ROW_BUTTON}
+              >
+                <IconArchive />
+              </button>
+              <button
+                type="button"
+                data-testid="conversation-pin"
+                aria-label={conversation.fijada ? "Desfijar" : "Fijar"}
+                aria-pressed={conversation.fijada}
+                title={conversation.fijada ? "Desfijar" : "Fijar"}
+                onClick={onPin}
+                className={ROW_BUTTON}
+              >
+                {conversation.fijada ? <IconPinOff /> : <IconPin />}
+              </button>
+            </>
+          )
+        )}
+        <button
+          type="button"
+          data-testid="conversation-options"
+          aria-label="Opciones"
+          title="Opciones"
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={(event) => onMenu(event.currentTarget)}
+          className={ROW_BUTTON}
+        >
+          <IconMore />
+        </button>
       </span>
-      {projectLabel && <span className="truncate text-[11px] text-ink-faint">{projectLabel}</span>}
-    </button>
+    </div>
   );
+}
+
+/** Copia texto al portapapeles; sin permiso, no pasa nada. */
+function copyText(text: string) {
+  try {
+    void navigator.clipboard?.writeText(text).catch(() => {});
+  } catch {
+    /* sin portapapeles: no se copia */
+  }
 }
 
 export function Sidebar({
@@ -126,6 +302,13 @@ export function Sidebar({
   onSettings,
   onNewProject,
   onMarkAllSeen,
+  onRename,
+  onPin,
+  onArchive,
+  onMarkUnseen,
+  onMarkSeen,
+  onDelete,
+  onSplit,
 }: {
   state: State;
   inbox: InboxItem[];
@@ -142,6 +325,15 @@ export function Sidebar({
   onNewProject: () => void;
   /** Marca como vistas todas las conversaciones con novedades. */
   onMarkAllSeen: () => void;
+  onRename: (conversation: string, title: string) => void;
+  onPin: (conversation: string, pinned: boolean) => void;
+  onArchive: (conversation: string, archived: boolean) => void;
+  onMarkUnseen: (conversation: string) => void;
+  onMarkSeen: (conversation: string) => void;
+  /** Elimina la conversación. Aquí ya se confirmó. */
+  onDelete: (conversation: string) => void;
+  /** Muestra la conversación en una división. Sin esto, el menú no ofrece dividir. */
+  onSplit?: (conversation: string, direction: "right" | "down") => void;
 }) {
   const connected = state.connection.status === "connected";
 
@@ -172,6 +364,21 @@ export function Sidebar({
   const [menuOpen, setMenuOpen] = useState(false);
   const viewButton = useRef<HTMLButtonElement>(null);
 
+  /** Las opciones abiertas de una conversación, y bajo qué botón. */
+  const [rowMenu, setRowMenu] = useState<{ id: string; top: number; left: number; above: number } | null>(null);
+  const rowAnchor = useRef<HTMLElement | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<ConversationInfo | null>(null);
+  const openRowMenu = (id: string, button: HTMLElement) => {
+    if (rowMenu?.id === id) {
+      setRowMenu(null);
+      return;
+    }
+    rowAnchor.current = button;
+    const box = button.getBoundingClientRect();
+    setRowMenu({ id, top: box.bottom + 4, left: box.left, above: box.top - 4 });
+  };
+
   const visible = applyFilters(state.conversations, state.approvals, state.tareas, view);
   const grouped = view.groupBy === "project";
   const hasUnseen = state.conversations.some((info) => info.conversacion.sin_ver);
@@ -187,7 +394,7 @@ export function Sidebar({
     onSelect: () => setView({ [key]: value }),
   });
   const flag = (
-    key: "filterUnread" | "filterBlocked" | "filterHideWorkers" | "showProject",
+    key: "filterUnread" | "filterBlocked" | "filterHideWorkers" | "showProject" | "onlyArchived",
     label: string,
     testId: string,
   ): MenuItem => ({
@@ -234,6 +441,7 @@ export function Sidebar({
     flag("filterUnread", "Solo sin ver", "view-filter-unread"),
     flag("filterBlocked", "Solo las que te necesitan", "view-filter-blocked"),
     flag("filterHideWorkers", "Ocultar workers", "view-filter-workers"),
+    flag("onlyArchived", "Ver solo archivadas", "view-only-archived"),
     // El proyecto bajo el título solo tiene sentido fuera de la agrupación por proyecto.
     ...(grouped
       ? []
@@ -260,9 +468,127 @@ export function Sidebar({
       attention={attentionOf(info, state.approvals)}
       worker={extra?.worker}
       projectLabel={extra?.projectLabel}
+      editing={renaming === info.conversacion.id}
+      menuOpen={rowMenu?.id === info.conversacion.id}
       onSelect={() => onSelect(info.conversacion.id)}
+      onArchive={() => onArchive(info.conversacion.id, !info.conversacion.archivada)}
+      onPin={() => onPin(info.conversacion.id, !info.conversacion.fijada)}
+      onMenu={(button) => openRowMenu(info.conversacion.id, button)}
+      onRename={(title) => {
+        setRenaming(null);
+        onRename(info.conversacion.id, title);
+      }}
+      onCancelRename={() => setRenaming(null)}
     />
   );
+
+  /** Las opciones de una conversación: lo que ofrece depende de si está archivada o es un worker. */
+  const conversationMenu = (info: ConversationInfo): MenuItem[] => {
+    const conversation = info.conversacion;
+    const id = conversation.id;
+    const attention = attentionOf(info, state.approvals);
+    const busy = attention === "working" || attention === "blocked";
+    const remove: MenuItem = {
+      kind: "action",
+      label: conversation.archivada ? "Eliminar definitivamente" : "Eliminar",
+      testId: "conversation-delete-menu-item",
+      icon: <IconTrash />,
+      destructive: true,
+      disabled: busy,
+      onAction: () => setConfirmDelete(info),
+    };
+    if (conversation.archivada) {
+      return [
+        {
+          kind: "action",
+          label: "Restaurar",
+          testId: "conversation-restore-menu-item",
+          icon: <IconRestore />,
+          onAction: () => onArchive(id, false),
+        },
+        remove,
+      ];
+    }
+    const isWorker = conversation.tarea !== null;
+    const copy: MenuItem = {
+      kind: "flyout",
+      label: "Copiar",
+      testId: "conversation-copy-submenu",
+      icon: <IconCopy />,
+      options: [
+        { label: "Nombre de la conversación", testId: "conversation-copy-name", onAction: () => copyText(conversation.titulo) },
+        { label: "ID de la conversación", testId: "conversation-copy-id", onAction: () => copyText(id) },
+        {
+          label: "Nombre del proyecto",
+          testId: "conversation-copy-project",
+          onAction: () => copyText(espacioName(info, state.espacios)),
+        },
+        {
+          label: "Carpeta de trabajo",
+          testId: "conversation-copy-folder",
+          onAction: () => copyText(conversation.raices[0]?.ruta ?? ""),
+        },
+      ],
+    };
+    return [
+      {
+        kind: "action",
+        label: "Renombrar",
+        testId: "conversation-rename-menu-item",
+        icon: <IconEdit />,
+        onAction: () => setRenaming(id),
+      },
+      ...(isWorker
+        ? []
+        : ([
+            {
+              kind: "action",
+              label: conversation.fijada ? "Desfijar" : "Fijar",
+              testId: "conversation-pin-menu-item",
+              icon: conversation.fijada ? <IconPinOff /> : <IconPin />,
+              onAction: () => onPin(id, !conversation.fijada),
+            },
+          ] satisfies MenuItem[])),
+      {
+        kind: "action",
+        label: conversation.sin_ver ? "Marcar como leída" : "Marcar como no leída",
+        testId: "conversation-mark-read-menu-item",
+        icon: conversation.sin_ver ? <IconMarkRead /> : <IconMarkUnread />,
+        onAction: () => (conversation.sin_ver ? onMarkSeen(id) : onMarkUnseen(id)),
+      },
+      { kind: "separator" },
+      copy,
+      ...(onSplit
+        ? ([
+            {
+              kind: "flyout",
+              label: "Dividir",
+              testId: "conversation-split-submenu",
+              icon: <IconSplit />,
+              options: [
+                { label: "Dividir a la derecha", testId: "conversation-split-right", onAction: () => onSplit(id, "right") },
+                { label: "Dividir hacia abajo", testId: "conversation-split-down", onAction: () => onSplit(id, "down") },
+              ],
+            },
+          ] satisfies MenuItem[])
+        : []),
+      ...(isWorker
+        ? []
+        : ([
+            { kind: "separator" },
+            {
+              kind: "action",
+              label: "Archivar",
+              testId: "conversation-archive-menu-item",
+              icon: <IconArchive />,
+              disabled: busy,
+              onAction: () => onArchive(id, true),
+            },
+            remove,
+          ] satisfies MenuItem[])),
+    ];
+  };
+  const menuInfo = rowMenu ? state.conversations.find((info) => info.conversacion.id === rowMenu.id) : undefined;
   /** Fuera de un proyecto, cada fila dice a cuál pertenece (si se pide). */
   const flatRow = (info: ConversationInfo) =>
     row(info, { projectLabel: view.showProject ? espacioName(info, state.espacios) : null });
@@ -365,7 +691,9 @@ export function Sidebar({
           onClick={toggleCollapsed}
           className="flex min-w-0 items-center gap-1 rounded-control text-[12px] text-ink-faint hover:text-ink-soft"
         >
-          <span className="truncate">{grouped ? "Proyectos" : "Conversaciones"}</span>
+          <span className="truncate">
+            {view.onlyArchived ? "Archivadas" : grouped ? "Proyectos" : "Conversaciones"}
+          </span>
           {/* Plegada, la flecha se ve siempre; desplegada, solo al pasar por la cabecera. */}
           <span
             className={`shrink-0 transition-opacity ${
@@ -413,7 +741,9 @@ export function Sidebar({
       </div>
       <nav id="sidebar-list" aria-label="Conversaciones" className="min-h-0 flex-1 overflow-y-auto px-2">
         {collapsed ? null : visible.length === 0 && state.conversations.length > 0 ? (
-          <p className="px-3 py-2 text-[13px] text-ink-faint">Ninguna conversación coincide con el filtro</p>
+          <p className="px-3 py-2 text-[13px] text-ink-faint" data-testid="list-empty">
+            {view.onlyArchived ? "No hay conversaciones archivadas" : "Ninguna conversación coincide con el filtro"}
+          </p>
         ) : (
           list
         )}
@@ -453,6 +783,66 @@ export function Sidebar({
           </button>
         )}
       </footer>
+      {rowMenu && menuInfo && (
+        <Menu
+          items={conversationMenu(menuInfo)}
+          label="Opciones de la conversación"
+          anchorRef={rowAnchor}
+          fixedAt={{ top: rowMenu.top, left: rowMenu.left, above: rowMenu.above }}
+          placement="w-[232px]"
+          onClose={() => setRowMenu(null)}
+        />
+      )}
+      {confirmDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-title"
+            data-testid="delete-dialog"
+            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setConfirmDelete(null);
+              }
+            }}
+          >
+            <h2 id="delete-title" className="text-[15px] font-medium">
+              ¿Eliminar «{confirmDelete.conversacion.titulo}»?
+            </h2>
+            <p className="mt-2 text-ink-soft">
+              Se borran la conversación y todos sus mensajes, y no se puede deshacer.
+              {confirmDelete.conversacion.forma_trabajo === "orquestar" &&
+                " Los hilos de sus workers se borran con ella."}
+            </p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                // biome-ignore lint: lo seguro es lo que recibe el foco en un diálogo que borra.
+                autoFocus
+                data-testid="delete-cancel"
+                className="rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover"
+                onClick={() => setConfirmDelete(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                data-testid="delete-confirm"
+                className="rounded-control border border-danger/50 bg-raised px-3 py-1.5 text-[13px] font-medium text-danger hover:bg-hover"
+                onClick={() => {
+                  const id = confirmDelete.conversacion.id;
+                  setConfirmDelete(null);
+                  onDelete(id);
+                }}
+              >
+                Eliminar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </aside>
   );
 }

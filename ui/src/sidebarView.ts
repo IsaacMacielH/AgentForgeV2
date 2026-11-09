@@ -22,6 +22,8 @@ export type SidebarView = {
   filterBlocked: boolean;
   filterHideWorkers: boolean;
   showProject: boolean;
+  /** Solo las archivadas, en vez de las demás. */
+  onlyArchived: boolean;
 };
 
 const LS_KEY = "af.sidebar.vista";
@@ -34,6 +36,7 @@ export const DEFAULT_VIEW: SidebarView = {
   filterBlocked: false,
   filterHideWorkers: false,
   showProject: true,
+  onlyArchived: false,
 };
 
 // ---------------------------------------------------------------------------
@@ -60,6 +63,7 @@ export function loadView(): SidebarView {
           ? parsed.filterHideWorkers
           : DEFAULT_VIEW.filterHideWorkers,
       showProject: typeof parsed.showProject === "boolean" ? parsed.showProject : DEFAULT_VIEW.showProject,
+      onlyArchived: typeof parsed.onlyArchived === "boolean" ? parsed.onlyArchived : DEFAULT_VIEW.onlyArchived,
     };
   } catch {
     return { ...DEFAULT_VIEW };
@@ -110,6 +114,8 @@ export function applyFilters(
 ): ConversationInfo[] {
   return conversations.filter((info) => {
     const attention = attentionOf(info, approvals);
+    // Las archivadas salen solas en su vista y en ninguna otra.
+    if (view.onlyArchived !== info.conversacion.archivada) return false;
     if (view.filterUnread && !info.conversacion.sin_ver) return false;
     if (view.filterBlocked && attention !== "blocked") return false;
     if (view.filterHideWorkers && isWorker(info, tareas)) return false;
@@ -126,11 +132,15 @@ export function sortConversations(
   sort: SortConversations,
 ): ConversationInfo[] {
   const copy = [...conversations];
-  if (sort === "activity") {
-    copy.sort((a, b) => b.updated_at_ms - a.updated_at_ms);
-  } else {
-    copy.sort((a, b) => a.conversacion.titulo.localeCompare(b.conversacion.titulo, "es"));
-  }
+  const byOrder =
+    sort === "activity"
+      ? (a: ConversationInfo, b: ConversationInfo) => b.updated_at_ms - a.updated_at_ms
+      : (a: ConversationInfo, b: ConversationInfo) =>
+          a.conversacion.titulo.localeCompare(b.conversacion.titulo, "es");
+  // Las fijadas van arriba, y entre ellas manda el orden elegido.
+  copy.sort(
+    (a, b) => Number(b.conversacion.fijada) - Number(a.conversacion.fijada) || byOrder(a, b),
+  );
   return copy;
 }
 

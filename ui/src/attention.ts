@@ -65,7 +65,10 @@ export function inboxItems(
       title: title(approval.conversation),
       approval,
     }));
-  const recent = [...conversations].sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+  // Lo archivado ya no pide nada.
+  const recent = conversations
+    .filter((info) => !info.conversacion.archivada)
+    .sort((a, b) => b.updated_at_ms - a.updated_at_ms);
   for (const info of recent) {
     const id = info.conversacion.id;
     const attention = attentionOf(info, approvals);

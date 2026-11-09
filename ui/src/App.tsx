@@ -369,7 +369,7 @@ export function App() {
   }, []);
 
   // Al abrir la ventana, se vuelve a la conversación más reciente.
-  const newest = state.conversations[0]?.conversacion.id;
+  const newest = state.conversations.find((info) => !info.conversacion.archivada)?.conversacion.id;
   useEffect(() => {
     if (!state.selected && newest) select(newest);
   }, [state.selected, newest, select]);
@@ -579,6 +579,17 @@ export function App() {
     ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
     : undefined;
 
+  /** Archivar o restaurar. Si era la que estabas viendo, pasas a la siguiente que queda a la vista. */
+  const archive = async (conversation: string, archived: boolean) => {
+    const result = await run({ type: "set_archived", conversation, archived });
+    if (result.type === "error" || !archived || conversation !== latest.current.selected) return;
+    const next = latest.current.conversations.find(
+      (info) => !info.conversacion.archivada && info.conversacion.id !== conversation,
+    );
+    if (next) select(next.conversacion.id);
+    else dispatch({ type: "select", conversation: null });
+  };
+
   // «marcar todo como visto»: recorre las conversaciones con sin_ver.
   const markAllSeen = () => {
     for (const info of state.conversations) {
@@ -754,6 +765,14 @@ export function App() {
           onSettings={() => setSettings(true)}
           onNewProject={() => void openFolder()}
           onMarkAllSeen={markAllSeen}
+          onRename={(conversation, title) =>
+            void run({ type: "rename_conversation", conversation, title })
+          }
+          onPin={(conversation, pinned) => void run({ type: "set_pinned", conversation, pinned })}
+          onArchive={archive}
+          onMarkUnseen={(conversation) => void run({ type: "mark_unseen", conversation })}
+          onMarkSeen={(conversation) => void run({ type: "mark_seen", conversation })}
+          onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
         />
       )}
 

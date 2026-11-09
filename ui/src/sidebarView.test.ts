@@ -44,6 +44,8 @@ function mkInfo(
     turnState?: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted";
     updated_at_ms?: number;
     tarea?: string | null;
+    fijada?: boolean;
+    archivada?: boolean;
   } = {},
 ): ConversationInfo {
   return {
@@ -57,6 +59,8 @@ function mkInfo(
       agente: "fake",
       modelo: null,
       sin_ver: opts.sin_ver ?? false,
+      fijada: opts.fijada ?? false,
+      archivada: opts.archivada ?? false,
       tarea: opts.tarea ?? null,
       trabajadores: [],
     },
@@ -159,6 +163,14 @@ describe("applyFilters", () => {
     expect(result).toHaveLength(2);
   });
 
+  it("las archivadas salen solo en su vista, y las demás no", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1", { archivada: true })];
+    const normal = applyFilters(convs, noApprovals, noTareas, { ...DEFAULT_VIEW });
+    expect(normal.map((c) => c.conversacion.id)).toEqual(["c1"]);
+    const archived = applyFilters(convs, noApprovals, noTareas, { ...DEFAULT_VIEW, onlyArchived: true });
+    expect(archived.map((c) => c.conversacion.id)).toEqual(["c2"]);
+  });
+
   it("filterUnread: solo las sin ver", () => {
     const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1", { sin_ver: true })];
     const result = applyFilters(convs, noApprovals, noTareas, { ...DEFAULT_VIEW, filterUnread: true });
@@ -219,6 +231,17 @@ describe("sortConversations", () => {
     ];
     const sorted = sortConvs(convs, "activity");
     expect(sorted.map((c) => c.conversacion.id)).toEqual(["c2", "c3", "c1"]);
+  });
+
+  it("las fijadas van arriba y entre ellas manda el orden elegido", () => {
+    const convs = [
+      mkInfo("c1", "e1", { titulo: "Zorro", updated_at_ms: 9000 }),
+      mkInfo("c2", "e1", { titulo: "Mapa", updated_at_ms: 1000, fijada: true }),
+      mkInfo("c3", "e1", { titulo: "Árbol", updated_at_ms: 2000, fijada: true }),
+      mkInfo("c4", "e1", { titulo: "Boda", updated_at_ms: 5000 }),
+    ];
+    expect(sortConvs(convs, "activity").map((c) => c.conversacion.id)).toEqual(["c3", "c2", "c1", "c4"]);
+    expect(sortConvs(convs, "title").map((c) => c.conversacion.id)).toEqual(["c3", "c2", "c4", "c1"]);
   });
 
   it("por título: A–Z en español", () => {

@@ -15,6 +15,8 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     agente: "claude",
     modelo: null,
     sin_ver: sinVer,
+    fijada: false,
+    archivada: false,
     tarea: null,
     trabajadores: [],
   },
@@ -82,6 +84,12 @@ describe("el Inbox", () => {
     const first = items[0];
     expect(first.kind === "approval" && first.approval.id).toBe("p1");
     expect(first.title).toBe("Título pide");
+  });
+
+  it("lo archivado no pide atención", () => {
+    const archived = info("vieja", { state: "idle" }, true, 9);
+    archived.conversacion.archivada = true;
+    expect(inboxItems([archived], []).map((item) => item.conversation)).toEqual([]);
   });
 
   it("sin nada, está vacío", () => {

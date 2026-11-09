@@ -49,6 +49,8 @@ function info(
       agente: "fake",
       modelo: null,
       sin_ver: opts.sinVer ?? false,
+      fijada: false,
+      archivada: false,
       tarea: opts.tarea ?? null,
       trabajadores: [],
     },
