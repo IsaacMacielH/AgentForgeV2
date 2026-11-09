@@ -566,8 +566,19 @@ export function Sidebar({
               testId: "conversation-split-submenu",
               icon: <IconSplit />,
               options: [
-                { label: "Dividir a la derecha", testId: "conversation-split-right", onAction: () => onSplit(id, "right") },
-                { label: "Dividir hacia abajo", testId: "conversation-split-down", onAction: () => onSplit(id, "down") },
+                // La que miras ya está a la vista: se divide con otra.
+                {
+                  label: "Dividir a la derecha",
+                  testId: "conversation-split-right",
+                  disabled: id === state.selected,
+                  onAction: () => onSplit(id, "right"),
+                },
+                {
+                  label: "Dividir hacia abajo",
+                  testId: "conversation-split-down",
+                  disabled: id === state.selected,
+                  onAction: () => onSplit(id, "down"),
+                },
               ],
             },
           ] satisfies MenuItem[])

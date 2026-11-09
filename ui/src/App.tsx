@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ApprovalCard } from "./ApprovalCard";
 import { Canvas } from "./Canvas";
-import { Composer } from "./Composer";
+import { ChatSplit } from "./ChatSplit";
+import { ConversationPane } from "./ConversationPane";
 import { inboxItems, nextConversation } from "./attention";
-import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText, turnProblem } from "./errors";
+import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText } from "./errors";
+import type { ConversationInfo } from "./generated/ConversationInfo";
 import {
   type ConnectError,
   browserClose,
@@ -30,7 +31,6 @@ import {
   updatePanel,
 } from "./layout";
 import { NewConversation } from "./NewConversation";
-import { providerNotice } from "./picker";
 import { projectsOf } from "./projects";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
@@ -40,22 +40,30 @@ import type { TerminalInfo } from "./generated/TerminalInfo";
 import { SearchPalette, type PaletteCommand } from "./SearchPalette";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
+import {
+  closeLeaf,
+  leafShowing,
+  leavesOf,
+  loadSplit,
+  openSplit,
+  pruneConversations,
+  saveSplit,
+  showIn,
+  type SplitDirection,
+  type SplitNode,
+} from "./split";
 import { TitlePanel } from "./TitlePanel";
 import {
-  approvalsOf,
   hasActiveWork,
   initialState,
   isBusy,
   providerOf,
   reducer,
-  tuiOf,
   type SeqEvent,
   selectedConversation,
 } from "./store";
 import { BrowserPanel } from "./BrowserPanel";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
-import { isFinished, taskOfConversation } from "./tasks";
-import { RootsContext, TasksContext, Transcript } from "./Transcript";
 import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 
 /** Dónde se recuerda si la barra lateral está desplegada. */
@@ -126,6 +134,14 @@ export function App() {
   const [confirmTui, setConfirmTui] = useState(false);
   /** Lo último de cada espacio, sin esperar a que vuelva del núcleo. */
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
+  /** El chat dividido: varias conversaciones a la vez. Es de la ventana, no de un espacio. */
+  const [split, setSplitState] = useState<SplitNode | null>(loadSplit);
+  const splitRef = useRef(split);
+  const updateSplit = useCallback((next: SplitNode | null) => {
+    splitRef.current = next;
+    setSplitState(next);
+    saveSplit(next);
+  }, []);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Se abre la terminal en cuanto el turno que se detuvo termine. */
   const openTuiWhenIdle = useRef<string | null>(null);
@@ -285,27 +301,31 @@ export function App() {
 
   const current = selectedConversation(state);
   const selectedId = current?.conversacion.id;
-  const running = current?.turn.state === "running";
 
-  // Al abrir una conversación, y al terminar su turno: lo guardado es la versión definitiva.
+  // Elegir una conversación con la división abierta la pone en el panel enfocado, salvo que ya se vea en otro.
+  const select = useCallback(
+    (conversation: string) => {
+      setCommandError(null);
+      setSettings(false);
+      setChoosing(false);
+      const root = splitRef.current;
+      if (root && !leafShowing(root, conversation)) {
+        const at = leafShowing(root, latest.current.selected ?? "") ?? leavesOf(root)[0];
+        updateSplit(showIn(root, at.id, conversation).root);
+      }
+      dispatch({ type: "select", conversation });
+      void send({ type: "mark_seen", conversation });
+    },
+    [updateSplit],
+  );
+
+  // Una conversación eliminada deja su panel; con menos de dos paneles ya no hay división.
   useEffect(() => {
-    if (selectedId && !running) void loadThread(selectedId);
-  }, [selectedId, running, loadThread]);
-
-  // Con un turno en curso, al abrirla también hay que traer lo que ya llegó.
-  const thread = selectedId ? state.threads[selectedId] : undefined;
-  const threadLoaded = thread !== undefined;
-  useEffect(() => {
-    if (selectedId && running && !threadLoaded) void loadThread(selectedId);
-  }, [selectedId, running, threadLoaded, loadThread]);
-
-  const select = useCallback((conversation: string) => {
-    setCommandError(null);
-    setSettings(false);
-    setChoosing(false);
-    dispatch({ type: "select", conversation });
-    void send({ type: "mark_seen", conversation });
-  }, []);
+    if (!split || state.conversations.length === 0) return;
+    const known = new Set(state.conversations.map((info) => info.conversacion.id));
+    if (leavesOf(split).every((leaf) => known.has(leaf.conversation))) return;
+    updateSplit(pruneConversations(split, (conversation) => known.has(conversation)));
+  }, [split, state.conversations, updateSplit]);
 
   // Qué mira esta ventana: de eso depende qué queda sin ver y si se avisa.
   const [windowFocused, setWindowFocused] = useState(() => document.hasFocus());
@@ -370,9 +390,16 @@ export function App() {
 
   // Al abrir la ventana, se vuelve a la conversación más reciente.
   const newest = state.conversations.find((info) => !info.conversacion.archivada)?.conversacion.id;
+  // Con la división abierta, se vuelve a una de las que se ven; si no, a la más reciente.
+  const inSplit = split
+    ? leavesOf(split).find((leaf) =>
+        state.conversations.some((info) => info.conversacion.id === leaf.conversation),
+      )?.conversation
+    : undefined;
   useEffect(() => {
-    if (!state.selected && newest) select(newest);
-  }, [state.selected, newest, select]);
+    const target = inSplit ?? newest;
+    if (!state.selected && target) select(target);
+  }, [state.selected, inSplit, newest, select]);
 
   const createIn = async (folder: string) => {
     const result = await run({ type: "create_conversation", folder });
@@ -402,24 +429,18 @@ export function App() {
     setChoosing(true);
   };
 
-  const loadOlder = async () => {
-    if (!selectedId) return;
-    const before = state.threads[selectedId]?.messages[0]?.id ?? null;
-    const result = await send({
-      type: "get_messages",
-      conversation: selectedId,
-      before,
-      limit: PAGE,
-    });
+  const loadOlder = useCallback(async (conversation: string) => {
+    const before = latest.current.threads[conversation]?.messages[0]?.id ?? null;
+    const result = await send({ type: "get_messages", conversation, before, limit: PAGE });
     if (result.type === "messages") {
       dispatch({
         type: "older",
-        conversation: selectedId,
+        conversation,
         messages: result.messages,
         hasMore: result.has_more,
       });
     }
-  };
+  }, []);
 
   const chooseClose = async (behavior: CloseBehavior) => {
     setClosing(false);
@@ -525,11 +546,10 @@ export function App() {
   };
 
   const connected = state.connection.status === "connected";
-  const pendingApprovals = approvalsOf(state, selectedId);
   const provider = providerOf(state, current);
   const agentName = provider?.nombre ?? "La CLI";
-  const problem = current ? turnProblem(current.turn, agentName) : null;
-  const retryText = lastUserText(thread?.messages);
+  // El botón del aviso de un comando que falló: lo mismo que el de un turno fallido, sobre la conversación enfocada.
+  const retryText = lastUserText(current ? state.threads[current.conversacion.id]?.messages : undefined);
   const onAction = (action: ErrorAction) => {
     if (action === "settings") setSettings(true);
     else if (action === "terminal") void openTerminal();
@@ -542,42 +562,34 @@ export function App() {
       });
     }
   };
-  // Si el turno ya falló por la sesión, su recuadro lo dice con su botón: el aviso del proveedor sobra.
-  const notice = problem?.action === "terminal" ? null : providerNotice(provider);
-  const tui = tuiOf(state, selectedId);
-  const firstRoot = current?.conversacion.raices[0];
-  const removeRoot = useCallback(
-    (root: string) => {
-      if (selectedId) void run({ type: "remove_root", conversation: selectedId, root });
-    },
-    [run, selectedId],
-  );
-  const rootIds = current?.conversacion.raices.map((root) => root.id).join("|") ?? "";
-  const locked = !connected || !current || isBusy(current.turn);
-  const roots = useMemo(
-    () => ({ roots: rootIds.split("|"), locked, onRemove: removeRoot }),
-    [rootIds, locked, removeRoot],
-  );
-  const conversations = state.conversations;
-  const providers = state.providers;
-  const tasks = useMemo(
-    () => ({
-      tasks: state.tareas,
-      titleOf: (id: string) =>
-        conversations.find((info) => info.conversacion.id === id)?.conversacion.titulo ?? "Worker",
-      agentName: (agent: string) =>
-        providers.find((provider) => provider.id === agent)?.nombre ?? agent,
-      disabled: !connected,
-      onOpen: select,
-      onCancel: (task: string) => void run({ type: "cancel_task", task }),
-    }),
-    [state.tareas, conversations, providers, connected, select, run],
-  );
-  // El hilo de un worker lo escribe su orquestador: aquí solo se mira.
-  const workerTask = taskOfConversation(state.tareas, selectedId);
-  const orchestrator = workerTask
-    ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
-    : undefined;
+  /** Cierra la terminal donde seguía la CLI de una conversación. */
+  const closeTui = (terminal: string) => {
+    const panel = allOf(layout).find((candidate) => candidate.terminal === terminal);
+    if (panel) closeTerminalOf(panel);
+    else void run({ type: "close_terminal", terminal });
+  };
+
+  /** «Dividir» desde la barra lateral: la conversación elegida se ve junto a la que estás mirando. */
+  const divide = (conversation: string, direction: SplitDirection) => {
+    const selected = latest.current.selected;
+    if (!selected || conversation === selected) return;
+    const focused = leafShowing(splitRef.current, selected)?.id ?? null;
+    const { root } = openSplit(splitRef.current, selected, conversation, direction, focused, () =>
+      newId("div"),
+    );
+    updateSplit(root);
+    select(conversation);
+  };
+
+  /** Quita un panel de la división; si era el enfocado, pasas al primero que queda. */
+  const closePane = (leaf: { id: string; conversation: string }) => {
+    const root = splitRef.current;
+    if (!root) return;
+    const rest = closeLeaf(root, leaf.id);
+    const remaining = leavesOf(root).filter((candidate) => candidate.id !== leaf.id);
+    updateSplit(rest);
+    if (leaf.conversation === latest.current.selected && remaining[0]) select(remaining[0].conversation);
+  };
 
   /** Archivar o restaurar. Si era la que estabas viendo, pasas a la siguiente que queda a la vista. */
   const archive = async (conversation: string, archived: boolean) => {
@@ -773,6 +785,7 @@ export function App() {
           onMarkUnseen={(conversation) => void run({ type: "mark_unseen", conversation })}
           onMarkSeen={(conversation) => void run({ type: "mark_seen", conversation })}
           onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
+          onSplit={divide}
         />
       )}
 
@@ -887,261 +900,45 @@ export function App() {
                   />
                 );
               }
+              const titleOf = (conversation: string) =>
+                state.conversations.find((info) => info.conversacion.id === conversation)?.conversacion
+                  .titulo ?? "Conversación";
+              const pane = (info: ConversationInfo) => (
+                <ConversationPane
+                  state={state}
+                  conversation={info}
+                  connected={connected}
+                  run={run}
+                  select={select}
+                  loadThread={loadThread}
+                  loadOlder={loadOlder}
+                  onSettings={() => setSettings(true)}
+                  onOpenTerminal={() => void openTerminal()}
+                  onCloseTerminal={closeTui}
+                  onMode={changeMode}
+                  onAddRoot={() => void addRoot()}
+                />
+              );
               return (
-          <>
-            {sidebarOpen ? header : headerSlot && createPortal(header, headerSlot)}
-            <RootsContext.Provider value={roots}>
-              <TasksContext.Provider value={tasks}>
-                <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder()} />
-              </TasksContext.Provider>
-            </RootsContext.Provider>
-            {current.turn.state === "queued" && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <div
-                  role="status"
-                  data-testid="turn-queued"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  <span className="min-w-0 break-words">{current.turn.reason}</span>
-                  {current.turn.can_use_worktree && (
-                    <button
-                      type="button"
-                      className={button}
-                      data-testid="use-worktree"
-                      disabled={!connected}
-                      title="Empieza desde el último commit: no incluye los cambios sin confirmar."
-                      onClick={() =>
-                        void run({ type: "use_worktree", conversation: current.conversacion.id })
-                      }
-                    >
-                      Usar un worktree
-                    </button>
+                <>
+                  {sidebarOpen ? header : headerSlot && createPortal(header, headerSlot)}
+                  {split ? (
+                    <ChatSplit
+                      root={split}
+                      selected={selectedId ?? null}
+                      titleOf={titleOf}
+                      onChange={updateSplit}
+                      onFocus={select}
+                      onClose={closePane}
+                      render={(leaf) => {
+                        const info = state.conversations.find((c) => c.conversacion.id === leaf.conversation);
+                        return info ? pane(info) : null;
+                      }}
+                    />
+                  ) : (
+                    pane(current)
                   )}
-                </div>
-              </div>
-            )}
-            {firstRoot?.estado_config === "sin_cargar" && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <div
-                  role="status"
-                  data-testid="repo-config-notice"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  <span className="min-w-0">
-                    Este repositorio tiene {firstRoot.elementos_config.join(", ")}: ¿cargarlos? Hasta
-                    entonces no se ejecuta nada de eso, y sus instrucciones llegan igualmente.
-                  </span>
-                  <span className="flex shrink-0 gap-2">
-                    <button
-                      type="button"
-                      className={button}
-                      data-testid="repo-config-skip"
-                      disabled={!connected}
-                      onClick={() =>
-                        void run({
-                          type: "set_repo_config",
-                          conversation: current.conversacion.id,
-                          load: false,
-                        })
-                      }
-                    >
-                      No cargar
-                    </button>
-                    <button
-                      type="button"
-                      className={button}
-                      data-testid="repo-config-load"
-                      disabled={!connected}
-                      onClick={() =>
-                        void run({
-                          type: "set_repo_config",
-                          conversation: current.conversacion.id,
-                          load: true,
-                        })
-                      }
-                    >
-                      Cargar
-                    </button>
-                  </span>
-                </div>
-              </div>
-            )}
-            {provider?.aviso && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <p
-                  role="status"
-                  data-testid="agent-warning"
-                  className="flex gap-2 rounded-control border border-attention-line bg-surface px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  <span aria-hidden className="text-attention">
-                    ⚠
-                  </span>
-                  {provider.aviso}
-                </p>
-              </div>
-            )}
-            {notice && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <p
-                  role="status"
-                  data-testid="provider-notice"
-                  className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  {notice}
-                </p>
-              </div>
-            )}
-            {problem && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <div
-                  role="alert"
-                  className="flex items-center gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  <p data-testid="turn-problem" className="min-w-0 flex-1">
-                    {problem.text}
-                  </p>
-                  {problem.action && (problem.action !== "retry" || retryText) && (
-                    <button
-                      type="button"
-                      className={button}
-                      data-testid="turn-problem-action"
-                      disabled={!connected}
-                      onClick={() => problem.action && onAction(problem.action)}
-                    >
-                      {ACTION_LABEL[problem.action]}
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-            <ApprovalCard
-              key={pendingApprovals[0]?.id}
-              approvals={pendingApprovals}
-              agentName={agentName}
-              disabled={!connected}
-              onResolve={(approvals, decision) =>
-                void run({ type: "resolve_approval", approvals, decision })
-              }
-            />
-            {tui && (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
-                <div
-                  role="status"
-                  data-testid="tui-open"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
-                >
-                  <span className="min-w-0">
-                    Esta conversación sigue en su terminal. Ciérrala para volver a escribir aquí.
-                  </span>
-                  <button
-                    type="button"
-                    className={button}
-                    data-testid="tui-close"
-                    onClick={() => {
-                      const panel = allOf(layout).find((candidate) => candidate.terminal === tui.id);
-                      if (panel) closeTerminalOf(panel);
-                      else void run({ type: "close_terminal", terminal: tui.id });
-                    }}
-                  >
-                    Cerrar la terminal
-                  </button>
-                </div>
-              </div>
-            )}
-            {workerTask ? (
-              <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
-                <div
-                  role="status"
-                  data-testid="worker-thread"
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-strong bg-surface px-4 py-3 text-[13px] text-ink-soft"
-                >
-                  <span className="min-w-0">
-                    Hilo de un worker: lo lleva{" "}
-                    {orchestrator ? (
-                      <button
-                        type="button"
-                        data-testid="worker-orchestrator"
-                        onClick={() => select(orchestrator.conversacion.id)}
-                        className="text-ink underline"
-                      >
-                        {orchestrator.conversacion.titulo}
-                      </button>
-                    ) : (
-                      "su orquestador"
-                    )}
-                    , y aquí solo se mira.
-                  </span>
-                  {!isFinished(workerTask.estado) && (
-                    <button
-                      type="button"
-                      className={button}
-                      data-testid="worker-stop"
-                      disabled={!connected}
-                      onClick={() => void run({ type: "cancel_task", task: workerTask.id })}
-                    >
-                      Detener
-                    </button>
-                  )}
-                </div>
-              </div>
-            ) : (
-            <Composer
-              key={current.conversacion.id}
-              locked={tui !== undefined}
-              conversation={current}
-              provider={provider}
-              providers={state.providers}
-              presets={state.presets}
-              favorites={state.favorites}
-              onPick={(agent, model) =>
-                void run({ type: "set_agent", conversation: current.conversacion.id, agent, model })
-              }
-              onFavorite={(proveedor, modelo, favorito) =>
-                void run({ type: "set_favorite", proveedor, modelo, favorito })
-              }
-              onSavePreset={(nombre) =>
-                void run({
-                  type: "save_preset",
-                  nombre,
-                  proveedor: current.conversacion.agente,
-                  modelo: current.conversacion.modelo,
-                })
-              }
-              onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
-              onRefresh={() => void run({ type: "refresh_providers" })}
-              disabled={!connected}
-              onSend={async (text, attachments) => {
-                const result = await run({
-                  type: "send_message",
-                  conversation: current.conversacion.id,
-                  text,
-                  attachments,
-                });
-                return result.type !== "error";
-              }}
-              onStop={() =>
-                void run({ type: "cancel_turn", conversation: current.conversacion.id })
-              }
-              onMode={changeMode}
-              onAddRoot={() => void addRoot()}
-              onRemoveRoot={removeRoot}
-              onGitInit={(root) =>
-                void run({ type: "git_init", conversation: current.conversacion.id, root })
-              }
-              onRepoConfig={(load) =>
-                void run({ type: "set_repo_config", conversation: current.conversacion.id, load })
-              }
-              onWorkMode={(forma, trabajadores) =>
-                void run({
-                  type: "set_work_mode",
-                  conversation: current.conversacion.id,
-                  forma,
-                  trabajadores,
-                })
-              }
-            />
-            )}
-          </>
+                </>
               );
             }}
           />

@@ -1,5 +1,5 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { type ClipboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
@@ -217,6 +217,7 @@ export function Composer({
   onGitInit,
   onRepoConfig,
   onWorkMode,
+  autoFocus = true,
 }: {
   conversation: ConversationInfo;
   /** Su TUI está abierta: no se puede escribir aquí. */
@@ -240,7 +241,10 @@ export function Composer({
   onGitInit: (root: string) => void;
   onRepoConfig: (load: boolean) => void;
   onWorkMode: (forma: FormaTrabajo, trabajadores: string[]) => void;
+  /** Toma el foco al aparecer. Con varios chats a la vez, solo el activo. */
+  autoFocus?: boolean;
 }) {
+  const inputId = useId();
   const [text, setText] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
@@ -370,14 +374,15 @@ export function Composer({
             {attachError}
           </p>
         )}
-        <label className="sr-only" htmlFor="composer">
+        <label className="sr-only" htmlFor={inputId}>
           Mensaje para {agent}
         </label>
         <textarea
-          id="composer"
+          id={inputId}
           ref={input}
           rows={1}
-          autoFocus
+          // biome-ignore lint: el cuadro de escribir recibe el foco al abrir la conversación, que es lo que se pide.
+          autoFocus={autoFocus}
           value={text}
           disabled={disabled}
           data-testid="composer-input"

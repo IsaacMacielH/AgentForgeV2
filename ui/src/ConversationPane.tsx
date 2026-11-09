@@ -1,0 +1,326 @@
+// El chat de una conversación: transcripción, avisos, permisos y el cuadro de escribir.
+// Es lo mismo con una conversación sola que con la ventana dividida: cada panel lleva el suyo.
+import { useCallback, useEffect, useMemo } from "react";
+import { ApprovalCard } from "./ApprovalCard";
+import { Composer } from "./Composer";
+import { ACTION_LABEL, type ErrorAction, lastUserText, turnProblem } from "./errors";
+import type { Command } from "./generated/Command";
+import type { CommandResult } from "./generated/CommandResult";
+import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { ModoPermisos } from "./generated/ModoPermisos";
+import { providerNotice } from "./picker";
+import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
+import { isFinished, taskOfConversation } from "./tasks";
+import { RootsContext, TasksContext, Transcript } from "./Transcript";
+
+const button =
+  "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
+
+export function ConversationPane({
+  state,
+  conversation: current,
+  connected,
+  run,
+  select,
+  loadThread,
+  loadOlder,
+  onSettings,
+  onOpenTerminal,
+  onCloseTerminal,
+  onMode,
+  onAddRoot,
+}: {
+  state: State;
+  conversation: ConversationInfo;
+  connected: boolean;
+  run: (command: Command) => Promise<CommandResult>;
+  select: (conversation: string) => void;
+  /** Trae su hilo. */
+  loadThread: (conversation: string) => Promise<void>;
+  /** Trae los mensajes anteriores. */
+  loadOlder: (conversation: string) => Promise<void>;
+  onSettings: () => void;
+  /** Abre una terminal en la carpeta de esta conversación. */
+  onOpenTerminal: () => void;
+  /** Cierra la terminal donde sigue su CLI. */
+  onCloseTerminal: (terminal: string) => void;
+  onMode: (mode: ModoPermisos) => void;
+  onAddRoot: () => void;
+}) {
+  const id = current.conversacion.id;
+  const running = current.turn.state === "running";
+  const thread = state.threads[id];
+  const threadLoaded = thread !== undefined;
+
+  // Al abrirla, y al terminar su turno: lo guardado es la versión definitiva.
+  useEffect(() => {
+    if (!running) void loadThread(id);
+  }, [id, running, loadThread]);
+
+  // Con un turno en curso, al abrirla también hay que traer lo que ya llegó.
+  useEffect(() => {
+    if (running && !threadLoaded) void loadThread(id);
+  }, [id, running, threadLoaded, loadThread]);
+
+  const pendingApprovals = approvalsOf(state, id);
+  const provider = providerOf(state, current);
+  const agentName = provider?.nombre ?? "La CLI";
+  const problem = turnProblem(current.turn, agentName);
+  const retryText = lastUserText(thread?.messages);
+  const onAction = (action: ErrorAction) => {
+    if (action === "settings") onSettings();
+    else if (action === "terminal") onOpenTerminal();
+    else if (retryText) {
+      void run({ type: "send_message", conversation: id, text: retryText, attachments: [] });
+    }
+  };
+  // Si el turno ya falló por la sesión, su recuadro lo dice con su botón: el aviso del proveedor sobra.
+  const notice = problem?.action === "terminal" ? null : providerNotice(provider);
+  const tui = tuiOf(state, id);
+  const firstRoot = current.conversacion.raices[0];
+  const removeRoot = useCallback(
+    (root: string) => {
+      void run({ type: "remove_root", conversation: id, root });
+    },
+    [run, id],
+  );
+  const rootIds = current.conversacion.raices.map((root) => root.id).join("|");
+  const locked = !connected || isBusy(current.turn);
+  const roots = useMemo(
+    () => ({ roots: rootIds.split("|"), locked, onRemove: removeRoot }),
+    [rootIds, locked, removeRoot],
+  );
+  const conversations = state.conversations;
+  const providers = state.providers;
+  const tasks = useMemo(
+    () => ({
+      tasks: state.tareas,
+      titleOf: (other: string) =>
+        conversations.find((info) => info.conversacion.id === other)?.conversacion.titulo ?? "Worker",
+      agentName: (agent: string) => providers.find((candidate) => candidate.id === agent)?.nombre ?? agent,
+      disabled: !connected,
+      onOpen: select,
+      onCancel: (task: string) => void run({ type: "cancel_task", task }),
+    }),
+    [state.tareas, conversations, providers, connected, select, run],
+  );
+  // El hilo de un worker lo escribe su orquestador: aquí solo se mira.
+  const workerTask = taskOfConversation(state.tareas, id);
+  const orchestrator = workerTask
+    ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
+    : undefined;
+
+  return (
+    <>
+      <RootsContext.Provider value={roots}>
+        <TasksContext.Provider value={tasks}>
+          <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
+        </TasksContext.Provider>
+      </RootsContext.Provider>
+      {current.turn.state === "queued" && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div
+            role="status"
+            data-testid="turn-queued"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+          >
+            <span className="min-w-0 break-words">{current.turn.reason}</span>
+            {current.turn.can_use_worktree && (
+              <button
+                type="button"
+                className={button}
+                data-testid="use-worktree"
+                disabled={!connected}
+                title="Empieza desde el último commit: no incluye los cambios sin confirmar."
+                onClick={() => void run({ type: "use_worktree", conversation: id })}
+              >
+                Usar un worktree
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {firstRoot?.estado_config === "sin_cargar" && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div
+            role="status"
+            data-testid="repo-config-notice"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line px-3 py-2 text-[13px] text-ink-soft"
+          >
+            <span className="min-w-0">
+              Este repositorio tiene {firstRoot.elementos_config.join(", ")}: ¿cargarlos? Hasta entonces no se
+              ejecuta nada de eso, y sus instrucciones llegan igualmente.
+            </span>
+            <span className="flex shrink-0 gap-2">
+              <button
+                type="button"
+                className={button}
+                data-testid="repo-config-skip"
+                disabled={!connected}
+                onClick={() => void run({ type: "set_repo_config", conversation: id, load: false })}
+              >
+                No cargar
+              </button>
+              <button
+                type="button"
+                className={button}
+                data-testid="repo-config-load"
+                disabled={!connected}
+                onClick={() => void run({ type: "set_repo_config", conversation: id, load: true })}
+              >
+                Cargar
+              </button>
+            </span>
+          </div>
+        </div>
+      )}
+      {provider?.aviso && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <p
+            role="status"
+            data-testid="agent-warning"
+            className="flex gap-2 rounded-control border border-attention-line bg-surface px-3 py-2 text-[13px] text-ink-soft"
+          >
+            <span aria-hidden className="text-attention">
+              ⚠
+            </span>
+            {provider.aviso}
+          </p>
+        </div>
+      )}
+      {notice && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <p
+            role="status"
+            data-testid="provider-notice"
+            className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+          >
+            {notice}
+          </p>
+        </div>
+      )}
+      {problem && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div
+            role="alert"
+            className="flex items-center gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+          >
+            <p data-testid="turn-problem" className="min-w-0 flex-1">
+              {problem.text}
+            </p>
+            {problem.action && (problem.action !== "retry" || retryText) && (
+              <button
+                type="button"
+                className={button}
+                data-testid="turn-problem-action"
+                disabled={!connected}
+                onClick={() => problem.action && onAction(problem.action)}
+              >
+                {ACTION_LABEL[problem.action]}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      <ApprovalCard
+        key={pendingApprovals[0]?.id}
+        approvals={pendingApprovals}
+        agentName={agentName}
+        disabled={!connected}
+        onResolve={(approvals, decision) => void run({ type: "resolve_approval", approvals, decision })}
+      />
+      {tui && (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+          <div
+            role="status"
+            data-testid="tui-open"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+          >
+            <span className="min-w-0">
+              Esta conversación sigue en su terminal. Ciérrala para volver a escribir aquí.
+            </span>
+            <button type="button" className={button} data-testid="tui-close" onClick={() => onCloseTerminal(tui.id)}>
+              Cerrar la terminal
+            </button>
+          </div>
+        </div>
+      )}
+      {workerTask ? (
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
+          <div
+            role="status"
+            data-testid="worker-thread"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-strong bg-surface px-4 py-3 text-[13px] text-ink-soft"
+          >
+            <span className="min-w-0">
+              Hilo de un worker: lo lleva{" "}
+              {orchestrator ? (
+                <button
+                  type="button"
+                  data-testid="worker-orchestrator"
+                  onClick={() => select(orchestrator.conversacion.id)}
+                  className="text-ink underline"
+                >
+                  {orchestrator.conversacion.titulo}
+                </button>
+              ) : (
+                "su orquestador"
+              )}
+              , y aquí solo se mira.
+            </span>
+            {!isFinished(workerTask.estado) && (
+              <button
+                type="button"
+                className={button}
+                data-testid="worker-stop"
+                disabled={!connected}
+                onClick={() => void run({ type: "cancel_task", task: workerTask.id })}
+              >
+                Detener
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <Composer
+          key={id}
+          autoFocus={state.selected === id}
+          locked={tui !== undefined}
+          conversation={current}
+          provider={provider}
+          providers={state.providers}
+          presets={state.presets}
+          favorites={state.favorites}
+          onPick={(agent, model) => void run({ type: "set_agent", conversation: id, agent, model })}
+          onFavorite={(proveedor, modelo, favorito) =>
+            void run({ type: "set_favorite", proveedor, modelo, favorito })
+          }
+          onSavePreset={(nombre) =>
+            void run({
+              type: "save_preset",
+              nombre,
+              proveedor: current.conversacion.agente,
+              modelo: current.conversacion.modelo,
+            })
+          }
+          onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
+          onRefresh={() => void run({ type: "refresh_providers" })}
+          disabled={!connected}
+          onSend={async (text, attachments) => {
+            const result = await run({ type: "send_message", conversation: id, text, attachments });
+            return result.type !== "error";
+          }}
+          onStop={() => void run({ type: "cancel_turn", conversation: id })}
+          onMode={onMode}
+          onAddRoot={onAddRoot}
+          onRemoveRoot={removeRoot}
+          onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
+          onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
+          onWorkMode={(forma, trabajadores) =>
+            void run({ type: "set_work_mode", conversation: id, forma, trabajadores })
+          }
+        />
+      )}
+    </>
+  );
+}
