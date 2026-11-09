@@ -18,7 +18,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -95,6 +95,37 @@ pub enum Command {
         /// Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
         #[serde(default)]
         attachments: Vec<String>,
+    },
+    /// Cambia el título de una conversación.
+    RenameConversation {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El título nuevo. Sin espacios sobrantes y sin quedar vacío.
+        title: String,
+    },
+    /// Fija una conversación arriba de su grupo, o la suelta.
+    SetPinned {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Si queda fijada.
+        pinned: bool,
+    },
+    /// Archiva una conversación, o la restaura. Los workers de un orquestador van con él.
+    SetArchived {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Si queda archivada.
+        archived: bool,
+    },
+    /// Deja una conversación como sin ver.
+    MarkUnseen {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Elimina una conversación con sus mensajes. Los workers de un orquestador van con él.
+    DeleteConversation {
+        /// La conversación.
+        conversation: ConversacionId,
     },
     /// Cancela el turno en curso.
     CancelTurn {
@@ -1003,6 +1034,11 @@ pub enum CoreEvent {
     ConversationChanged {
         /// La conversación.
         info: ConversationInfo,
+    },
+    /// Se eliminó una conversación, con sus mensajes y tareas.
+    ConversationRemoved {
+        /// La conversación.
+        conversation: ConversacionId,
     },
     /// Un mensaje nuevo o cambiado, entero.
     MessageChanged {

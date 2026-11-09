@@ -82,7 +82,11 @@ espacio: Espacio, } | { "type": "conversation_changed",
 /**
  * La conversación.
  */
-info: ConversationInfo, } | { "type": "message_changed", 
+info: ConversationInfo, } | { "type": "conversation_removed", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "message_changed", 
 /**
  * La conversación.
  */

@@ -4636,3 +4636,202 @@ async fn attachments_reach_each_cli_and_their_folder_is_added() {
     let reply = text_of(&client.messages(&id).await[1]);
     assert!(reply.contains("hola desde un archivo"), "{reply}");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn renaming_pinning_and_archiving_survive_a_restart() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let other = client.new_conversation(&folder).await;
+
+    // Renombrar: se recorta, y no puede quedar vacío ni pasar del tope.
+    assert_eq!(
+        client
+            .call(Command::RenameConversation {
+                conversation: id.clone(),
+                title: "  Mi título  ".into(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.info_of(&id).await.conversacion.titulo, "Mi título");
+    let empty = client
+        .call(Command::RenameConversation {
+            conversation: id.clone(),
+            title: "   ".into(),
+        })
+        .await;
+    assert_eq!(error_code(&empty), Some(ErrorCode::BadRequest));
+    let long = client
+        .call(Command::RenameConversation {
+            conversation: id.clone(),
+            title: "x".repeat(201),
+        })
+        .await;
+    assert_eq!(error_code(&long), Some(ErrorCode::BadRequest));
+    assert_eq!(client.info_of(&id).await.conversacion.titulo, "Mi título");
+
+    // Fijar, y archivar suelta lo fijado.
+    assert_eq!(
+        client
+            .call(Command::SetPinned {
+                conversation: id.clone(),
+                pinned: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.info_of(&id).await.conversacion.fijada);
+    assert_eq!(
+        client
+            .call(Command::SetArchived {
+                conversation: other.clone(),
+                archived: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.info_of(&other).await.conversacion.archivada);
+    let pin_archived = client
+        .call(Command::SetPinned {
+            conversation: other.clone(),
+            pinned: true,
+        })
+        .await;
+    assert_eq!(error_code(&pin_archived), Some(ErrorCode::BadRequest));
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    let kept = client.info_of(&id).await.conversacion;
+    assert_eq!(kept.titulo, "Mi título");
+    assert!(kept.fijada && !kept.archivada);
+    let archived = client.info_of(&other).await.conversacion;
+    assert!(archived.archivada && !archived.fijada);
+
+    // Restaurar la deja como una más.
+    assert_eq!(
+        client
+            .call(Command::SetArchived {
+                conversation: other.clone(),
+                archived: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(!client.info_of(&other).await.conversacion.archivada);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_can_be_left_unseen_by_hand() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    assert!(!client.info_of(&id).await.conversacion.sin_ver);
+    assert_eq!(
+        client
+            .call(Command::MarkUnseen {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.info_of(&id).await.conversacion.sin_ver);
+    let missing = client
+        .call(Command::MarkUnseen {
+            conversation: ConversacionId("no-existe".into()),
+        })
+        .await;
+    assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_with_a_turn_running_is_neither_archived_nor_deleted() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "slow").await;
+    let archive = client
+        .call(Command::SetArchived {
+            conversation: id.clone(),
+            archived: true,
+        })
+        .await;
+    assert_eq!(error_code(&archive), Some(ErrorCode::TurnInProgress));
+    let delete = client
+        .call(Command::DeleteConversation {
+            conversation: id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&delete), Some(ErrorCode::TurnInProgress));
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.wait_turn(&id).await;
+    // Parado el turno, ya se puede.
+    assert_eq!(
+        client
+            .call(Command::DeleteConversation {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_conversation_removes_it_and_its_messages_for_good() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let keep = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(!client.messages(&id).await.is_empty());
+
+    assert_eq!(
+        client
+            .call(Command::DeleteConversation {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.conversations.iter().all(|info| info.conversacion.id != id));
+    assert!(snapshot.conversations.iter().any(|info| info.conversacion.id == keep));
+    let gone = client
+        .call(Command::GetMessages {
+            conversation: id.clone(),
+            before: None,
+            limit: 10,
+        })
+        .await;
+    assert!(
+        matches!(&gone, CommandResult::Messages { messages, .. } if messages.is_empty()),
+        "{gone:?}"
+    );
+    let again = client
+        .call(Command::DeleteConversation {
+            conversation: id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&again), Some(ErrorCode::NotFound));
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.conversations.iter().all(|info| info.conversacion.id != id));
+    assert!(snapshot.conversations.iter().any(|info| info.conversacion.id == keep));
+}

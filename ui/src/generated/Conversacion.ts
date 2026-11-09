@@ -47,6 +47,14 @@ modelo: string | null,
  */
 sin_ver: boolean, 
 /**
+ * Fijada: va arriba de su grupo en la barra lateral.
+ */
+fijada: boolean, 
+/**
+ * Archivada: no sale en la lista salvo que se pidan las archivadas.
+ */
+archivada: boolean, 
+/**
  * Si es el hilo de un worker, su tarea. Su orquestador es quien la delegó.
  */
 tarea: TareaId | null, 

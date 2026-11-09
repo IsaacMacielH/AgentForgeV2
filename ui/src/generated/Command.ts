@@ -63,7 +63,39 @@ text: string,
 /**
  * Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
  */
-attachments: Array<string>, } | { "type": "cancel_turn", 
+attachments: Array<string>, } | { "type": "rename_conversation", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El título nuevo. Sin espacios sobrantes y sin quedar vacío.
+ */
+title: string, } | { "type": "set_pinned", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * Si queda fijada.
+ */
+pinned: boolean, } | { "type": "set_archived", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * Si queda archivada.
+ */
+archived: boolean, } | { "type": "mark_unseen", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "delete_conversation", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "cancel_turn", 
 /**
  * La conversación.
  */

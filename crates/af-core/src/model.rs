@@ -100,6 +100,12 @@ pub struct Conversacion {
     /// Terminó o falló sin que la estuvieras mirando.
     #[serde(default)]
     pub sin_ver: bool,
+    /// Fijada: va arriba de su grupo en la barra lateral.
+    #[serde(default)]
+    pub fijada: bool,
+    /// Archivada: no sale en la lista salvo que se pidan las archivadas.
+    #[serde(default)]
+    pub archivada: bool,
     /// Si es el hilo de un worker, su tarea. Su orquestador es quien la delegó.
     #[serde(default)]
     pub tarea: Option<TareaId>,
@@ -695,6 +701,8 @@ mod tests {
             agente: "claude".into(),
             modelo: None,
             sin_ver: false,
+            fijada: false,
+            archivada: false,
             tarea: None,
             trabajadores: Vec::new(),
         };

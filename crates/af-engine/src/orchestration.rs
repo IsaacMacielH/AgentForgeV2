@@ -72,7 +72,7 @@ fn tool_error(text: &str) -> CommandResult {
     }
 }
 
-const fn finished(state: EstadoTarea) -> bool {
+pub(crate) const fn finished(state: EstadoTarea) -> bool {
     matches!(
         state,
         EstadoTarea::Terminada | EstadoTarea::Fallida | EstadoTarea::Cancelada
@@ -495,6 +495,8 @@ impl Actor {
                 agente: agent.clone(),
                 modelo: model,
                 sin_ver: false,
+                fijada: false,
+                archivada: false,
                 tarea: Some(task_id.clone()),
                 trabajadores: Vec::new(),
             },

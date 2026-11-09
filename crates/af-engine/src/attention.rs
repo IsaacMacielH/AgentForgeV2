@@ -63,7 +63,7 @@ impl Actor {
         CommandResult::Done
     }
 
-    fn set_unseen(&mut self, id: &ConversacionId, unseen: bool) {
+    pub(crate) fn set_unseen(&mut self, id: &ConversacionId, unseen: bool) {
         let Some(state) = self.conversations.get_mut(id) else {
             return;
         };

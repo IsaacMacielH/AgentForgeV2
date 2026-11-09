@@ -8,7 +8,7 @@ use af_core::ipc::{
 };
 use af_core::model::{
     AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
-    MensajeId, SessionId, Tarea,
+    MensajeId, SessionId, Tarea, TareaId,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -366,6 +366,18 @@ impl Storage {
         Ok(conversations)
     }
 
+    /// Elimina una conversación; sus mensajes se van con ella.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn delete_conversation(&self, id: &ConversacionId) -> Result<bool> {
+        let removed = self
+            .connection
+            .execute("DELETE FROM conversaciones WHERE id = ?1", [&id.0])?;
+        Ok(removed > 0)
+    }
+
     /// Guarda un mensaje, nuevo o ya existente, sin cambiar su posición.
     ///
     /// # Errors
@@ -453,6 +465,17 @@ impl Storage {
             ],
         )?;
         Ok(ids.into_iter().map(ConversacionId).collect())
+    }
+
+    /// Elimina una tarea.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_task(&self, id: &TareaId) -> Result<()> {
+        self.connection
+            .execute("DELETE FROM tareas WHERE id = ?1", [&id.0])?;
+        Ok(())
     }
 
     /// Guarda una concesión.
@@ -662,6 +685,8 @@ mod tests {
                 agente: "claude".into(),
                 modelo: None,
                 sin_ver: false,
+                fijada: false,
+                archivada: false,
                 tarea: None,
                 trabajadores: Vec::new(),
             },
@@ -800,6 +825,35 @@ mod tests {
         let all = storage.conversations().unwrap();
         assert_eq!(all[0].0.conversacion.id.0, "b");
         assert_eq!(all[1].1.as_deref(), Some("uuid"));
+    }
+
+    #[test]
+    fn deleting_a_conversation_takes_its_messages_and_leaves_the_others() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        for id in ["a", "b"] {
+            storage
+                .save_conversation(&conversation(id, TurnState::Idle, 1), None)
+                .unwrap();
+            storage
+                .save_message(&ConversacionId(id.into()), &message(&format!("{id}-1"), "hola"))
+                .unwrap();
+        }
+        let gone = ConversacionId("a".into());
+        assert!(storage.delete_conversation(&gone).unwrap());
+        assert!(!storage.delete_conversation(&gone).unwrap());
+        let left = storage.conversations().unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].0.conversacion.id.0, "b");
+        assert!(storage.messages_page(&gone, None, 10, 1 << 20).unwrap().0.is_empty());
+        assert_eq!(
+            storage
+                .messages_page(&ConversacionId("b".into()), None, 10, 1 << 20)
+                .unwrap()
+                .0
+                .len(),
+            1
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@ mod attention;
 mod browser;
 mod context;
 mod orchestration;
+mod organize;
 mod providers;
 mod results;
 mod roots;
@@ -623,6 +624,20 @@ impl Actor {
             } => self.set_focus(client, conversation, focused),
             Command::ClientGone { client } => self.client_gone(client),
             Command::MarkSeen { conversation } => self.mark_seen(&conversation),
+            Command::MarkUnseen { conversation } => self.mark_unseen(&conversation),
+            Command::RenameConversation {
+                conversation,
+                title,
+            } => self.rename_conversation(&conversation, &title),
+            Command::SetPinned {
+                conversation,
+                pinned,
+            } => self.set_pinned(&conversation, pinned),
+            Command::SetArchived {
+                conversation,
+                archived,
+            } => self.set_archived(&conversation, archived),
+            Command::DeleteConversation { conversation } => self.delete_conversation(&conversation),
             Command::Reveal { conversation } => self.reveal(conversation),
             Command::SetNotices { avisos } => self.set_notices(avisos),
             Command::OpenTerminal {
@@ -1710,6 +1725,8 @@ impl Actor {
                 agente: choice.0,
                 modelo: choice.1,
                 sin_ver: false,
+                fijada: false,
+                archivada: false,
                 tarea: None,
                 trabajadores: Vec::new(),
             },
