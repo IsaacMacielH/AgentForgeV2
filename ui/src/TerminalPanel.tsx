@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { send } from "./core";
 import type { TerminalInfo } from "./generated/TerminalInfo";
+import { themeColor } from "./theme/theme";
 
 type Live = {
   term: Terminal;
@@ -37,16 +38,17 @@ function ensure(id: string): Live {
   if (known) return known;
   const element = document.createElement("div");
   element.className = "h-full w-full";
+  // Fuente y colores del tema (tokens.md: terminal en mono de 13 px). xterm no lee CSS: van resueltos.
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono", Consolas, monospace',
-    fontSize: 12.5,
+    fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim(),
+    fontSize: 13,
     cursorBlink: true,
     scrollback: 5000,
     theme: {
-      background: "#17181a",
-      foreground: "#ecedee",
-      cursor: "#ecedee",
-      selectionBackground: "#3a3e43",
+      background: themeColor("--background"),
+      foreground: themeColor("--foreground"),
+      cursor: themeColor("--foreground"),
+      selectionBackground: themeColor("--editor-selection-background"),
     },
   });
   const fit = new FitAddon();
@@ -136,14 +138,14 @@ export function TerminalPanel({
     return (
       <div
         data-testid="terminal-gone"
-        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-[13px] text-ink-soft"
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-base text-secondary-foreground"
       >
         <p>Esta terminal ya no existe: se cerró con el núcleo.</p>
         <button
           type="button"
           data-testid="terminal-reopen"
           onClick={onReopen}
-          className="rounded-control border border-line-strong bg-raised px-3 py-1.5 font-medium hover:bg-hover"
+          className="rounded-lg border border-card-border bg-muted px-3 py-1.5 font-medium hover:bg-secondary"
         >
           Abrir otra
         </button>
@@ -154,13 +156,13 @@ export function TerminalPanel({
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="terminal" data-terminal={id}>
       {info.aviso && (
-        <p data-testid="terminal-notice" className="border-b border-line px-3 py-1.5 text-xs text-ink-soft">
+        <p data-testid="terminal-notice" className="border-b border-border px-3 py-1.5 text-sm text-secondary-foreground">
           {info.aviso}
         </p>
       )}
       <div ref={host} className="min-h-0 flex-1 overflow-hidden px-2 pt-1" />
       {info.state.estado === "exited" && (
-        <p data-testid="terminal-exited" className="border-t border-line px-3 py-1.5 text-xs text-ink-soft">
+        <p data-testid="terminal-exited" className="border-t border-border px-3 py-1.5 text-sm text-secondary-foreground">
           Terminó{info.state.code === null ? "" : ` con código ${info.state.code}`}.
         </p>
       )}

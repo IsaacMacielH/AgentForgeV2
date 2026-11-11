@@ -1,0 +1,51 @@
+/*
+ * Fotogramas y clases de entrada. Curvas y duraciones en tokens.css (motion.md).
+ * Las entradas de menús, diálogos y paneles llegan en la fase 5; aquí está lo que ya se animaba.
+ */
+
+/* El buscador (Ctrl + K) entra en 150 ms. */
+@keyframes search-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.search-enter {
+  animation: search-in var(--duration-default) var(--ease-out);
+}
+
+/* «Trabajando»: un brillo recorre el texto (motion.md, shimmer-text: 1,9 s, lineal, infinita). */
+@keyframes shimmer-text {
+  0% {
+    mask-position: 100% 50%;
+  }
+  68%,
+  100% {
+    mask-position: 0% 50%;
+  }
+}
+.shimmer {
+  color: color-mix(in srgb, var(--foreground), var(--secondary-foreground));
+  mask-image: var(--shimmer-mask);
+  mask-size: 300% 100%;
+  animation: shimmer-text 1.9s linear infinite;
+}
+
+/* Movimiento reducido: un solo sitio que lo anula todo. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+  .search-enter {
+    animation: none;
+  }
+  .shimmer {
+    animation: none;
+    mask-image: none;
+    color: var(--muted-foreground);
+  }
+}

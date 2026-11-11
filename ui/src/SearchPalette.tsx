@@ -101,7 +101,7 @@ function Marked({ text, query }: { text: string; query: string }) {
       {highlight(text, query).map((segment, index) =>
         segment.match ? (
           // biome-ignore lint: los trozos de un texto no cambian de sitio.
-          <mark key={index} className="rounded-[3px] bg-ink/15 text-inherit">
+          <mark key={index} className="rounded-sm bg-search-match text-inherit">
             {segment.text}
           </mark>
         ) : (
@@ -441,7 +441,7 @@ export function SearchPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/25"
+      className="fixed inset-0 z-50 bg-transparent"
       data-testid="search-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
@@ -465,9 +465,9 @@ export function SearchPalette({
           const target = event.target as HTMLElement;
           if (target.tagName !== "INPUT" && !target.closest("button")) event.preventDefault();
         }}
-        className="search-enter pointer-events-auto flex max-h-[60vh] w-[800px] max-w-full min-w-[360px] flex-col rounded-card border border-line-strong bg-surface shadow-2xl"
+        className="search-enter pointer-events-auto flex max-h-[60vh] w-[800px] max-w-full min-w-[360px] flex-col rounded-xl border border-glass-border bg-glass shadow-quick-picker"
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-line p-2">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border p-2">
           <div className="relative shrink-0">
             <button
               ref={modeButton}
@@ -478,7 +478,7 @@ export function SearchPalette({
               aria-haspopup="menu"
               aria-expanded={menu === "mode"}
               onClick={() => setMenu(menu === "mode" ? null : "mode")}
-              className="flex items-center gap-1.5 rounded-full border border-line-strong bg-raised py-1 pr-2.5 pl-3 text-[12px] hover:bg-hover"
+              className="flex items-center gap-1.5 rounded-full border border-card-border bg-muted py-1 pr-2.5 pl-3 text-sm hover:bg-secondary"
             >
               {modeInfo(mode).label}
               <IconChevron />
@@ -509,7 +509,7 @@ export function SearchPalette({
             value={text}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={onInputKeyDown}
-            className="min-w-0 flex-1 bg-transparent px-1 py-1 text-[14px] outline-none placeholder:text-ink-faint"
+            className="min-w-0 flex-1 bg-transparent px-1 py-1 text-base outline-none placeholder:text-placeholder"
             style={{ outline: "none" }}
           />
           {mode === "conversations" && (
@@ -524,10 +524,10 @@ export function SearchPalette({
                 aria-haspopup="menu"
                 aria-expanded={menu === "filter"}
                 onClick={() => setMenu(menu === "filter" ? null : "filter")}
-                className="relative flex size-8 items-center justify-center rounded-control text-ink-soft hover:bg-hover hover:text-ink"
+                className="relative flex size-8 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground"
               >
                 <IconFilter />
-                {hasFilters(view) && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-ink" />}
+                {hasFilters(view) && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />}
               </button>
               {menu === "filter" && (
                 <Menu
@@ -563,7 +563,7 @@ export function SearchPalette({
                   if (!selected) setActive(position);
                 }}
                 onClick={() => activate(row)}
-                className="flex cursor-default items-center gap-2 rounded-control px-3 py-1.5 text-[13px] aria-selected:bg-hover"
+                className="flex cursor-default items-center gap-2 rounded-lg px-3 py-1.5 text-base aria-selected:bg-secondary"
               >
                 {row.kind === "conversation" && <ConversationRow hit={row.hit} query={text} now={now} />}
                 {row.kind === "project" && <ProjectRow project={row.project} query={text} now={now} />}
@@ -574,12 +574,12 @@ export function SearchPalette({
           })}
         </div>
         {empty && (
-          <p className="px-4 py-6 text-center text-[13px] text-ink-faint" data-testid="search-empty">
+          <p className="px-4 py-6 text-center text-base text-muted-foreground" data-testid="search-empty">
             {empty}
           </p>
         )}
         {status && (
-          <p className="shrink-0 border-t border-line px-4 py-1.5 text-[12px] text-ink-faint" data-testid="search-status">
+          <p className="shrink-0 border-t border-border px-4 py-1.5 text-sm text-muted-foreground" data-testid="search-status">
             {status}
           </p>
         )}
@@ -604,15 +604,15 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
         <Marked text={hit.info.conversacion.titulo} query={query} />
       </span>
       {hit.project && (
-        <span className="flex min-w-0 shrink-[2] items-center gap-1 text-[12px] text-ink-faint">
+        <span className="flex min-w-0 shrink-[2] items-center gap-1 text-sm text-muted-foreground">
           <IconFolder />
           <span className="truncate">
             <Marked text={hit.project} query={query} />
           </span>
         </span>
       )}
-      {hit.worker && <span className="shrink-0 text-[12px] text-ink-faint">Worker · {hit.worker}</span>}
-      <span className="ml-auto shrink-0 pl-2 text-[12px] whitespace-nowrap text-ink-faint">
+      {hit.worker && <span className="shrink-0 text-sm text-muted-foreground">Worker · {hit.worker}</span>}
+      <span className="ml-auto shrink-0 pl-2 text-sm whitespace-nowrap text-muted-foreground">
         {ageLabel(now, hit.info.updated_at_ms)}
       </span>
     </>
@@ -622,17 +622,17 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
 function ProjectRow({ project, query, now }: { project: Project; query: string; now: number }) {
   return (
     <>
-      <span className="shrink-0 text-ink-soft">
+      <span className="shrink-0 text-secondary-foreground">
         <IconFolder />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={project.espacio.nombre} query={query} />
       </span>
-      <span className="min-w-0 truncate font-mono text-[12px] text-ink-faint" title={project.carpeta}>
+      <span className="min-w-0 truncate font-mono text-sm text-muted-foreground" title={project.carpeta}>
         <Marked text={project.carpeta} query={query} />
       </span>
       {project.lastMs > 0 && (
-        <span className="ml-auto shrink-0 pl-2 text-[12px] whitespace-nowrap text-ink-faint">
+        <span className="ml-auto shrink-0 pl-2 text-sm whitespace-nowrap text-muted-foreground">
           {ageLabel(now, project.lastMs)}
         </span>
       )}
@@ -644,14 +644,14 @@ function FileRow({ file, query, severalRoots }: { file: FileEntry; query: string
   const place = severalRoots ? [baseName(file.rootPath), file.dir].filter(Boolean).join("/") : file.dir;
   return (
     <>
-      <span className="shrink-0 text-ink-soft">
+      <span className="shrink-0 text-secondary-foreground">
         <IconFile />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={file.name} query={query} />
       </span>
       {place && (
-        <span className="min-w-0 truncate font-mono text-[12px] text-ink-faint" title={`${file.rootPath}\\${file.path}`}>
+        <span className="min-w-0 truncate font-mono text-sm text-muted-foreground" title={`${file.rootPath}\\${file.path}`}>
           {place}
         </span>
       )}
@@ -662,14 +662,14 @@ function FileRow({ file, query, severalRoots }: { file: FileEntry; query: string
 function CommandRow({ command, query }: { command: PaletteCommand; query: string }) {
   return (
     <>
-      <span className="shrink-0 text-ink-soft">
+      <span className="shrink-0 text-secondary-foreground">
         <IconCommand />
       </span>
       <span className="min-w-0 truncate">
         <Marked text={command.label} query={query} />
       </span>
       {command.shortcut && (
-        <kbd className="ml-auto shrink-0 rounded-[4px] border border-line-strong px-1.5 font-sans text-[11px] text-ink-faint">
+        <kbd className="ml-auto shrink-0 rounded-sm border border-card-border px-1.5 font-sans text-xs text-muted-foreground">
           {command.shortcut}
         </kbd>
       )}

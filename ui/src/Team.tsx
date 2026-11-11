@@ -10,8 +10,8 @@ export function ProviderBadge({ provider, agent }: { provider: ProviderInfo | un
   return (
     <span
       aria-hidden
-      style={{ backgroundColor: provider?.color ?? "#3A3E43" }}
-      className="flex size-4 shrink-0 items-center justify-center rounded-[4px] text-[10px] font-medium text-white"
+      style={{ backgroundColor: provider?.color ?? "var(--secondary)" }}
+      className="flex size-4 shrink-0 items-center justify-center rounded-sm text-xs font-medium text-primary-foreground"
     >
       {provider?.letra ?? agent.slice(0, 1).toUpperCase()}
     </span>
@@ -40,7 +40,7 @@ function RoleModels({
     onChange(ordered(defaults));
   };
   return (
-    <fieldset data-testid="team-models" className="mt-1 mb-2 ml-6 rounded-control border border-line p-2">
+    <fieldset data-testid="team-models" className="mt-1 mb-2 ml-6 rounded-lg border border-border p-2">
       <legend className="sr-only">Modelos de {row.rol.nombre}</legend>
       <label className="flex cursor-pointer items-start gap-2">
         <input
@@ -53,7 +53,7 @@ function RoleModels({
         />
         <span>
           Cualquier modelo
-          <span className="block text-[12px] text-ink-faint">Lo elige el orquestador, también los caros.</span>
+          <span className="block text-sm text-muted-foreground">Lo elige el orquestador, también los caros.</span>
         </span>
       </label>
       {choices.length > SEARCH_FROM && (
@@ -63,7 +63,7 @@ function RoleModels({
           placeholder="Buscar modelo"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="mt-2 w-full rounded-control border border-line bg-canvas px-2 py-1 text-[12px]"
+          className="mt-2 w-full rounded-lg border border-border bg-background px-2 py-1 text-sm"
         />
       )}
       <div className="mt-1 max-h-44 overflow-y-auto">
@@ -80,11 +80,11 @@ function RoleModels({
           </label>
         ))}
         {choices.length === 0 && (
-          <p className="text-[12px] text-ink-faint">{row.provider?.nombre ?? row.rol.agente} no da su lista de modelos.</p>
+          <p className="text-sm text-muted-foreground">{row.provider?.nombre ?? row.rol.agente} no da su lista de modelos.</p>
         )}
       </div>
       {!any && (
-        <p className="mt-1 text-[12px] text-ink-faint">Si el orquestador no elige, usa el primero marcado.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Si el orquestador no elige, usa el primero marcado.</p>
       )}
     </fieldset>
   );
@@ -104,16 +104,16 @@ export function TeamPicker({
 }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   return (
-    <section data-testid="team" aria-labelledby="team-title" className="mt-3 border-t border-line pt-2">
+    <section data-testid="team" aria-labelledby="team-title" className="mt-3 border-t border-border pt-2">
       <div className="flex items-center justify-between gap-2">
-        <h4 id="team-title" className="text-[12px] text-ink-soft">
+        <h4 id="team-title" className="text-sm text-secondary-foreground">
           Equipo
         </h4>
         <button
           type="button"
           data-testid="edit-roles"
           onClick={onEditRoles}
-          className="text-[12px] text-ink-soft underline hover:text-ink"
+          className="text-sm text-secondary-foreground underline hover:text-foreground"
         >
           Editar roles
         </button>
@@ -134,7 +134,7 @@ export function TeamPicker({
                 />
                 <ProviderBadge provider={row.provider} agent={row.rol.agente} />
                 <span
-                  className={`min-w-0 flex-1 truncate ${row.active && !row.missing ? "" : "text-ink-faint"}`}
+                  className={`min-w-0 flex-1 truncate ${row.active && !row.missing ? "" : "text-muted-foreground"}`}
                   title={row.rol.descripcion || row.rol.nombre}
                 >
                   {row.rol.nombre}
@@ -146,14 +146,14 @@ export function TeamPicker({
                   aria-label={`Modelos de ${row.rol.nombre}: ${modelsSummary(row.provider, row.models)}`}
                   disabled={row.missing}
                   onClick={() => setExpanded(open ? null : row.rol.id)}
-                  className="flex max-w-[55%] items-center gap-1 rounded-control px-1 text-[12px] text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50"
+                  className="flex max-w-[55%] items-center gap-1 rounded-lg px-1 text-sm text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
                 >
                   <span className="truncate">{modelsSummary(row.provider, row.models)}</span>
                   <span aria-hidden>{open ? "▾" : "▸"}</span>
                 </button>
               </div>
               {row.missing && (
-                <p className="pb-1 pl-6 text-[12px] text-ink-faint">
+                <p className="pb-1 pl-6 text-sm text-muted-foreground">
                   {row.provider?.nombre ?? row.rol.agente} no está instalado: no trabajará.
                 </p>
               )}
@@ -165,9 +165,9 @@ export function TeamPicker({
         })}
       </ul>
       {rows.length === 0 && (
-        <p className="py-1 text-[12px] text-ink-soft">No hay roles: crea uno en Editar roles.</p>
+        <p className="py-1 text-sm text-secondary-foreground">No hay roles: crea uno en Editar roles.</p>
       )}
-      <p className="mt-2 text-[12px] text-ink-faint">Las conversaciones nuevas de este proyecto empiezan con este equipo.</p>
+      <p className="mt-2 text-sm text-muted-foreground">Las conversaciones nuevas de este proyecto empiezan con este equipo.</p>
     </section>
   );
 }

@@ -80,7 +80,7 @@ function IconChevron({ collapsed }: { collapsed: boolean }) {
 }
 
 const ROW_BUTTON =
-  "flex size-6 items-center justify-center rounded-control text-ink-faint hover:bg-hover hover:text-ink disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-ink-faint";
+  "flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 
 /** El título de una conversación, para cambiarlo en su sitio: Intro lo guarda y Escape lo deja como estaba. */
 function RenameField({
@@ -126,7 +126,7 @@ function RenameField({
             finish(false);
           }
         }}
-        className="min-w-0 flex-1 rounded-control border border-line-strong bg-canvas px-2 py-0.5 text-[13px] outline-none focus-visible:border-attention"
+        className="min-w-0 flex-1 rounded-lg border border-card-border bg-background px-2 py-0.5 text-base outline-none focus-visible:border-primary"
       />
     </div>
   );
@@ -171,9 +171,9 @@ function ConversationButton({
   onRename: (title: string) => void;
   onCancelRename: () => void;
 }) {
-  // Ámbar solo para lo que requiere atención.
+  // El amarillo de aviso, solo para lo que requiere atención.
   const dot = dotClass(attention);
-  const indent = worker ? "pl-11 text-ink-soft" : projectLabel === undefined ? "pl-7" : "pl-3";
+  const indent = worker ? "pl-11 text-secondary-foreground" : projectLabel === undefined ? "pl-7" : "pl-3";
   const conversation = info.conversacion;
   // Con un turno en curso o una petición sin responder no se archiva ni se elimina.
   const busy = attention === "working" || attention === "blocked";
@@ -203,14 +203,14 @@ function ConversationButton({
         title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
         aria-current={current}
         onClick={onSelect}
-        className={`flex w-full flex-col rounded-control py-1.5 pr-3 text-left text-[13px] hover:bg-hover group-hover/row:bg-hover group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-raised ${
+        className={`flex w-full flex-col rounded-lg py-1.5 pr-3 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
           menuOpen ? "pr-[88px]" : ""
         } ${indent}`}
       >
         <span className="flex w-full items-center gap-2">
           {worker && <span className="sr-only">Worker de {worker}: </span>}
           {conversation.fijada && (
-            <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-ink-faint">
+            <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-muted-foreground">
               <IconPin />
             </span>
           )}
@@ -222,7 +222,7 @@ function ConversationButton({
             />
           )}
         </span>
-        {projectLabel && <span className="truncate text-[11px] text-ink-faint">{projectLabel}</span>}
+        {projectLabel && <span className="truncate text-xs text-muted-foreground">{projectLabel}</span>}
       </button>
       <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
         {conversation.archivada ? (
@@ -615,7 +615,7 @@ export function Sidebar({
           <section key={espacio.id} className="mb-3">
             <div className="group flex items-center pr-1">
               <h2
-                className="flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-[13px] font-medium"
+                className="axes-ui flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-base text-secondary-foreground"
                 title={espacio.carpeta_identidad ?? undefined}
               >
                 <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
@@ -634,7 +634,7 @@ export function Sidebar({
                 aria-label={`Nueva conversación en ${espacio.nombre}`}
                 title="Nueva conversación en este proyecto"
                 onClick={() => onNewIn(espacio)}
-                className="flex size-6 shrink-0 items-center justify-center rounded-control text-ink-soft opacity-0 hover:bg-hover hover:text-ink focus-visible:opacity-100 disabled:opacity-0 group-hover:opacity-100"
+                className="flex size-6 shrink-0 items-center justify-center rounded-lg text-secondary-foreground opacity-0 hover:bg-secondary hover:text-foreground focus-visible:opacity-100 disabled:opacity-0 group-hover:opacity-100"
               >
                 <span aria-hidden>+</span>
               </button>
@@ -659,7 +659,7 @@ export function Sidebar({
   const byStatus = () =>
     groupByStatus(visible, state.approvals, view.sortConversations).map((group) => (
       <section key={group.attention} className="mb-3">
-        <h2 className="px-3 py-1 text-[12px] font-medium text-ink-faint">{group.label}</h2>
+        <h2 className="axes-ui px-3 py-1 text-sm font-medium text-muted-foreground">{group.label}</h2>
         {group.conversations.map(flatRow)}
       </section>
     ));
@@ -672,17 +672,17 @@ export function Sidebar({
         : sortConversations(visible, view.sortConversations).map(flatRow);
 
   const iconButton =
-    "flex size-6 items-center justify-center rounded-control text-ink-faint hover:bg-hover hover:text-ink-soft disabled:opacity-40 disabled:hover:bg-transparent";
+    "flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-secondary-foreground disabled:opacity-40 disabled:hover:bg-transparent";
 
   return (
-    <aside className="flex min-h-0 w-[272px] flex-col border-r border-line bg-sidebar/70">
+    <aside className="flex min-h-0 w-[272px] flex-col border-r border-border bg-sidebar">
       <header className="p-3 pb-1">
         <button
           type="button"
           data-testid="new-conversation"
           disabled={!connected}
           onClick={onNew}
-          className="w-full rounded-control border border-line-strong px-3 py-2 text-left text-[13px] font-medium hover:bg-hover disabled:opacity-50"
+          className="w-full rounded-lg border border-border bg-sidebar-secondary px-3 py-2 text-left text-base font-medium hover:border-card-border disabled:opacity-50"
         >
           + Nueva conversación
         </button>
@@ -703,7 +703,7 @@ export function Sidebar({
           aria-expanded={!collapsed}
           aria-controls="sidebar-list"
           onClick={toggleCollapsed}
-          className="flex min-w-0 items-center gap-1 rounded-control text-[12px] text-ink-faint hover:text-ink-soft"
+          className="flex min-w-0 items-center gap-1 rounded-lg text-sm font-medium tracking-[-0.18px] text-muted-foreground hover:text-secondary-foreground"
         >
           <span className="truncate">
             {view.onlyArchived ? "Archivadas" : grouped ? "Proyectos" : "Conversaciones"}
@@ -755,31 +755,31 @@ export function Sidebar({
       </div>
       <nav id="sidebar-list" aria-label="Conversaciones" className="min-h-0 flex-1 overflow-y-auto px-2">
         {collapsed ? null : visible.length === 0 && state.conversations.length > 0 ? (
-          <p className="px-3 py-2 text-[13px] text-ink-faint" data-testid="list-empty">
+          <p className="px-3 py-2 text-base text-muted-foreground" data-testid="list-empty">
             {view.onlyArchived ? "No hay conversaciones archivadas" : "Ninguna conversación coincide con el filtro"}
           </p>
         ) : (
           list
         )}
       </nav>
-      <footer className="space-y-2 border-t border-line p-3">
+      <footer className="space-y-2 border-t border-border p-3">
         <button
           type="button"
           data-testid="open-settings"
           onClick={onSettings}
-          className="w-full rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-hover"
+          className="w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-sidebar-muted"
         >
           Ajustes
         </button>
         <p
-          className="flex items-center gap-2 text-xs text-ink-soft"
+          className="flex items-center gap-2 text-sm text-secondary-foreground"
           data-testid="connection"
           data-core-pid={state.connection.status === "connected" ? state.connection.corePid : undefined}
         >
           <span
             aria-hidden
             className={`size-2 rounded-full ${
-              connected ? "bg-ok" : state.connection.status === "lost" ? "bg-danger" : "bg-attention"
+              connected ? "bg-success" : state.connection.status === "lost" ? "bg-error" : "bg-warning"
             }`}
           />
           {connected && "Conectado al núcleo"}
@@ -791,7 +791,7 @@ export function Sidebar({
             type="button"
             data-testid="forget-close"
             onClick={onForgetClose}
-            className="w-full text-xs text-ink-faint underline"
+            className="w-full text-sm text-muted-foreground underline"
           >
             Volver a preguntar al cerrar
           </button>
@@ -808,13 +808,13 @@ export function Sidebar({
         />
       )}
       {confirmDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="delete-title"
             data-testid="delete-dialog"
-            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation();
@@ -822,10 +822,10 @@ export function Sidebar({
               }
             }}
           >
-            <h2 id="delete-title" className="text-[15px] font-medium">
+            <h2 id="delete-title" className="text-lg font-medium">
               ¿Eliminar «{confirmDelete.conversacion.titulo}»?
             </h2>
-            <p className="mt-2 text-ink-soft">
+            <p className="mt-2 text-secondary-foreground">
               Se borran la conversación y todos sus mensajes, y no se puede deshacer.
               {confirmDelete.conversacion.forma_trabajo === "orquestar" &&
                 " Los hilos de sus workers se borran con ella."}
@@ -836,7 +836,7 @@ export function Sidebar({
                 // biome-ignore lint: lo seguro es lo que recibe el foco en un diálogo que borra.
                 autoFocus
                 data-testid="delete-cancel"
-                className="rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover"
+                className="rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary"
                 onClick={() => setConfirmDelete(null)}
               >
                 Cancelar
@@ -844,7 +844,7 @@ export function Sidebar({
               <button
                 type="button"
                 data-testid="delete-confirm"
-                className="rounded-control border border-danger/50 bg-raised px-3 py-1.5 text-[13px] font-medium text-danger hover:bg-hover"
+                className="rounded-lg border border-error/50 bg-muted px-3 py-1.5 text-base font-medium text-error hover:bg-secondary"
                 onClick={() => {
                   const id = confirmDelete.conversacion.id;
                   setConfirmDelete(null);

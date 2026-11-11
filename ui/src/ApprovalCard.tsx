@@ -4,10 +4,10 @@ import type { ApprovalPreview } from "./generated/ApprovalPreview";
 import type { PendingApproval } from "./generated/PendingApproval";
 
 const primary =
-  "rounded-control bg-ink px-3 py-1.5 text-[13px] font-medium text-sidebar hover:opacity-90";
+  "rounded-lg bg-foreground px-3 py-1.5 text-base font-medium text-background hover:opacity-90";
 const secondary =
-  "rounded-control border border-line-strong px-3 py-1.5 text-[13px] font-medium hover:bg-hover";
-const ghost = "rounded-control px-3 py-1.5 text-[13px] text-ink-soft hover:bg-hover";
+  "rounded-lg border border-card-border px-3 py-1.5 text-base font-medium hover:bg-secondary";
+const ghost = "rounded-lg px-3 py-1.5 text-base text-secondary-foreground hover:bg-secondary";
 
 function Preview({ preview }: { preview: ApprovalPreview }) {
   const text =
@@ -19,7 +19,7 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
   return (
     <pre
       data-testid="approval-preview"
-      className="mt-3 max-h-40 overflow-auto rounded-control bg-sidebar p-2.5 font-mono text-[12.5px] whitespace-pre-wrap break-words"
+      className="mt-3 max-h-40 overflow-auto rounded-lg bg-background p-2.5 font-mono text-sm whitespace-pre-wrap break-words"
     >
       {text}
     </pre>
@@ -56,23 +56,23 @@ export function ApprovalCard({
       <section
         aria-label="Petición de permiso"
         data-testid="approval-card"
-        className="rounded-card border border-attention-line bg-surface p-4"
+        className="rounded-xl border border-warning-border bg-card p-4"
       >
-        <h3 className="flex items-center gap-2 text-[14px] font-medium" data-testid="approval-summary">
-          <span aria-hidden className="size-2 shrink-0 rounded-full bg-attention" />
+        <h3 className="axes-ui flex items-center gap-2 text-base font-medium" data-testid="approval-summary">
+          <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
           {approval.summary}
         </h3>
-        <p className="mt-0.5 pl-4 text-[13px] text-ink-soft" data-testid="approval-reason">
+        <p className="mt-0.5 pl-4 text-base text-secondary-foreground" data-testid="approval-reason">
           {approval.reason}
         </p>
         {approval.durable && (
-          <p className="mt-0.5 pl-4 text-[13px] text-ink-soft" data-testid="approval-durable">
+          <p className="mt-0.5 pl-4 text-base text-secondary-foreground" data-testid="approval-durable">
             {agentName} dejó de esperar: al responder, retoma la conversación.
           </p>
         )}
         <Preview preview={approval.preview} />
         {approval.remember_blocked && (
-          <p className="mt-2 text-[13px] text-ink-soft" data-testid="remember-blocked">
+          <p className="mt-2 text-base text-secondary-foreground" data-testid="remember-blocked">
             {approval.remember_blocked}
           </p>
         )}
@@ -95,7 +95,7 @@ export function ApprovalCard({
               data-testid="approval-tell-input"
               placeholder="Qué debe hacer en su lugar"
               onChange={(event) => setText(event.target.value)}
-              className="min-w-0 flex-1 rounded-control border border-line-strong bg-canvas px-3 py-1.5 text-[13px]"
+              className="min-w-0 flex-1 rounded-lg border border-card-border bg-background px-3 py-1.5 text-base"
             />
             <button type="submit" className={secondary} data-testid="approval-tell-send">
               Enviar
@@ -147,7 +147,7 @@ export function ApprovalCard({
             </button>
             {approvals.length > 1 && (
               <span className="ml-auto flex items-center gap-2">
-                <span className="text-xs text-ink-soft" data-testid="approval-count">
+                <span className="text-sm text-secondary-foreground" data-testid="approval-count">
                   {approvals.length} peticiones
                 </span>
                 <button
@@ -173,16 +173,16 @@ export function ApprovalCard({
             {menu && (
               <div
                 role="menu"
-                className="mt-1 w-full rounded-control border border-line-strong bg-raised p-1"
+                className="mt-1 w-full rounded-lg border border-card-border bg-muted p-1"
               >
-                <p className="px-2 py-1 text-xs text-ink-faint">
+                <p className="px-2 py-1 text-sm text-muted-foreground">
                   Recordar: {approval.remember_subject}
                 </p>
                 <button
                   type="button"
                   role="menuitem"
                   data-testid="approval-remember-conversation"
-                  className="block w-full rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-hover"
+                  className="block w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-secondary"
                   onClick={() => answer({ type: "allow", remember: "conversacion" })}
                 >
                   En esta conversación
@@ -191,7 +191,7 @@ export function ApprovalCard({
                   type="button"
                   role="menuitem"
                   data-testid="approval-remember-always"
-                  className="block w-full rounded-control px-2 py-1.5 text-left text-[13px] hover:bg-hover"
+                  className="block w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-secondary"
                   onClick={() => answer({ type: "allow", remember: "siempre" })}
                 >
                   Siempre

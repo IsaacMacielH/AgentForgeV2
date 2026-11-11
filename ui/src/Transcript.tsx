@@ -21,10 +21,10 @@ import { isFinished, TASK_STATE } from "./tasks";
 import { ago, exact } from "./when";
 
 /** Una fila plegable o pulsable del transcript: 32 px de alto y un fondo suave al pasar. */
-const step = "flex min-h-8 w-full items-center gap-1 rounded-lg px-2 py-1 text-left hover:bg-hover";
+const step = "flex min-h-8 w-full items-center gap-1 rounded-lg px-2 py-1 text-left hover:bg-secondary";
 /** Un botón pequeño con borde, como «Revisar». */
 const pill =
-  "flex shrink-0 items-center gap-1 rounded-md border border-line bg-muted px-1.5 py-0.5 text-ink-soft hover:bg-secondary hover:text-ink disabled:opacity-50";
+  "flex shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
 
 function copy(text: string): Promise<void> {
   return navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("sin portapapeles"));
@@ -44,8 +44,8 @@ function CopyButton({ text, label, testId }: { text: string; label: string; test
       aria-label={copied ? "Copiado" : label}
       title={label}
       onClick={() => void copy(text).then(() => setCopied(true), () => {})}
-      className={`flex size-6 shrink-0 items-center justify-center rounded-md hover:text-ink-soft ${
-        copied ? "text-added" : "text-ink-faint"
+      className={`flex size-6 shrink-0 items-center justify-center rounded-md hover:text-secondary-foreground ${
+        copied ? "text-success" : "text-muted-foreground"
       }`}
     >
       {copied ? <IconCheck /> : <IconCopy />}
@@ -61,7 +61,7 @@ function When({ at }: { at: number }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <time dateTime={new Date(at).toISOString()} title={exact(at)} className="mr-1 px-1 text-[12px] whitespace-nowrap text-ink-faint">
+    <time dateTime={new Date(at).toISOString()} title={exact(at)} className="mr-1 px-1 text-sm whitespace-nowrap text-muted-foreground">
       {ago(at, now)}
     </time>
   );
@@ -113,10 +113,10 @@ export const ChatActionsContext = createContext<{
 function RootAdded({ row }: { row: Extract<Row, { kind: "root_added" }> }) {
   const { roots, locked, onRemove } = useContext(RootsContext);
   return (
-    <p data-testid="root-added" className="flex min-h-8 items-center gap-2 px-2 text-[13px] text-ink-faint">
+    <p data-testid="root-added" className="flex min-h-8 items-center gap-2 px-2 text-base text-muted-foreground">
       <IconFolder className="shrink-0" />
       <span className="min-w-0 truncate">
-        Carpeta añadida: <span className="font-mono text-[12.5px] text-ink-soft">{row.path}</span>
+        Carpeta añadida: <span className="font-mono text-sm text-secondary-foreground">{row.path}</span>
       </span>
       {roots.includes(row.root) && (
         <button
@@ -156,7 +156,7 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
   const task = tasks.find((candidate) => candidate.id === row.task);
   if (!task) {
     return (
-      <p data-testid="delegation" className="px-2 text-[13px] text-ink-faint">
+      <p data-testid="delegation" className="px-2 text-base text-muted-foreground">
         Tarea delegada
       </p>
     );
@@ -167,39 +167,39 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
       data-testid="delegation"
       data-task={task.id}
       data-state={task.estado}
-      className="my-1 rounded-xl border border-line px-3 py-2"
+      className="my-1 rounded-xl border border-border px-3 py-2"
     >
-      <p className="flex items-center gap-2 text-[13px]">
+      <p className="flex items-center gap-2 text-base">
         <span className="min-w-0 flex-1 truncate font-medium">{titleOf(task.conversacion)}</span>
         {task.rol && (
           <span
             data-testid="delegation-role"
-            className="shrink-0 rounded-md bg-secondary px-1.5 text-[12px] text-ink-soft"
+            className="shrink-0 rounded-md bg-secondary px-1.5 text-sm text-secondary-foreground"
           >
             {task.rol}
           </span>
         )}
-        <span className="shrink-0 text-ink-faint">{agentName(task.agente)}</span>
+        <span className="shrink-0 text-muted-foreground">{agentName(task.agente)}</span>
         <span
           data-testid="delegation-state"
-          className={`shrink-0 ${task.estado === "fallida" ? "text-danger" : task.estado === "en_curso" ? "shimmer" : "text-ink-soft"}`}
+          className={`shrink-0 ${task.estado === "fallida" ? "text-error" : task.estado === "en_curso" ? "shimmer" : "text-secondary-foreground"}`}
         >
           {TASK_STATE[task.estado]}
         </span>
       </p>
       {task.worktree && (
-        <p className="truncate font-mono text-[12px] text-ink-faint" title={task.worktree}>
+        <p className="truncate font-mono text-sm text-muted-foreground" title={task.worktree}>
           Worktree: {task.worktree}
         </p>
       )}
-      {task.nota && <p className="text-[12px] text-ink-faint">{task.nota}</p>}
+      {task.nota && <p className="text-sm text-muted-foreground">{task.nota}</p>}
       {result && (
         <div className="mt-2 space-y-2">
           <div>
-            <p className="text-[12px] text-ink-faint">Lo comprobó AgentForge</p>
+            <p className="text-sm text-muted-foreground">Lo comprobó AgentForge</p>
             <ul data-testid="delegation-facts" className="mt-0.5">
               {result.hechos.map((fact) => (
-                <li key={fact} className="text-[13px] break-words">
+                <li key={fact} className="text-base break-words">
                   {fact}
                 </li>
               ))}
@@ -207,15 +207,15 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
           </div>
           {result.declarado && (
             <div>
-              <p className="text-[12px] text-ink-faint">Lo dice el worker</p>
-              <p data-testid="delegation-declared" className="text-[13px] whitespace-pre-wrap break-words">
+              <p className="text-sm text-muted-foreground">Lo dice el worker</p>
+              <p data-testid="delegation-declared" className="text-base whitespace-pre-wrap break-words">
                 {result.declarado}
               </p>
             </div>
           )}
         </div>
       )}
-      <p className="mt-2 flex gap-2 text-[13px]">
+      <p className="mt-2 flex gap-2 text-base">
         <button type="button" data-testid="delegation-open" onClick={() => onOpen(task.conversacion)} className={pill}>
           Ver su hilo
         </button>
@@ -236,10 +236,10 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
 }
 
 const CHANGE: Record<CambioArchivo, { mark: string; label: string; color: string }> = {
-  anadido: { mark: "+", label: "añadido", color: "text-added" },
-  modificado: { mark: "~", label: "modificado", color: "text-ink-faint" },
-  eliminado: { mark: "−", label: "borrado", color: "text-removed" },
-  declarado: { mark: "?", label: "dice el agente", color: "text-ink-faint" },
+  anadido: { mark: "+", label: "añadido", color: "text-success" },
+  modificado: { mark: "~", label: "modificado", color: "text-muted-foreground" },
+  eliminado: { mark: "−", label: "borrado", color: "text-error" },
+  declarado: { mark: "?", label: "dice el agente", color: "text-muted-foreground" },
 };
 /** Con pocos archivos, la tarjeta se abre sola. */
 const OPEN_UP_TO = 8;
@@ -255,11 +255,11 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
     <details
       open={files <= OPEN_UP_TO}
       data-testid="turn-result"
-      className="group/result my-1 rounded-xl border border-line"
+      className="group/result my-1 rounded-xl border border-border"
     >
-      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-1 rounded-xl py-2 pr-2 pl-3 select-none hover:bg-hover [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-1 rounded-xl py-2 pr-2 pl-3 select-none hover:bg-secondary [&::-webkit-details-marker]:hidden">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-ink-soft">
+          <span className="truncate text-secondary-foreground">
             {files === 1 ? "1 archivo cambiado" : `${files} archivos cambiados`}
             {folders > 1 ? ` en ${folders} carpetas` : ""}
           </span>
@@ -272,7 +272,7 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
                 </span>
               ),
           )}
-          <IconChevron className="shrink-0 text-ink-faint transition-transform group-open/result:rotate-90" />
+          <IconChevron className="shrink-0 text-muted-foreground transition-transform group-open/result:rotate-90" />
         </span>
         {verified && (
           <button
@@ -289,12 +289,12 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
           </button>
         )}
       </summary>
-      <div className="border-t border-line px-2 pt-1 pb-2">
+      <div className="border-t border-border px-2 pt-1 pb-2">
         {row.roots.map((root) => (
           <div key={root.raiz} data-testid="result-root" className="mt-1">
-            <p className="flex flex-wrap items-center gap-x-2 px-1 text-[12px] text-ink-faint">
+            <p className="flex flex-wrap items-center gap-x-2 px-1 text-sm text-muted-foreground">
               <IconFolder className="shrink-0" />
-              <span className="min-w-0 truncate font-mono text-ink-soft" title={root.ruta}>
+              <span className="min-w-0 truncate font-mono text-secondary-foreground" title={root.ruta}>
                 {root.ruta}
               </span>
               <span data-testid="result-verified">{root.verificado ? "verificado con Git" : "sin verificar"}</span>
@@ -307,26 +307,26 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
                     disabled={file.cambio === "eliminado"}
                     title={file.cambio === "eliminado" ? undefined : "Abrir en el panel de archivos"}
                     onClick={() => openFile(root.raiz, file.ruta)}
-                    className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-[13px] enabled:hover:bg-hover"
+                    className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-base enabled:hover:bg-secondary"
                   >
                     <span aria-hidden className={`w-3 shrink-0 text-center font-mono ${CHANGE[file.cambio].color}`}>
                       {CHANGE[file.cambio].mark}
                     </span>
-                    <span className="min-w-0 font-mono text-[12.5px] break-all">{file.ruta}</span>
+                    <span className="min-w-0 font-mono text-sm break-all">{file.ruta}</span>
                     <span className="sr-only">{CHANGE[file.cambio].label}</span>
                   </button>
                 </li>
               ))}
             </ul>
-            {root.nota && <p className="mt-1 px-1 text-[12px] text-ink-faint">{root.nota}</p>}
+            {root.nota && <p className="mt-1 px-1 text-sm text-muted-foreground">{root.nota}</p>}
           </div>
         ))}
         {row.outside.length > 0 && (
           <div data-testid="result-outside" className="mt-2 px-1">
-            <p className="text-[12px] text-ink-faint">Fuera de las carpetas: lo dice el agente, sin atribuir</p>
+            <p className="text-sm text-muted-foreground">Fuera de las carpetas: lo dice el agente, sin atribuir</p>
             <ul className="mt-1">
               {row.outside.map((path) => (
-                <li key={path} className="pl-5 font-mono text-[12.5px] break-all">
+                <li key={path} className="pl-5 font-mono text-sm break-all">
                   {path}
                 </li>
               ))}
@@ -342,15 +342,15 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
 function ToolOutput({ part }: { part: ToolPart }) {
   const input = toolInput(part);
   return (
-    <div className="group/out mt-0.5 overflow-hidden rounded-lg border border-line bg-canvas shadow-sm">
-      <div className="relative flex items-start gap-2 border-b border-line px-3 py-1.5 font-mono text-[12px] leading-4">
-        <span className="shrink-0 text-ink-faint">{part.herramienta}</span>
+    <div className="group/out mt-0.5 overflow-hidden rounded-lg border border-border bg-background">
+      <div className="relative flex items-start gap-2 border-b border-border px-3 py-1.5 font-mono text-sm leading-4">
+        <span className="shrink-0 text-muted-foreground">{part.herramienta}</span>
         <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{input}</span>
         <span className="absolute top-[3px] right-[3px] opacity-0 transition-opacity group-hover/out:opacity-100 focus-within:opacity-100">
           <CopyButton text={part.salida ?? ""} label="Copiar la salida" />
         </span>
       </div>
-      <pre className="max-h-[300px] overflow-auto px-3 py-2 font-mono text-[12px] leading-4 whitespace-pre-wrap break-words text-ink-soft">
+      <pre className="max-h-[300px] overflow-auto px-3 py-2 font-mono text-sm leading-4 whitespace-pre-wrap break-words text-secondary-foreground">
         {part.salida}
       </pre>
     </div>
@@ -364,7 +364,7 @@ function ActivityPart({ part }: { part: Parte }) {
       return (
         <details className="group/tool" data-testid="tool">
           <summary
-            className={`${step} cursor-pointer list-none text-ink-faint group-open/tool:bg-hover [&::-webkit-details-marker]:hidden`}
+            className={`${step} cursor-pointer list-none text-muted-foreground group-open/tool:bg-secondary [&::-webkit-details-marker]:hidden`}
           >
             <span className={`min-w-0 truncate ${part.ok === null ? "shimmer" : ""}`}>{part.titulo}</span>
             {part.aprobacion === "permitida" && (
@@ -373,9 +373,9 @@ function ActivityPart({ part }: { part: Parte }) {
                 <span className="sr-only">Lo permitiste</span>
               </span>
             )}
-            {part.ok === false && <span className="shrink-0 text-danger">falló</span>}
+            {part.ok === false && <span className="shrink-0 text-error">falló</span>}
             {part.salida && (
-              <IconChevron className="ml-0.5 shrink-0 transition-transform group-open/tool:rotate-90 group-hover/tool:text-ink-soft" />
+              <IconChevron className="ml-0.5 shrink-0 transition-transform group-open/tool:rotate-90 group-hover/tool:text-secondary-foreground" />
             )}
           </summary>
           {part.salida && <ToolOutput part={part} />}
@@ -385,12 +385,12 @@ function ActivityPart({ part }: { part: Parte }) {
       return (
         <details className="group/think">
           <summary
-            className={`${step} cursor-pointer list-none text-ink-faint group-open/think:bg-hover [&::-webkit-details-marker]:hidden`}
+            className={`${step} cursor-pointer list-none text-muted-foreground group-open/think:bg-secondary [&::-webkit-details-marker]:hidden`}
           >
             <span>Razonamiento</span>
             <IconChevron className="ml-0.5 shrink-0 transition-transform group-open/think:rotate-90" />
           </summary>
-          <p className="px-2 pt-1 pb-2 text-[13px] leading-relaxed whitespace-pre-wrap text-ink-faint">{part.texto}</p>
+          <p className="px-2 pt-1 pb-2 text-base leading-relaxed whitespace-pre-wrap text-muted-foreground">{part.texto}</p>
         </details>
       );
     case "file_change":
@@ -399,11 +399,11 @@ function ActivityPart({ part }: { part: Parte }) {
           type="button"
           title="Abrir en el panel de archivos"
           onClick={() => openFile(part.raiz, part.ruta)}
-          className={`${step} gap-1.5 text-ink-faint`}
+          className={`${step} gap-1.5 text-muted-foreground`}
         >
           Tocó
-          <IconFile className="shrink-0 text-ink-soft" />
-          <span className="min-w-0 truncate text-ink">{part.ruta}</span>
+          <IconFile className="shrink-0 text-secondary-foreground" />
+          <span className="min-w-0 truncate text-foreground">{part.ruta}</span>
         </button>
       );
     default:
@@ -420,11 +420,11 @@ function Activity({ row }: { row: Extract<Row, { kind: "activity" }> }) {
         data-testid="activity"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className={`group ${step} text-ink-faint`}
+        className={`group ${step} text-muted-foreground`}
       >
         <span className="inline-block min-w-0 truncate first-letter:uppercase">{row.summary}</span>
         <IconChevron
-          className={`shrink-0 transition-transform duration-200 group-hover:text-ink-soft ${open ? "rotate-90 text-ink-soft" : ""}`}
+          className={`shrink-0 transition-transform duration-200 group-hover:text-secondary-foreground ${open ? "rotate-90 text-secondary-foreground" : ""}`}
         />
       </button>
       {open && (
@@ -455,7 +455,7 @@ function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
     <div className="group/user flex flex-col items-end gap-1">
       <div
         data-testid="message-user"
-        className="max-w-[80%] min-w-0 rounded-[20px] bg-surface px-3 py-2 text-[14px] leading-5 whitespace-pre-wrap break-words shadow-[inset_0_1px_0_rgb(255_255_255/0.085),0_0_0_1px_rgb(255_255_255/0.085),0_20px_44px_-12px_rgb(0_0_0/0.375)]"
+        className="max-w-[80%] min-w-0 rounded-nux-xl bg-card px-3 py-2 text-base leading-5 whitespace-pre-wrap break-words shadow-user-bubble"
       >
         {row.text}
         {row.files.length > 0 && (
@@ -465,9 +465,9 @@ function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
                 key={index}
                 data-testid="message-attachment"
                 data-kind={file.kind}
-                className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-ink-soft"
+                className="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-sm text-secondary-foreground"
               >
-                <IconPaperclip className="shrink-0 text-ink-faint" />
+                <IconPaperclip className="shrink-0 text-muted-foreground" />
                 {file.name}
               </li>
             ))}
@@ -496,14 +496,14 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
       return <Activity row={row} />;
     case "denied":
       return (
-        <p data-testid="denied" className="flex min-h-8 items-center gap-1.5 px-2 text-[13px] text-attention">
+        <p data-testid="denied" className="flex min-h-8 items-center gap-1.5 px-2 text-base text-warning">
           <IconShield className="shrink-0" />
           Sin permiso: {row.tool.titulo}.
         </p>
       );
     case "notice":
       return (
-        <p data-testid="notice" className="px-2 py-1 text-[13px] text-ink-faint">
+        <p data-testid="notice" className="px-2 py-1 text-base text-muted-foreground">
           {row.text}
         </p>
       );
@@ -512,13 +512,13 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
         <p
           role="alert"
           data-testid="turn-error"
-          className="my-1 rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-[13px] break-words text-danger"
+          className="my-1 rounded-xl border border-error/30 bg-error/10 px-3 py-2 text-base break-words text-error"
         >
           {row.text}
         </p>
       );
     case "question":
-      return <p className="px-2 py-1 text-[14px] leading-relaxed">{row.text}</p>;
+      return <p className="px-2 py-1 text-base leading-relaxed">{row.text}</p>;
     case "root_added":
       return <RootAdded row={row} />;
     case "result":
@@ -580,7 +580,7 @@ export function Transcript({
         <div className="mx-auto max-w-[816px] px-6 pt-6 pb-6">
           {thread?.hasMore && (
             <div className="pb-4 text-center">
-              <button type="button" data-testid="load-older" onClick={onLoadOlder} className={`${pill} mx-auto text-[13px]`}>
+              <button type="button" data-testid="load-older" onClick={onLoadOlder} className={`${pill} mx-auto text-base`}>
                 Cargar mensajes anteriores
               </button>
             </div>
@@ -605,7 +605,7 @@ export function Transcript({
             })}
           </div>
           {running && (
-            <p data-testid="working" className="flex min-h-8 items-center pl-2 text-[14px]">
+            <p data-testid="working" className="flex min-h-8 items-center pl-2 text-base">
               <span className="shimmer">Trabajando</span>
             </p>
           )}
@@ -618,7 +618,7 @@ export function Transcript({
           aria-label="Ir al final"
           title="Ir al final"
           onClick={toEnd}
-          className="absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-line-strong bg-surface text-ink-soft shadow-[0_8px_24px_-8px_rgb(0_0_0/0.6)] hover:text-ink"
+          className="absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-card-border bg-card text-secondary-foreground shadow-chip hover:text-foreground"
         >
           <IconArrowDown />
         </button>

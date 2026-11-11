@@ -34,11 +34,11 @@ export type MenuItem =
   | { kind: "heading"; label: string }
   | { kind: "separator" };
 
-const ROW = "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[13px] outline-none hover:bg-hover focus-visible:bg-hover disabled:opacity-40 disabled:hover:bg-transparent";
+const ROW = "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-compact outline-none hover:bg-secondary focus-visible:bg-secondary disabled:opacity-40 disabled:hover:bg-transparent";
 
 function Check() {
   return (
-    <span aria-hidden className="text-ink-soft">
+    <span aria-hidden className="text-secondary-foreground">
       ✓
     </span>
   );
@@ -184,13 +184,13 @@ export function Menu({
       style={fixedAt ? { top: spot?.top ?? fixedAt.top, left: spot?.left ?? fixedAt.left, opacity: spot ? 1 : 0 } : undefined}
       className={`${
         fixedAt ? "fixed z-50" : "absolute top-full z-30 mt-1"
-      } rounded-[8px] border border-line-strong bg-raised py-1 shadow-lg ${placement}`}
+      } rounded-lg border border-glass-border bg-glass py-1 shadow-menu ${placement}`}
     >
       {items.map((item, index) => {
-        if (item.kind === "separator") return <hr key={index} role="separator" className="my-1 border-line" />;
+        if (item.kind === "separator") return <hr key={index} role="separator" className="my-1 border-border" />;
         if (item.kind === "heading") {
           return (
-            <div key={index} role="presentation" className="px-3 pt-1.5 pb-1 text-[11px] text-ink-faint">
+            <div key={index} role="presentation" className="px-3 pt-1.5 pb-1 text-xs text-muted-foreground">
               {item.label}
             </div>
           );
@@ -226,7 +226,7 @@ export function Menu({
               data-testid={item.testId}
               disabled={item.disabled}
               tabIndex={-1}
-              className={`${ROW} ${item.destructive ? "text-danger" : ""}`}
+              className={`${ROW} ${item.destructive ? "text-error" : ""}`}
               onMouseEnter={() => setOpenSub((open) => (open && flyouts.includes(open) ? null : open))}
               onClick={() => {
                 item.onAction();
@@ -234,7 +234,7 @@ export function Menu({
               }}
             >
               <span className="flex items-center gap-2">
-                {item.icon && <span className="shrink-0 text-ink-soft">{item.icon}</span>}
+                {item.icon && <span className="shrink-0 text-secondary-foreground">{item.icon}</span>}
                 {item.label}
               </span>
             </button>
@@ -258,7 +258,7 @@ export function Menu({
                 onClick={() => setOpenSub(item.label)}
               >
                 <span className="flex items-center gap-2">
-                  {item.icon && <span className="shrink-0 text-ink-soft">{item.icon}</span>}
+                  {item.icon && <span className="shrink-0 text-secondary-foreground">{item.icon}</span>}
                   {item.label}
                 </span>
                 <Chevron />
@@ -268,7 +268,7 @@ export function Menu({
                   role="menu"
                   aria-label={item.label}
                   data-submenu
-                  className="absolute top-0 left-full z-40 ml-1 w-[210px] rounded-[8px] border border-line-strong bg-raised py-1 shadow-lg"
+                  className="absolute top-0 left-full z-40 ml-1 w-[210px] rounded-lg border border-glass-border bg-glass py-1 shadow-menu"
                 >
                   {item.options.map((option) => (
                     <button
@@ -328,7 +328,7 @@ export function Menu({
               onClick={() => setOpenSub(open ? null : item.label)}
             >
               <span className="whitespace-nowrap">{item.label}</span>
-              <span className="flex items-center gap-1.5 text-[12px] whitespace-nowrap text-ink-faint">
+              <span className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground">
                 {current?.label}
                 <Chevron />
               </span>
@@ -338,7 +338,7 @@ export function Menu({
                 role="menu"
                 aria-label={item.label}
                 data-submenu
-                className="absolute top-0 left-full z-40 ml-1 w-[200px] rounded-[8px] border border-line-strong bg-raised py-1 shadow-lg"
+                className="absolute top-0 left-full z-40 ml-1 w-[200px] rounded-lg border border-glass-border bg-glass py-1 shadow-menu"
               >
                 {item.options.map((option) => (
                   <button

@@ -24,11 +24,11 @@ export function TitlePanel({
   onSearch: () => void;
 }) {
   const button =
-    "flex size-8 shrink-0 items-center justify-center rounded-control text-ink-soft hover:bg-hover hover:text-ink";
+    "flex size-8 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground";
   return (
-    <div className="h-11 border-b border-line">
-      <div className="flex h-full w-[272px] items-center gap-1 border-r border-line bg-sidebar/70 pr-2 pl-4">
-        <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium">AgentForge</h1>
+    <div className="h-11 border-b border-border">
+      <div className="flex h-full w-[272px] items-center gap-1 border-r border-border bg-sidebar pr-2 pl-4">
+        <h1 className="axes-ui min-w-0 flex-1 truncate text-base font-medium">AgentForge</h1>
         <button
           type="button"
           data-testid="toggle-sidebar"

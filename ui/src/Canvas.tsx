@@ -70,12 +70,12 @@ function LeafView({
       }}
     >
       {!bare && (
-        <div role="tablist" className="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-line bg-strip">
+        <div role="tablist" className="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-border bg-shell">
           {leaf.panels.map((panel) => (
             <div
               key={panel.id}
-              className={`group flex max-w-[220px] items-center gap-1 border-r border-line px-3 text-[12px] ${
-                panel.id === leaf.active ? "bg-canvas text-ink" : "text-ink-soft hover:bg-hover"
+              className={`group flex max-w-[220px] items-center gap-1 border-r border-border px-3 text-sm ${
+                panel.id === leaf.active ? "bg-background text-foreground" : "text-secondary-foreground hover:bg-secondary"
               }`}
             >
               <button
@@ -98,7 +98,7 @@ function LeafView({
                   aria-label={`Cerrar ${title(panel)}`}
                   data-testid="panel-close"
                   onClick={() => onClose(panel)}
-                  className="shrink-0 text-ink-faint hover:text-ink"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
                 >
                   ×
                 </button>
@@ -111,7 +111,7 @@ function LeafView({
             aria-label="Mover esta pestaña a una división a la derecha"
             data-testid="panel-split-right"
             onClick={() => onChange(movePanel(root, leaf.active, leaf.id, "right"))}
-            className="ml-auto shrink-0 px-2 text-[12px] text-ink-faint hover:text-ink"
+            className="ml-auto shrink-0 px-2 text-sm text-muted-foreground hover:text-foreground"
           >
             ◫
           </button>
@@ -128,7 +128,7 @@ function LeafView({
           {render(panel)}
         </div>
       ))}
-      {zone && <div aria-hidden className={`pointer-events-none absolute rounded-control bg-attention/15 ${ZONE_CLASS[zone]}`} />}
+      {zone && <div aria-hidden className={`pointer-events-none absolute rounded-lg bg-primary/15 ${ZONE_CLASS[zone]}`} />}
     </section>
   );
 }
@@ -195,7 +195,7 @@ function SplitView({
           const step = { ArrowLeft: -0.05, ArrowUp: -0.05, ArrowRight: 0.05, ArrowDown: 0.05 }[event.key];
           if (step) onChange(setRatio(root, node.id, node.ratio + step));
         }}
-        className={`shrink-0 bg-line hover:bg-line-strong focus-visible:bg-attention ${
+        className={`shrink-0 bg-border hover:bg-sash-line focus-visible:bg-primary ${
           row ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
         }`}
       />

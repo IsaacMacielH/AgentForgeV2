@@ -25,7 +25,7 @@ export function NewConversation({
   return (
     <div className="flex flex-1 items-center justify-center overflow-y-auto p-8" data-testid="empty">
       <div className="w-full max-w-lg">
-        <h2 className="text-center text-[30px] font-medium">
+        <h2 className="text-center text-3xl font-medium tracking-[-0.36px]">
           {connecting ? "Conectando con el núcleo…" : "¿En qué proyecto trabajamos?"}
         </h2>
         {!connecting && projects.length > 0 && (
@@ -38,10 +38,10 @@ export function NewConversation({
                   data-project={project.espacio.id}
                   disabled={disabled}
                   onClick={() => onProject(project)}
-                  className="flex w-full flex-col rounded-control px-3 py-2 text-left hover:bg-hover disabled:opacity-50"
+                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left hover:bg-secondary disabled:opacity-50"
                 >
-                  <span className="truncate text-[13px] font-medium">{project.espacio.nombre}</span>
-                  <span className="truncate text-xs text-ink-faint">{project.carpeta}</span>
+                  <span className="truncate text-base font-medium">{project.espacio.nombre}</span>
+                  <span className="truncate text-sm text-muted-foreground">{project.carpeta}</span>
                 </button>
               </li>
             ))}
@@ -54,7 +54,7 @@ export function NewConversation({
               data-testid="open-folder"
               disabled={disabled}
               onClick={onFolder}
-              className="rounded-control border border-line-strong px-3 py-2 text-[13px] font-medium hover:bg-hover disabled:opacity-50"
+              className="rounded-lg border border-card-border px-3 py-2 text-base font-medium hover:bg-secondary disabled:opacity-50"
             >
               {projects.length > 0 ? "Elegir otra carpeta…" : "Abrir una carpeta"}
             </button>
@@ -63,7 +63,7 @@ export function NewConversation({
                 type="button"
                 data-testid="new-cancel"
                 onClick={onCancel}
-                className="rounded-control px-3 py-2 text-[13px] text-ink-soft hover:bg-hover"
+                className="rounded-lg px-3 py-2 text-base text-secondary-foreground hover:bg-secondary"
               >
                 Volver
               </button>

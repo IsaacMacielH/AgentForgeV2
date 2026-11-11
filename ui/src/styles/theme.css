@@ -1,0 +1,122 @@
+/*
+ * Lo que Tailwind expone como clases. Los colores, los radios propios y las sombras apuntan a las variables
+ * de tokens.css (`inline`: la clase usa var(--card), así que cambiar de tema solo cambia las variables).
+ * Las paletas por defecto de Tailwind se anulan: no hay más colores que estos.
+ */
+@theme inline {
+  --color-*: initial;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-shell: var(--shell);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-secondary: var(--sidebar-secondary);
+  --color-sidebar-muted: var(--sidebar-muted);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-placeholder: var(--placeholder);
+  --color-card: var(--card);
+  --color-glass: var(--glass);
+  --color-card-border: var(--card-border);
+  --color-border: var(--border);
+  --color-glass-border: var(--glass-border);
+  --color-scrim: var(--scrim);
+  --color-onyx-frame: var(--onyx-frame);
+  --color-onyx-well: var(--onyx-well);
+  --color-onyx-raised: var(--onyx-raised);
+  --color-onyx-selected: var(--onyx-selected);
+  --color-onyx-key: var(--onyx-key);
+  --color-error: var(--error);
+  --color-warning: var(--warning);
+  --color-warning-border: var(--warning-border);
+  --color-success: var(--success);
+  --color-link: var(--link);
+  --color-code-foreground: var(--code-foreground);
+  --color-sash-line: var(--sash-line);
+  --color-focus-ring: var(--nux-focus-ring);
+  --color-search-match: var(--search-match);
+
+  /* [4] Radios: la escala xs–2xl va en el bloque de abajo. */
+  --radius-*: initial;
+  --radius-nux-md: var(--nux-radius-md);
+  --radius-nux-lg: var(--nux-radius-lg);
+  --radius-nux-xl: var(--nux-radius-xl);
+  --radius-composer: var(--nux-composer-radius);
+  --radius-composer-frame: var(--nux-composer-frame-radius);
+  --radius-nux-2xl: var(--nux-radius-2xl);
+
+  --shadow-*: initial;
+  --shadow-menu: var(--menu-shadow);
+  --shadow-tooltip: var(--tooltip-shadow);
+  --shadow-chip: var(--nux-chip-shadow);
+  --shadow-dialog: var(--dialog-shadow);
+  --shadow-quick-picker: var(--quick-picker-shadow);
+  --shadow-composer-frame: var(--composer-frame-shadow);
+  --shadow-composer-card: var(--composer-card-shadow);
+  --shadow-composer-card-focus: var(--composer-card-shadow-focus);
+  --shadow-row-selected: var(--row-selected-shadow);
+  --shadow-send: var(--send-shadow);
+  --shadow-user-bubble: var(--user-bubble-shadow);
+  --shadow-segmented: var(--segmented-shadow);
+}
+
+/*
+ * Escalas con nombre de Tailwind, con los valores de tokens.md. La referencia usa estos mismos nombres
+ * (--radius-lg, --text-sm…), así que viven aquí y no en tokens.css.
+ */
+@theme {
+  /* [2.1] Familias. */
+  --font-*: initial;
+  --font-sans: "Google Sans Flex", "Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Google Sans Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  --default-font-variation-settings: "wdth" 92, "ROND" 0;
+
+  /* [2.3] Escala: rem sobre 16 px × --app-font-scale. El interlineado va en proporción para escalar igual. */
+  --text-*: initial;
+  --text-xs: 0.6875rem;
+  --text-xs--line-height: calc(1 / 0.6875);
+  --text-sm: 0.75rem;
+  --text-sm--line-height: calc(1 / 0.75);
+  --text-compact: 0.8125rem;
+  --text-compact--line-height: calc(1.25 / 0.875);
+  --text-base: 0.875rem;
+  --text-base--line-height: calc(1.25 / 0.875);
+  --text-lg: 1rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.125rem;
+  --text-xl--line-height: calc(1.75 / 1.125);
+  --text-2xl: 1.25rem;
+  --text-2xl--line-height: calc(1.75 / 1.25);
+  --text-3xl: 1.5rem;
+  --text-3xl--line-height: calc(2 / 1.5);
+
+  /* [2.2] Pesos con Flex. Dentro del código vuelven a los habituales (base.css). */
+  --font-weight-*: initial;
+  --font-weight-light: 250;
+  --font-weight-normal: 350;
+  --font-weight-medium: 450;
+  --font-weight-semibold: 550;
+  --font-weight-bold: 650;
+  --font-weight-black: 850;
+
+  /* [2.3] Espaciado entre letras. */
+  --tracking-*: initial;
+  --tracking-tight: -0.025em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.025em;
+  --tracking-wider: 0.05em;
+
+  /* [4] Radios. */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+}

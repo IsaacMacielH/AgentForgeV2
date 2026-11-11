@@ -1,0 +1,323 @@
+/*
+ * Reinicio, fuentes, foco, selección, barras de desplazamiento y el texto del agente.
+ * Solo usa variables de tokens.css: aquí no se escribe ningún color.
+ */
+
+/* [2.1] Fuentes empaquetadas (OFL 1.1, ver fonts/). Sin red: la CSP no deja cargar de otro origen. */
+@font-face {
+  font-family: "Google Sans Flex";
+  src: url("../fonts/google-sans-flex/GoogleSansFlex.woff2") format("woff2-variations");
+  font-weight: 1 1000;
+  font-stretch: 25% 151%;
+  font-style: oblique 0deg 10deg;
+  font-display: block;
+}
+@font-face {
+  font-family: "Google Sans Code";
+  src: url("../fonts/google-sans-code/GoogleSansCode.woff2") format("woff2-variations");
+  font-weight: 300 800;
+  font-style: normal;
+  font-display: block;
+}
+
+@layer base {
+  html {
+    font-size: calc(16px * var(--app-font-scale));
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  /* La ventana es una aplicación, no una página: lo que se desplaza son sus paneles, nunca el documento.
+     Sin esto, en un trackpad el gesto horizontal o el rebote vertical mueven toda la interfaz. */
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  body {
+    margin: 0;
+    background: var(--shell);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-weight: var(--font-weight-normal);
+    font-variant-ligatures: no-contextual;
+  }
+
+  /* [2.2] Ejes de Flex por contexto. El texto de interfaz lleva wdth 92 desde <html> (theme.css). */
+  :is(h1, h2) {
+    font-variation-settings: "wdth" 100, "ROND" 20;
+  }
+  :is(h3, h4, h5, h6) {
+    font-variation-settings: "wdth" 94, "ROND" 20;
+  }
+  b,
+  strong {
+    font-weight: 490;
+  }
+  :is(h1, h2, h3, h4, h5, h6) :is(b, strong) {
+    font-weight: var(--font-weight-bold);
+  }
+  /* La cursiva de Flex es su eje slnt (−10). */
+  em,
+  i {
+    font-style: oblique 10deg;
+  }
+
+  /* [2.2] Dentro del código los pesos vuelven a los de siempre. */
+  code,
+  kbd,
+  pre,
+  samp,
+  .font-mono {
+    --font-weight-light: 300;
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --font-weight-black: 900;
+    font-weight: var(--font-weight-normal);
+  }
+
+  ::selection {
+    background: var(--editor-selection-background);
+  }
+}
+
+/* Un título que es rótulo de interfaz (proyecto, cabecera, grupo) y no de contenido: vuelve a los ejes del
+   texto. En la referencia esos rótulos no son h1–h6, así que no toman los ejes de título. */
+@utility axes-ui {
+  font-variation-settings: var(--default-font-variation-settings);
+}
+
+/* Foco solo con teclado (interactions.md): 2 px en el acento al 55 %, separado 2 px.
+   Fuera de capa a propósito: gana a `outline-none` sin `!`, como antes. */
+:focus-visible {
+  outline: 2px solid var(--nux-focus-ring);
+  outline-offset: 2px;
+}
+
+/* [3] Carril de 12 px con pulgar de 6 px. La barra superpuesta que aparece al pasar el ratón es de la fase 2. */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border: 3px solid transparent;
+  border-radius: var(--nux-radius-pill);
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* El final del transcript se funde con el compositor. */
+.transcript-fade {
+  mask-image: var(--transcript-fade-mask);
+}
+
+/* Texto del agente (inventory.md, apartado 7): 14/22,75. */
+.md {
+  font-size: var(--text-base);
+  line-height: 1.625;
+  overflow-wrap: anywhere;
+}
+.md > * + * {
+  margin-top: 8px;
+}
+.md h1 {
+  font-size: var(--text-2xl);
+  line-height: var(--text-2xl--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+/* ~estimado: h2 a h4 no se midieron; siguen la escala por debajo de h1. */
+.md h2 {
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+.md h3,
+.md h4 {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: var(--font-weight-semibold);
+}
+.md > :is(h1, h2, h3, h4):not(:first-child) {
+  margin-top: 24px;
+}
+.md > * + :is(ul, ol, .md-table, .md-code, blockquote) {
+  margin-top: 8px;
+}
+.md :is(h1, h2, h3, h4) + * {
+  margin-top: 8px;
+}
+.md ul,
+.md ol {
+  padding-left: 16px;
+}
+.md ul {
+  list-style: disc;
+}
+.md ol {
+  list-style: decimal;
+}
+.md li + li {
+  margin-top: 2px;
+}
+.md li > :is(ul, ol) {
+  margin-top: 2px;
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 24px 0;
+}
+.md a {
+  color: var(--link);
+  text-decoration: none;
+}
+.md a:hover {
+  text-decoration: underline;
+}
+.md a svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -1px;
+}
+/* Código en línea: 12,6 px (0,9 em), fondo --muted y radio 4. */
+.md code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  line-height: 1.45;
+  color: var(--code-foreground);
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+}
+.md blockquote {
+  position: relative;
+  padding-left: 16px;
+}
+.md blockquote::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: var(--nux-radius-pill);
+  background: var(--card-border);
+}
+
+/* Bloque de código: cabecera con el lenguaje y el botón de copiar. */
+.md-code {
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  overflow: hidden;
+}
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-compact);
+  color: var(--muted-foreground);
+}
+.md-code-copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-md);
+  color: var(--secondary-foreground);
+}
+.md-code-copy:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.md-code-copy[data-copied] {
+  color: var(--success);
+}
+.md pre {
+  overflow-x: auto;
+  padding: 12px;
+}
+.md pre code {
+  display: block;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  color: var(--foreground);
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Tabla: tarjeta con borde, cabecera sombreada y desplazamiento horizontal si no cabe. */
+.md-table {
+  overflow-x: auto;
+}
+.md-table table {
+  min-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+.md-table :is(th, td) {
+  padding: 8px 12px;
+  text-align: start;
+  line-height: 1.375;
+  vertical-align: top;
+}
+.md-table th {
+  background: var(--secondary);
+  font-weight: var(--font-weight-medium);
+}
+.md-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--border);
+}
+.md-table tbody td {
+  border-top: 1px solid var(--border);
+}
+
+/* [1.5] Colores de código. */
+.hljs-keyword,
+.hljs-selector-tag {
+  color: var(--syntax-keyword);
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-string,
+.hljs-attr {
+  color: var(--syntax-string);
+}
+.hljs-title,
+.hljs-function,
+.hljs-class {
+  color: var(--syntax-function);
+}
+.hljs-number,
+.hljs-literal {
+  color: var(--syntax-number);
+}
+.hljs-regexp {
+  color: var(--syntax-regex);
+}
+.hljs-meta,
+.hljs-deletion {
+  color: var(--syntax-property);
+}
+.hljs-comment {
+  color: var(--syntax-comment);
+}

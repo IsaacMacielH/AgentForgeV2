@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
+import { applyTheme } from "./theme/theme";
 
 // Sin el menú del navegador («Actualizar», «Guardar como», «Imprimir»…). Solo se deja el de los campos de
 // texto, que es el que sirve para cortar, copiar y pegar.
@@ -12,6 +13,8 @@ document.addEventListener("contextmenu", (event) => {
     (target.isContentEditable || target.closest("input, textarea") !== null);
   if (!editable) event.preventDefault();
 });
+
+applyTheme(document.documentElement);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("falta #root");

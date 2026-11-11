@@ -46,7 +46,7 @@ function covered(rect: DOMRect): boolean {
   });
 }
 
-const tool = "rounded-control px-2 py-1 text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50";
+const tool = "rounded-lg px-2 py-1 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
 
 export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -135,7 +135,7 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="browser" data-tab={panel.id}>
       <form
-        className="flex shrink-0 items-center gap-1 border-b border-line px-2 py-1.5 text-[13px]"
+        className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5 text-base"
         onSubmit={(event) => {
           event.preventDefault();
           editing.current = false;
@@ -167,12 +167,12 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
             editing.current = false;
           }}
           onChange={(event) => setAddress(event.target.value)}
-          className="min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1 font-mono text-[12.5px] outline-none focus:border-ink-faint"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1 font-mono text-sm outline-none focus:border-muted-foreground"
         />
         <span
           data-testid="browser-state"
           data-loading={state.loading}
-          className="max-w-[40%] shrink-0 truncate px-1 text-[12px] text-ink-faint"
+          className="max-w-[40%] shrink-0 truncate px-1 text-sm text-muted-foreground"
           title={state.title ?? undefined}
         >
           {state.loading ? "Cargando…" : (state.title ?? "")}
@@ -180,7 +180,7 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
         {memory !== null && (
           <span
             data-testid="browser-memory"
-            className="shrink-0 px-1 text-[12px] text-ink-faint tabular-nums"
+            className="shrink-0 px-1 text-sm text-muted-foreground tabular-nums"
             title="Memoria privada del navegador, con todas sus pestañas. Las que no se ven se suspenden."
           >
             {memory} MB
@@ -188,12 +188,12 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
         )}
       </form>
       {error && (
-        <p role="alert" data-testid="browser-error" className="px-3 py-1 text-[12px] text-danger">
+        <p role="alert" data-testid="browser-error" className="px-3 py-1 text-sm text-error">
           {error}
         </p>
       )}
       {/* Aquí encima va la WebView del navegador: este hueco solo marca su sitio. */}
-      <div ref={box} data-testid="browser-view" className="min-h-0 flex-1 bg-surface" />
+      <div ref={box} data-testid="browser-view" className="min-h-0 flex-1 bg-background" />
     </div>
   );
 }

@@ -21,7 +21,7 @@ function ProviderIcon({ provider }: { provider: ProviderInfo }) {
     <span
       aria-hidden
       style={{ backgroundColor: provider.color }}
-      className="flex size-5 shrink-0 items-center justify-center rounded-[5px] text-[11px] font-medium text-white"
+      className="flex size-5 shrink-0 items-center justify-center rounded-md text-xs font-medium text-primary-foreground"
     >
       {provider.letra}
     </span>
@@ -89,10 +89,10 @@ export function AgentPicker({
   const renderRow = (row: PickerRow) => {
     switch (row.kind) {
       case "section":
-        return <span className="px-3 text-[12px] text-ink-faint">{row.label}</span>;
+        return <span className="px-3 text-sm text-muted-foreground">{row.label}</span>;
       case "preset":
         return (
-          <div className="group flex h-full items-center gap-2 rounded-control px-3 hover:bg-hover">
+          <div className="group flex h-full items-center gap-2 rounded-lg px-3 hover:bg-secondary">
             <button
               type="button"
               data-testid="preset-row"
@@ -102,7 +102,7 @@ export function AgentPicker({
             >
               <ProviderIcon provider={row.provider} />
               <span className="truncate font-medium">{row.preset.nombre}</span>
-              <span className="ml-auto truncate text-[12px] text-ink-soft">
+              <span className="ml-auto truncate text-sm text-secondary-foreground">
                 {row.provider.nombre} · {modelName(row.provider, row.preset.modelo)}
               </span>
             </button>
@@ -110,7 +110,7 @@ export function AgentPicker({
               type="button"
               aria-label={`Borrar el preset ${row.preset.nombre}`}
               data-testid="preset-remove"
-              className="shrink-0 text-ink-faint hover:text-ink"
+              className="shrink-0 text-muted-foreground hover:text-foreground"
               onClick={() => onRemovePreset(row.preset.id)}
             >
               ×
@@ -127,14 +127,14 @@ export function AgentPicker({
             <ProviderIcon provider={row.provider} />
             <span className="truncate font-medium">{row.provider.nombre}</span>
             {row.provider.ejecuta_en && (
-              <span data-testid="provider-where" className="shrink-0 text-[12px] text-ink-faint">
+              <span data-testid="provider-where" className="shrink-0 text-sm text-muted-foreground">
                 {row.provider.ejecuta_en}
               </span>
             )}
             <span
               data-testid="provider-state"
-              className={`ml-auto shrink-0 text-[12px] ${
-                row.provider.tarjetas ? "text-ink-soft" : "text-attention"
+              className={`ml-auto shrink-0 text-sm ${
+                row.provider.tarjetas ? "text-secondary-foreground" : "text-warning"
               }`}
             >
               {stateLabel(row.provider)}
@@ -145,7 +145,7 @@ export function AgentPicker({
         const id = row.model?.id ?? null;
         const selected = provider?.id === row.provider.id && model === id;
         return (
-          <div className="flex h-full items-center gap-2 rounded-control pr-3 pl-10 hover:bg-hover">
+          <div className="flex h-full items-center gap-2 rounded-lg pr-3 pl-10 hover:bg-secondary">
             <button
               type="button"
               data-testid="model-row"
@@ -168,7 +168,7 @@ export function AgentPicker({
                 }
                 aria-pressed={row.favorite}
                 data-testid="model-favorite"
-                className={`shrink-0 ${row.favorite ? "text-attention" : "text-ink-faint hover:text-ink"}`}
+                className={`shrink-0 ${row.favorite ? "text-warning" : "text-muted-foreground hover:text-foreground"}`}
                 onClick={() => {
                   if (row.model) onFavorite(row.provider.id, row.model.id, !row.favorite);
                 }}
@@ -199,14 +199,14 @@ export function AgentPicker({
         disabled={disabled}
         title={limitsLine(provider) ?? undefined}
         onClick={() => setOpen((value) => !value)}
-        className="flex max-w-[280px] items-center gap-2 rounded-control px-1 py-1 hover:bg-hover disabled:opacity-50"
+        className="flex max-w-[280px] items-center gap-2 rounded-lg px-1 py-1 hover:bg-secondary disabled:opacity-50"
       >
         {provider && <ProviderIcon provider={provider} />}
-        <span className="truncate text-[13px] font-medium" data-testid="agent-name">
+        <span className="truncate text-sm font-medium" data-testid="agent-name">
           {provider?.nombre ?? "Sin proveedor"}
         </span>
         {model && (
-          <span className="truncate text-[12px] text-ink-soft" data-testid="agent-model">
+          <span className="truncate text-sm text-secondary-foreground" data-testid="agent-model">
             {modelName(provider, model)}
           </span>
         )}
@@ -224,7 +224,7 @@ export function AgentPicker({
               event.preventDefault();
             }
           }}
-          className="absolute bottom-full left-0 z-20 mb-2 w-[min(440px,calc(100vw-48px))] rounded-card border border-line-strong bg-raised shadow-lg"
+          className="absolute bottom-full left-0 z-20 mb-2 w-[min(440px,calc(100vw-48px))] rounded-xl border border-glass-border bg-glass shadow-menu"
         >
           <div className="p-2">
             <label className="sr-only" htmlFor="agent-search">
@@ -237,17 +237,17 @@ export function AgentPicker({
               value={query}
               placeholder="Buscar agente o modelo"
               onChange={(event) => setQuery(event.target.value)}
-              className="w-full rounded-control border border-line-strong bg-surface px-2 py-1.5 text-[13px] outline-none! placeholder:text-ink-faint"
+              className="w-full rounded-lg border border-card-border bg-card px-2 py-1.5 text-compact outline-none! placeholder:text-placeholder"
             />
           </div>
           <div
             ref={list}
             data-testid="agent-list"
-            className="overflow-y-auto px-1 text-[13px]"
+            className="overflow-y-auto px-1 text-compact"
             style={{ maxHeight: LIST_HEIGHT }}
           >
             {rows.length === 0 ? (
-              <p className="px-3 py-2 text-ink-faint">Nada coincide con esa búsqueda.</p>
+              <p className="px-3 py-2 text-muted-foreground">Nada coincide con esa búsqueda.</p>
             ) : (
               <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
                 {virtualizer.getVirtualItems().map((item) => (
@@ -262,7 +262,7 @@ export function AgentPicker({
               </div>
             )}
           </div>
-          <div className="space-y-2 border-t border-line p-3 text-[12px] text-ink-soft">
+          <div className="space-y-2 border-t border-border p-3 text-sm text-secondary-foreground">
             {notice && <p data-testid="agent-notice">{notice}</p>}
             <p data-testid="agent-limits">{limitsLine(provider)}</p>
             {provider && <p data-testid="agent-origin">{originLabel(provider.origen_modelos)}</p>}
@@ -282,7 +282,7 @@ export function AgentPicker({
                     savePreset();
                   }
                 }}
-                className="min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1 outline-none! placeholder:text-ink-faint"
+                className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1 outline-none! placeholder:text-placeholder"
               />
               <button
                 type="button"

@@ -3,7 +3,7 @@ import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
 
-const small = "text-[12px] text-ink-soft underline hover:text-ink";
+const small = "text-sm text-secondary-foreground underline hover:text-foreground";
 
 function RootSelect({
   conversation,
@@ -17,7 +17,7 @@ function RootSelect({
   const roots = conversation.conversacion.raices;
   if (roots.length < 2) {
     return (
-      <span className="truncate font-mono text-[12px] text-ink-soft" title={roots[0]?.ruta}>
+      <span className="truncate font-mono text-sm text-secondary-foreground" title={roots[0]?.ruta}>
         {roots[0]?.ruta}
       </span>
     );
@@ -31,7 +31,7 @@ function RootSelect({
         id="viewer-root"
         value={root}
         onChange={(event) => onChange(event.target.value)}
-        className="min-w-0 truncate rounded-control bg-transparent px-1 py-0.5 font-mono text-[12px] text-ink-soft hover:bg-hover"
+        className="min-w-0 truncate rounded-lg bg-transparent px-1 py-0.5 font-mono text-sm text-secondary-foreground hover:bg-secondary"
       >
         {roots.map((candidate) => (
           <option key={candidate.id} value={candidate.id}>
@@ -51,11 +51,11 @@ function useRoot(conversation: ConversationInfo): [string, (root: string) => voi
 }
 
 function lineClass(line: string): string {
-  if (line.startsWith("+") && !line.startsWith("+++")) return "text-ok";
-  if (line.startsWith("-") && !line.startsWith("---")) return "text-danger";
-  if (line.startsWith("@@")) return "text-attention";
-  if (line.startsWith("diff ")) return "font-medium text-ink";
-  return "text-ink-soft";
+  if (line.startsWith("+") && !line.startsWith("+++")) return "text-success";
+  if (line.startsWith("-") && !line.startsWith("---")) return "text-error";
+  if (line.startsWith("@@")) return "text-warning";
+  if (line.startsWith("diff ")) return "font-medium text-foreground";
+  return "text-secondary-foreground";
 }
 
 /** El parche de lo último que cambió. Se vuelve a pedir al terminar cada turno. */
@@ -90,9 +90,9 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="diff-panel" data-root={root ?? ""}>
-      <header className="flex items-center gap-3 border-b border-line px-3 py-1.5">
+      <header className="flex items-center gap-3 border-b border-border px-3 py-1.5">
         <RootSelect conversation={conversation} root={chosen} onChange={choose} />
-        <span className="shrink-0 text-[12px] text-ink-faint" data-testid="diff-origin">
+        <span className="shrink-0 text-sm text-muted-foreground" data-testid="diff-origin">
           {origin}
         </span>
         <button type="button" className={`${small} ml-auto shrink-0`} onClick={() => void load()}>
@@ -100,9 +100,9 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
         </button>
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3">
-        {problem && <p className="text-[13px] text-ink-soft">{problem}</p>}
-        {!problem && !text && <p className="text-[13px] text-ink-faint">Nada que mostrar.</p>}
-        <pre className="font-mono text-[12.5px] leading-[1.5]" data-testid="diff-text">
+        {problem && <p className="text-base text-secondary-foreground">{problem}</p>}
+        {!problem && !text && <p className="text-base text-muted-foreground">Nada que mostrar.</p>}
+        <pre className="font-mono text-sm leading-[1.5]" data-testid="diff-text">
           {text.split("\n").map((line, index) => (
             // biome-ignore lint: las líneas de un parche no cambian de sitio.
             <div key={index} className={lineClass(line)}>
@@ -110,7 +110,7 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
             </div>
           ))}
         </pre>
-        {cut && <p className="mt-2 text-[12px] text-ink-faint">Recortado: pesa más de 1 MB.</p>}
+        {cut && <p className="mt-2 text-sm text-muted-foreground">Recortado: pesa más de 1 MB.</p>}
       </div>
     </div>
   );
@@ -180,7 +180,7 @@ export function FilesPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="files-panel">
-      <header className="flex items-center gap-3 border-b border-line px-3 py-1.5">
+      <header className="flex items-center gap-3 border-b border-border px-3 py-1.5">
         <RootSelect
           conversation={conversation}
           root={root}
@@ -204,16 +204,16 @@ export function FilesPanel({
           </button>
         )}
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-2 text-[13px]">
+      <div className="min-h-0 flex-1 overflow-auto p-2 text-base">
         {problem && (
-          <p className="p-1 text-ink-soft" data-testid="files-problem">
+          <p className="p-1 text-secondary-foreground" data-testid="files-problem">
             {problem}
           </p>
         )}
         {file ? (
           <>
-            <p className="px-1 pb-2 font-mono text-[12px] text-ink-faint">{file}</p>
-            <pre className="px-1 font-mono text-[12.5px] leading-[1.5]" data-testid="file-text">
+            <p className="px-1 pb-2 font-mono text-sm text-muted-foreground">{file}</p>
+            <pre className="px-1 font-mono text-sm leading-[1.5]" data-testid="file-text">
               {text}
             </pre>
           </>
@@ -223,7 +223,7 @@ export function FilesPanel({
               <li>
                 <button
                   type="button"
-                  className="w-full rounded-control px-2 py-1 text-left text-ink-soft hover:bg-hover"
+                  className="w-full rounded-lg px-2 py-1 text-left text-secondary-foreground hover:bg-secondary"
                   data-testid="files-up"
                   onClick={() => setFolder(parent)}
                 >
@@ -237,7 +237,7 @@ export function FilesPanel({
                   type="button"
                   data-testid="file-entry"
                   data-name={entry.nombre}
-                  className="flex w-full items-center gap-2 rounded-control px-2 py-1 text-left hover:bg-hover"
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-secondary"
                   onClick={() => {
                     const path = join(folder, entry.nombre);
                     if (entry.carpeta) setFolder(path);
@@ -252,9 +252,9 @@ export function FilesPanel({
               </li>
             ))}
             {entries.length === 0 && !problem && (
-              <li className="px-2 py-1 text-ink-faint">Carpeta vacía.</li>
+              <li className="px-2 py-1 text-muted-foreground">Carpeta vacía.</li>
             )}
-            {cut && <li className="px-2 py-1 text-[12px] text-ink-faint">Hay más: se muestran 2000.</li>}
+            {cut && <li className="px-2 py-1 text-sm text-muted-foreground">Hay más: se muestran 2000.</li>}
           </ul>
         )}
       </div>

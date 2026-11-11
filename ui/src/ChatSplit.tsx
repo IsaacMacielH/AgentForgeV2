@@ -27,11 +27,11 @@ function Pane({ leaf, selected, titleOf, render, onFocus, onClose }: Common & { 
       aria-label={`Conversación ${titleOf(leaf.conversation)}`}
       onPointerDownCapture={focus}
       onFocusCapture={focus}
-      className={`flex h-full min-h-0 min-w-0 flex-col ${focused ? "ring-1 ring-line-strong ring-inset" : ""}`}
+      className={`flex h-full min-h-0 min-w-0 flex-col ${focused ? "ring-1 ring-card-border ring-inset" : ""}`}
     >
       <div
-        className={`flex h-7 shrink-0 items-center gap-2 border-b border-line px-3 text-[12px] ${
-          focused ? "text-ink" : "text-ink-soft"
+        className={`flex h-7 shrink-0 items-center gap-2 border-b border-border px-3 text-sm ${
+          focused ? "text-foreground" : "text-secondary-foreground"
         }`}
       >
         <span className="min-w-0 flex-1 truncate" data-testid="pane-title">
@@ -43,7 +43,7 @@ function Pane({ leaf, selected, titleOf, render, onFocus, onClose }: Common & { 
           aria-label="Quitar de la división"
           title="Quitar de la división"
           onClick={() => onClose(leaf)}
-          className="shrink-0 rounded-control px-1 text-ink-faint hover:bg-hover hover:text-ink"
+          className="shrink-0 rounded-lg px-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
         >
           ×
         </button>
@@ -96,7 +96,7 @@ function Node(props: Common & { node: SplitNode }) {
           const step = { ArrowLeft: -0.05, ArrowUp: -0.05, ArrowRight: 0.05, ArrowDown: 0.05 }[event.key];
           if (step) onChange(setSplitRatio(root, node.id, node.ratio + step));
         }}
-        className={`shrink-0 bg-line hover:bg-line-strong focus-visible:bg-attention ${
+        className={`shrink-0 bg-border hover:bg-sash-line focus-visible:bg-primary ${
           row ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
         }`}
       />

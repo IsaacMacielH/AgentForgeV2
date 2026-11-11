@@ -18,7 +18,7 @@ import { IconArrowUp, IconChevron, IconLock, IconPlus } from "./icons";
 import { teamRows, workModeLabel } from "./roles";
 import { TeamPicker } from "./Team";
 
-const smallButton = "shrink-0 text-ink-soft underline hover:text-ink disabled:opacity-50";
+const smallButton = "shrink-0 text-secondary-foreground underline hover:text-foreground disabled:opacity-50";
 
 function RootChip({
   root,
@@ -40,12 +40,12 @@ function RootChip({
   return (
     // Con poco ancho, lo que sigue a la ruta baja de línea en vez de montarse sobre lo de al lado.
     <span data-testid="root-chip" className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-      <span className="min-w-0 max-w-full truncate font-mono text-[12px]" title={root.ruta}>
+      <span className="min-w-0 max-w-full truncate font-mono text-sm" title={root.ruta}>
         {root.ruta}
       </span>
       {!root.es_git && (
         <>
-          <span data-testid="root-no-git" className="shrink-0 text-ink-faint">
+          <span data-testid="root-no-git" className="shrink-0 text-muted-foreground">
             sin Git, sin diff verificado
           </span>
           <button
@@ -89,7 +89,7 @@ function RootChip({
           data-testid="root-remove"
           disabled={disabled || locked}
           onClick={onRemove}
-          className="shrink-0 text-ink-soft hover:text-ink disabled:opacity-50"
+          className="shrink-0 text-secondary-foreground hover:text-foreground disabled:opacity-50"
         >
           ×
         </button>
@@ -154,7 +154,7 @@ function WorkMode({
           role="dialog"
           aria-label="Forma de trabajo"
           data-testid="work-mode-panel"
-          className="absolute right-0 bottom-full z-20 mb-2 max-h-[70vh] w-80 overflow-y-auto rounded-card border border-line-strong bg-surface p-3 text-[13px] text-ink shadow-lg"
+          className="absolute right-0 bottom-full z-20 mb-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-glass-border bg-glass p-3 text-compact text-foreground shadow-menu"
         >
           <fieldset className="space-y-1.5">
             <legend className="sr-only">Forma de trabajo</legend>
@@ -175,7 +175,7 @@ function WorkMode({
                 />
                 <span>
                   <span className="font-medium">{label}</span>
-                  <span className="block text-[12px] text-ink-soft">{description}</span>
+                  <span className="block text-sm text-secondary-foreground">{description}</span>
                 </span>
               </label>
             ))}
@@ -355,7 +355,7 @@ export function Composer({
       <form
         data-testid="composer"
         data-dropping={dropping || undefined}
-        className={`rounded-[21px] bg-frame shadow-[inset_0_1px_2px_rgb(0_0_0/0.275),0_0_0_4px_var(--color-frame),0_0_0_5px_rgb(255_255_255/0.065),0_18px_40px_-12px_rgb(0_0_0/0.36)] ${
+        className={`rounded-composer-frame bg-onyx-frame shadow-composer-frame ${
           dropping ? "ring-2 ring-primary/60" : ""
         }`}
         onSubmit={(event) => {
@@ -364,7 +364,7 @@ export function Composer({
         }}
         onPaste={paste}
       >
-        <div className="rounded-[20px] bg-composer shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_0_0_1px_rgb(255_255_255/0.075),0_3px_10px_-2px_rgb(0_0_0/0.275)] transition-shadow focus-within:shadow-[inset_0_1px_0_rgb(255_255_255/0.11),0_0_0_1px_rgb(255_255_255/0.106),0_6px_16px_-3px_rgb(0_0_0/0.325)]">
+        <div className="rounded-composer bg-onyx-raised shadow-composer-card transition-shadow focus-within:shadow-composer-card-focus">
           <AttachmentStrip
             attachments={attachments}
             disabled={!canAttach}
@@ -374,12 +374,12 @@ export function Composer({
             }}
           />
           {dropping && (
-            <p data-testid="drop-hint" className="px-4 pt-2 text-xs text-ink-soft">
+            <p data-testid="drop-hint" className="px-4 pt-2 text-sm text-secondary-foreground">
               Suelta para adjuntar
             </p>
           )}
           {attachError && (
-            <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-xs text-attention">
+            <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-sm text-warning">
               {attachError}
             </p>
           )}
@@ -405,7 +405,7 @@ export function Composer({
                 submit();
               }
             }}
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[14px] leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
           />
           <div className="flex items-center gap-1 px-1.5 pt-0.5 pb-1.5">
             <button
@@ -419,7 +419,7 @@ export function Composer({
                   if (paths.length > 0) void attach(paths);
                 });
               }}
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50"
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
             >
               <IconPlus />
             </button>
@@ -440,7 +440,7 @@ export function Composer({
               Modo de permisos
             </label>
             {/* Se ve la etiqueta del modo con su chevron; encima, transparente, el `select` que la cambia. */}
-            <span className="relative ml-auto flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] text-ink-soft hover:bg-hover hover:text-ink has-[select:disabled]:opacity-50 has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-attention">
+            <span className="relative ml-auto flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-secondary-foreground hover:bg-secondary hover:text-foreground has-[select:disabled]:opacity-50 has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-focus-ring">
               <IconLock />
               {modes.length > 0 ? modeLabel(mode) : MODES.find((m) => m.value === mode)?.label}
               <IconChevron className="size-3 -rotate-90" />
@@ -473,9 +473,9 @@ export function Composer({
                 data-testid="stop"
                 disabled={disabled}
                 onClick={onStop}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary hover:bg-hover disabled:opacity-50"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary hover:bg-secondary disabled:opacity-50"
               >
-                <span aria-hidden className="size-2.5 rounded-[3px] bg-removed" />
+                <span aria-hidden className="size-2.5 rounded-sm bg-error" />
               </button>
             ) : (
               <button
@@ -484,7 +484,7 @@ export function Composer({
                 data-testid="send"
                 disabled={disabled || locked || !hasContent}
                 className={`flex size-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${
-                  hasContent ? "bg-primary text-white" : "bg-ink text-canvas"
+                  hasContent ? "bg-primary text-primary-foreground shadow-send" : "bg-foreground text-background shadow-send"
                 }`}
               >
                 <IconArrowUp />
@@ -492,12 +492,12 @@ export function Composer({
             )}
           </div>
           {current && !current.barrera && provider?.tarjetas && mode !== "acceso_total" && (
-            <p data-testid="mode-warning" className="px-3.5 pb-2 text-xs text-attention">
+            <p data-testid="mode-warning" className="px-3.5 pb-2 text-sm text-warning">
               {current.descripcion}
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 pt-2 pb-1.5 text-xs text-ink-faint">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 pt-2 pb-1.5 text-sm text-muted-foreground">
           <div data-testid="roots" className="flex min-w-0 flex-1 flex-col gap-1">
             {roots.map((root, index) => (
               <RootChip

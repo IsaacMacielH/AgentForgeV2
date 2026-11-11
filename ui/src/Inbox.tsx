@@ -1,15 +1,15 @@
 import type { InboxItem } from "./attention";
 
-const action = "text-[12px] text-ink-soft underline hover:text-ink disabled:opacity-50";
+const action = "text-sm text-secondary-foreground underline hover:text-foreground disabled:opacity-50";
 
 function dotOf(kind: InboxItem["kind"]): string {
   switch (kind) {
     case "approval":
-      return "bg-attention";
+      return "bg-warning";
     case "failed":
-      return "bg-danger";
+      return "bg-error";
     case "done":
-      return "bg-ok";
+      return "bg-success";
   }
 }
 
@@ -42,12 +42,12 @@ export function Inbox({
   if (items.length === 0) return null;
   return (
     <section aria-label="Inbox" data-testid="inbox" className="max-h-[45%] shrink-0 overflow-y-auto px-2 pb-3">
-      <h2 className="flex items-center justify-between px-3 py-1 text-[13px] font-medium">
+      <h2 className="axes-ui flex items-center justify-between px-3 py-1 text-base font-medium">
         Inbox
         <span
           data-testid="inbox-count"
           aria-label={`${items.length} pendientes`}
-          className="rounded-full bg-raised px-2 text-[12px] text-ink-soft"
+          className="rounded-full bg-muted px-2 text-sm text-secondary-foreground"
         >
           {items.length}
         </span>
@@ -59,7 +59,7 @@ export function Inbox({
             data-testid="inbox-item"
             data-kind={item.kind}
             data-conversation={item.conversation}
-            className="rounded-control px-3 py-1.5 hover:bg-hover"
+            className="rounded-lg px-3 py-1.5 hover:bg-secondary"
           >
             <button
               type="button"
@@ -67,11 +67,11 @@ export function Inbox({
               className="block w-full text-left"
               onClick={() => onOpen(item.conversation)}
             >
-              <span className="flex items-center gap-2 text-[13px]">
+              <span className="flex items-center gap-2 text-base">
                 <span aria-hidden className={`size-2 shrink-0 rounded-full ${dotOf(item.kind)}`} />
                 <span className="min-w-0 flex-1 truncate">{item.title}</span>
               </span>
-              <span className="mt-0.5 block truncate pl-4 text-[12px] text-ink-soft" title={detailOf(item)}>
+              <span className="mt-0.5 block truncate pl-4 text-sm text-secondary-foreground" title={detailOf(item)}>
                 {detailOf(item)}
               </span>
             </button>

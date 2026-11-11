@@ -75,15 +75,15 @@ const BATCH_MS = 16;
 
 /** Con la barra a la vista, la cabecera va sobre el chat y, si este se estrecha, los botones bajan de línea. */
 const HEADER_OPEN =
-  "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-5 py-1.5";
-const BUTTONS_OPEN = "flex flex-wrap items-center justify-end gap-1 text-[12px] whitespace-nowrap";
+  "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-5 py-1.5";
+const BUTTONS_OPEN = "flex flex-wrap items-center justify-end gap-1 text-sm whitespace-nowrap";
 /** Plegada, comparte fila con el panel del título (44 px fijos): no baja de línea, los botones se desplazan. */
 const HEADER_FOLDED = "flex h-full min-w-0 flex-1 items-center gap-x-3 px-5";
 const BUTTONS_FOLDED =
-  "flex min-w-0 items-center justify-end gap-1 overflow-x-auto text-[12px] whitespace-nowrap [scrollbar-width:none]";
+  "flex min-w-0 items-center justify-end gap-1 overflow-x-auto text-sm whitespace-nowrap [scrollbar-width:none]";
 
 const headerButton =
-  "rounded-control px-2 py-1 text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50";
+  "rounded-lg px-2 py-1 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
 
 /** El tamaño de una terminal nueva, a media ventana: la TUI no debe pintarse dos veces al abrir. */
 function guessTerminalSize(): { cols: number; rows: number } {
@@ -120,7 +120,7 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
 }
 
 const button =
-  "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
+  "rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50";
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -693,7 +693,7 @@ export function App() {
   const headerFolded = !sidebarOpen && !settings && current !== undefined && !choosing;
   const header = current ? (
     <header className={sidebarOpen ? HEADER_OPEN : HEADER_FOLDED}>
-      <h2 className="min-w-0 flex-1 basis-32 truncate text-[13px] font-medium" data-testid="title">
+      <h2 className="axes-ui min-w-0 flex-1 basis-32 truncate text-base font-medium" data-testid="title">
         {current.conversacion.titulo}
       </h2>
       <span className={sidebarOpen ? BUTTONS_OPEN : BUTTONS_FOLDED}>
@@ -746,7 +746,7 @@ export function App() {
   ) : null;
 
   return (
-    <div className="grid h-full grid-cols-[272px_minmax(0,1fr)] grid-rows-[2.75rem_minmax(0,1fr)] bg-canvas">
+    <div className="grid h-full grid-cols-[272px_minmax(0,1fr)] grid-rows-[2.75rem_minmax(0,1fr)] bg-background">
       <TitlePanel
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
@@ -754,7 +754,7 @@ export function App() {
       />
       {/* Plegada, la cabecera de la conversación va en la fila del título, a su derecha (ver `header`). */}
       {headerFolded && (
-        <div ref={setHeaderSlot} className="col-start-2 row-start-1 flex min-w-0 border-b border-line" />
+        <div ref={setHeaderSlot} className="col-start-2 row-start-1 flex min-w-0 border-b border-border" />
       )}
       {sidebarOpen && (
         <Sidebar
@@ -804,11 +804,11 @@ export function App() {
           <div
             role="alert"
             data-testid="core-mismatch"
-            className="m-4 mb-0 flex items-center justify-between gap-4 rounded-card border border-danger/40 bg-surface p-4"
+            className="m-4 mb-0 flex items-center justify-between gap-4 rounded-xl border border-error/40 bg-card p-4"
           >
             <div>
-              <p className="font-medium text-danger">El núcleo en marcha es de otra versión</p>
-              <p className="text-[13px] text-ink-soft">
+              <p className="font-medium text-error">El núcleo en marcha es de otra versión</p>
+              <p className="text-base text-secondary-foreground">
                 Suele pasar al instalar AgentForge con el núcleo abierto. Reinícialo para usar el de esta
                 versión; si había turnos en curso, se detendrán. Detalle: {state.connection.reason}.
               </p>
@@ -827,11 +827,11 @@ export function App() {
           <div
             role="alert"
             data-testid="core-lost"
-            className="m-4 mb-0 flex items-center justify-between gap-4 rounded-card border border-danger/40 bg-surface p-4"
+            className="m-4 mb-0 flex items-center justify-between gap-4 rounded-xl border border-error/40 bg-card p-4"
           >
             <div>
-              <p className="font-medium text-danger">El núcleo se cerró</p>
-              <p className="text-[13px] text-ink-soft">
+              <p className="font-medium text-error">El núcleo se cerró</p>
+              <p className="text-base text-secondary-foreground">
                 Los turnos en curso se detuvieron con él. Motivo: {state.connection.reason}.
               </p>
             </div>
@@ -841,7 +841,7 @@ export function App() {
           </div>
         )}
         {commandError && (
-          <div role="alert" className="m-4 mb-0 flex items-center gap-3 text-[13px] text-danger">
+          <div role="alert" className="m-4 mb-0 flex items-center gap-3 text-base text-error">
             <p data-testid="command-error">{commandError.text}</p>
             {commandError.action && (
               <button
@@ -966,18 +966,18 @@ export function App() {
       </main>
 
       {confirmTui && selectedId && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="tui-title"
             data-testid="tui-dialog"
-            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
           >
-            <h2 id="tui-title" className="text-[15px] font-medium">
+            <h2 id="tui-title" className="text-lg font-medium">
               Esta conversación tiene un turno en curso
             </h2>
-            <p className="mt-2 text-ink-soft">
+            <p className="mt-2 text-secondary-foreground">
               Dos procesos sobre la misma sesión se pisarían. Para abrir su terminal, hay que detener el
               turno.
             </p>
@@ -1009,18 +1009,18 @@ export function App() {
       )}
 
       {confirmFull && selectedId && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="full-title"
             data-testid="full-access-dialog"
-            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
           >
-            <h2 id="full-title" className="text-[15px] font-medium">
+            <h2 id="full-title" className="text-lg font-medium">
               ¿Dar acceso total en esta conversación?
             </h2>
-            <p className="mt-2 text-ink-soft">
+            <p className="mt-2 text-secondary-foreground">
               {provider?.modos.find((mode) => mode.modo === "acceso_total")?.descripcion ??
                 `${agentName} podrá escribir y ejecutar cualquier cosa sin preguntar.`}{" "}
               No se guarda como predeterminado.
@@ -1057,22 +1057,22 @@ export function App() {
       )}
 
       {closing && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="close-title"
             data-testid="close-dialog"
-            className="w-full max-w-md rounded-card border border-line-strong bg-raised p-6"
+            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
           >
-            <h2 id="close-title" className="text-[15px] font-medium">
+            <h2 id="close-title" className="text-lg font-medium">
               Hay trabajo en curso
             </h2>
-            <p className="mt-2 text-ink-soft">
+            <p className="mt-2 text-secondary-foreground">
               Puede seguir en segundo plano aunque cierres la ventana. Al volver a abrirla, lo
               encontrarás aquí.
             </p>
-            <label className="mt-4 flex items-center gap-2 text-[13px] text-ink-soft">
+            <label className="mt-4 flex items-center gap-2 text-base text-secondary-foreground">
               <input
                 type="checkbox"
                 data-testid="remember"

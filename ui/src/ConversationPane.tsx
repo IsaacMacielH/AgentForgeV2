@@ -14,7 +14,7 @@ import { isFinished, taskOfConversation } from "./tasks";
 import { ChatActionsContext, RootsContext, TasksContext, Transcript } from "./Transcript";
 
 const button =
-  "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
+  "rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50";
 
 export function ConversationPane({
   state,
@@ -122,7 +122,7 @@ export function ConversationPane({
 
   return (
     // `chat` le da su paleta: todo lo de dentro, del transcript al compositor, la toma.
-    <div className="chat flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <RootsContext.Provider value={roots}>
         <TasksContext.Provider value={tasks}>
           <ChatActionsContext.Provider value={actions}>
@@ -135,7 +135,7 @@ export function ConversationPane({
           <div
             role="status"
             data-testid="turn-queued"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-card-border bg-card px-3 py-2 text-base text-secondary-foreground"
           >
             <span className="min-w-0 break-words">{current.turn.reason}</span>
             {current.turn.can_use_worktree && (
@@ -158,7 +158,7 @@ export function ConversationPane({
           <div
             role="status"
             data-testid="repo-config-notice"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line px-3 py-2 text-[13px] text-ink-soft"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-base text-secondary-foreground"
           >
             <span className="min-w-0">
               Este repositorio tiene {firstRoot.elementos_config.join(", ")}: ¿cargarlos? Hasta entonces no se
@@ -192,9 +192,9 @@ export function ConversationPane({
           <p
             role="status"
             data-testid="agent-warning"
-            className="flex gap-2 rounded-control border border-attention-line bg-surface px-3 py-2 text-[13px] text-ink-soft"
+            className="flex gap-2 rounded-lg border border-warning-border bg-card px-3 py-2 text-base text-secondary-foreground"
           >
-            <span aria-hidden className="text-attention">
+            <span aria-hidden className="text-warning">
               ⚠
             </span>
             {provider.aviso}
@@ -206,7 +206,7 @@ export function ConversationPane({
           <p
             role="status"
             data-testid="provider-notice"
-            className="rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+            className="rounded-lg border border-card-border bg-card px-3 py-2 text-base text-secondary-foreground"
           >
             {notice}
           </p>
@@ -216,7 +216,7 @@ export function ConversationPane({
         <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
             role="alert"
-            className="flex items-center gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+            className="flex items-center gap-3 rounded-lg border border-card-border bg-card px-3 py-2 text-base text-secondary-foreground"
           >
             <p data-testid="turn-problem" className="min-w-0 flex-1">
               {problem.text}
@@ -247,7 +247,7 @@ export function ConversationPane({
           <div
             role="status"
             data-testid="tui-open"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-card-border bg-card px-3 py-2 text-base text-secondary-foreground"
           >
             <span className="min-w-0">
               Esta conversación sigue en su terminal. Ciérrala para volver a escribir aquí.
@@ -263,7 +263,7 @@ export function ConversationPane({
           <div
             role="status"
             data-testid="worker-thread"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-line-strong bg-surface px-4 py-3 text-[13px] text-ink-soft"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-card-border bg-card px-4 py-3 text-base text-secondary-foreground"
           >
             <span className="min-w-0">
               Hilo de un worker: lo lleva{" "}
@@ -272,7 +272,7 @@ export function ConversationPane({
                   type="button"
                   data-testid="worker-orchestrator"
                   onClick={() => select(orchestrator.conversacion.id)}
-                  className="text-ink underline"
+                  className="text-foreground underline"
                 >
                   {orchestrator.conversacion.titulo}
                 </button>

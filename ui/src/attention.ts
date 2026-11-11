@@ -18,19 +18,19 @@ export function attentionOf(info: ConversationInfo, approvals: PendingApproval[]
   return info.conversacion.sin_ver ? "done" : "idle";
 }
 
-/** El punto de color de una conversación. Ámbar solo para lo que requiere atención. */
+/** El punto de color de una conversación. El amarillo de aviso, solo para lo que requiere atención. */
 export function dotClass(attention: Attention): string {
   switch (attention) {
     case "blocked":
-      return "bg-attention";
+      return "bg-warning";
     case "failed":
-      return "bg-danger";
+      return "bg-error";
     case "working":
-      return "bg-ink-soft animate-pulse";
+      return "bg-secondary-foreground animate-pulse";
     case "done":
-      return "bg-ok";
+      return "bg-success";
     case "unknown":
-      return "border border-ink-faint";
+      return "border border-muted-foreground";
     case "idle":
       return "";
   }

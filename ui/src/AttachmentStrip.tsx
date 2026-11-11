@@ -3,7 +3,7 @@ import type { Attachment } from "./attachments";
 import { attachmentImage } from "./core";
 
 const removeButton =
-  "flex size-5 items-center justify-center rounded-full bg-ink text-[12px] leading-none text-sidebar hover:opacity-90 disabled:opacity-50";
+  "flex size-5 items-center justify-center rounded-full bg-foreground text-sm leading-none text-background hover:opacity-90 disabled:opacity-50";
 
 /** La URL de una imagen adjunta, mientras se ve. */
 function useImage(path: string): string | null {
@@ -46,7 +46,7 @@ function Lightbox({ url, name, onClose }: { url: string; name: string; onClose: 
       aria-modal="true"
       aria-label={name}
       data-testid="attachment-preview"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-8"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-8"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -55,7 +55,7 @@ function Lightbox({ url, name, onClose }: { url: string; name: string; onClose: 
         src={url}
         alt={name}
         data-testid="attachment-preview-image"
-        className="max-h-full max-w-full rounded-card object-contain shadow-lg"
+        className="max-h-full max-w-full rounded-xl object-contain shadow-dialog"
       />
       <button
         ref={close}
@@ -63,7 +63,7 @@ function Lightbox({ url, name, onClose }: { url: string; name: string; onClose: 
         aria-label="Cerrar"
         data-testid="attachment-preview-close"
         onClick={onClose}
-        className="absolute top-4 right-4 flex size-8 items-center justify-center rounded-full bg-surface text-[18px] text-ink shadow-lg hover:bg-hover"
+        className="absolute top-4 right-4 flex size-8 items-center justify-center rounded-full bg-card text-xl text-foreground shadow-chip hover:bg-secondary"
       >
         ×
       </button>
@@ -91,7 +91,7 @@ function ImageThumb({
         data-testid="attachment-thumb"
         disabled={!url}
         onClick={() => setOpen(true)}
-        className="block size-16 cursor-zoom-in overflow-hidden rounded-control border border-line bg-raised"
+        className="block size-16 cursor-zoom-in overflow-hidden rounded-lg border border-border bg-muted"
       >
         {url && <img src={url} alt="" className="size-full object-cover" />}
       </button>
@@ -136,7 +136,7 @@ export function AttachmentStrip({
             key={attachment.ruta}
             data-testid="attachment"
             data-kind={attachment.tipo}
-            className="flex h-8 max-w-56 items-center gap-2 rounded-control border border-line bg-raised pr-1.5 pl-2.5 text-xs"
+            className="flex h-8 max-w-56 items-center gap-2 rounded-lg border border-border bg-muted pr-1.5 pl-2.5 text-sm"
           >
             <span className="min-w-0 truncate" title={attachment.ruta}>
               {attachment.nombre}
