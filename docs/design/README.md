@@ -10,6 +10,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 2: lienzo `--shell` con la tarjeta insertada, franja de herramientas, barra lateral de 275 px redimensionable y asomada, divisores y barras superpuestas, e iconos Material Symbols. |
 | 2026-11-11 | Fase 3: componentes base en `ui/src/ui/` con sus estados, teclado y foco; los botones de la franja dicen su nombre y su atajo en un tooltip. |
 | 2026-11-11 | Fase 4.1: inicio con marca, saludo y brillo; el compositor lleva arriba, en el marco, el proyecto, las carpetas y la forma de trabajo, y sus selectores son píldoras. Cambia D4. |
+| 2026-11-11 | Fase 4.2: la actividad de cada turno terminado se pliega bajo «Trabajó durante…», la hora y Copiar de la respuesta salen al pasar el ratón, y hay navegador de turnos. Cambia D5. |
 
 ## Fuentes de verdad
 
@@ -24,7 +25,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: todo el contenido va en una tarjeta insertada sobre `--shell` (fase 2); que cada división sea su propia tarjeta con franja de pestañas es de la fase 4.
 3. **Sin columna fija de tarjetas:** la información de sesión va en el compositor y en un panel «Sesión». Los cambios van en una tarjeta al final de cada turno.
 4. **Compositor en dos capas** *(cambia el 2026-11-11)*: en el marco, arriba, el proyecto, las carpetas (el «entorno») y Directo u Orquestar con su equipo; en la tarjeta, el campo y la fila de `+`, agente y modelo, modo de permisos y el botón redondo.
-5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta.
+5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta. *(2026-11-11)* Al terminar un turno, su actividad entera se pliega bajo «Trabajó durante…».
 6. **Tarjeta de permisos justo encima del compositor,** sin modal: Permitir, Permitir y recordar, Rechazar. También aparece en el Inbox. «Carpeta añadida» es solo una línea con botón para quitarla.
 7. **Estilo** *(cambia el 2026-11-11)*: el tema «onyx» de Antigravity con una sola paleta para toda la ventana. Azul `#2F71E3` (`--primary`) para el foco y las acciones, y amarillo `#f3c949` (`--warning`) para lo que requiere atención; el ámbar `#E8A33D` desaparece. Google Sans Flex (`wdth` 92, pesos 350, 450, 550 y 650) y Google Sans Code, empaquetadas. Solo el tema oscuro por defecto, con los tokens del claro y del contraste fuerte ya declarados. La barra lateral es opaca: Mica deja de verse.
 8. **Barra de título propia** *(cambia el 2026-11-11)* que conserva Snap Layouts, sin barra de menús: la paleta `Ctrl+K` los sustituye. `Ctrl+J` abrirá la terminal y «lo siguiente que te necesita» pasará a otro atajo (fase 6). Interfaz en español.
@@ -185,7 +186,7 @@ El chat se acercó a Antigravity 2.31 midiendo su ventana por CDP. Desde la fase
 
 - **Columna** de 768 px de contenido.
 - **Mensaje del usuario:** a la derecha, hasta el 80 % del ancho. `bg-card`, radio 20, relleno de 8 × 12 y texto de 14/20, con `shadow-user-bubble`. Al pasar el ratón aparecen debajo su hora («hace 3 min») y Copiar.
-- **Respuesta:** sin globo, en texto de 14/22,75 y con 8 px de margen lateral. Al final van su hora y Copiar.
+- **Respuesta:** sin globo, en texto de 14/22,75 y con 8 px de margen lateral. Al final van su hora y Copiar, que desde la fase 4.2 solo se ven al pasar el ratón por el turno.
 - **Turnos:** 24 px antes de cada mensaje del usuario y 12 px entre el pie de la respuesta y el turno siguiente.
 - **Actividad:** filas de 32 px en texto tenue que se iluminan al pasar el ratón, con un chevron que gira al desplegar. Cada nivel entra 12 px. Una herramienta desplegada enseña su salida como una terminal: cabecera con el comando o la ruta, y una salida de 300 px como máximo. Un escudo marca lo que permitiste.
 - **Markdown:** bloques de código en tarjeta de radio 12 con cabecera (lenguaje y Copiar), tablas con borde redondeado y cabecera sombreada, citas con una barra de 4 px, y títulos de 20/28 con 24 px encima. Enlaces en `--link`, sin subrayado y con icono de abrir fuera.
@@ -193,7 +194,7 @@ El chat se acercó a Antigravity 2.31 midiendo su ventana por CDP. Desde la fase
 - **Trabajando:** un brillo recorre el texto. Con «Reducir movimiento», el texto queda quieto.
 - **Ir al final:** un botón redondo aparece sobre el compositor si subes, y el final del transcript se funde con el compositor.
 
-Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un mensaje, los puntos de navegación entre turnos, las menciones de archivo con icono por tipo y el plegado de mensajes largos del usuario.
+Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un mensaje, las menciones de archivo con icono por tipo y el plegado de mensajes largos del usuario. «Trabajó durante…» y los puntos de navegación entre turnos llegaron en la fase 4.2.
 
 ## Pendiente
 
@@ -335,13 +336,39 @@ Diferencias con la referencia, cerradas o justificadas:
 8. **Agente y modelo:** lleva la letra del proveedor, que la referencia no tiene: AgentForge mezcla CLIs. Sin esfuerzo, uso por modelo ni subagentes, que el núcleo no da.
 9. **Marcador del campo:** «Escribe a Claude», sin «@ para mencionar, / para acciones»: esas dos funciones dependen del núcleo.
 
+### 4.2 Conversación
+
+Referencias: `40-conversation`, `54-worked-for-expanded`, `55-user-message-hover`.
+
+- **«Trabajó durante 24 s»:** al terminar un turno, su actividad (las filas de herramientas y razonamiento) se pliega bajo una fila de 32 px en `--muted-foreground` con chevron de 14, justo después del mensaje del usuario; al pasar el ratón, fondo `--secondary`. Desplegada, la actividad entra 12 px. El turno en curso se ve entero, sin plegar. Si la respuesta acababa en actividad, su pie pasa a la última fila que se ve (`turns.ts`, con su prueba).
+- **Hora y Copiar de cada respuesta** solo al pasar el ratón por su turno (el mensaje del usuario y la respuesta) o con el foco dentro, como ya hacía el mensaje del usuario. Copiar es un `IconButton` de 24 con su tooltip, y la hora exacta sale en un `Tooltip`.
+- **Navegador de turnos:** un punto de 6 px por cada mensaje del usuario, a la izquierda de la tarjeta y centrado en su alto. El del turno a la vista (el último cuyo mensaje empieza por encima de un tercio del área) en `--muted-foreground`; el resto, al 25 %. Cada punto lleva al principio de su turno y dice en un tooltip con qué empieza. Solo aparece con dos turnos o más.
+- Los botones del transcript pasan a los componentes base: Revisar, Quitar, Ver su hilo, Detener y Cargar mensajes anteriores son `Button` fantasma; Ir al final, un `IconButton` de 32 en `--card` con `shadow-chip`.
+
+| Elemento | Referencia | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Punto del navegador | 6 px | 6 px | 0 |
+| Su centro, desde el borde de la tarjeta | 13,6 px | 13 px | 0,6 px |
+| De un punto al siguiente | 11,2 px | 12 px | 0,8 px |
+| Centro de los puntos | centro de la tarjeta | centro de la tarjeta | 0 |
+| Fila «Trabajó…» | 32 px, 14 px en `--muted-foreground` | 32 px, 14 px, `rgb(135 136 143)`, radio 8 | 0 |
+| Pie de la respuesta | a la vista al pasar el ratón | opacidad 0 en reposo y 1 al pasar por su turno | — |
+
+Diferencias con la referencia, cerradas o justificadas:
+
+1. **La duración solo se sabe de los turnos que terminaron con la ventana abierta.** El núcleo guarda cuándo empieza cada mensaje (`creado_ms`) y no cuándo acaba. Los demás dicen lo que hizo el agente: «Trabajó: leyó 3, editó 1». **Pide al núcleo:** la hora de fin de cada turno.
+2. **Sin valorar la respuesta ni «Deshacer hasta aquí»:** el núcleo no los tiene.
+3. **Menciones de archivo con icono de tipo y plegado de mensajes largos:** sin hacer; la referencia los tiene, y quedan para cuando haya iconos de tipo de archivo con licencia clara (`icons.md`: su origen no se identificó).
+4. **El paso de los puntos es de 12 px** (11,2 en la referencia), para que cada punto tenga un área de 12 × 14 que se pueda pulsar.
+5. **Los pies se ven al pasar por cualquier parte del turno**, no solo por la respuesta: con la lista virtualizada, cada fila es un elemento aparte, y el turno es la unidad que se entiende.
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
 
 1. **Paneles** (fase 4.4): cada división del lienzo debería ser su propia tarjeta con franja de pestañas; ahora comparten la tarjeta y las pestañas van dentro.
 2. **Inicio y compositor:** cerrado en la fase 4.1, salvo lo justificado en su apartado; el brillo radial espera la decisión del dueño.
-3. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta «Trabajó durante…» y el navegador de turnos.
+3. **Conversación:** cerrado en la fase 4.2, salvo valorar, deshacer, las menciones con icono y el plegado de mensajes largos (ver su apartado).
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
 5. **Marca:** monograma «AF» en texto hasta que haya logo.
 6. **Componentes base sin estrenar** (fase 4): solo la franja usa `IconButton` y su tooltip, y los menús de la barra y del buscador, el `Menu` nuevo. El resto de pantallas siguen con sus botones y su `title`, y pasan a los componentes en su subtarea.

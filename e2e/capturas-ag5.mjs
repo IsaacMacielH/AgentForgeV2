@@ -164,7 +164,86 @@ async function inicio(page, cdp) {
   return r;
 }
 
-const SUBTAREAS = { 1: inicio };
+// ---------------------------------------------------------------------------------------------------------
+// 4.2 Conversación (40-conversation, 54-worked-for-expanded, 55-user-message-hover).
+// Medidas de 40-conversation.png: los puntos del navegador de turnos, de 6 px, con el centro a 13,6 px del
+// borde izquierdo de la tarjeta y centrados en su alto; 11,2 px de un punto al siguiente.
+// ---------------------------------------------------------------------------------------------------------
+const REF_42 = { punto: 6, desdeBorde: 13.6, paso: 11.2 };
+
+const MARKDOWN =
+  "Un `git worktree` permite tener varias ramas extraídas a la vez en carpetas distintas, sin clonar el repositorio otra vez ni alternar con `git switch` o `git stash`.\n\nDocumentación oficial: [git-worktree](https://git-scm.com/docs/git-worktree)";
+
+async function conversacion(page, cdp) {
+  const r = {};
+  await openConversation(page);
+  const enviar = async (texto) => {
+    await page.getByTestId("composer-input").fill(texto);
+    await page.getByTestId("composer-input").press("Enter");
+    await pausa(300);
+    await page.locator('[data-testid="conversation"][aria-current="true"][data-turn="idle"]').waitFor({ timeout: 30_000 });
+    await pausa(300);
+  };
+  await enviar("usa una tool");
+  await enviar("Sin usar herramientas: explica en dos frases qué es un git worktree y añade un enlace a la documentación oficial.");
+  await enviar(MARKDOWN);
+
+  // En reposo los pies de las respuestas no se ven; al pasar el ratón por la última, sí.
+  const opacidades = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="turn-footer"]')].map((pie) => getComputedStyle(pie).opacity),
+    );
+  await page.mouse.move(120, 700);
+  await pausa(200);
+  r.pieEnReposo = await opacidades();
+  await page.getByTestId("part-text").last().hover();
+  await pausa(200);
+  r.pieAlPasar = await opacidades();
+  await foto(page, "40-conversacion.png");
+
+  const main = await medir(page, "main");
+  const puntos = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="turn-dot"] > span')].map((punto) => {
+      const { x, y, width, height } = punto.getBoundingClientRect();
+      return { x: x + width / 2, y: y + height / 2, width, height, color: getComputedStyle(punto).backgroundColor };
+    }),
+  );
+  const trabajo = await medir(page, '[data-testid="worked"]', ["font-size", "color", "border-radius"]);
+  r.navegador = {
+    puntos,
+    desdeBorde: puntos.map((punto) => Math.round((punto.x - main.x) * 10) / 10),
+    centroTarjeta: main.y + main.height / 2,
+    centroPuntos: puntos.length ? (puntos[0].y + puntos.at(-1).y) / 2 : null,
+  };
+  r.trabajo = trabajo;
+  r.errorPx = {
+    punto: puntos.length ? Math.abs(puntos[0].width - REF_42.punto) : null,
+    desdeBorde: puntos.length ? Math.round(Math.abs(r.navegador.desdeBorde[0] - REF_42.desdeBorde) * 10) / 10 : null,
+    paso: puntos.length > 1 ? Math.round(Math.abs(puntos[1].y - puntos[0].y - REF_42.paso) * 10) / 10 : null,
+    centrado: puntos.length ? Math.round(Math.abs(r.navegador.centroPuntos - r.navegador.centroTarjeta) * 10) / 10 : null,
+    filaTrabajo: trabajo ? Math.abs(trabajo.height - 32) : null,
+  };
+
+  // «Trabajó durante…» desplegado, con el primer turno arriba.
+  await page.getByTestId("turn-dot").first().click();
+  await pausa(300);
+  await page.getByTestId("worked").first().click();
+  await page.mouse.move(120, 700);
+  await foto(page, "54-trabajo.png");
+  r.trabajoDesplegado = await medir(page, '[data-testid="worked"]', ["background-color"]);
+
+  // Al pasar el ratón por un mensaje del usuario: su hora y Copiar.
+  await page.getByTestId("message-user").nth(1).hover();
+  await pausa(200);
+  await foto(page, "55-mensaje.png");
+
+  await comparar(page, cdp, "comparar-40-conversacion.png", "40-conversacion.png", "40-conversation.png");
+  await comparar(page, cdp, "comparar-54-trabajo.png", "54-trabajo.png", "54-worked-for-expanded.png");
+  await comparar(page, cdp, "comparar-55-mensaje.png", "55-mensaje.png", "55-user-message-hover.png");
+  return r;
+}
+
+const SUBTAREAS = { 1: inicio, 2: conversacion };
 
 const pedidas = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SUBTAREAS);
 for (const n of pedidas) {

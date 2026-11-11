@@ -200,6 +200,12 @@ test("la herramienta se pliega y se despliega, y una denegación se ve siempre",
   const ventana = await entorno.open();
   await openConversation(ventana.page);
   await say(ventana.page, "usa una tool");
+  // Al terminar el turno, su actividad se pliega bajo «Trabajó durante…» (inventory.md, 7).
+  await idle(ventana.page);
+  const trabajo = ventana.page.getByTestId("worked");
+  await expect(trabajo).toContainText(/^Trabajó durante \d+ s$/);
+  await expect(ventana.page.getByTestId("activity")).toHaveCount(0);
+  await trabajo.click();
   const actividad = ventana.page.getByTestId("activity");
   await expect(actividad).toContainText("leyó 1");
   await expect(ventana.page.getByTestId("activity-detail")).toHaveCount(0);

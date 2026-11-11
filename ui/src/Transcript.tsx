@@ -18,14 +18,21 @@ import { IncrementalMarkdown } from "./markdown";
 import { buildRows, type Row, type ToolPart, type TurnEnd, toolInput } from "./rows";
 import type { Thread } from "./store";
 import { isFinished, TASK_STATE } from "./tasks";
+import { currentTurn, foldTurns, type ShownRow, turnKeys, type WorkedRow } from "./turns";
+import { Button } from "./ui/Button";
+import { IconButton } from "./ui/IconButton";
 import { ScrollArea } from "./ui/ScrollArea";
+import { Tooltip } from "./ui/Tooltip";
 import { ago, exact } from "./when";
 
 /** Una fila plegable o pulsable del transcript: 32 px de alto y un fondo suave al pasar. */
 const step = "flex min-h-8 w-full items-center gap-1 rounded-lg px-2 py-1 text-left hover:bg-secondary";
-/** Un botón pequeño con borde, como «Revisar». */
-const pill =
-  "flex shrink-0 items-center gap-1 rounded-md border border-border bg-muted px-1.5 py-0.5 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
+
+/**
+ * Cuándo terminó cada turno que se vio acabar con la ventana abierta (por su mensaje del usuario): el
+ * núcleo guarda cuándo empieza cada mensaje y no cuándo acaba, así que «Trabajó durante…» solo sabe estos.
+ */
+const turnEnds = new Map<string, number>();
 
 function copy(text: string): Promise<void> {
   return navigator.clipboard?.writeText(text) ?? Promise.reject(new Error("sin portapapeles"));
@@ -39,18 +46,16 @@ function CopyButton({ text, label, testId }: { text: string; label: string; test
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <button
-      type="button"
+    <IconButton
       data-testid={testId}
-      aria-label={copied ? "Copiado" : label}
-      title={label}
+      label={copied ? "Copiado" : label}
+      size={24}
+      tone="muted"
       onClick={() => void copy(text).then(() => setCopied(true), () => {})}
-      className={`flex size-6 shrink-0 items-center justify-center rounded-md hover:text-secondary-foreground ${
-        copied ? "text-success" : "text-muted-foreground"
-      }`}
+      className={copied ? "text-success!" : ""}
     >
       {copied ? <IconCheck /> : <IconCopy />}
-    </button>
+    </IconButton>
   );
 }
 
@@ -62,9 +67,11 @@ function When({ at }: { at: number }) {
     return () => clearInterval(timer);
   }, []);
   return (
-    <time dateTime={new Date(at).toISOString()} title={exact(at)} className="mr-1 px-1 text-sm whitespace-nowrap text-muted-foreground">
-      {ago(at, now)}
-    </time>
+    <Tooltip content={exact(at)}>
+      <time dateTime={new Date(at).toISOString()} className="mr-1 px-1 text-sm whitespace-nowrap text-muted-foreground">
+        {ago(at, now)}
+      </time>
+    </Tooltip>
   );
 }
 
@@ -120,16 +127,15 @@ function RootAdded({ row }: { row: Extract<Row, { kind: "root_added" }> }) {
         Carpeta añadida: <span className="font-mono text-sm text-secondary-foreground">{row.path}</span>
       </span>
       {roots.includes(row.root) && (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           data-testid="root-added-remove"
           disabled={locked}
-          title={locked ? "Las carpetas se cambian entre turnos" : undefined}
+          aria-description={locked ? "Las carpetas se cambian entre turnos" : undefined}
           onClick={() => onRemove(row.root)}
-          className={pill}
         >
           Quitar
-        </button>
+        </Button>
       )}
     </p>
   );
@@ -216,20 +222,14 @@ function Delegation({ row }: { row: Extract<Row, { kind: "delegation" }> }) {
           )}
         </div>
       )}
-      <p className="mt-2 flex gap-2 text-base">
-        <button type="button" data-testid="delegation-open" onClick={() => onOpen(task.conversacion)} className={pill}>
+      <p className="mt-1 -ml-2.5 flex gap-1 text-base">
+        <Button variant="ghost" data-testid="delegation-open" onClick={() => onOpen(task.conversacion)}>
           Ver su hilo
-        </button>
+        </Button>
         {!isFinished(task.estado) && (
-          <button
-            type="button"
-            data-testid="delegation-cancel"
-            disabled={disabled}
-            onClick={() => onCancel(task.id)}
-            className={pill}
-          >
+          <Button variant="ghost" data-testid="delegation-cancel" disabled={disabled} onClick={() => onCancel(task.id)}>
             Detener
-          </button>
+          </Button>
         )}
       </p>
     </div>
@@ -276,18 +276,17 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
           <IconChevron className="shrink-0 text-muted-foreground transition-transform group-open/result:rotate-90" />
         </span>
         {verified && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             data-testid="result-review"
+            icon={<IconDiff />}
             onClick={(event) => {
               event.preventDefault();
               review();
             }}
-            className={pill}
           >
-            <IconDiff className="opacity-70" />
             Revisar
-          </button>
+          </Button>
         )}
       </summary>
       <div className="border-t border-border px-2 pt-1 pb-2">
@@ -306,7 +305,7 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
                   <button
                     type="button"
                     disabled={file.cambio === "eliminado"}
-                    title={file.cambio === "eliminado" ? undefined : "Abrir en el panel de archivos"}
+                    aria-description={file.cambio === "eliminado" ? undefined : "Abrir en el panel de archivos"}
                     onClick={() => openFile(root.raiz, file.ruta)}
                     className="flex w-full items-center gap-2 rounded-md px-1 py-0.5 text-left text-base enabled:hover:bg-secondary"
                   >
@@ -369,9 +368,8 @@ function ActivityPart({ part }: { part: Parte }) {
           >
             <span className={`min-w-0 truncate ${part.ok === null ? "shimmer" : ""}`}>{part.titulo}</span>
             {part.aprobacion === "permitida" && (
-              <span title="Lo permitiste" className="ml-0.5 flex shrink-0">
-                <IconShield />
-                <span className="sr-only">Lo permitiste</span>
+              <span className="ml-0.5 flex shrink-0">
+                <IconShield aria-hidden={false} role="img" aria-label="Lo permitiste" />
               </span>
             )}
             {part.ok === false && <span className="shrink-0 text-error">falló</span>}
@@ -398,7 +396,7 @@ function ActivityPart({ part }: { part: Parte }) {
       return (
         <button
           type="button"
-          title="Abrir en el panel de archivos"
+          aria-description="Abrir en el panel de archivos"
           onClick={() => openFile(part.raiz, part.ruta)}
           className={`${step} gap-1.5 text-muted-foreground`}
         >
@@ -441,10 +439,32 @@ function Activity({ row }: { row: Extract<Row, { kind: "activity" }> }) {
   );
 }
 
-/** Bajo cada respuesta: cuándo llegó y copiar su texto. */
-function TurnFooter({ end }: { end: TurnEnd }) {
+/** «Trabajó durante 24 s»: pliega y despliega la actividad de un turno terminado (54-worked-for-expanded.png). */
+function Worked({ row, onToggle }: { row: WorkedRow; onToggle: (turn: string) => void }) {
   return (
-    <div data-testid="turn-footer" className="flex items-center justify-end gap-0.5 pt-3 pr-1 pb-1">
+    <button
+      type="button"
+      data-testid="worked"
+      aria-expanded={row.open}
+      onClick={() => onToggle(row.turn)}
+      className={`group ${step} text-muted-foreground`}
+    >
+      <span className="min-w-0 truncate">{row.label}</span>
+      <IconChevron
+        className={`shrink-0 transition-transform duration-200 group-hover:text-secondary-foreground ${row.open ? "rotate-90 text-secondary-foreground" : ""}`}
+      />
+    </button>
+  );
+}
+
+/** Bajo cada respuesta: cuándo llegó y copiar su texto. Aparece al pasar el ratón por el turno o con el foco. */
+function TurnFooter({ end, shown }: { end: TurnEnd; shown: boolean }) {
+  return (
+    <div
+      data-testid="turn-footer"
+      data-shown={shown || undefined}
+      className={`flex items-center justify-end gap-0.5 pt-3 pr-1 pb-1 focus-within:opacity-100 ${shown ? "" : "opacity-0"}`}
+    >
       <When at={end.at} />
       {end.text && <CopyButton text={end.text} label="Copiar la respuesta" testId="copy-answer" />}
     </div>
@@ -529,6 +549,51 @@ const RowView = memo(function RowView({ row }: { row: Row }) {
   }
 });
 
+
+/** Los puntos de la izquierda, uno por turno (inventory.md, 7): el del turno a la vista, más claro. */
+function TurnNavigator({
+  turns,
+  current,
+  onGo,
+}: {
+  turns: { key: string; text: string }[];
+  current: string | null;
+  onGo: (turn: string) => void;
+}) {
+  return (
+    <nav
+      aria-label="Turnos"
+      data-testid="turn-navigator"
+      className="absolute top-1/2 left-1.5 z-10 flex max-h-[60%] -translate-y-1/2 flex-col overflow-y-auto [scrollbar-width:none]"
+    >
+      {turns.map((turn, index) => {
+        const here = turn.key === current;
+        const label = turn.text.trim() || "Mensaje con adjuntos";
+        return (
+          <Tooltip key={turn.key} side="right" content={label.length > 60 ? `${label.slice(0, 60)}…` : label}>
+            <button
+              type="button"
+              data-testid="turn-dot"
+              aria-label={`Turno ${index + 1}`}
+              aria-current={here || undefined}
+              onClick={() => onGo(turn.key)}
+              className="group/dot flex h-3 w-3.5 shrink-0 cursor-default items-center justify-center rounded-full"
+            >
+              {/* ~estimado: el punto apagado es --muted-foreground al 25 %; el de la referencia mide #232325. */}
+              <span
+                aria-hidden
+                className={`size-1.5 rounded-full ${
+                  here ? "bg-muted-foreground" : "bg-muted-foreground/25 group-hover/dot:bg-muted-foreground/60"
+                }`}
+              />
+            </button>
+          </Tooltip>
+        );
+      })}
+    </nav>
+  );
+}
+
 export function Transcript({
   thread,
   running,
@@ -539,15 +604,51 @@ export function Transcript({
   onLoadOlder: () => void;
 }) {
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const [ended, setEnded] = useState(0);
+  const shown: ShownRow[] = useMemo(
+    () => foldTurns(rows, { open, running, ends: turnEnds }),
+    // biome-ignore lint: `turnEnds` es un registro del módulo; `ended` avisa de que cambió.
+    [rows, open, running, ended],
+  );
+  /** Los turnos con «Trabajó…»: su actividad desplegada entra 12 px, como un nivel más. */
+  const folded = useMemo(
+    () => new Set(shown.flatMap((row) => (row.kind === "worked" ? [row.turn] : []))),
+    [shown],
+  );
+  const turnOf = useMemo(() => {
+    const map = new Map<string, string>();
+    turnKeys(rows).forEach((turn, index) => map.set(rows[index].key, turn));
+    return map;
+  }, [rows]);
+  const users = useMemo(
+    () => rows.flatMap((row) => (row.kind === "user" ? [{ key: row.key, text: row.text }] : [])),
+    [rows],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   const following = useRef(true);
   const [atEnd, setAtEnd] = useState(true);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [current, setCurrent] = useState<string | null>(null);
+
+  // Un turno que se ve terminar apunta cuándo: «Trabajó durante…» lo necesita.
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) {
+      const last = users.at(-1);
+      if (last && !turnEnds.has(last.key)) {
+        turnEnds.set(last.key, Date.now());
+        setEnded((count) => count + 1);
+      }
+    }
+    wasRunning.current = running;
+  }, [running, users]);
 
   const virtualizer = useVirtualizer({
-    count: rows.length,
+    count: shown.length,
     getScrollElement: () => scroller.current,
     estimateSize: () => 80,
-    getItemKey: (index) => rows[index].key,
+    getItemKey: (index) => shown[index].key,
     overscan: 5,
   });
   const totalSize = virtualizer.getTotalSize();
@@ -558,6 +659,19 @@ export function Transcript({
     if (element && following.current) element.scrollTop = element.scrollHeight;
   });
 
+  /** El turno a la vista: el último cuyo mensaje empieza por encima de un tercio del área. */
+  const locate = () => {
+    const element = scroller.current;
+    if (!element) return;
+    const starts = shown.flatMap((row, index) => {
+      const measured = virtualizer.measurementsCache[index];
+      return row.kind === "user" && measured ? [{ turn: row.key, start: measured.start }] : [];
+    });
+    setCurrent(currentTurn(starts, element.scrollTop + element.clientHeight / 3));
+  };
+  // biome-ignore lint: se recalcula cuando cambian las filas.
+  useEffect(locate, [shown]);
+
   const toEnd = () => {
     const element = scroller.current;
     if (!element) return;
@@ -566,65 +680,95 @@ export function Transcript({
     element.scrollTop = element.scrollHeight;
   };
 
+  const goTo = (turn: string) => {
+    const index = shown.findIndex((row) => row.key === turn);
+    if (index < 0) return;
+    following.current = false;
+    setAtEnd(false);
+    virtualizer.scrollToIndex(index, { align: "start" });
+    setCurrent(turn);
+  };
+
+  const toggle = (turn: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (next.has(turn)) next.delete(turn);
+      else next.add(turn);
+      return next;
+    });
+
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
-      <ScrollArea
-        viewportRef={scroller}
-        data-testid="transcript"
-        className="min-h-0 flex-1"
-        viewportClassName="transcript-fade"
-        onScroll={(event) => {
-          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-          following.current = scrollHeight - scrollTop - clientHeight < 48;
-          setAtEnd(following.current);
-        }}
-      >
-        <div className="mx-auto max-w-[816px] px-6 pt-6 pb-6">
-          {thread?.hasMore && (
-            <div className="pb-4 text-center">
-              <button type="button" data-testid="load-older" onClick={onLoadOlder} className={`${pill} mx-auto text-base`}>
-                Cargar mensajes anteriores
-              </button>
-            </div>
-          )}
-          <div className="relative w-full" style={{ height: totalSize }}>
-            {virtualizer.getVirtualItems().map((item) => {
-              const row = rows[item.index];
-              // El pie de la última respuesta espera a que termine el turno.
-              const end = running && item.index === rows.length - 1 ? undefined : row.end;
-              return (
-                <div
-                  key={item.key}
-                  data-index={item.index}
-                  ref={virtualizer.measureElement}
-                  className={`absolute top-0 left-0 w-full ${row.kind === "user" && item.index > 0 ? "pt-6" : ""} pb-1`}
-                  style={{ transform: `translateY(${item.start}px)` }}
-                >
-                  <RowView row={row} />
-                  {end && <TurnFooter end={end} />}
-                </div>
-              );
-            })}
-          </div>
-          {running && (
-            <p data-testid="working" className="flex min-h-8 items-center pl-2 text-base">
-              <span className="shimmer">Trabajando</span>
-            </p>
-          )}
-        </div>
-      </ScrollArea>
-      {!atEnd && (
-        <button
-          type="button"
-          data-testid="to-end"
-          aria-label="Ir al final"
-          title="Ir al final"
-          onClick={toEnd}
-          className="absolute bottom-3 left-1/2 flex size-8 -translate-x-1/2 items-center justify-center rounded-full border border-card-border bg-card text-secondary-foreground shadow-chip hover:text-foreground"
+    <>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <ScrollArea
+          viewportRef={scroller}
+          data-testid="transcript"
+          className="min-h-0 flex-1"
+          viewportClassName="transcript-fade"
+          onPointerLeave={() => setHovered(null)}
+          onScroll={(event) => {
+            const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+            following.current = scrollHeight - scrollTop - clientHeight < 48;
+            setAtEnd(following.current);
+            locate();
+          }}
         >
-          <IconArrowDown />
-        </button>
-      )}
-    </div>
+          <div className="mx-auto max-w-[816px] px-6 pt-6 pb-6">
+            {thread?.hasMore && (
+              <div className="flex justify-center pb-4">
+                <Button variant="ghost" data-testid="load-older" onClick={onLoadOlder}>
+                  Cargar mensajes anteriores
+                </Button>
+              </div>
+            )}
+            <div className="relative w-full" style={{ height: totalSize }}>
+              {virtualizer.getVirtualItems().map((item) => {
+                const row = shown[item.index];
+                const turn = row.kind === "worked" ? row.turn : (turnOf.get(row.key) ?? "inicio");
+                // El pie de la última respuesta espera a que termine el turno.
+                const end = running && item.index === shown.length - 1 ? undefined : row.end;
+                return (
+                  <div
+                    key={item.key}
+                    data-index={item.index}
+                    ref={virtualizer.measureElement}
+                    onPointerEnter={() => setHovered(turn)}
+                    className={`absolute top-0 left-0 w-full ${row.kind === "user" && item.index > 0 ? "pt-6" : ""} pb-1`}
+                    style={{ transform: `translateY(${item.start}px)` }}
+                  >
+                    {row.kind === "worked" ? (
+                      <Worked row={row} onToggle={toggle} />
+                    ) : row.kind === "activity" && folded.has(turn) ? (
+                      <div className="pl-3">
+                        <RowView row={row} />
+                      </div>
+                    ) : (
+                      <RowView row={row} />
+                    )}
+                    {end && <TurnFooter end={end} shown={hovered === turn} />}
+                  </div>
+                );
+              })}
+            </div>
+            {running && (
+              <p data-testid="working" className="flex min-h-8 items-center pl-2 text-base">
+                <span className="shimmer">Trabajando</span>
+              </p>
+            )}
+          </div>
+        </ScrollArea>
+        {!atEnd && (
+          <IconButton
+            data-testid="to-end"
+            label="Ir al final"
+            onClick={toEnd}
+            className="absolute bottom-3 left-1/2 size-8! -translate-x-1/2 border border-card-border bg-card shadow-chip"
+          >
+            <IconArrowDown />
+          </IconButton>
+        )}
+      </div>
+      {users.length > 1 && <TurnNavigator turns={users} current={current} onGo={goTo} />}
+    </>
   );
 }

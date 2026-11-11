@@ -1,0 +1,67 @@
+{
+  "pieEnReposo": [
+    "0",
+    "0",
+    "0"
+  ],
+  "pieAlPasar": [
+    "0",
+    "0",
+    "1"
+  ],
+  "navegador": {
+    "puntos": [
+      {
+        "x": 289,
+        "y": 412,
+        "width": 6,
+        "height": 6,
+        "color": "oklab(0.628158 0.00177088 -0.0103111 / 0.25)"
+      },
+      {
+        "x": 289,
+        "y": 424,
+        "width": 6,
+        "height": 6,
+        "color": "rgb(135, 136, 143)"
+      },
+      {
+        "x": 289,
+        "y": 436,
+        "width": 6,
+        "height": 6,
+        "color": "oklab(0.628158 0.00177088 -0.0103111 / 0.25)"
+      }
+    ],
+    "desdeBorde": [
+      13,
+      13,
+      13
+    ],
+    "centroTarjeta": 424,
+    "centroPuntos": 424
+  },
+  "trabajo": {
+    "x": 518,
+    "y": 41.6,
+    "width": 768,
+    "height": 32,
+    "font-size": "14px",
+    "color": "rgb(135, 136, 143)",
+    "border-radius": "8px"
+  },
+  "errorPx": {
+    "punto": 0,
+    "desdeBorde": 0.6,
+    "paso": 0.8,
+    "centrado": 0,
+    "filaTrabajo": 0
+  },
+  "trabajoDesplegado": {
+    "x": 518,
+    "y": 132,
+    "width": 768,
+    "height": 32,
+    "background-color": "rgba(0, 0, 0, 0)"
+  }
+}
