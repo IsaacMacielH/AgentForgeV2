@@ -1,6 +1,6 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-3, fase 2 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-4, fase 3 del rediseño).
 
 | Fecha | Qué cambió |
 |---|---|
@@ -8,6 +8,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-10 | El chat se acerca a Antigravity 2.31 con una paleta propia dentro de `.chat`. |
 | 2026-11-11 | El dueño aprueba el rediseño completo según Antigravity 2.31 (`docs/antigravity-reference/plan.md`). Cambian D2, D7 y D8. La fase 1 sustituye la paleta grafito y la de `.chat` por una sola, con las fuentes de la referencia. |
 | 2026-11-11 | Fase 2: lienzo `--shell` con la tarjeta insertada, franja de herramientas, barra lateral de 275 px redimensionable y asomada, divisores y barras superpuestas, e iconos Material Symbols. |
+| 2026-11-11 | Fase 3: componentes base en `ui/src/ui/` con sus estados, teclado y foco; los botones de la franja dicen su nombre y su atajo en un tooltip. |
 
 ## Fuentes de verdad
 
@@ -239,7 +240,7 @@ Medidas de `docs/antigravity-reference/screenshots/01-inicio.png` leídas píxel
 La tarjeta es 35 px más alta porque la ventana de AgentForge no pierde ese alto con la barra de menús: llega igual a 8 px del borde inferior. En la superposición (`superpuesta-inicio.png`, en modo diferencia) los bordes de la franja, la barra y la tarjeta desaparecen: coinciden.
 
 - **Lienzo y tarjeta:** `--shell` de fondo; la tarjeta en `--background`, radio 12 y filo interior de 0,5 px en `--card-edge` por encima de su contenido (`.content-card::after`, capa 45). Sus márgenes siguen a la barra en 500 ms con `--ease-expo-out`.
-- **Franja (`Toolbar.tsx`):** marca (monograma «AF», abre una conversación nueva), plegar, atrás, adelante y buscar; la miga «Proyecto / Conversación» en `--secondary-foreground`; a la derecha, la terminal de la CLI, Terminal, Cambios, Archivos y Navegador como botones de icono de 28 px con su nombre en `title`. La cabecera que había sobre el chat desaparece.
+- **Franja (`Toolbar.tsx`):** marca (monograma «AF», abre una conversación nueva), plegar, atrás, adelante y buscar; la miga «Proyecto / Conversación» en `--secondary-foreground`; a la derecha, la terminal de la CLI, Terminal, Cambios, Archivos y Navegador como botones de icono de 28 px con su nombre y su atajo en un tooltip (fase 3). La cabecera que había sobre el chat desaparece.
 - **Atrás y adelante:** historial en memoria de las conversaciones miradas (`history.ts`), con `Ctrl+[` y `Ctrl+]` como la referencia y además `Alt+←` y `Alt+→`, porque en un teclado español los corchetes piden AltGr.
 - **Barra lateral:** filas de 32 px. Las conversaciones entran 30 px y llevan su antigüedad a la derecha («3 min», «19 h», «27 d»; 12/16 al 60 %), que cede el sitio a Archivar, Fijar y Opciones (24 px) al pasar el ratón. Cada proyecto se pliega con su carpeta (`folder` / `folder_open`) y enseña 6 conversaciones con «Ver todas (N)»; la que se mira siempre se ve. Cabecera «Proyectos» con botones de 20 px. Abajo, Ajustes con su icono y, a su derecha, el estado del núcleo.
 - **Redimensionar (`ui/Sash.tsx`):** zona activa de 8 px; al pasar el ratón, una línea de 1,5 px en `--sash-line` con brillo en `--sash-glow` que crece en 120 ms tras 60 ms; arrastrando, sin espera. Con el teclado: flechas de 8 px (con Mayúsculas, 32), Inicio y Fin a 200 y 480 px, Intro o doble clic vuelven a 275. Se recuerda. Los divisores del lienzo y del chat dividido usan el mismo componente, con una línea fina en reposo.
@@ -248,6 +249,49 @@ La tarjeta es 35 px más alta porque la ventana de AgentForge no pierde ese alto
 - **Iconos:** un solo módulo, `icons/index.tsx`, con Material Symbols Rounded, peso 300 y tamaño óptico 24, la variante que coincide con la referencia (`icons.md`). Sustituye a `icons.tsx` y a los SVG sueltos de la barra, el buscador, el menú y el título; la marca de selección de los menús deja de ser el carácter «✓».
 
 `~estimado` en esta fase: los límites de 200 y 480 px y los pasos del teclado del divisor; el brillo de 2 px a cada lado de la línea; el pulgar mínimo de 24 px y los 800 ms que sigue a la vista; los 6 de «Ver todas» salen de la captura.
+
+## Componentes base (fase 3, 2026-11-11)
+
+Viven en `ui/src/ui/`, sin lógica de producto ni dependencias. La lógica de teclado, posición, foco y avisos va aparte y sin DOM (`keys.ts`, `position.ts`, `focus.ts`, `toasts.ts`), y la prueba Vitest (`logic.test.ts`). `ui/galeria.html` los enseña todos en sus estados; solo se sirve en desarrollo (`npm --prefix ui run dev`, puerto 5180) y no entra en la compilación.
+
+| Componente | Qué es |
+|---|---|
+| `Button` | Píldora de 28 px (32 en `md`, `~estimado`), relleno de 10: `primary`, `secondary`, `ghost` y `destructive`. |
+| `IconButton` | 20, 24 o 28 px, en tono secundario o tenue. Su `label` es el `aria-label` y el texto del tooltip, con el atajo si lo tiene. |
+| `Tooltip` | Píldora de radio 16 en vidrio con el atajo en `Kbd`. Sale al dejar el ratón 600 ms (`~estimado`; sin espera si otro se acaba de ver) o al llegar con el teclado, y se va al salir, al pulsar o con Escape. Solo hay uno a la vista: el del ratón quita el del foco. |
+| `Menu` | Vidrio de radio 12 y relleno de 4; filas de 27 px con radio 7, icono de 16 y atajo a la derecha. Acciones, marcas, opciones de radio, rótulos, separadores y submenús que abren al pasar el ratón o con →. Sustituye a `ui/src/Menu.tsx`. |
+| `Select` | Píldora de 28 px con la opción elegida y su chevron; abre un `Menu` de radio. |
+| `Dialog` | Radio 24 sobre `--scrim`. Entra por lo marcado con `data-autofocus` (no `autoFocus`, que React no deja en el DOM) o por lo primero que se puede usar, atrapa el foco y lo devuelve; con `dismissable={false}` hay que elegir. |
+| `Switch` | 44 × 24, rol `switch`; colores en 200 ms `ease-in-out` (`motion.md`). |
+| `Segmented` | Píldora hundida en `--onyx-well` con la opción elegida en relieve; grupo de radio. |
+| `Field`, `TextInput` | Rótulo, ayuda y error unidos a la entrada con `aria-describedby`; entrada en píldora de 28 px. |
+| `Tabs` | Activación automática con las flechas; la activa en `--foreground` con fondo en píldora; el cierre aparece al pasar el ratón y Supr cierra la enfocada. |
+| `Toast` | Región «Notificaciones» abajo a la derecha, de 384 px. Hasta 3 a la vez y 5 s a la vista (`~estimado`), que se paran con el ratón o el foco encima; los errores con `role="alert"`. |
+| `Kbd` | Un atajo en `--muted-foreground`. |
+
+**Estados** (`interactions.md`, «Estados»): en reposo, texto o icono en `--secondary-foreground` sin fondo; al pasar el ratón, con el foco o con su menú abierto (`aria-expanded`), fondo `--secondary` y `--foreground`, sin transición de color; el foco de teclado añade el anillo global de 2 px en `--nux-focus-ring` a 2 px; deshabilitado, opacidad 50 % y cursor `not-allowed`. En los menús no hay anillo: el resaltado es la fila con el foco, que siguen las flechas y el ratón.
+
+**Teclado:** en los menús, flechas, Inicio y Fin saltando lo deshabilitado; escribir lleva a la fila que empieza por lo escrito, sin acentos ni mayúsculas; → abre un submenú, ← y Escape cierran un nivel, Tab cierra, Intro y Espacio eligen. Mientras un menú está abierto el resto de la ventana queda inerte. Al cerrar un menú o un diálogo, el foco vuelve a quien lo abrió.
+
+`~estimado` en esta fase, porque `tokens.md` no lo da: `--primary-hover` (el azul con un 12 % de blanco), `--error-muted` (`--error` al 14 %), la capa `--z-dialog` (5000) y los tiempos del tooltip y de los avisos.
+
+### Comprobación
+
+`node e2e/capturas-ag4.mjs`, con el servidor de desarrollo en marcha, abre la ventana real a escala 1,25, carga la galería, fuerza por CDP `:hover` y `:focus-visible` sobre cada componente y compara su estilo computado con `interactions.md`. Deja en `capturas/ag4/` la galería, el menú con su submenú, el tooltip, el diálogo, los avisos y `medidas.json`.
+
+| Elemento | Estado | Medido (CDP) | Pide |
+|---|---|---|---|
+| Botón de icono de 28 | reposo · ratón · foco | sin fondo y `rgb(188 189 198)` · blanco 7,5 % y blanco · igual, con anillo sólido azul | `--secondary-foreground` · `--secondary` y `--foreground` · más el anillo |
+| Botón de icono con su menú abierto | reposo | blanco 7,5 % · blanco | igual que ratón encima |
+| Botones de 20, 24 y 28 | tamaño | 20 · 24 · 28 px, píldora | 20 · 24 · 28 |
+| Botones deshabilitados | reposo · ratón | opacidad 0,5, `not-allowed` · sin fondo | 50 % |
+| Botón `ghost` | reposo · ratón · foco | 28 px, relleno 10 · `--secondary` y blanco · igual, con anillo | igual |
+| Botón `primary` · interruptor | reposo | `rgb(47 113 227)` · 44 × 24 en el mismo azul | `--primary` `#2F71E3` · 44 × 24 |
+| Desplegable · pestañas · segmentado | reposo · ratón · foco | como el botón de icono; pestaña activa en `--secondary` y blanco; opción elegida en `rgb(31 31 36)` | igual · `--onyx-selected` |
+| Menú | superficie · fila con foco | radio 12 en `rgb(19 19 23)` · 27 px, `--secondary` y blanco, sin anillo | `--glass` · igual |
+| Tooltip · diálogo | radio | 16 px · 24 px | igual |
+
+El anillo mide 1,6 px y no 2: a escala 1,25 Chromium lo redondea a píxeles de pantalla. Con solo el teclado, el menú se abre con Intro, «f» lleva a «Fijada», Intro la desmarca sin cerrar, → abre «Copiar» y dos Escape devuelven el foco al disparador; el diálogo entra por Cancelar, Tab no sale de él y Escape devuelve el foco al botón que lo abrió. El aviso normal sale con `role="status"` y el de error con `role="alert"`.
 
 ## Diferencias que quedan
 
@@ -258,7 +302,7 @@ De comparar `capturas/ag3/comparar-*.png` con la referencia:
 3. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta «Trabajó durante…» y el navegador de turnos.
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
 5. **Marca:** monograma «AF» en texto hasta que haya logo.
-6. **Tooltips:** los botones de icono dicen su nombre con `title`; el tooltip con atajo es de la fase 3.
+6. **Componentes base sin estrenar** (fase 4): solo la franja usa `IconButton` y su tooltip, y los menús de la barra y del buscador, el `Menu` nuevo. El resto de pantallas siguen con sus botones y su `title`, y pasan a los componentes en su subtarea.
 
 ## Provisional
 
