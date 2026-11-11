@@ -1,8 +1,19 @@
 # Plan de implementación
 
-**Estado: espera la aprobación del dueño.** No se escribe código de interfaz hasta entonces.
+**Estado: aprobado por el dueño el 2026-11-11.**
 
-El plan supone las recomendaciones del apartado 6 de `gap-analysis.md`. Si el dueño elige otra opción, cambian las fases que se indican.
+## Decisiones aprobadas (2026-11-11)
+
+Cambian D2, D7 y D8 de `docs/design/README.md`, que se reescribe al cerrar la fase 1.
+
+1. **Paneles:** se conserva el lienzo de divisiones, vestido como Antigravity (tarjetas insertadas con franja de pestañas).
+2. **Barra de menús:** no se añade.
+3. **Acento:** azul `#2F71E3` para foco y acciones, y `#f3c949` para atención. El ámbar desaparece.
+4. **Temas:** primero solo el oscuro por defecto, con los tokens preparados para claro y oscuro.
+5. **`Ctrl+J`:** abre la terminal. «Lo siguiente que te necesita» pasa a otro atajo, por elegir en la fase 6.
+6. **Componentes base:** escritos a mano, sin Base UI.
+7. **Cambios del chat sin confirmar en la carpeta principal:** la fase 1 parte de ellos. Tienen que estar confirmados en `main` antes de crear su worktree.
+8. **Idioma:** la interfaz sigue en español.
 
 ## Arquitectura del sistema de diseño
 
@@ -99,8 +110,6 @@ Automations, Customizations, voz, Remote Control, onboarding, y las menciones `@
 
 ## Pendiente antes de empezar
 
-1. Las seis decisiones del apartado 6 de `gap-analysis.md`.
-2. Si se añade Base UI o se escriben los componentes a mano.
-3. Los cambios del chat sin confirmar en la carpeta principal: la fase 1 toca los mismos archivos. Conviene confirmarlos antes, o empezar la fase 1 sobre ellos.
-4. Alta de estas tareas en `docs/tracker.html`. El análisis se hizo en la rama `task/AG-1-referencia-antigravity`, sin entrada en el tracker.
-5. Identificar la variante exacta de Material Symbols (`icons.md`).
+1. Confirmar en `main` los cambios del chat que están sin confirmar en la carpeta principal.
+2. Alta de estas tareas en `docs/tracker.html`. El análisis se hizo en la rama `task/AG-1-referencia-antigravity`, sin entrada en el tracker.
+3. Identificar la variante exacta de Material Symbols (`icons.md`). Hace falta para la fase 2, no para la 1.
