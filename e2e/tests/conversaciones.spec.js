@@ -242,7 +242,9 @@ test("con un turno en curso no se archiva ni se elimina, y el motivo se ve", asy
   const row = rows(page).first();
   await row.hover();
   await expect(row.getByTestId("conversation-archive")).toBeDisabled();
-  await expect(row.getByTestId("conversation-archive")).toHaveAttribute("title", /Espera a que termine/);
+  // AG-5: el motivo sale en el tooltip del botón (antes, en su `title`).
+  await row.getByTestId("conversation-archive").hover();
+  await expect(page.getByRole("tooltip")).toContainText("Espera a que termine");
   await row.getByTestId("conversation-options").click();
   await expect(page.getByTestId("conversation-archive-menu-item")).toBeDisabled();
   await expect(page.getByTestId("conversation-delete-menu-item")).toBeDisabled();

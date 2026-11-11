@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect as base, test } from "@playwright/test";
-import { Entorno, corePid, forceKill, newConversation, say, waitDead, chooseMode } from "../harness.js";
+import { Entorno, corePid, forceKill, newConversation, say, waitDead, chooseMode, choose } from "../harness.js";
 
 // Orquestar encadena varios turnos, cada uno con su foto de Git: con Git lento, 5 s no bastan.
 const expect = base.configure({ timeout: 90_000 });
@@ -199,8 +199,8 @@ test("H10-19: un rol se crea en Ajustes, el equipo limita sus modelos y una conv
   await page.getByTestId("role-new").click();
   await page.getByTestId("role-name").fill("QA");
   await page.getByTestId("role-description").fill("Revisa y prueba");
-  await page.getByTestId("role-agent").selectOption("codex");
-  await page.getByTestId("role-permissions").selectOption("solo_lectura");
+  await choose(page, "role-agent", "codex");
+  await choose(page, "role-permissions", "solo_lectura");
   await page.locator('[data-testid="role-model"][data-model="otro-falso"]').click();
   await page.getByTestId("role-instructions").fill("No cambies código");
   await page.getByTestId("role-editor").scrollIntoViewIfNeeded();

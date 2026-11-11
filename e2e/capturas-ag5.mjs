@@ -445,7 +445,89 @@ async function ajustes(page, cdp) {
   return r;
 }
 
-const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector, 4: paneles, 5: ajustes };
+// ---------------------------------------------------------------------------------------------------------
+// 4.6 Inbox, equipo y roles, y tarjeta de aprobación. Son de AgentForge: la referencia no tiene equivalente
+// (inventory.md; la tarjeta de aprobación «sin observar»). Se comparan con la vista de la referencia más
+// cercana y se mide que usen los valores de los componentes base: botones en píldora de 28 (24 en la barra
+// lateral, ~estimado), interruptores de 44 × 24 y Permitir en --primary.
+// ---------------------------------------------------------------------------------------------------------
+async function propias(page, cdp) {
+  const r = {};
+  await openConversation(page);
+
+  // Tarjeta de aprobación: una escritura en Preguntar.
+  await page.getByTestId("composer-input").fill("edit nuevo.txt");
+  await page.getByTestId("composer-input").press("Enter");
+  await page.getByTestId("approval-card").waitFor();
+  await page.mouse.move(120, 790);
+  await foto(page, "aprobacion.png");
+  r.aprobacion = {
+    tarjeta: await medir(page, '[data-testid="approval-card"]', ["border-radius", "border-color", "background-color"]),
+    permitir: await medir(page, '[data-testid="approval-allow"]', ["border-radius", "background-color"]),
+    rechazar: await medir(page, '[data-testid="approval-deny"]', ["border-radius", "background-color"]),
+  };
+  // Su menú de recordar.
+  if (await page.getByTestId("approval-remember").count()) {
+    await page.getByTestId("approval-remember").click();
+    await pausa(300);
+    await foto(page, "aprobacion-recordar.png");
+    await page.keyboard.press("Escape");
+  }
+
+  // El Inbox de la barra lateral, con la petición pendiente.
+  r.inbox = {
+    permitir: await medir(page, '[data-testid="inbox-allow"]', ["border-radius", "background-color"]),
+    rechazar: await medir(page, '[data-testid="inbox-deny"]', ["border-radius"]),
+  };
+  await page.getByTestId("approval-allow").click();
+  await page.locator('[data-testid="conversation"][aria-current="true"][data-turn="idle"]').waitFor({ timeout: 30_000 });
+
+  // Orquestar y su equipo.
+  await page.getByTestId("work-mode").click();
+  await page.getByTestId("work-mode-orquestar").click();
+  await page.getByTestId("team").waitFor();
+  await page.mouse.move(120, 790);
+  await foto(page, "equipo.png");
+  r.equipo = {
+    panel: await medir(page, '[data-testid="work-mode-panel"]', ["border-radius", "background-color"]),
+    interruptor: await medir(page, '[data-testid="team-role-toggle"]', ["border-radius", "background-color"]),
+    segmentado: await medir(page, '[role="radiogroup"][aria-label="Forma de trabajo"]', ["border-radius", "background-color"]),
+  };
+  await page.keyboard.press("Escape");
+
+  // Ajustes → Roles, con el editor de un rol nuevo.
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings-nav-roles").click();
+  await page.getByTestId("role-new").click();
+  await page.getByTestId("role-editor").waitFor();
+  await page.getByTestId("role-editor").scrollIntoViewIfNeeded();
+  await page.mouse.move(120, 790);
+  await foto(page, "roles.png");
+  r.roles = {
+    guardar: await medir(page, '[data-testid="role-save"]', ["border-radius", "background-color"]),
+    cli: await medir(page, '[data-testid="role-agent"]', ["border-radius"]),
+    nombre: await medir(page, '[data-testid="role-name"]', ["border-radius", "background-color"]),
+  };
+  await page.keyboard.press("Escape");
+
+  const alto = (caja, esperado) => (caja ? Math.abs(caja.height - esperado) : null);
+  const pildora = (caja) => (caja && Number.parseFloat(caja["border-radius"]) >= 9999 ? 0 : 1);
+  r.errorPx = {
+    permitir: alto(r.aprobacion.permitir, 28),
+    permitirPildora: pildora(r.aprobacion.permitir),
+    inbox: alto(r.inbox.permitir, 24),
+    interruptor: r.equipo.interruptor ? Math.max(Math.abs(r.equipo.interruptor.width - 44), Math.abs(r.equipo.interruptor.height - 24)) : null,
+    guardar: alto(r.roles.guardar, 28),
+    nombrePildora: pildora(r.roles.nombre),
+  };
+
+  await comparar(page, cdp, "comparar-aprobacion.png", "aprobacion.png", "19-permissions-selector.png");
+  await comparar(page, cdp, "comparar-equipo.png", "equipo.png", "18-model-selector.png");
+  await comparar(page, cdp, "comparar-roles.png", "roles.png", "28-settings.png");
+  return r;
+}
+
+const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector, 4: paneles, 5: ajustes, 6: propias };
 
 const pedidas = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SUBTAREAS);
 for (const n of pedidas) {

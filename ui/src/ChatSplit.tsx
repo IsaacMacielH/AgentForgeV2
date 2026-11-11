@@ -1,4 +1,6 @@
 // El chat dividido: varias conversaciones a la vez, cada una en su panel. La enfocada es la seleccionada.
+import { IconClose } from "./icons";
+import { IconButton } from "./ui/IconButton";
 import { type ReactNode, useRef } from "react";
 import { Sash } from "./ui/Sash";
 import { type SplitLeaf, type SplitNode, setSplitRatio } from "./split";
@@ -38,16 +40,9 @@ function Pane({ leaf, selected, titleOf, render, onFocus, onClose }: Common & { 
         <span className="min-w-0 flex-1 truncate" data-testid="pane-title">
           {titleOf(leaf.conversation)}
         </span>
-        <button
-          type="button"
-          data-testid="pane-close"
-          aria-label="Quitar de la división"
-          title="Quitar de la división"
-          onClick={() => onClose(leaf)}
-          className="shrink-0 rounded-lg px-1 text-muted-foreground hover:bg-secondary hover:text-foreground"
-        >
-          ×
-        </button>
+        <IconButton data-testid="pane-close" label="Quitar de la división" size={20} tone="muted" onClick={() => onClose(leaf)}>
+          <IconClose size={14} />
+        </IconButton>
       </div>
       {render(leaf)}
     </section>

@@ -1,0 +1,105 @@
+{
+  "aprobacion": {
+    "tarjeta": {
+      "x": 518,
+      "y": 496.8,
+      "width": 768,
+      "height": 161.2,
+      "border-radius": "12px",
+      "border-color": "color(srgb 0.952941 0.788235 0.286275 / 0.35)",
+      "background-color": "rgb(19, 19, 23)"
+    },
+    "permitir": {
+      "x": 534.8,
+      "y": 613.2,
+      "width": 72,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(47, 113, 227)"
+    },
+    "rechazar": {
+      "x": 774.5,
+      "y": 613.2,
+      "width": 79.7,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgba(0, 0, 0, 0)"
+    }
+  },
+  "inbox": {
+    "permitir": {
+      "x": 24,
+      "y": 168,
+      "width": 62,
+      "height": 24,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(47, 113, 227)"
+    },
+    "rechazar": {
+      "x": 90,
+      "y": 168,
+      "width": 68.5,
+      "height": 24,
+      "border-radius": "2.68435e+07px"
+    }
+  },
+  "equipo": {
+    "panel": {
+      "x": 939,
+      "y": 370,
+      "width": 340,
+      "height": 294.4,
+      "border-radius": "12px",
+      "background-color": "rgb(19, 19, 23)"
+    },
+    "interruptor": {
+      "x": 951.8,
+      "y": 487.6,
+      "width": 44,
+      "height": 24,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(47, 113, 227)"
+    },
+    "segmentado": {
+      "x": 951.8,
+      "y": 382.8,
+      "width": 314.4,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(17, 17, 21)"
+    }
+  },
+  "roles": {
+    "guardar": {
+      "x": 1059.4,
+      "y": 688.5,
+      "width": 73.8,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(47, 113, 227)"
+    },
+    "cli": {
+      "x": 580.8,
+      "y": 432.3,
+      "width": 83,
+      "height": 28,
+      "border-radius": "2.68435e+07px"
+    },
+    "nombre": {
+      "x": 590.8,
+      "y": 309.8,
+      "width": 542.4,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgb(17, 17, 21)"
+    }
+  },
+  "errorPx": {
+    "permitir": 0,
+    "permitirPildora": 0,
+    "inbox": 0,
+    "interruptor": 0,
+    "guardar": 0,
+    "nombrePildora": 0
+  }
+}

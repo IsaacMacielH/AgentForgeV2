@@ -14,6 +14,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 4.3: el selector rápido mide 640 px y va a un cuarto del alto, centrado en la ventana. |
 | 2026-11-11 | Fase 4.4: cada división del lienzo es su propia tarjeta con su franja de pestañas; terminal, navegador, cambios y archivos con sus barras de 40 px. Cambia D2. |
 | 2026-11-11 | Fase 4.5: Ajustes es un diálogo con navegación por secciones, incluida Apariencia. |
+| 2026-11-11 | Fase 4.6: Inbox, equipo, roles y la tarjeta de aprobación con los componentes base; los botones de la barra lateral dicen su nombre en un tooltip. |
 
 ## Fuentes de verdad
 
@@ -302,6 +303,8 @@ El anillo mide 1,6 px y no 2: a escala 1,25 Chromium lo redondea a píxeles de p
 
 `node e2e/capturas-ag5.mjs <n>` abre la ventana real a 1536 × 816 px CSS y escala 1,25, lleva la pantalla de la subtarea 4.`n` al estado de su captura de referencia, mide por CDP y deja en `capturas/ag5/` la captura, la comparación lado a lado (`comparar-*.png`, AgentForge a la izquierda) y `medidas-4.n.json`. Las medidas de la referencia se leen píxel a píxel en su PNG, sin su barra de menús de 35 px. Como AgentForge no tiene esa barra, su tarjeta es 35 px más alta: lo que va pegado al borde inferior (el compositor) se compara contra ese borde.
 
+**Tests de Playwright que cambian** porque la referencia pide otro comportamiento (cada uno lo dice en un comentario): las carpetas se cuentan y se tocan dentro del selector de entorno (`openRoots`, `closeRoots`); el modo de permisos se elige en un menú y su valor está en `data-value` (`chooseMode`, `modeOptions`); la actividad de un turno terminado se despliega desde «Trabajó durante…»; el selector rápido se centra en la ventana a un cuarto del alto; Ajustes se abre en una sección (`openSettings`) y sus desplegables son `Select` (`choose`); y los motivos que iban en `title` salen en un tooltip («Usar un worktree», Archivar con un turno en curso).
+
 Los componentes nuevos de esta fase: `ui/Popover.tsx`, un panel de vidrio anclado a su disparador para contenido libre, que no deja la ventana inerte (un clic fuera lo cierra y sigue su camino); y en `Menu`, filas con descripción en una segunda línea. Los iconos nuevos salen del mismo generador, que ahora admite la variante rellena (favorito y parar).
 
 ### 4.1 Inicio y compositor
@@ -436,6 +439,26 @@ Diferencias con la referencia, cerradas o justificadas:
 3. **Apariencia** solo tiene los pasos y el tema oscuro: contraste, fuente, tamaño, preset y colores son de la fase 6.
 4. **El fondo oscurece más que en la captura:** `--scrim` es negro al 64 % (`tokens.md`), y en `30-settings-appearance.png` la barra lateral apenas se apaga. No se toca el token sin medir el de la referencia.
 
+### 4.6 Inbox, equipo y roles, y tarjeta de aprobación
+
+Son de AgentForge: la referencia no tiene Inbox, equipo ni roles, y su tarjeta de aprobación no se observó. Las capturas se comparan con la vista más cercana (`19-permissions-selector`, `18-model-selector`, `28-settings`) y se mide que usen los valores de los componentes base.
+
+- **Tarjeta de aprobación:** sigue justo encima del compositor (D6), radio 12, borde `--warning-border` y la sombra de la tarjeta del compositor. Permitir es el botón principal en `--primary`; «Permitir y recordar» abre un `Menu` hacia arriba con «Recordar: …», En esta conversación y Siempre; Rechazar y Decir qué hacer son fantasma; lo que se va a ejecutar va en un pozo de radio 8 con borde. Ningún botón tiene el foco al aparecer: Intro nunca permite por accidente.
+- **Inbox:** cada petición con Permitir en píldora `--primary` de 24 px y Rechazar fantasma; lo demás con Marcar como visto. El detalle recortado se lee entero en un tooltip.
+- **Equipo** (el panel de Orquestar): `Segmented` para Directo u Orquestar, cada rol con su `Switch`, los modelos en una píldora de 24 px con chevron que gira, y Editar roles como botón fantasma, que abre Ajustes en Roles.
+- **Roles** (Ajustes → Roles): el orquestador y los roles de worker en tarjetas con separadores; Editar y Borrar como botones de icono de 24; el editor con campos en píldora, CLI y permisos como `Select`, los modelos como chips en píldora y Guardar en `--primary`.
+- **Barra lateral y chat dividido:** Archivar, Fijar, Opciones, Restaurar, la conversación nueva en un proyecto, Opciones de vista y Crear proyecto dicen su nombre en un `Tooltip` en lugar de `title`. Archivar con un turno en curso queda con `aria-disabled` y no `disabled`, para que su tooltip explique por qué. Quitar de la división es un `IconButton` de 20.
+
+| Elemento | Pide | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Permitir (tarjeta) | 28, píldora, `--primary` | 28, píldora, `rgb(47 113 227)` | 0 |
+| Permitir (Inbox) | 24 (`~estimado`), píldora | 24, píldora | 0 |
+| Interruptor de un rol | 44 × 24 | 44 × 24 | 0 |
+| Guardar un rol | 28, píldora | 28, píldora | 0 |
+| Campo del editor | píldora | píldora en `--onyx-well` | 0 |
+
+Diferencias, justificadas: no hay referencia que medir. Los 24 px de los botones del Inbox son `~estimado`, para que quepan en la barra lateral, y las áreas de texto del editor de roles usan radio 12 porque la referencia no tiene ninguna.
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
@@ -445,7 +468,9 @@ De comparar `capturas/ag3/comparar-*.png` con la referencia:
 3. **Conversación:** cerrado en la fase 4.2, salvo valorar, deshacer, las menciones con icono y el plegado de mensajes largos (ver su apartado).
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
 5. **Marca:** monograma «AF» en texto hasta que haya logo.
-6. **Componentes base sin estrenar** (fase 4): solo la franja usa `IconButton` y su tooltip, y los menús de la barra y del buscador, el `Menu` nuevo. El resto de pantallas siguen con sus botones y su `title`, y pasan a los componentes en su subtarea.
+6. **Componentes base:** desde la fase 4 los usan todas las pantallas. Quedan `title` solo en textos truncados que no son botones (rutas, el estado de una conversación de la barra lateral), donde el tooltip nativo enseña el texto entero, y las casillas del equipo y del editor de roles son nativas en `--primary`: no hay casilla entre los componentes base.
+7. **Lo que el núcleo no da** (fase 4): la hora de fin de cada turno, el nombre del usuario, valorar y deshacer, mover una conversación de proyecto, descargas y captura del navegador, y los datos de uso, esfuerzo y subagentes del selector de modelo. Cada pantalla lo cuenta en su apartado.
+8. **Pendiente del dueño:** si se queda el brillo radial del inicio, que la referencia declara pero no enseña (4.1, diferencia 1).
 
 ## Provisional
 

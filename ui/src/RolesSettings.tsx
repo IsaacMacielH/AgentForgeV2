@@ -6,10 +6,19 @@ import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
 import { MODES, modeLabel } from "./permissions";
 import { blankRole, modelChoices, modelsSummary, toggleModel } from "./roles";
+import { IconClose, IconEdit, IconPlus } from "./icons";
 import { ProviderBadge } from "./Team";
+import { Button } from "./ui/Button";
+import { inputClass } from "./ui/Field";
+import { IconButton } from "./ui/IconButton";
+import { Select } from "./ui/Select";
 
-const field = "w-full rounded-lg border border-card-border bg-card px-2 py-1.5 text-base";
-const button = "rounded-lg border border-card-border px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50";
+/** Un campo de una línea, en píldora como los de la referencia. */
+const field = `${inputClass} mt-1`;
+/** Un campo de varias líneas: el mismo pozo, con radio 12 (~estimado: la referencia no tiene áreas de texto). */
+const area =
+  "mt-1 block w-full resize-y rounded-xl border border-card-border bg-onyx-well px-3 py-2 text-base text-foreground placeholder:text-placeholder outline-none enabled:hover:border-glass-border";
+const caption = "text-compact text-muted-foreground";
 
 /** Crea o cambia un rol, en el sitio y sin modal. */
 function RoleEditor({
@@ -39,14 +48,14 @@ function RoleEditor({
   return (
     <form
       data-testid="role-editor"
-      className="mt-2 space-y-3 rounded-xl border border-card-border bg-card p-3 text-base"
+      className="mt-2 space-y-3 rounded-xl border border-card-border bg-background p-4 text-base"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
       }}
     >
       <label className="block">
-        <span className="text-sm text-secondary-foreground">Nombre</span>
+        <span className={caption}>Nombre</span>
         <input
           data-testid="role-name"
           required
@@ -57,7 +66,7 @@ function RoleEditor({
         />
       </label>
       <label className="block">
-        <span className="text-sm text-secondary-foreground">Cuándo usarlo · lo lee el orquestador para elegir</span>
+        <span className={caption}>Cuándo usarlo · lo lee el orquestador para elegir</span>
         <input
           data-testid="role-description"
           value={rol.descripcion}
@@ -66,52 +75,52 @@ function RoleEditor({
           className={field}
         />
       </label>
-      <div className="flex flex-wrap gap-3">
-        <label className="min-w-40 flex-1">
-          <span className="text-sm text-secondary-foreground">CLI</span>
-          <select
-            data-testid="role-agent"
-            value={rol.agente}
-            // Otra CLI tiene otros modelos: los elegidos no le valen.
-            onChange={(event) => setRol({ ...rol, agente: event.target.value, modelos: [] })}
-            className={field}
-          >
-            {providers.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.nombre}
-                {candidate.estado === "sin_instalar" ? " (no instalada)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="min-w-40 flex-1">
-          <span className="text-sm text-secondary-foreground">Permisos · nunca más que la conversación</span>
-          <select
-            data-testid="role-permissions"
-            value={rol.permisos ?? ""}
-            onChange={(event) =>
-              setRol({ ...rol, permisos: event.target.value === "" ? null : (event.target.value as ModoPermisos) })
-            }
-            className={field}
-          >
-            <option value="">Como la conversación</option>
-            {MODES.filter((mode) => mode.value !== "acceso_total").map((mode) => (
-              <option key={mode.value} value={mode.value}>
-                Como mucho {mode.label}
-              </option>
-            ))}
-          </select>
-        </label>
+      <div className="flex flex-wrap gap-4">
+        <div className="min-w-40">
+          <p className={caption}>CLI</p>
+          <div className="-ml-2.5">
+            <Select
+              label="CLI"
+              testId="role-agent"
+              value={rol.agente}
+              // Otra CLI tiene otros modelos: los elegidos no le valen.
+              onChange={(agente) => setRol({ ...rol, agente, modelos: [] })}
+              options={providers.map((candidate) => ({
+                value: candidate.id,
+                label: `${candidate.nombre}${candidate.estado === "sin_instalar" ? " (no instalada)" : ""}`,
+              }))}
+            />
+          </div>
+        </div>
+        <div className="min-w-40">
+          <p className={caption}>Permisos · nunca más que la conversación</p>
+          <div className="-ml-2.5">
+            <Select<ModoPermisos | "conversacion">
+              label="Permisos"
+              testId="role-permissions"
+              value={rol.permisos ?? "conversacion"}
+              onChange={(value) => setRol({ ...rol, permisos: value === "conversacion" ? null : value })}
+              options={[
+                { value: "conversacion", label: "Como la conversación" },
+                ...MODES.filter((mode) => mode.value !== "acceso_total").map((mode) => ({
+                  value: mode.value,
+                  label: `Como mucho ${mode.label}`,
+                })),
+              ]}
+            />
+          </div>
+        </div>
       </div>
       <fieldset>
-        <legend className="text-sm text-secondary-foreground">Modelos por defecto · cada proyecto puede cambiarlos</legend>
+        <legend className={caption}>Modelos por defecto · cada proyecto puede cambiarlos</legend>
         <div className="mt-1 flex flex-wrap gap-1.5">
           <label
-            className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 ${any ? "border-card-border bg-muted" : "border-border"}`}
+            className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 ${any ? "border-card-border bg-secondary text-foreground" : "border-border text-secondary-foreground"}`}
           >
             <input
               type="checkbox"
               data-testid="role-model-any"
+              className="size-3.5 accent-(--primary)"
               checked={any}
               disabled={choices.length === 0}
               onChange={() =>
@@ -125,11 +134,12 @@ function RoleEditor({
             return (
               <label
                 key={model.id}
-                className={`flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 ${on ? "border-card-border bg-muted" : "border-border"}`}
+                className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 ${on ? "border-card-border bg-secondary text-foreground" : "border-border text-secondary-foreground"}`}
               >
                 <input
                   type="checkbox"
                   data-testid="role-model"
+                  className="size-3.5 accent-(--primary)"
                   data-model={model.id}
                   checked={on}
                   onChange={() => setRol({ ...rol, modelos: ordered(toggleModel(rol.modelos, model.id)) })}
@@ -146,14 +156,14 @@ function RoleEditor({
         </p>
       </fieldset>
       <label className="block">
-        <span className="text-sm text-secondary-foreground">Instrucciones · van delante de cada encargo de este rol</span>
+        <span className={caption}>Instrucciones · van delante de cada encargo de este rol</span>
         <textarea
           data-testid="role-instructions"
           rows={4}
           value={rol.instrucciones}
           placeholder="Eres especialista en front. Usa los tokens de docs/design/README.md…"
           onChange={(event) => setRol({ ...rol, instrucciones: event.target.value })}
-          className={`${field} resize-y`}
+          className={area}
         />
       </label>
       {error && (
@@ -161,18 +171,13 @@ function RoleEditor({
           {error}
         </p>
       )}
-      <div className="flex justify-end gap-2">
-        <button type="button" data-testid="role-cancel" onClick={onDone} className={button}>
+      <div className="flex justify-end gap-1">
+        <Button variant="ghost" data-testid="role-cancel" onClick={onDone}>
           Cancelar
-        </button>
-        <button
-          type="submit"
-          data-testid="role-save"
-          disabled={disabled || rol.nombre.trim() === ""}
-          className={`${button} bg-muted`}
-        >
+        </Button>
+        <Button type="submit" variant="primary" data-testid="role-save" disabled={disabled || rol.nombre.trim() === ""}>
           Guardar
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -198,23 +203,18 @@ export function RolesSettings({
   useEffect(() => setNote(orchestratorInstructions), [orchestratorInstructions]);
   const firstAgent = providers.find((provider) => provider.estado !== "sin_instalar")?.id ?? providers[0]?.id ?? "claude";
   return (
-    <section id="settings-roles" data-testid="roles-settings" aria-labelledby="roles-title">
-      <h3 id="roles-title" className="mt-8 text-lg font-medium">
-        Roles
-      </h3>
-      <p className="mt-1 text-base text-secondary-foreground">
-        A quién puede encargar trabajo un orquestador. Elige a quién llamar según «Cuándo usarlo». Cada
-        proyecto enciende los que quiera y limita sus modelos desde Orquestar → Equipo.
+    // Va dentro de Ajustes → Roles, que pone el título de la sección.
+    <section id="settings-roles" data-testid="roles-settings" aria-label="Roles">
+      <p className="mt-6 text-compact text-muted-foreground">
+        El orquestador elige a quién llamar según «Cuándo usarlo». Cada proyecto enciende los que quiera y limita
+        sus modelos desde Orquestar → Equipo.
       </p>
 
-      <div className="mt-3 rounded-xl border border-border">
-        <div className="border-b border-border px-3 py-2">
-          <label htmlFor="orchestrator-instructions" className="flex items-center gap-2 text-base font-medium">
-            <span aria-hidden className="text-secondary-foreground">
-              ◆
-            </span>
-            Orquestador
-            <span className="font-normal text-muted-foreground">· lo que se le dice a todo orquestador</span>
+      <h4 className="axes-ui mt-6 mb-3 text-base font-semibold text-foreground">Orquestador</h4>
+      <div className="divide-y divide-border rounded-xl border border-card-border">
+        <div className="px-4 py-3">
+          <label htmlFor="orchestrator-instructions" className="text-base text-foreground">
+            Lo que se le dice a todo orquestador
           </label>
           <textarea
             id="orchestrator-instructions"
@@ -223,26 +223,29 @@ export function RolesSettings({
             value={note}
             placeholder="Planifica y reparte; no escribas código tú mismo. Usa QA al final."
             onChange={(event) => setNote(event.target.value)}
-            className={`${field} mt-1 resize-y`}
+            className={area}
           />
           {note.trim() !== orchestratorInstructions && (
-            <div className="mt-1 flex justify-end gap-2">
-              <button type="button" onClick={() => setNote(orchestratorInstructions)} className={button}>
+            <div className="mt-2 flex justify-end gap-1">
+              <Button variant="ghost" onClick={() => setNote(orchestratorInstructions)}>
                 Descartar
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant="primary"
                 data-testid="orchestrator-save"
                 disabled={disabled}
                 onClick={() => void save({ type: "set_orchestrator_instructions", instrucciones: note })}
-                className={`${button} bg-muted`}
               >
                 Guardar
-              </button>
+              </Button>
             </div>
           )}
         </div>
-        <ul data-testid="roles">
+      </div>
+
+      <h4 className="axes-ui mt-8 mb-3 text-base font-semibold text-foreground">Roles de worker</h4>
+      <div className="rounded-xl border border-card-border">
+        <ul data-testid="roles" className="divide-y divide-border">
           {roles.map((rol) => {
             const provider = providers.find((candidate) => candidate.id === rol.agente);
             return (
@@ -250,37 +253,37 @@ export function RolesSettings({
                 key={rol.id}
                 data-testid="role-row"
                 data-role={rol.id}
-                className="border-b border-border px-3 py-2 last:border-b-0"
+                className="px-4 py-2.5"
               >
                 <div className="flex items-center gap-2 text-base">
                   <ProviderBadge provider={provider} agent={rol.agente} />
-                  <span className="min-w-0 truncate font-medium">{rol.nombre}</span>
-                  <span className="min-w-0 flex-1 truncate text-secondary-foreground" data-testid="role-models">
+                  <span className="min-w-0 truncate text-foreground">{rol.nombre}</span>
+                  <span className="min-w-0 flex-1 truncate text-compact text-muted-foreground" data-testid="role-models">
                     {modelsSummary(provider, rol.modelos)}
                     {rol.permisos && ` · ${modeLabel(rol.permisos)}`}
                   </span>
-                  <button
-                    type="button"
+                  <IconButton
                     data-testid="role-edit"
+                    label={`Editar ${rol.nombre}`}
+                    size={24}
+                    aria-expanded={editing === rol.id}
                     disabled={disabled}
                     onClick={() => setEditing(editing === rol.id ? null : rol.id)}
-                    className="shrink-0 text-secondary-foreground underline hover:text-foreground disabled:opacity-50"
                   >
-                    Editar
-                  </button>
-                  <button
-                    type="button"
+                    <IconEdit />
+                  </IconButton>
+                  <IconButton
                     data-testid="role-remove"
-                    aria-label={`Borrar el rol ${rol.nombre}`}
-                    title={`Borrar el rol ${rol.nombre}`}
+                    label={`Borrar el rol ${rol.nombre}`}
+                    size={24}
                     disabled={disabled}
                     onClick={() => void save({ type: "remove_role", rol: rol.id })}
-                    className="shrink-0 px-1 text-secondary-foreground hover:text-error disabled:opacity-50"
+                    className="enabled:hover:text-error"
                   >
-                    ×
-                  </button>
+                    <IconClose />
+                  </IconButton>
                 </div>
-                {rol.descripcion && <p className="pl-6 text-sm text-muted-foreground">{rol.descripcion}</p>}
+                {rol.descripcion && <p className="pl-6 text-compact text-muted-foreground">{rol.descripcion}</p>}
                 {editing === rol.id && (
                   <RoleEditor
                     initial={rol}
@@ -295,7 +298,7 @@ export function RolesSettings({
           })}
         </ul>
         {roles.length === 0 && (
-          <p className="px-3 py-2 text-base text-secondary-foreground">Sin roles, ningún orquestador puede delegar.</p>
+          <p className="px-4 py-3 text-base text-secondary-foreground">Sin roles, ningún orquestador puede delegar.</p>
         )}
       </div>
       {editing === "nuevo" ? (
@@ -307,15 +310,16 @@ export function RolesSettings({
           onDone={() => setEditing(null)}
         />
       ) : (
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           data-testid="role-new"
           disabled={disabled}
+          icon={<IconPlus />}
           onClick={() => setEditing("nuevo")}
-          className={`${button} mt-2`}
+          className="mt-2 -ml-2.5"
         >
-          + Nuevo rol
-        </button>
+          Nuevo rol
+        </Button>
       )}
     </section>
   );

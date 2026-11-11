@@ -1,13 +1,13 @@
-import { useState } from "react";
+// La tarjeta de permiso (D6): justo encima del compositor, con el borde de atención (--warning-border), el
+// resumen con su punto amarillo, el motivo, lo que se va a ejecutar o escribir, y los botones en píldora.
+import { useRef, useState } from "react";
 import type { ApprovalDecision } from "./generated/ApprovalDecision";
 import type { ApprovalPreview } from "./generated/ApprovalPreview";
 import type { PendingApproval } from "./generated/PendingApproval";
-
-const primary =
-  "rounded-lg bg-foreground px-3 py-1.5 text-base font-medium text-background hover:opacity-90";
-const secondary =
-  "rounded-lg border border-card-border px-3 py-1.5 text-base font-medium hover:bg-secondary";
-const ghost = "rounded-lg px-3 py-1.5 text-base text-secondary-foreground hover:bg-secondary";
+import { IconChevronDown } from "./icons";
+import { Button } from "./ui/Button";
+import { TextInput } from "./ui/Field";
+import { Menu } from "./ui/Menu";
 
 function Preview({ preview }: { preview: ApprovalPreview }) {
   const text =
@@ -19,7 +19,7 @@ function Preview({ preview }: { preview: ApprovalPreview }) {
   return (
     <pre
       data-testid="approval-preview"
-      className="mt-3 max-h-40 overflow-auto rounded-lg bg-background p-2.5 font-mono text-sm whitespace-pre-wrap break-words"
+      className="mt-3 max-h-40 overflow-auto overscroll-contain rounded-lg border border-border bg-background px-3 py-2 font-mono text-sm whitespace-pre-wrap break-words"
     >
       {text}
     </pre>
@@ -41,6 +41,7 @@ export function ApprovalCard({
   const [menu, setMenu] = useState(false);
   const [telling, setTelling] = useState(false);
   const [text, setText] = useState("");
+  const remember = useRef<HTMLButtonElement>(null);
   const approval = approvals[0];
   if (!approval) return null;
   const answer = (decision: ApprovalDecision) => {
@@ -56,7 +57,7 @@ export function ApprovalCard({
       <section
         aria-label="Petición de permiso"
         data-testid="approval-card"
-        className="rounded-xl border border-warning-border bg-card p-4"
+        className="rounded-xl border border-warning-border bg-card p-4 shadow-composer-card"
       >
         <h3 className="axes-ui flex items-center gap-2 text-base font-medium" data-testid="approval-summary">
           <span aria-hidden className="size-2 shrink-0 rounded-full bg-warning" />
@@ -79,7 +80,7 @@ export function ApprovalCard({
 
         {telling ? (
           <form
-            className="mt-3 flex gap-2"
+            className="mt-3 flex items-center gap-1"
             onSubmit={(event) => {
               event.preventDefault();
               answer({ type: "deny", message: text.trim() || null });
@@ -88,115 +89,102 @@ export function ApprovalCard({
             <label className="sr-only" htmlFor="tell">
               Qué debe hacer en su lugar
             </label>
-            <input
+            <TextInput
               id="tell"
+              // biome-ignore lint: al pedir decir qué hacer, se escribe ya.
               autoFocus
               value={text}
               data-testid="approval-tell-input"
               placeholder="Qué debe hacer en su lugar"
               onChange={(event) => setText(event.target.value)}
-              className="min-w-0 flex-1 rounded-lg border border-card-border bg-background px-3 py-1.5 text-base"
+              className="mr-1 flex-1"
             />
-            <button type="submit" className={secondary} data-testid="approval-tell-send">
+            <Button type="submit" variant="primary" data-testid="approval-tell-send">
               Enviar
-            </button>
-            <button type="button" className={ghost} onClick={() => setTelling(false)}>
+            </Button>
+            <Button variant="ghost" onClick={() => setTelling(false)}>
               Volver
-            </button>
+            </Button>
           </form>
         ) : (
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              className={primary}
+          <div className="mt-3 flex flex-wrap items-center gap-1">
+            <Button
+              variant="primary"
               disabled={disabled}
               data-testid="approval-allow"
               onClick={() => answer({ type: "allow", remember: null })}
             >
               Permitir
-            </button>
+            </Button>
             {approval.remember_subject && (
-              <button
-                type="button"
-                className={secondary}
+              <Button
+                ref={remember}
                 disabled={disabled}
+                aria-haspopup="menu"
                 aria-expanded={menu}
                 data-testid="approval-remember"
                 onClick={() => setMenu(!menu)}
               >
-                Permitir y recordar… <span aria-hidden>▾</span>
-              </button>
+                Permitir y recordar
+                <IconChevronDown className="-mr-1 text-secondary-foreground" />
+              </Button>
             )}
-            <button
-              type="button"
-              className={ghost}
+            <Button
+              variant="ghost"
               disabled={disabled}
               data-testid="approval-deny"
               onClick={() => answer({ type: "deny", message: null })}
             >
               Rechazar
-            </button>
-            <button
-              type="button"
-              className={ghost}
-              disabled={disabled}
-              data-testid="approval-tell"
-              onClick={() => setTelling(true)}
-            >
+            </Button>
+            <Button variant="ghost" disabled={disabled} data-testid="approval-tell" onClick={() => setTelling(true)}>
               Decir qué hacer
-            </button>
+            </Button>
             {approvals.length > 1 && (
-              <span className="ml-auto flex items-center gap-2">
-                <span className="text-sm text-secondary-foreground" data-testid="approval-count">
+              <span className="ml-auto flex items-center gap-1">
+                <span className="mr-1 text-sm text-muted-foreground" data-testid="approval-count">
                   {approvals.length} peticiones
                 </span>
-                <button
-                  type="button"
-                  className={secondary}
+                <Button
                   disabled={disabled}
                   data-testid="approval-allow-all"
                   onClick={() => onResolve(all, { type: "allow", remember: null })}
                 >
                   Permitir todas
-                </button>
-                <button
-                  type="button"
-                  className={ghost}
+                </Button>
+                <Button
+                  variant="ghost"
                   disabled={disabled}
                   data-testid="approval-deny-all"
                   onClick={() => onResolve(all, { type: "deny", message: null })}
                 >
                   Rechazar todas
-                </button>
+                </Button>
               </span>
             )}
-            {menu && (
-              <div
-                role="menu"
-                className="mt-1 w-full rounded-lg border border-card-border bg-muted p-1"
-              >
-                <p className="px-2 py-1 text-sm text-muted-foreground">
-                  Recordar: {approval.remember_subject}
-                </p>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="approval-remember-conversation"
-                  className="block w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-secondary"
-                  onClick={() => answer({ type: "allow", remember: "conversacion" })}
-                >
-                  En esta conversación
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-testid="approval-remember-always"
-                  className="block w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-secondary"
-                  onClick={() => answer({ type: "allow", remember: "siempre" })}
-                >
-                  Siempre
-                </button>
-              </div>
+            {menu && approval.remember_subject && (
+              <Menu
+                label="Permitir y recordar"
+                anchorRef={remember}
+                side="top"
+                width={300}
+                onClose={() => setMenu(false)}
+                items={[
+                  { kind: "heading", label: `Recordar: ${approval.remember_subject}` },
+                  {
+                    kind: "action",
+                    label: "En esta conversación",
+                    testId: "approval-remember-conversation",
+                    onAction: () => answer({ type: "allow", remember: "conversacion" }),
+                  },
+                  {
+                    kind: "action",
+                    label: "Siempre",
+                    testId: "approval-remember-always",
+                    onAction: () => answer({ type: "allow", remember: "siempre" }),
+                  },
+                ]}
+              />
             )}
           </div>
         )}

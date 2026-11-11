@@ -1,7 +1,14 @@
 import { useState } from "react";
 import type { Equipo } from "./generated/Equipo";
 import type { ProviderInfo } from "./generated/ProviderInfo";
+import { IconChevron } from "./icons";
 import { modelChoices, modelsSummary, setRoleModels, type TeamRow, toggleModel, toggleRole } from "./roles";
+import { Button } from "./ui/Button";
+import { TextInput } from "./ui/Field";
+import { Switch } from "./ui/Switch";
+
+/** Las casillas nativas, en el acento: no hay casilla en los componentes base. */
+const checkbox = "size-3.5 shrink-0 accent-(--primary)";
 
 /** Con más modelos que estos, la lista se puede filtrar. */
 const SEARCH_FROM = 8;
@@ -40,7 +47,7 @@ function RoleModels({
     onChange(ordered(defaults));
   };
   return (
-    <fieldset data-testid="team-models" className="mt-1 mb-2 ml-6 rounded-lg border border-border p-2">
+    <fieldset data-testid="team-models" className="mt-1 mb-2 ml-6 rounded-xl border border-border p-2.5">
       <legend className="sr-only">Modelos de {row.rol.nombre}</legend>
       <label className="flex cursor-pointer items-start gap-2">
         <input
@@ -49,7 +56,7 @@ function RoleModels({
           checked={any}
           disabled={choices.length === 0}
           onChange={() => (any ? restrict() : onChange([]))}
-          className="mt-0.5"
+          className={`mt-0.5 ${checkbox}`}
         />
         <span>
           Cualquier modelo
@@ -57,13 +64,13 @@ function RoleModels({
         </span>
       </label>
       {choices.length > SEARCH_FROM && (
-        <input
+        <TextInput
           type="search"
           aria-label={`Buscar modelos de ${row.rol.nombre}`}
           placeholder="Buscar modelo"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="mt-2 w-full rounded-lg border border-border bg-background px-2 py-1 text-sm"
+          className="mt-2"
         />
       )}
       <div className="mt-1 max-h-44 overflow-y-auto">
@@ -75,6 +82,7 @@ function RoleModels({
               data-model={model.id}
               checked={row.models.includes(model.id)}
               onChange={() => onChange(ordered(toggleModel(row.models, model.id)))}
+              className={checkbox}
             />
             <span className="truncate">{model.nombre}</span>
           </label>
@@ -109,25 +117,19 @@ export function TeamPicker({
         <h4 id="team-title" className="text-sm text-secondary-foreground">
           Equipo
         </h4>
-        <button
-          type="button"
-          data-testid="edit-roles"
-          onClick={onEditRoles}
-          className="text-sm text-secondary-foreground underline hover:text-foreground"
-        >
+        <Button variant="ghost" data-testid="edit-roles" onClick={onEditRoles} className="-mr-2.5 h-6! text-sm!">
           Editar roles
-        </button>
+        </Button>
       </div>
       <ul className="mt-1">
         {rows.map((row) => {
           const open = expanded === row.rol.id;
           return (
             <li key={row.rol.id} data-testid="team-role" data-role={row.rol.id} data-active={row.active}>
-              <div className="flex items-center gap-2 py-1">
-                <input
-                  type="checkbox"
+              <div className="flex min-h-8 items-center gap-2 py-1">
+                <Switch
                   data-testid="team-role-toggle"
-                  aria-label={`${row.rol.nombre} trabaja aquí`}
+                  label={`${row.rol.nombre} trabaja aquí`}
                   checked={row.active && !row.missing}
                   disabled={row.missing}
                   onChange={() => onChange(toggleRole(team, rows, row.rol.id))}
@@ -146,10 +148,10 @@ export function TeamPicker({
                   aria-label={`Modelos de ${row.rol.nombre}: ${modelsSummary(row.provider, row.models)}`}
                   disabled={row.missing}
                   onClick={() => setExpanded(open ? null : row.rol.id)}
-                  className="flex max-w-[55%] items-center gap-1 rounded-lg px-1 text-sm text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
+                  className="flex h-6 max-w-[55%] cursor-default items-center gap-1 rounded-full px-2 text-sm text-secondary-foreground enabled:hover:bg-secondary enabled:hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="truncate">{modelsSummary(row.provider, row.models)}</span>
-                  <span aria-hidden>{open ? "▾" : "▸"}</span>
+                  <IconChevron className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
                 </button>
               </div>
               {row.missing && (

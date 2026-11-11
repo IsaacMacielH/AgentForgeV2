@@ -24,6 +24,7 @@ import {
 } from "./icons";
 import { Inbox } from "./Inbox";
 import { Menu, type MenuItem } from "./ui/Menu";
+import { Tooltip } from "./ui/Tooltip";
 import {
   applyFilters,
   ATTENTION_LABEL,
@@ -227,56 +228,64 @@ function ConversationButton({
       </button>
       <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
         {conversation.archivada ? (
-          <button
-            type="button"
-            data-testid="conversation-restore"
-            aria-label="Restaurar"
-            title="Restaurar"
-            onClick={onArchive}
-            className={ROW_BUTTON}
-          >
-            <IconRestore />
-          </button>
+          <Tooltip content="Restaurar">
+            <button
+              type="button"
+              data-testid="conversation-restore"
+              aria-label="Restaurar"
+              onClick={onArchive}
+              className={ROW_BUTTON}
+            >
+              <IconRestore />
+            </button>
+          </Tooltip>
         ) : (
           worker === undefined && (
             <>
-              <button
-                type="button"
-                data-testid="conversation-archive"
-                aria-label="Archivar"
-                title={busy ? "Espera a que termine o detén el turno para archivar" : "Archivar"}
-                disabled={busy}
-                onClick={onArchive}
-                className={ROW_BUTTON}
-              >
-                <IconArchive />
-              </button>
-              <button
-                type="button"
-                data-testid="conversation-pin"
-                aria-label={conversation.fijada ? "Desfijar" : "Fijar"}
-                aria-pressed={conversation.fijada}
-                title={conversation.fijada ? "Desfijar" : "Fijar"}
-                onClick={onPin}
-                className={ROW_BUTTON}
-              >
-                {conversation.fijada ? <IconPinOff /> : <IconPin />}
-              </button>
+              {/* Con un turno en curso no se archiva, y el tooltip dice por qué: por eso no lleva `disabled`, que
+                  no deja ver el tooltip, sino `aria-disabled`. */}
+              <Tooltip content={busy ? "Espera a que termine o detén el turno para archivar" : "Archivar"}>
+                <button
+                  type="button"
+                  data-testid="conversation-archive"
+                  aria-label="Archivar"
+                  aria-disabled={busy || undefined}
+                  onClick={() => {
+                    if (!busy) onArchive();
+                  }}
+                  className={`${ROW_BUTTON} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                >
+                  <IconArchive />
+                </button>
+              </Tooltip>
+              <Tooltip content={conversation.fijada ? "Desfijar" : "Fijar"}>
+                <button
+                  type="button"
+                  data-testid="conversation-pin"
+                  aria-label={conversation.fijada ? "Desfijar" : "Fijar"}
+                  aria-pressed={conversation.fijada}
+                  onClick={onPin}
+                  className={ROW_BUTTON}
+                >
+                  {conversation.fijada ? <IconPinOff /> : <IconPin />}
+                </button>
+              </Tooltip>
             </>
           )
         )}
-        <button
-          type="button"
-          data-testid="conversation-options"
-          aria-label="Opciones"
-          title="Opciones"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={(event) => onMenu(event.currentTarget)}
-          className={ROW_BUTTON}
-        >
-          <IconMore />
-        </button>
+        <Tooltip content="Opciones">
+          <button
+            type="button"
+            data-testid="conversation-options"
+            aria-label="Opciones"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={(event) => onMenu(event.currentTarget)}
+            className={ROW_BUTTON}
+          >
+            <IconMore />
+          </button>
+        </Tooltip>
       </span>
     </div>
   );
@@ -666,18 +675,19 @@ export function Sidebar({
                   />
                 </button>
               </h2>
-              <button
-                type="button"
-                data-testid="project-new"
-                data-project={espacio.id}
-                disabled={!connected}
-                aria-label={`Nueva conversación en ${espacio.nombre}`}
-                title="Nueva conversación en este proyecto"
-                onClick={() => onNewIn(espacio)}
-                className={`absolute top-1 right-1 ${ROW_BUTTON} opacity-0 focus-visible:opacity-100 disabled:opacity-0 group-hover/project:opacity-100`}
-              >
-                <IconPlus />
-              </button>
+              <Tooltip content="Nueva conversación en este proyecto">
+                <button
+                  type="button"
+                  data-testid="project-new"
+                  data-project={espacio.id}
+                  disabled={!connected}
+                  aria-label={`Nueva conversación en ${espacio.nombre}`}
+                  onClick={() => onNewIn(espacio)}
+                  className={`absolute top-1 right-1 ${ROW_BUTTON} opacity-0 focus-visible:opacity-100 disabled:opacity-0 group-hover/project:opacity-100`}
+                >
+                  <IconPlus />
+                </button>
+              </Tooltip>
             </div>
             {!closed &&
               shown.map((info) => [
@@ -782,30 +792,32 @@ export function Sidebar({
           </span>
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <button
-            ref={viewButton}
-            type="button"
-            data-testid="view-options"
-            aria-label="Opciones de vista"
-            title="Opciones de vista"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-            className={iconButton}
-          >
-            <IconFilter />
-          </button>
-          <button
-            type="button"
-            data-testid="new-project"
-            aria-label="Crear nuevo proyecto"
-            title="Crear nuevo proyecto"
-            disabled={!connected}
-            onClick={onNewProject}
-            className={iconButton}
-          >
-            <IconFolderPlus />
-          </button>
+          <Tooltip content="Opciones de vista">
+            <button
+              ref={viewButton}
+              type="button"
+              data-testid="view-options"
+              aria-label="Opciones de vista"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
+              className={iconButton}
+            >
+              <IconFilter />
+            </button>
+          </Tooltip>
+          <Tooltip content="Crear nuevo proyecto">
+            <button
+              type="button"
+              data-testid="new-project"
+              aria-label="Crear nuevo proyecto"
+              disabled={!connected}
+              onClick={onNewProject}
+              className={iconButton}
+            >
+              <IconFolderPlus />
+            </button>
+          </Tooltip>
           {menuOpen && (
             <Menu
               items={menu}
