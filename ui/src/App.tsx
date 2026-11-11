@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Canvas } from "./Canvas";
 import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
@@ -40,6 +39,12 @@ import type { TerminalInfo } from "./generated/TerminalInfo";
 import { SearchPalette, type PaletteCommand } from "./SearchPalette";
 import { Settings } from "./Settings";
 import { Sidebar } from "./Sidebar";
+import { espacioName } from "./sidebarView";
+import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
+import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
+import { IconDiff, IconFile, IconLanguage, IconOpenInNew, IconTerminal } from "./icons";
+import { TOOL_BUTTON, Toolbar } from "./Toolbar";
+import { Sash } from "./ui/Sash";
 import {
   closeLeaf,
   leafShowing,
@@ -52,7 +57,6 @@ import {
   type SplitDirection,
   type SplitNode,
 } from "./split";
-import { TitlePanel } from "./TitlePanel";
 import {
   hasActiveWork,
   initialState,
@@ -73,17 +77,10 @@ const PAGE = 100;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
 const BATCH_MS = 16;
 
-/** Con la barra a la vista, la cabecera va sobre el chat y, si este se estrecha, los botones bajan de línea. */
-const HEADER_OPEN =
-  "flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border px-5 py-1.5";
-const BUTTONS_OPEN = "flex flex-wrap items-center justify-end gap-1 text-sm whitespace-nowrap";
-/** Plegada, comparte fila con el panel del título (44 px fijos): no baja de línea, los botones se desplazan. */
-const HEADER_FOLDED = "flex h-full min-w-0 flex-1 items-center gap-x-3 px-5";
-const BUTTONS_FOLDED =
-  "flex min-w-0 items-center justify-end gap-1 overflow-x-auto text-sm whitespace-nowrap [scrollbar-width:none]";
-
-const headerButton =
-  "rounded-lg px-2 py-1 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
+/** Lo que tarda en asomar la barra plegada al acercar el ratón al borde (motion.md: retardo de 330 ms). */
+const PEEK_DELAY_MS = 330;
+/** Lo que dura su salida, antes de quitarla (motion.md: 160 ms). */
+const PEEK_EXIT_MS = 160;
 
 /** El tamaño de una terminal nueva, a media ventana: la TUI no debe pintarse dos veces al abrir. */
 function guessTerminalSize(): { cols: number; rows: number } {
@@ -151,9 +148,7 @@ export function App() {
   /** Se abre la terminal en cuanto el turno que se detuvo termine. */
   const openTuiWhenIdle = useRef<string | null>(null);
 
-  /** Dónde va la cabecera de la conversación con la barra plegada: en la fila del título. */
-  const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
-  /** Barra lateral desplegada (se recuerda). El panel del título no depende de ella. */
+  /** Barra lateral desplegada (se recuerda). La franja de herramientas no depende de ella. */
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) !== "false";
@@ -166,6 +161,43 @@ export function App() {
       localStorage.setItem(SIDEBAR_KEY, String(sidebarOpen));
     } catch {
       /* sin almacenamiento: no se recuerda */
+    }
+  }, [sidebarOpen]);
+
+  /** Ancho de la barra lateral (se recuerda) y el de la ventana, que puede estrecharla. */
+  const [sidebarWidth, setSidebarWidthState] = useState(loadWidth);
+  const setSidebarWidth = useCallback((width: number) => {
+    const next = clampWidth(width);
+    setSidebarWidthState(next);
+    saveWidth(next);
+  }, []);
+  const [viewport, setViewport] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewport(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  const shownSidebar = shownWidth(sidebarWidth, viewport);
+
+  /** Con la barra plegada, se asoma sobre el contenido al acercar el ratón al borde izquierdo. */
+  const [peek, setPeek] = useState<"off" | "in" | "leaving">("off");
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startPeek = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeek("in"), PEEK_DELAY_MS);
+  };
+  const cancelPeek = () => {
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+  };
+  const endPeek = () => {
+    cancelPeek();
+    setPeek((now) => (now === "in" ? "leaving" : now));
+    peekTimer.current = setTimeout(() => setPeek("off"), PEEK_EXIT_MS);
+  };
+  useEffect(() => {
+    if (sidebarOpen) {
+      cancelPeek();
+      setPeek("off");
     }
   }, [sidebarOpen]);
 
@@ -307,6 +339,15 @@ export function App() {
   const current = selectedConversation(state);
   const selectedId = current?.conversacion.id;
 
+  // Atrás y adelante: las conversaciones que se han mirado, en esta ventana.
+  const [history, setHistory] = useState(emptyHistory);
+  useEffect(() => {
+    if (selectedId) setHistory((old) => visit(old, selectedId));
+  }, [selectedId]);
+  const exists = (id: string) => state.conversations.some((info) => info.conversacion.id === id);
+  const previous = historyBack(history, exists);
+  const following = historyForward(history, exists);
+
   // Elegir una conversación con la división abierta la pone en el panel enfocado, salvo que ya se vea en otro.
   const select = useCallback(
     (conversation: string) => {
@@ -376,9 +417,32 @@ export function App() {
     const next = nextConversation(inbox, selectedId ?? null);
     if (next) select(next);
   };
-  // Atajos: Ctrl+J salta a lo siguiente que te necesita, Ctrl+B pliega la barra lateral, Ctrl+K busca.
+  // Atrás y adelante leen siempre el historial de este render.
+  const navigate = useRef((_direction: -1 | 1) => {});
+  navigate.current = (direction) => {
+    const next = direction < 0 ? previous : following;
+    const id = next && historyCurrent(next);
+    if (!next || !id) return;
+    setHistory(next);
+    select(id);
+  };
+  // Atajos: Ctrl+J salta a lo siguiente que te necesita, Ctrl+B pliega la barra lateral, Ctrl+K busca, y
+  // Ctrl+[ y Ctrl+] (o Alt+← y Alt+→, que no piden AltGr en un teclado español) van atrás y adelante.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const arrow = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey;
+      if (arrow && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        // En Windows, Alt+flecha no edita texto (moverse por palabras es Ctrl): vale también desde el compositor.
+        if (searchOpenNow.current) return;
+        navigate.current(event.key === "ArrowLeft" ? -1 : 1);
+        event.preventDefault();
+        return;
+      }
+      if (event.ctrlKey && (event.key === "[" || event.key === "]") && !searchOpenNow.current) {
+        navigate.current(event.key === "[" ? -1 : 1);
+        event.preventDefault();
+        return;
+      }
       if (!event.ctrlKey || event.shiftKey || event.altKey) return;
       const key = event.key.toLowerCase();
       // Con el buscador abierto, Ctrl+K solo vuelve a él; los demás atajos esperan.
@@ -690,116 +754,173 @@ export function App() {
     paletteCommands.push({ id: "mark-seen", label: "Marcar todo como visto", run: markAllSeen });
   }
 
-  const headerFolded = !sidebarOpen && !settings && current !== undefined && !choosing;
-  const header = current ? (
-    <header className={sidebarOpen ? HEADER_OPEN : HEADER_FOLDED}>
-      <h2 className="axes-ui min-w-0 flex-1 basis-32 truncate text-base font-medium" data-testid="title">
-        {current.conversacion.titulo}
-      </h2>
-      <span className={sidebarOpen ? BUTTONS_OPEN : BUTTONS_FOLDED}>
-        <button
-          type="button"
-          className={headerButton}
-          data-testid="open-tui"
-          disabled={!connected}
-          title="Abre la interfaz propia de esta CLI, en esta conversación"
-          onClick={requestTui}
-        >
-          Abrir en terminal
-        </button>
-        <button
-          type="button"
-          className={headerButton}
-          data-testid="open-terminal"
-          disabled={!connected}
-          onClick={() => void openTerminal()}
-        >
-          Terminal
-        </button>
-        <button
-          type="button"
-          className={headerButton}
-          data-testid="open-diff"
-          onClick={() => openPanel("diff")}
-        >
-          Cambios
-        </button>
-        <button
-          type="button"
-          className={headerButton}
-          data-testid="open-files"
-          onClick={() => openPanel("files")}
-        >
-          Archivos
-        </button>
-        <button
-          type="button"
-          className={headerButton}
-          data-testid="open-browser"
-          title="Un navegador con su propio perfil. Los agentes de este espacio pueden usarlo."
-          onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
-        >
-          Navegador
-        </button>
-      </span>
-    </header>
+  const sidebar = (width: number) => (
+    <Sidebar
+      width={width}
+    state={state}
+    inbox={inbox}
+    onAllow={(approval) =>
+      void run({
+        type: "resolve_approval",
+        approvals: [approval],
+        decision: { type: "allow", remember: null },
+      })
+    }
+    onDeny={(approval) =>
+      void run({
+        type: "resolve_approval",
+        approvals: [approval],
+        decision: { type: "deny", message: null },
+      })
+    }
+    onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
+    onNew={newConversation}
+    onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
+    onSelect={select}
+    onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
+    onSettings={() => setSettings(true)}
+    onNewProject={() => void openFolder()}
+    onMarkAllSeen={markAllSeen}
+    onRename={(conversation, title) =>
+      void run({ type: "rename_conversation", conversation, title })
+    }
+    onPin={(conversation, pinned) => void run({ type: "set_pinned", conversation, pinned })}
+    onArchive={archive}
+    onMarkUnseen={(conversation) => void run({ type: "mark_unseen", conversation })}
+    onMarkSeen={(conversation) => void run({ type: "mark_seen", conversation })}
+    onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
+    onSplit={divide}
+    />
+  );
+
+  /** Hay conversación a la vista: la franja enseña su miga y sus acciones. */
+  const viewing = current !== undefined && !settings && !choosing;
+  const crumbs =
+    viewing && current
+      ? { project: espacioName(current, state.espacios), title: current.conversacion.titulo }
+      : null;
+  const toolbarActions = viewing ? (
+    <>
+      <button
+        type="button"
+        className={TOOL_BUTTON}
+        data-testid="open-tui"
+        disabled={!connected}
+        aria-label="Abrir en la terminal de la CLI"
+        title="Abrir en la terminal de la CLI: su interfaz propia, en esta conversación"
+        onClick={requestTui}
+      >
+        <IconOpenInNew />
+      </button>
+      <button
+        type="button"
+        className={TOOL_BUTTON}
+        data-testid="open-terminal"
+        disabled={!connected}
+        aria-label="Terminal"
+        title="Terminal"
+        onClick={() => void openTerminal()}
+      >
+        <IconTerminal />
+      </button>
+      <button
+        type="button"
+        className={TOOL_BUTTON}
+        data-testid="open-diff"
+        aria-label="Cambios"
+        title="Cambios"
+        onClick={() => openPanel("diff")}
+      >
+        <IconDiff />
+      </button>
+      <button
+        type="button"
+        className={TOOL_BUTTON}
+        data-testid="open-files"
+        aria-label="Archivos"
+        title="Archivos"
+        onClick={() => openPanel("files")}
+      >
+        <IconFile />
+      </button>
+      <button
+        type="button"
+        className={TOOL_BUTTON}
+        data-testid="open-browser"
+        aria-label="Navegador"
+        title="Navegador: con su propio perfil. Los agentes de este espacio pueden usarlo."
+        onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
+      >
+        <IconLanguage />
+      </button>
+    </>
   ) : null;
 
   return (
-    <div className="grid h-full grid-cols-[272px_minmax(0,1fr)] grid-rows-[2.75rem_minmax(0,1fr)] bg-background">
-      <TitlePanel
+    <div className="flex h-full flex-col bg-shell">
+      <Toolbar
         sidebarOpen={sidebarOpen}
+        sidebarWidth={shownSidebar}
+        crumbs={crumbs}
+        actions={toolbarActions}
+        canBack={previous !== null}
+        canForward={following !== null}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
         onSearch={() => setSearchOpen(true)}
+        onNew={newConversation}
+        onBack={() => navigate.current(-1)}
+        onForward={() => navigate.current(1)}
       />
-      {/* Plegada, la cabecera de la conversación va en la fila del título, a su derecha (ver `header`). */}
-      {headerFolded && (
-        <div ref={setHeaderSlot} className="col-start-2 row-start-1 flex min-w-0 border-b border-border" />
-      )}
-      {sidebarOpen && (
-        <Sidebar
-          state={state}
-          inbox={inbox}
-          onAllow={(approval) =>
-            void run({
-              type: "resolve_approval",
-              approvals: [approval],
-              decision: { type: "allow", remember: null },
-            })
-          }
-          onDeny={(approval) =>
-            void run({
-              type: "resolve_approval",
-              approvals: [approval],
-              decision: { type: "deny", message: null },
-            })
-          }
-          onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
-          onNew={newConversation}
-          onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
-          onSelect={select}
-          onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
-          onSettings={() => setSettings(true)}
-          onNewProject={() => void openFolder()}
-          onMarkAllSeen={markAllSeen}
-          onRename={(conversation, title) =>
-            void run({ type: "rename_conversation", conversation, title })
-          }
-          onPin={(conversation, pinned) => void run({ type: "set_pinned", conversation, pinned })}
-          onArchive={archive}
-          onMarkUnseen={(conversation) => void run({ type: "mark_unseen", conversation })}
-          onMarkSeen={(conversation) => void run({ type: "mark_seen", conversation })}
-          onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
-          onSplit={divide}
-        />
-      )}
+      <div className="relative flex min-h-0 flex-1">
+        {sidebarOpen && (
+          <>
+            {sidebar(shownSidebar)}
+            <Sash
+              orientation="vertical"
+              label="Ancho de la barra lateral"
+              testId="sidebar-resize"
+              value={shownSidebar}
+              min={SIDEBAR_MIN}
+              max={SIDEBAR_MAX}
+              valueText={`${Math.round(shownSidebar)} px`}
+              onDrag={(event) => setSidebarWidth(event.clientX)}
+              onStep={(direction, large) => setSidebarWidth(sidebarWidth + direction * SIDEBAR_STEP * (large ? 4 : 1))}
+              onEdge={(edge) => setSidebarWidth(edge === "min" ? SIDEBAR_MIN : SIDEBAR_MAX)}
+              onReset={() => setSidebarWidth(SIDEBAR_DEFAULT)}
+            />
+          </>
+        )}
+        {!sidebarOpen && (
+          <div
+            aria-hidden
+            data-testid="sidebar-peek-edge"
+            className="absolute inset-y-0 left-0 z-40 w-2"
+            onPointerEnter={startPeek}
+            onPointerLeave={cancelPeek}
+          />
+        )}
+        {!sidebarOpen && peek !== "off" && (
+          <div
+            className="sidebar-peek absolute inset-y-0 left-0 z-50 flex bg-sidebar"
+            data-leaving={peek === "leaving" || undefined}
+            data-testid="sidebar-peek"
+            onPointerEnter={() => setPeek("in")}
+            onPointerLeave={endPeek}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") endPeek();
+            }}
+          >
+            {sidebar(shownWidth(sidebarWidth, viewport))}
+          </div>
+        )}
 
-      {/* Con la barra a la vista, el contenido ocupa toda la altura a su derecha; plegada, todo el ancho bajo el título. */}
-      <main
-        className={`flex min-w-0 flex-col ${
-          sidebarOpen ? "col-start-2 row-span-2 row-start-1" : "col-span-2 col-start-1 row-start-2"
-        }`}
-      >
+        {/* El contenido es una tarjeta insertada en el lienzo: radio 12, 8 px a la derecha y abajo, y a la
+            izquierda pegada al divisor o, con la barra plegada, a 8 px del borde (inventory.md, 1). */}
+        <main
+          className={`content-card relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background ${
+            sidebarOpen ? "ml-0" : "ml-2"
+          }`}
+        >
         {state.connection.status === "lost" && state.connection.mismatch && (
           <div
             role="alert"
@@ -932,7 +1053,6 @@ export function App() {
               );
               return (
                 <>
-                  {sidebarOpen ? header : headerSlot && createPortal(header, headerSlot)}
                   {split ? (
                     <ChatSplit
                       root={split}
@@ -963,7 +1083,8 @@ export function App() {
             onCancel={current ? () => setChoosing(false) : undefined}
           />
         )}
-      </main>
+        </main>
+      </div>
 
       {confirmTui && selectedId && (
         <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">

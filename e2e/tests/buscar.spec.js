@@ -174,7 +174,7 @@ test("los menús de modo y de filtro: ✓ en el actual, Escape cierra primero el
   await expect(menu).toBeVisible();
   await expect(mode).toHaveAttribute("aria-expanded", "true");
   const radios = menu.getByRole("menuitemradio");
-  await expect(radios).toHaveText([/^Comandos$/, /^Archivos$/, /^Conversaciones✓$/, /^Proyectos$/]);
+  await expect(radios).toHaveText([/^Comandos$/, /^Archivos$/, /^Conversaciones$/, /^Proyectos$/]);
   await expect(page.getByTestId("search-mode-conversations")).toHaveAttribute("aria-checked", "true");
   await expect(page.getByTestId("search-mode-commands")).toHaveAttribute("aria-checked", "false");
   await capturar(page, "menu-modo");

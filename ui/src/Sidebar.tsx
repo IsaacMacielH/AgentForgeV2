@@ -1,17 +1,24 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import {
   IconArchive,
+  IconChevronDown,
   IconCopy,
   IconEdit,
+  IconFilter,
+  IconFolder,
+  IconFolderOpen,
+  IconFolderPlus,
   IconMarkRead,
   IconMarkUnread,
   IconMore,
   IconPin,
   IconPinOff,
+  IconPlus,
   IconRestore,
+  IconSettings,
   IconSplit,
   IconTrash,
 } from "./icons";
@@ -31,56 +38,36 @@ import {
 } from "./sidebarView";
 import type { State } from "./store";
 import { taskOfConversation, workerName } from "./tasks";
+import { ScrollArea } from "./ui/ScrollArea";
+import { age, exact } from "./when";
 
 const COLLAPSED_KEY = "af.sidebar.proyectosPlegados";
+/** Los proyectos plegados uno a uno (se recuerda). */
+const CLOSED_PROJECTS_KEY = "af.sidebar.proyectosCerrados";
+/** Conversaciones de un proyecto antes de «Ver todas» (screenshots/01-inicio.png). */
+const PROJECT_LIMIT = 6;
 
-// Iconos SVG en línea (stroke currentColor).
-const SVG = {
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.5,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
-
-function IconFilter() {
-  return (
-    <svg width={14} height={14} viewBox="0 0 14 14" {...SVG}>
-      <line x1={1} y1={3} x2={13} y2={3} />
-      <line x1={3} y1={7} x2={11} y2={7} />
-      <line x1={5} y1={11} x2={9} y2={11} />
-    </svg>
-  );
+function loadClosed(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CLOSED_PROJECTS_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
 }
 
-function IconFolderPlus() {
-  return (
-    <svg width={14} height={14} viewBox="0 0 14 14" {...SVG}>
-      <path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.586a1 1 0 0 1 .707.293L6.5 3.5H11.5A1.5 1.5 0 0 1 13 5v5.5A1.5 1.5 0 0 1 11.5 12h-9A1.5 1.5 0 0 1 1 10.5z" />
-      <line x1={7} y1={6} x2={7} y2={10} />
-      <line x1={5} y1={8} x2={9} y2={8} />
-    </svg>
-  );
-}
-
-/** Flecha hacia abajo; con la lista plegada apunta a la derecha. */
-function IconChevron({ collapsed }: { collapsed: boolean }) {
-  return (
-    <svg
-      width={12}
-      height={12}
-      viewBox="0 0 12 12"
-      {...SVG}
-      style={{ transform: collapsed ? "rotate(-90deg)" : undefined }}
-    >
-      <polyline points="2,4 6,8 10,4" />
-    </svg>
-  );
+/** La hora para las antigüedades: se pone al día cada minuto. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
 }
 
 const ROW_BUTTON =
-  "flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+  "flex size-6 items-center justify-center rounded-md text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary-foreground";
 
 /** El título de una conversación, para cambiarlo en su sitio: Intro lo guarda y Escape lo deja como estaba. */
 function RenameField({
@@ -134,6 +121,7 @@ function RenameField({
 
 function ConversationButton({
   info,
+  now,
   current,
   waiting,
   attention,
@@ -149,6 +137,8 @@ function ConversationButton({
   onCancelRename,
 }: {
   info: ConversationInfo;
+  /** La hora de referencia para su antigüedad. */
+  now: number;
   current: boolean;
   waiting: boolean;
   attention: Attention;
@@ -173,7 +163,8 @@ function ConversationButton({
 }) {
   // El amarillo de aviso, solo para lo que requiere atención.
   const dot = dotClass(attention);
-  const indent = worker ? "pl-11 text-secondary-foreground" : projectLabel === undefined ? "pl-7" : "pl-3";
+  // Bajo su proyecto, 30 px de sangría (inventory.md, 4); un worker, un nivel más; sin agrupar, ninguna.
+  const indent = worker ? "pl-[42px]" : projectLabel === undefined ? "pl-[30px]" : "pl-2";
   const conversation = info.conversacion;
   // Con un turno en curso o una petición sin responder no se archiva ni se elimina.
   const busy = attention === "working" || attention === "blocked";
@@ -203,15 +194,15 @@ function ConversationButton({
         title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
         aria-current={current}
         onClick={onSelect}
-        className={`flex w-full flex-col rounded-lg py-1.5 pr-3 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
-          menuOpen ? "pr-[88px]" : ""
-        } ${indent}`}
+        className={`flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
+          projectLabel ? "min-h-8 py-1" : "h-8"
+        } ${menuOpen ? "pr-[88px]" : ""} ${indent}`}
       >
         <span className="flex w-full items-center gap-2">
           {worker && <span className="sr-only">Worker de {worker}: </span>}
           {conversation.fijada && (
             <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-muted-foreground">
-              <IconPin />
+              <IconPin size={14} />
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
@@ -221,6 +212,16 @@ function ConversationButton({
               className={`size-2 shrink-0 rounded-full group-hover/row:invisible group-focus-within/row:invisible ${dot}`}
             />
           )}
+          {/* La antigüedad cede su sitio a las acciones al pasar el ratón (12/16 al 60 %, inventory.md, 4). */}
+          <span
+            data-testid="conversation-age"
+            title={exact(info.updated_at_ms)}
+            className={`shrink-0 text-sm tabular-nums opacity-60 group-hover/row:invisible group-focus-within/row:invisible ${
+              menuOpen ? "invisible" : ""
+            }`}
+          >
+            {age(info.updated_at_ms, now)}
+          </span>
         </span>
         {projectLabel && <span className="truncate text-xs text-muted-foreground">{projectLabel}</span>}
       </button>
@@ -291,6 +292,7 @@ function copyText(text: string) {
 }
 
 export function Sidebar({
+  width,
   state,
   inbox,
   onAllow,
@@ -311,6 +313,8 @@ export function Sidebar({
   onDelete,
   onSplit,
 }: {
+  /** Ancho en px: el que se arrastró, dentro de lo que cabe. */
+  width: number;
   state: State;
   inbox: InboxItem[];
   onAllow: (approval: string) => void;
@@ -337,6 +341,21 @@ export function Sidebar({
   onSplit?: (conversation: string, direction: "right" | "down") => void;
 }) {
   const connected = state.connection.status === "connected";
+  const now = useNow();
+
+  // Proyectos plegados uno a uno (se recuerda) y los que enseñan todas sus conversaciones (no se recuerda).
+  const [closedProjects, setClosedProjects] = useState<Set<string>>(loadClosed);
+  const toggleProject = (id: string) => {
+    const next = new Set(closedProjects);
+    if (!next.delete(id)) next.add(id);
+    setClosedProjects(next);
+    try {
+      localStorage.setItem(CLOSED_PROJECTS_KEY, JSON.stringify([...next]));
+    } catch {
+      /* sin almacenamiento: no se recuerda */
+    }
+  };
+  const [showAll, setShowAll] = useState<Set<string>>(() => new Set());
 
   // Lista plegada (se recuerda).
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -464,6 +483,7 @@ export function Sidebar({
     <ConversationButton
       key={info.conversacion.id}
       info={info}
+      now={now}
       current={info.conversacion.id === state.selected}
       waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
       attention={attentionOf(info, state.approvals)}
@@ -611,20 +631,41 @@ export function Sidebar({
         const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
         // Los workers van debajo de su orquestador.
         const { top, workersOf } = buildProjectTree(conversations, state.tareas);
+        const closed = closedProjects.has(espacio.id);
+        const all = showAll.has(espacio.id);
+        // Las primeras, y la que se mira aunque quede más abajo.
+        const shown = all
+          ? top
+          : [
+              ...top.slice(0, PROJECT_LIMIT),
+              ...top
+                .slice(PROJECT_LIMIT)
+                .filter(
+                  (info) =>
+                    info.conversacion.id === state.selected ||
+                    workersOf(info.conversacion.id).some((worker) => worker.conversacion.id === state.selected),
+                ),
+            ];
         return (
-          <section key={espacio.id} className="mb-3">
-            <div className="group flex items-center pr-1">
-              <h2
-                className="axes-ui flex min-w-0 flex-1 items-center gap-2 px-3 py-1 text-base text-secondary-foreground"
-                title={espacio.carpeta_identidad ?? undefined}
-              >
-                <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
-                <span
-                  data-testid="espacio-state"
-                  data-attention={worst}
-                  aria-label={ATTENTION_LABEL[worst]}
-                  className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
-                />
+          <section key={espacio.id} className="mt-1.5">
+            <div className="group/project relative">
+              <h2 className="axes-ui" title={espacio.carpeta_identidad ?? undefined}>
+                <button
+                  type="button"
+                  data-testid="project-toggle"
+                  aria-expanded={!closed}
+                  onClick={() => toggleProject(espacio.id)}
+                  className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-9 pl-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
+                >
+                  {closed ? <IconFolder className="shrink-0" /> : <IconFolderOpen className="shrink-0" />}
+                  <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
+                  <span
+                    data-testid="espacio-state"
+                    data-attention={worst}
+                    aria-label={ATTENTION_LABEL[worst]}
+                    className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
+                  />
+                </button>
               </h2>
               <button
                 type="button"
@@ -634,23 +675,39 @@ export function Sidebar({
                 aria-label={`Nueva conversación en ${espacio.nombre}`}
                 title="Nueva conversación en este proyecto"
                 onClick={() => onNewIn(espacio)}
-                className="flex size-6 shrink-0 items-center justify-center rounded-lg text-secondary-foreground opacity-0 hover:bg-secondary hover:text-foreground focus-visible:opacity-100 disabled:opacity-0 group-hover:opacity-100"
+                className={`absolute top-1 right-1 ${ROW_BUTTON} opacity-0 focus-visible:opacity-100 disabled:opacity-0 group-hover/project:opacity-100`}
               >
-                <span aria-hidden>+</span>
+                <IconPlus />
               </button>
             </div>
-            {top.map((info) => [
-              row(info),
-              ...workersOf(info.conversacion.id).map((worker) =>
-                row(worker, {
-                  worker: workerName(
-                    taskOfConversation(state.tareas, worker.conversacion.id),
-                    state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ??
-                      worker.conversacion.agente,
-                  ),
-                }),
-              ),
-            ])}
+            {!closed &&
+              shown.map((info) => [
+                row(info),
+                ...workersOf(info.conversacion.id).map((worker) =>
+                  row(worker, {
+                    worker: workerName(
+                      taskOfConversation(state.tareas, worker.conversacion.id),
+                      state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ??
+                        worker.conversacion.agente,
+                    ),
+                  }),
+                ),
+              ])}
+            {!closed && top.length > PROJECT_LIMIT && (
+              <button
+                type="button"
+                data-testid="project-see-all"
+                aria-expanded={all}
+                onClick={() => {
+                  const next = new Set(showAll);
+                  if (!next.delete(espacio.id)) next.add(espacio.id);
+                  setShowAll(next);
+                }}
+                className="flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
+              >
+                {all ? "Ver menos" : `Ver todas (${top.length})`}
+              </button>
+            )}
           </section>
         );
       },
@@ -658,8 +715,10 @@ export function Sidebar({
 
   const byStatus = () =>
     groupByStatus(visible, state.approvals, view.sortConversations).map((group) => (
-      <section key={group.attention} className="mb-3">
-        <h2 className="axes-ui px-3 py-1 text-sm font-medium text-muted-foreground">{group.label}</h2>
+      <section key={group.attention} className="mt-1.5">
+        <h2 className="axes-ui flex h-8 items-center px-2 text-sm font-medium tracking-[-0.18px] text-muted-foreground">
+          {group.label}
+        </h2>
         {group.conversations.map(flatRow)}
       </section>
     ));
@@ -672,19 +731,25 @@ export function Sidebar({
         : sortConversations(visible, view.sortConversations).map(flatRow);
 
   const iconButton =
-    "flex size-6 items-center justify-center rounded-lg text-muted-foreground hover:bg-secondary hover:text-secondary-foreground disabled:opacity-40 disabled:hover:bg-transparent";
+    "flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-secondary-foreground disabled:opacity-40 disabled:hover:bg-transparent";
 
   return (
-    <aside className="flex min-h-0 w-[272px] flex-col border-r border-border bg-sidebar">
-      <header className="p-3 pb-1">
+    <aside
+      id="sidebar"
+      aria-label="Barra lateral"
+      style={{ width }}
+      className="flex min-h-0 shrink-0 flex-col overflow-hidden bg-sidebar"
+    >
+      <header className="px-2">
         <button
           type="button"
           data-testid="new-conversation"
           disabled={!connected}
           onClick={onNew}
-          className="w-full rounded-lg border border-border bg-sidebar-secondary px-3 py-2 text-left text-base font-medium hover:border-card-border disabled:opacity-50"
+          className="flex h-8 w-full items-center gap-2 rounded-lg border border-border bg-sidebar-secondary px-2 text-left text-base text-foreground hover:border-card-border disabled:opacity-50"
         >
-          + Nueva conversación
+          <IconPlus className="shrink-0" />
+          Nueva conversación
         </button>
       </header>
       <Inbox
@@ -696,7 +761,7 @@ export function Sidebar({
         onDismiss={onDismiss}
       />
       {/* Cabecera de la lista: título plegable y acciones */}
-      <div className="group/header relative flex h-8 shrink-0 items-center gap-1 px-3">
+      <div className="group/header relative mx-2 mt-4 flex h-8 shrink-0 items-center gap-1 px-2">
         <button
           type="button"
           data-testid="projects-collapse"
@@ -714,7 +779,7 @@ export function Sidebar({
               collapsed ? "" : "opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100"
             }`}
           >
-            <IconChevron collapsed={collapsed} />
+            <IconChevronDown style={{ transform: collapsed ? "rotate(-90deg)" : undefined }} />
           </span>
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -753,45 +818,50 @@ export function Sidebar({
           )}
         </div>
       </div>
-      <nav id="sidebar-list" aria-label="Conversaciones" className="min-h-0 flex-1 overflow-y-auto px-2">
-        {collapsed ? null : visible.length === 0 && state.conversations.length > 0 ? (
-          <p className="px-3 py-2 text-base text-muted-foreground" data-testid="list-empty">
-            {view.onlyArchived ? "No hay conversaciones archivadas" : "Ninguna conversación coincide con el filtro"}
+      <ScrollArea id="sidebar-list" className="min-h-0 flex-1" viewportClassName="px-2 pb-2 [overscroll-behavior:none]">
+        <nav aria-label="Conversaciones">
+          {collapsed ? null : visible.length === 0 && state.conversations.length > 0 ? (
+            <p className="px-2 py-2 text-base text-muted-foreground" data-testid="list-empty">
+              {view.onlyArchived ? "No hay conversaciones archivadas" : "Ninguna conversación coincide con el filtro"}
+            </p>
+          ) : (
+            list
+          )}
+        </nav>
+      </ScrollArea>
+      <footer className="px-2 pb-2">
+        <div className="flex h-8 items-center gap-2">
+          <button
+            type="button"
+            data-testid="open-settings"
+            onClick={onSettings}
+            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-base text-foreground hover:bg-sidebar-muted"
+          >
+            <IconSettings className="shrink-0" />
+            Ajustes
+          </button>
+          <p
+            className="flex shrink-0 items-center gap-1.5 pr-2 text-sm text-muted-foreground"
+            data-testid="connection"
+            data-core-pid={state.connection.status === "connected" ? state.connection.corePid : undefined}
+          >
+            <span
+              aria-hidden
+              className={`size-2 rounded-full ${
+                connected ? "bg-success" : state.connection.status === "lost" ? "bg-error" : "bg-warning"
+              }`}
+            />
+            {connected && "Conectado al núcleo"}
+            {state.connection.status === "connecting" && "Conectando con el núcleo…"}
+            {state.connection.status === "lost" && "Sin núcleo"}
           </p>
-        ) : (
-          list
-        )}
-      </nav>
-      <footer className="space-y-2 border-t border-border p-3">
-        <button
-          type="button"
-          data-testid="open-settings"
-          onClick={onSettings}
-          className="w-full rounded-lg px-2 py-1.5 text-left text-base hover:bg-sidebar-muted"
-        >
-          Ajustes
-        </button>
-        <p
-          className="flex items-center gap-2 text-sm text-secondary-foreground"
-          data-testid="connection"
-          data-core-pid={state.connection.status === "connected" ? state.connection.corePid : undefined}
-        >
-          <span
-            aria-hidden
-            className={`size-2 rounded-full ${
-              connected ? "bg-success" : state.connection.status === "lost" ? "bg-error" : "bg-warning"
-            }`}
-          />
-          {connected && "Conectado al núcleo"}
-          {state.connection.status === "connecting" && "Conectando con el núcleo…"}
-          {state.connection.status === "lost" && "Sin núcleo"}
-        </p>
+        </div>
         {state.closeBehavior && (
           <button
             type="button"
             data-testid="forget-close"
             onClick={onForgetClose}
-            className="w-full text-sm text-muted-foreground underline"
+            className="mt-1 w-full text-sm text-muted-foreground underline"
           >
             Volver a preguntar al cerrar
           </button>

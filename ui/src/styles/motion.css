@@ -35,7 +35,81 @@
   animation: shimmer-text 1.9s linear infinite;
 }
 
-/* Movimiento reducido: un solo sitio que lo anula todo. */
+/* Divisor (ui/Sash.tsx, motion.md): la línea crece desde el centro en 80 ms; al pasar el ratón aparece a los
+   60 ms en 120 ms, y arrastrando no espera. Con el teclado, la línea toma el color del foco. */
+.sash-line {
+  position: absolute;
+  pointer-events: none;
+  background: var(--sash-line);
+  /* ~estimado: el brillo, 2 px a cada lado de la línea. */
+  box-shadow: 0 0 0 2px var(--sash-glow);
+  opacity: 0;
+  transition:
+    transform 80ms var(--ease-out),
+    opacity 80ms var(--ease-out);
+}
+.sash[data-orientation="vertical"] .sash-line {
+  inset-block: 0;
+  left: calc(50% - 0.75px);
+  width: 1.5px;
+  transform: scaleY(0);
+}
+.sash[data-orientation="horizontal"] .sash-line {
+  inset-inline: 0;
+  top: calc(50% - 0.75px);
+  height: 1.5px;
+  transform: scaleX(0);
+}
+.sash:hover .sash-line,
+.sash[data-dragging] .sash-line,
+.sash:focus-visible .sash-line {
+  opacity: 1;
+  transform: none;
+}
+.sash:hover .sash-line {
+  transition-duration: 120ms;
+  transition-delay: 60ms;
+}
+.sash[data-dragging] .sash-line {
+  transition-delay: 0ms;
+}
+.sash:focus-visible .sash-line {
+  background: var(--nux-focus-ring);
+}
+
+/* Barra superpuesta: aparece en 150 ms (~estimado en motion.md). */
+.scroll-track {
+  transition: opacity 150ms linear;
+}
+
+/* Tarjeta de contenido: sus márgenes siguen a la barra lateral en 500 ms (motion.md). */
+.content-card {
+  transition:
+    margin-left 500ms var(--ease-expo-out),
+    margin-right 500ms var(--ease-expo-out);
+}
+
+/* Barra asomada con la lateral plegada (motion.md): el contenido se descubre de izquierda a derecha en
+   200 ms y se va en 160; la sombra aparece en 500 ms. */
+.sidebar-peek {
+  box-shadow: var(--peek-shadow);
+  clip-path: inset(0 -40px 0 0);
+  opacity: 1;
+  transition:
+    clip-path 200ms var(--ease-expo-out),
+    opacity 200ms var(--ease-expo-out);
+  @starting-style {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+}
+.sidebar-peek[data-leaving] {
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+  transition-duration: 160ms;
+}
+
+/* Movimiento reducido: un solo sitio que lo anula todo, al final para ganar a todo lo de arriba. */
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
@@ -47,5 +121,13 @@
     animation: none;
     mask-image: none;
     color: var(--muted-foreground);
+  }
+}
+
+/* Con movimiento reducido el divisor solo cambia de opacidad, en 150 ms (motion.md). */
+@media (prefers-reduced-motion: reduce) {
+  .sash .sash-line {
+    transform: none;
+    transition: opacity 150ms linear !important;
   }
 }

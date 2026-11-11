@@ -1,4 +1,5 @@
 import { type ReactNode, useRef, useState } from "react";
+import { Sash } from "./ui/Sash";
 import {
   CHAT_ID,
   type Layout,
@@ -155,25 +156,13 @@ function SplitView({
     );
   }
   const row = node.dir === "row";
-  const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+  /** El reparto sigue al puntero, medido sobre la caja de las dos divisiones. */
+  const dragTo = (event: PointerEvent) => {
     const element = box.current;
     if (!element) return;
-    event.preventDefault();
-    const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
-    const move = (next: PointerEvent) => {
-      const rect = element.getBoundingClientRect();
-      const ratio = row
-        ? (next.clientX - rect.left) / rect.width
-        : (next.clientY - rect.top) / rect.height;
-      onChange(setRatio(root, node.id, ratio));
-    };
-    const stop = () => {
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", stop);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", stop);
+    const rect = element.getBoundingClientRect();
+    const ratio = row ? (event.clientX - rect.left) / rect.width : (event.clientY - rect.top) / rect.height;
+    onChange(setRatio(root, node.id, ratio));
   };
   const child = (branch: Layout, share: number) => (
     <div className="min-h-0 min-w-0" style={{ flex: `${share} 1 0` }}>
@@ -183,21 +172,18 @@ function SplitView({
   return (
     <div ref={box} className={`flex h-full min-h-0 min-w-0 ${row ? "flex-row" : "flex-col"}`}>
       {child(node.a, node.ratio)}
-      {/* biome-ignore lint: separador redimensionable; con teclado, las flechas. */}
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation={row ? "vertical" : "horizontal"}
-        aria-valuenow={Math.round(node.ratio * 100)}
-        data-testid="panel-resize"
-        onPointerDown={startDrag}
-        onKeyDown={(event) => {
-          const step = { ArrowLeft: -0.05, ArrowUp: -0.05, ArrowRight: 0.05, ArrowDown: 0.05 }[event.key];
-          if (step) onChange(setRatio(root, node.id, node.ratio + step));
-        }}
-        className={`shrink-0 bg-border hover:bg-sash-line focus-visible:bg-primary ${
-          row ? "w-1 cursor-col-resize" : "h-1 cursor-row-resize"
-        }`}
+      <Sash
+        orientation={row ? "vertical" : "horizontal"}
+        label="Reparto entre paneles"
+        testId="panel-resize"
+        value={node.ratio * 100}
+        min={0}
+        max={100}
+        valueText={`${Math.round(node.ratio * 100)} %`}
+        resting
+        onDrag={dragTo}
+        onStep={(direction) => onChange(setRatio(root, node.id, node.ratio + direction * 0.05))}
+        onReset={() => onChange(setRatio(root, node.id, 0.5))}
       />
       {child(node.b, 1 - node.ratio)}
     </div>

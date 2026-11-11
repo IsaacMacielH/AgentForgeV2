@@ -1,4 +1,5 @@
-// H10-15: el título aparte, la barra lateral plegable y la cabecera «Proyectos» con sus opciones de vista.
+// H10-15 y AG-3: la franja de herramientas, la barra lateral plegable, asomada y redimensionable, la tarjeta
+// de contenido, atrás y adelante, y la cabecera «Proyectos» con sus opciones de vista.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,23 @@ async function capturar(page, nombre) {
 
 const current = (page) => page.locator('[data-testid="conversation"][aria-current="true"]');
 
+/** La caja de la tarjeta cuando ya no se mueve: sus márgenes siguen a la barra en 500 ms (motion.md). */
+async function settledMain(page) {
+  let last = null;
+  await expect
+    .poll(
+      async () => {
+        const box = await page.locator("main").boundingBox();
+        const same = last !== null && JSON.stringify(box) === JSON.stringify(last);
+        last = box;
+        return same;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+  return last;
+}
+
 /** Una conversación con un turno terminado, para que haya algo que listar. */
 async function conversationDone(page) {
   await openConversation(page);
@@ -35,18 +53,19 @@ async function conversationDone(page) {
   await expect(current(page)).toHaveAttribute("data-turn", "idle");
 }
 
-test("plegar la barra lateral deja el título a la vista y el contenido ocupa el resto", async () => {
+test("plegar la barra lateral deja la franja como estaba y la tarjeta ocupa el resto", async () => {
   const { page } = await entorno.open();
   await conversationDone(page);
 
   const toggle = page.getByTestId("toggle-sidebar");
-  const title = page.getByRole("heading", { name: "AgentForge" });
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(toggle).toHaveAccessibleName("Mostrar u ocultar la barra lateral");
   await expect(page.getByTestId("open-search")).toHaveAttribute("title", "Buscar (Ctrl + K)");
+  await expect(page.getByRole("heading", { name: "AgentForge" })).toHaveCount(1);
   await expect(page.getByTestId("new-conversation")).toBeVisible();
-  const titleBox = await title.boundingBox();
-  const mainBox = await page.locator("main").boundingBox();
+  const logoBox = await page.getByTestId("logo").boundingBox();
+  const mainBox = await settledMain(page);
+  await expectWindowStructure(page, { sidebar: true });
   await capturar(page, "abierta");
 
   await toggle.click();
@@ -54,17 +73,14 @@ test("plegar la barra lateral deja el título a la vista y el contenido ocupa el
   for (const id of ["new-conversation", "open-settings", "connection", "projects-collapse"]) {
     await expect(page.getByTestId(id)).toHaveCount(0);
   }
-  // El panel del título no se mueve ni se oculta; el contenido pasa a ocupar todo el ancho.
-  await expect(title).toBeVisible();
+  // La franja no se mueve; la tarjeta pasa a 8 px del borde y gana el ancho de la barra.
   await expect(page.getByTestId("open-search")).toBeVisible();
-  expect(await title.boundingBox()).toEqual(titleBox);
-  const closedMain = await page.locator("main").boundingBox();
-  expect(closedMain.x).toBe(0);
+  expect(await page.getByTestId("logo").boundingBox()).toEqual(logoBox);
+  const closedMain = await settledMain(page);
+  expect(Math.abs(closedMain.x - 8)).toBeLessThanOrEqual(1);
   expect(closedMain.width).toBeGreaterThan(mainBox.width + 200);
   expect(await page.evaluate(() => localStorage.getItem("af.sidebar.abierta"))).toBe("false");
-  // H10-17: la cabecera de la conversación comparte fila con el panel del título, a su derecha, y el chat
-  // ocupa todo el alto restante: nada de una segunda fila vacía.
-  await expectHeaderInTitleRow(page, titleBox);
+  await expectWindowStructure(page, { sidebar: false });
   await capturar(page, "plegada");
 
   // Ctrl + B hace lo mismo desde el teclado.
@@ -77,75 +93,156 @@ test("plegar la barra lateral deja el título a la vista y el contenido ocupa el
   await expect(page.getByTestId("conversation")).toHaveCount(1);
 });
 
-/** La cabecera comparte fila con el título: misma altura, a su derecha, y el contenido empieza justo debajo. */
-async function expectHeaderInTitleRow(page, titleBox) {
-  const panel = page.getByTestId("toggle-sidebar").locator("xpath=..");
-  const panelBox = await panel.boundingBox();
-  const header = await page.getByTestId("title").locator("xpath=..").boundingBox();
-  const main = await page.locator("main").boundingBox();
-  const viewport = page.viewportSize() ?? (await page.evaluate(() => ({ width: innerWidth, height: innerHeight })));
-  // El escalado de la pantalla hace fraccionarias las medidas: 44 y 272 px, con 1 px de margen.
-  const row = panelBox.height;
-  expect(panelBox.y).toBe(0);
-  expect(Math.abs(row - 44)).toBeLessThanOrEqual(1);
-  expect(Math.abs(panelBox.width - 272)).toBeLessThanOrEqual(1);
-  expect(Math.abs(header.y - panelBox.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(header.height - panelBox.height)).toBeLessThanOrEqual(1);
-  expect(header.x).toBeGreaterThanOrEqual(panelBox.x + panelBox.width - 1);
-  expect(header.x + header.width).toBeLessThanOrEqual(viewport.width + 1);
-  for (const id of ["open-tui", "open-terminal", "open-diff", "open-files", "open-browser"]) {
-    const box = await page.getByTestId(id).boundingBox();
-    expect(Math.abs(box.y + box.height / 2 - row / 2)).toBeLessThanOrEqual(2);
+/**
+ * La estructura de la ventana (inventory.md, 1): franja de 40 px arriba; debajo, la barra de 275 px y la tarjeta
+ * con 8 px de margen a la derecha y abajo, pegada a la barra o, plegada, a 8 px del borde. La miga y las acciones
+ * van en la franja.
+ */
+async function expectWindowStructure(page, { sidebar }) {
+  const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+  const toolbar = await page.getByTestId("toolbar").boundingBox();
+  const main = await settledMain(page);
+  // El escalado de la pantalla hace fraccionarias las medidas: 1 px de margen.
+  const near = (a, b) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  near(toolbar.y, 0);
+  near(toolbar.height, 40);
+  near(toolbar.width, viewport.width);
+  near(main.y, 40);
+  near(main.y + main.height, viewport.height - 8);
+  near(main.x + main.width, viewport.width - 8);
+  if (sidebar) {
+    const aside = await page.locator("#sidebar").boundingBox();
+    near(aside.x, 0);
+    near(aside.y, 40);
+    near(aside.width, 275);
+    near(main.x, 276);
+  } else {
+    await expect(page.locator("#sidebar")).toHaveCount(0);
+    near(main.x, 8);
   }
-  // El contenido arranca justo bajo la fila y llega hasta abajo; el título de siempre sigue donde estaba.
-  expect(Math.abs(main.y - row)).toBeLessThanOrEqual(1);
-  expect(main.x).toBe(0);
-  expect(Math.abs(main.y + main.height - viewport.height)).toBeLessThanOrEqual(1);
-  const heading = await page.getByRole("heading", { name: "AgentForge" }).boundingBox();
-  expect(heading).toEqual(titleBox);
-  // El primer elemento del chat no queda a una segunda fila: el transcript empieza donde la fila acaba.
-  const transcript = await page.getByTestId("canvas").boundingBox();
-  expect(Math.abs(transcript.y - row)).toBeLessThanOrEqual(1);
+  if (await page.getByTestId("title").count()) {
+    const title = await page.getByTestId("title").boundingBox();
+    expect(title.y + title.height).toBeLessThanOrEqual(toolbar.height + 1);
+    for (const id of ["open-tui", "open-terminal", "open-diff", "open-files", "open-browser"]) {
+      const box = await page.getByTestId(id).boundingBox();
+      near(box.height, 28);
+      expect(Math.abs(box.y + box.height / 2 - 20)).toBeLessThanOrEqual(1);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width - 8 + 1);
+    }
+  }
 }
 
-test("plegada, la cabecera sigue en la fila del título con paneles abiertos y sin conversación", async () => {
+test("sin conversación y con paneles abiertos, la tarjeta empieza bajo la franja", async () => {
   const { page } = await entorno.open();
-  // Sin conversación: la pantalla de inicio ocupa todo lo que hay bajo el título, sin solaparlo.
   const toggle = page.getByTestId("toggle-sidebar");
-  const titleBox = await page.getByRole("heading", { name: "AgentForge" }).boundingBox();
   await toggle.click();
   await expect(page.getByTestId("new-conversation")).toHaveCount(0);
   const empty = page.getByTestId("empty");
   await expect(empty).toBeVisible();
-  const panelBox = await toggle.locator("xpath=..").boundingBox();
+  await settledMain(page);
   const emptyBox = await empty.boundingBox();
-  expect(emptyBox.y).toBeGreaterThanOrEqual(panelBox.y + panelBox.height - 1);
-  expect(emptyBox.x).toBe(0);
+  expect(emptyBox.y).toBeGreaterThanOrEqual(40 - 1);
+  expect(emptyBox.x).toBeGreaterThanOrEqual(8 - 1);
   await expect(page.getByTestId("title")).toHaveCount(0);
-  expect(await page.getByRole("heading", { name: "AgentForge" }).boundingBox()).toEqual(titleBox);
   await toggle.click();
 
   await conversationDone(page);
   await toggle.click();
-  await expect(page.getByTestId("new-conversation")).toHaveCount(0);
-  await expectHeaderInTitleRow(page, titleBox);
+  await expectWindowStructure(page, { sidebar: false });
 
-  // Con paneles en el lienzo (archivos y terminal) la cabecera no se mueve ni se solapa con las pestañas.
+  // Con paneles en el lienzo (archivos y terminal) las pestañas quedan dentro de la tarjeta.
   await page.getByTestId("open-files").click();
   await expect(page.getByTestId("panel-tab").first()).toBeVisible();
   await page.getByTestId("open-terminal").click();
   await expect(page.getByTestId("panel-tab")).toHaveCount(2);
-  await expectHeaderInTitleRow(page, titleBox);
+  await expectWindowStructure(page, { sidebar: false });
   const tabs = await page.getByRole("tablist").first().boundingBox();
-  expect(tabs.y).toBeGreaterThanOrEqual(panelBox.height - 1);
-  expect(await page.getByTestId("title").isVisible()).toBe(true);
+  expect(tabs.y).toBeGreaterThanOrEqual(40 - 1);
 
-  // Con la barra a la vista, la cabecera vuelve sobre el chat.
+  // Con la barra a la vista, la miga sigue en la franja, sobre la tarjeta.
   await toggle.click();
-  const main = await page.locator("main").boundingBox();
-  const header = await page.getByTestId("title").boundingBox();
-  expect(header.x).toBeGreaterThanOrEqual(main.x);
-  expect(await page.getByRole("heading", { name: "AgentForge" }).boundingBox()).toEqual(titleBox);
+  await expectWindowStructure(page, { sidebar: true });
+  const main = await settledMain(page);
+  const crumb = await page.getByTestId("crumb-project").boundingBox();
+  expect(Math.abs(crumb.x - (main.x + 16))).toBeLessThanOrEqual(1);
+  await expect(page.getByTestId("crumb-project")).toHaveText("proyecto");
+});
+
+test("plegada, la barra se asoma al acercar el ratón al borde sin mover la tarjeta", async () => {
+  const { page } = await entorno.open();
+  await conversationDone(page);
+  await page.keyboard.press("Control+b");
+  const main = await settledMain(page);
+
+  await page.mouse.move(2, 300, { steps: 2 });
+  const peek = page.getByTestId("sidebar-peek");
+  await expect(peek).toBeVisible();
+  await expect(peek.getByTestId("new-conversation")).toBeVisible();
+  expect(await settledMain(page)).toEqual(main);
+  expect(await page.getByTestId("toggle-sidebar").getAttribute("aria-expanded")).toBe("false");
+  // Se elige desde ella como desde la barra.
+  await peek.getByTestId("conversation").first().hover();
+
+  await page.mouse.move(900, 300, { steps: 5 });
+  await expect(peek).toHaveCount(0);
+});
+
+test("la barra se redimensiona con el ratón y con el teclado, y se recuerda", async () => {
+  const { page } = await entorno.open();
+  await conversationDone(page);
+  const sash = page.getByTestId("sidebar-resize");
+  await expect(sash).toHaveAttribute("role", "separator");
+  await expect(sash).toHaveAttribute("aria-valuenow", "275");
+  const width = async () => (await page.locator("#sidebar").boundingBox()).width;
+
+  const box = await sash.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, 400);
+  await page.mouse.down();
+  await page.mouse.move(340, 400, { steps: 6 });
+  await page.mouse.up();
+  expect(Math.abs((await width()) - 340)).toBeLessThanOrEqual(1);
+  const main = await settledMain(page);
+  expect(Math.abs(main.x - (await width()) - 1)).toBeLessThanOrEqual(1);
+
+  await sash.focus();
+  await page.keyboard.press("Enter");
+  await expect(sash).toHaveAttribute("aria-valuenow", "275");
+  await page.keyboard.press("ArrowRight");
+  await expect(sash).toHaveAttribute("aria-valuenow", "283");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect(sash).toHaveAttribute("aria-valuenow", "251");
+  await page.keyboard.press("Home");
+  await expect(sash).toHaveAttribute("aria-valuenow", "200");
+  expect(await page.evaluate(() => localStorage.getItem("af.sidebar.ancho"))).toBe("200");
+  await page.reload();
+  await expect(page.getByTestId("sidebar-resize")).toHaveAttribute("aria-valuenow", "200");
+});
+
+test("atrás y adelante recorren las conversaciones que se han mirado", async () => {
+  const { page } = await entorno.open();
+  await conversationDone(page);
+  const back = page.getByTestId("go-back");
+  const ahead = page.getByTestId("go-forward");
+  await expect(back).toBeDisabled();
+  await expect(ahead).toBeDisabled();
+  const firstTitle = await page.getByTestId("title").textContent();
+
+  await openConversation(page);
+  await expect(page.getByTestId("conversation")).toHaveCount(2);
+  const secondTitle = await page.getByTestId("title").textContent();
+  await expect(back).toBeEnabled();
+
+  await back.click();
+  await expect(page.getByTestId("title")).toHaveText(firstTitle);
+  await expect(ahead).toBeEnabled();
+  await ahead.click();
+  await expect(page.getByTestId("title")).toHaveText(secondTitle);
+  // Con el teclado: Alt + ← y Alt + →, y Ctrl + [ donde se escribe sin AltGr.
+  await page.getByTestId("toolbar").click({ position: { x: 600, y: 20 } });
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(page.getByTestId("title")).toHaveText(firstTitle);
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect(page.getByTestId("title")).toHaveText(secondTitle);
 });
 
 test("la flecha de la cabecera «Proyectos» pliega toda la lista", async () => {

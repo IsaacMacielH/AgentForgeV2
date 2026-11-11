@@ -18,6 +18,7 @@ import { IncrementalMarkdown } from "./markdown";
 import { buildRows, type Row, type ToolPart, type TurnEnd, toolInput } from "./rows";
 import type { Thread } from "./store";
 import { isFinished, TASK_STATE } from "./tasks";
+import { ScrollArea } from "./ui/ScrollArea";
 import { ago, exact } from "./when";
 
 /** Una fila plegable o pulsable del transcript: 32 px de alto y un fondo suave al pasar. */
@@ -567,10 +568,11 @@ export function Transcript({
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div
-        ref={scroller}
+      <ScrollArea
+        viewportRef={scroller}
         data-testid="transcript"
-        className="transcript-fade min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1"
+        viewportClassName="transcript-fade"
         onScroll={(event) => {
           const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
           following.current = scrollHeight - scrollTop - clientHeight < 48;
@@ -610,7 +612,7 @@ export function Transcript({
             </p>
           )}
         </div>
-      </div>
+      </ScrollArea>
       {!atEnd && (
         <button
           type="button"

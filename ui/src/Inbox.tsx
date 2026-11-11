@@ -41,8 +41,8 @@ export function Inbox({
 }) {
   if (items.length === 0) return null;
   return (
-    <section aria-label="Inbox" data-testid="inbox" className="max-h-[45%] shrink-0 overflow-y-auto px-2 pb-3">
-      <h2 className="axes-ui flex items-center justify-between px-3 py-1 text-base font-medium">
+    <section aria-label="Inbox" data-testid="inbox" className="mt-4 max-h-[45%] shrink-0 overflow-y-auto px-2">
+      <h2 className="axes-ui flex h-8 items-center justify-between px-2 text-sm font-medium tracking-[-0.18px] text-muted-foreground">
         Inbox
         <span
           data-testid="inbox-count"
@@ -59,7 +59,7 @@ export function Inbox({
             data-testid="inbox-item"
             data-kind={item.kind}
             data-conversation={item.conversation}
-            className="rounded-lg px-3 py-1.5 hover:bg-secondary"
+            className="rounded-lg px-2 py-1.5 hover:bg-sidebar-muted"
           >
             <button
               type="button"

@@ -78,9 +78,13 @@ function terminalText(id: string): string {
   const term = live.get(id)?.term;
   if (!term) return "";
   const buffer = term.buffer.active;
+  // Una línea que xterm parte por el ancho sigue a la anterior: el programa no escribió un salto ahí.
   const lines: string[] = [];
-  for (let line = 0; line < buffer.length; line++) {
-    lines.push(buffer.getLine(line)?.translateToString(true) ?? "");
+  for (let index = 0; index < buffer.length; index++) {
+    const line = buffer.getLine(index);
+    const text = line?.translateToString(true) ?? "";
+    if (line?.isWrapped && lines.length > 0) lines[lines.length - 1] += text;
+    else lines.push(text);
   }
   return lines.join("\n");
 }

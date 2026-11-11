@@ -321,3 +321,35 @@
 .hljs-comment {
   color: var(--syntax-comment);
 }
+
+/* Tarjeta de contenido (inventory.md, 1): el filo de 0,5 px va por encima de lo que haya dentro, en la
+   capa del filo (tokens.md, 8), para que un panel con fondo propio no lo tape. */
+.content-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 0.5px var(--card-edge);
+  pointer-events: none;
+  z-index: var(--z-card-edge);
+}
+
+/* Barra de desplazamiento superpuesta (ui/ScrollArea.tsx): sin la nativa, y el pulgar solo al pasar el ratón
+   por el área o al desplazar. */
+.scroll-viewport {
+  scrollbar-width: none;
+}
+.scroll-viewport::-webkit-scrollbar {
+  display: none;
+}
+.scroll-track {
+  z-index: var(--z-scrollbar);
+  opacity: 0;
+}
+.scroll-area:hover > .scroll-track,
+.scroll-track[data-visible] {
+  opacity: 1;
+}
+.scroll-thumb {
+  background: var(--scrollbar-thumb);
+}
