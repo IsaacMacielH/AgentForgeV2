@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import { send } from "./core";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import { themeColor } from "./theme/theme";
+import { Button } from "./ui/Button";
 
 type Live = {
   term: Terminal;
@@ -145,26 +146,25 @@ export function TerminalPanel({
         className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-base text-secondary-foreground"
       >
         <p>Esta terminal ya no existe: se cerró con el núcleo.</p>
-        <button
-          type="button"
-          data-testid="terminal-reopen"
-          onClick={onReopen}
-          className="rounded-lg border border-card-border bg-muted px-3 py-1.5 font-medium hover:bg-secondary"
-        >
+        <Button data-testid="terminal-reopen" onClick={onReopen}>
           Abrir otra
-        </button>
+        </Button>
       </div>
     );
   }
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="terminal" data-terminal={id}>
+      {/* Cabecera con el nombre de la terminal (45-panel-terminal.png). */}
+      <header className="flex h-10 shrink-0 items-center border-b border-border px-3">
+        <h3 className="axes-ui min-w-0 truncate text-base font-semibold text-foreground">{info.titulo}</h3>
+      </header>
       {info.aviso && (
         <p data-testid="terminal-notice" className="border-b border-border px-3 py-1.5 text-sm text-secondary-foreground">
           {info.aviso}
         </p>
       )}
-      <div ref={host} className="min-h-0 flex-1 overflow-hidden px-2 pt-1" />
+      <div ref={host} className="min-h-0 flex-1 overflow-hidden px-3 pt-2" />
       {info.state.estado === "exited" && (
         <p data-testid="terminal-exited" className="border-t border-border px-3 py-1.5 text-sm text-secondary-foreground">
           Terminó{info.state.code === null ? "" : ` con código ${info.state.code}`}.

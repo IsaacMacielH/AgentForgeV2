@@ -794,6 +794,8 @@ export function App() {
     />
   );
 
+  /** El lienzo está dividido: cada división lleva su tarjeta. */
+  const canvasSplit = current !== undefined && !settings && !choosing && layout.type === "split";
   /** Hay conversación a la vista: la franja enseña su miga y sus acciones. */
   const viewing = current !== undefined && !settings && !choosing;
   const crumbs =
@@ -901,11 +903,13 @@ export function App() {
         )}
 
         {/* El contenido es una tarjeta insertada en el lienzo: radio 12, 8 px a la derecha y abajo, y a la
-            izquierda pegada al divisor o, con la barra plegada, a 8 px del borde (inventory.md, 1). */}
+            izquierda pegada al divisor o, con la barra plegada, a 8 px del borde (inventory.md, 1). Con el
+            lienzo dividido, cada división es su propia tarjeta y esta solo las reúne. */}
         <main
-          className={`content-card relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-background ${
-            sidebarOpen ? "ml-0" : "ml-2"
-          }`}
+          data-split={canvasSplit || undefined}
+          className={`content-card relative mr-2 mb-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl ${
+            canvasSplit ? "bg-transparent" : "bg-background"
+          } ${sidebarOpen ? "ml-0" : "ml-2"}`}
         >
         {state.connection.status === "lost" && state.connection.mismatch && (
           <div

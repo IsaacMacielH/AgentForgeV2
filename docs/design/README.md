@@ -12,6 +12,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 4.1: inicio con marca, saludo y brillo; el compositor lleva arriba, en el marco, el proyecto, las carpetas y la forma de trabajo, y sus selectores son píldoras. Cambia D4. |
 | 2026-11-11 | Fase 4.2: la actividad de cada turno terminado se pliega bajo «Trabajó durante…», la hora y Copiar de la respuesta salen al pasar el ratón, y hay navegador de turnos. Cambia D5. |
 | 2026-11-11 | Fase 4.3: el selector rápido mide 640 px y va a un cuarto del alto, centrado en la ventana. |
+| 2026-11-11 | Fase 4.4: cada división del lienzo es su propia tarjeta con su franja de pestañas; terminal, navegador, cambios y archivos con sus barras de 40 px. Cambia D2. |
 
 ## Fuentes de verdad
 
@@ -23,7 +24,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 ## Decisiones (D1–D8)
 
 1. **Barra lateral** de 275 px *(2026-11-11)*, redimensionable: nueva conversación, Inbox solo si hay algo pendiente, proyectos plegables con sus conversaciones, y Ajustes abajo. Plegable con `Ctrl+B`; plegada, se asoma al acercar el ratón al borde. La búsqueda está en la franja.
-2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: todo el contenido va en una tarjeta insertada sobre `--shell` (fase 2); que cada división sea su propia tarjeta con franja de pestañas es de la fase 4.
+2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: todo el contenido va en una tarjeta insertada sobre `--shell` (fase 2) y, con el lienzo dividido, cada división es su propia tarjeta con su franja de pestañas (fase 4.4).
 3. **Sin columna fija de tarjetas:** la información de sesión va en el compositor y en un panel «Sesión». Los cambios van en una tarjeta al final de cada turno.
 4. **Compositor en dos capas** *(cambia el 2026-11-11)*: en el marco, arriba, el proyecto, las carpetas (el «entorno») y Directo u Orquestar con su equipo; en la tarjeta, el campo y la fila de `+`, agente y modelo, modo de permisos y el botón redondo.
 5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta. *(2026-11-11)* Al terminar un turno, su actividad entera se pliega bajo «Trabajó durante…».
@@ -385,11 +386,37 @@ Diferencias con la referencia, cerradas o justificadas:
 3. **Los comandos llevan todos el mismo icono** (`keyboard_command_key`): la referencia da uno propio solo a algunos.
 4. **La altura máxima** es el 60 % de la ventana o 446 px (`~estimado`: la referencia mide 446 con su lista llena).
 
+### 4.4 Paneles
+
+Referencias: `45-panel-terminal`, `46-panel-browser`, `44-panel-review`, `47-panel-open-file`.
+
+- **Cada división es su propia tarjeta** (decisión 1 de `plan.md`): con el lienzo dividido, `main` deja de pintarse (`data-split`) y cada hoja lleva el fondo `--background`, radio 12 y el filo de 0,5 px (`.panel-card`). Entre dos tarjetas quedan los 8 px de `--card-gap` sobre `--shell`, y en ese hueco vive el divisor, que solo dibuja su línea al pasar el ratón. Con el chat solo, todo sigue como antes: `main` es la tarjeta.
+- **Franja de pestañas** de 40 px en cada división, con `Tabs`: pestañas en píldora de 28 px con el icono de su panel (terminal, cambios, archivos, navegador), la activa en `--secondary` y `--foreground`, el cierre al pasar el ratón, flechas para cambiar y Supr para cerrar. Siguen arrastrándose a otra división; a la derecha, «Mover a una división a la derecha» como `IconButton`.
+- **Terminal:** cabecera de 40 px con su nombre en 14 px seminegrita, como la referencia, y la terminal con 12 px de margen.
+- **Navegador:** barra de 40 px con atrás, adelante y recargar como botones de icono y la dirección en píldora de 28 px sobre `--muted`, en la fuente de la interfaz; el título y la memoria, en tono tenue con su explicación en un tooltip.
+- **Cambios y archivos:** cabecera de 40 px con la carpeta (un `Select` si hay varias) y Actualizar o «Volver a la lista»; los archivos y carpetas en filas de 32 px con su icono.
+
+| Elemento | Pide | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Franja de pestañas | 40 | 40 | 0 |
+| Pestaña activa | 28, píldora, `--secondary` | 28, píldora, blanco 7,5 % | 0 |
+| Hueco entre tarjetas | 8 (`--card-gap`) | 8 | 0 |
+| Radio de cada tarjeta | 12 | 12 | 0 |
+| Barra del navegador · dirección | 40 · 28 en píldora | 40 · 28 | 0 |
+
+Diferencias con la referencia, cerradas o justificadas:
+
+1. **Las pestañas van en cada división y no en la franja de herramientas,** y no hay panel lateral único ni «Maximizar»: es el lienzo de D2, que se conserva (decisión 1).
+2. **Las tarjetas no se acoplan:** en la referencia el panel lateral comparte borde con el chat y pierde el radio de ese lado; aquí cada división es una tarjeta entera con 8 px de aire, que es lo que pidió el dueño.
+3. **Navegador sin descargas, captura para el chat ni «abrir fuera»:** el núcleo no los tiene. Tampoco indicador de seguridad en la dirección.
+4. **Cambios sin «Uncommitted», Push ni listas por estado:** AgentForge enseña el parche del último turno o de `HEAD`; Push no aplica, porque solo publica el dueño.
+5. **Terminal sin lista de terminales a la derecha:** cada terminal es su pestaña.
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
 
-1. **Paneles** (fase 4.4): cada división del lienzo debería ser su propia tarjeta con franja de pestañas; ahora comparten la tarjeta y las pestañas van dentro.
+1. **Paneles:** cerrado en la fase 4.4, con el lienzo en lugar del panel lateral (ver su apartado).
 2. **Inicio y compositor:** cerrado en la fase 4.1, salvo lo justificado en su apartado; el brillo radial espera la decisión del dueño.
 3. **Conversación:** cerrado en la fase 4.2, salvo valorar, deshacer, las menciones con icono y el plegado de mensajes largos (ver su apartado).
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).

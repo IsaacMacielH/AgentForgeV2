@@ -2,9 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
+import { IconArrowBack, IconFile, IconFolder, IconRefresh } from "./icons";
+import { Button } from "./ui/Button";
+import { IconButton } from "./ui/IconButton";
+import { Select } from "./ui/Select";
 
-const small = "text-sm text-secondary-foreground underline hover:text-foreground";
+/** La cabecera de un panel: 40 px, como la franja de pestañas. */
+const header = "flex h-10 shrink-0 items-center gap-2 border-b border-border px-1.5";
 
+/** La carpeta que se mira; con varias, un desplegable. */
 function RootSelect({
   conversation,
   root,
@@ -17,29 +23,21 @@ function RootSelect({
   const roots = conversation.conversacion.raices;
   if (roots.length < 2) {
     return (
-      <span className="truncate font-mono text-sm text-secondary-foreground" title={roots[0]?.ruta}>
-        {roots[0]?.ruta}
+      <span className="flex min-w-0 items-center gap-1.5 px-1.5 text-sm text-secondary-foreground">
+        <IconFolder className="shrink-0" />
+        <span className="truncate font-mono">{roots[0]?.ruta}</span>
       </span>
     );
   }
   return (
-    <>
-      <label className="sr-only" htmlFor="viewer-root">
-        Carpeta
-      </label>
-      <select
-        id="viewer-root"
-        value={root}
-        onChange={(event) => onChange(event.target.value)}
-        className="min-w-0 truncate rounded-lg bg-transparent px-1 py-0.5 font-mono text-sm text-secondary-foreground hover:bg-secondary"
-      >
-        {roots.map((candidate) => (
-          <option key={candidate.id} value={candidate.id}>
-            {candidate.ruta}
-          </option>
-        ))}
-      </select>
-    </>
+    <Select
+      label="Carpeta"
+      testId="viewer-root"
+      icon={<IconFolder />}
+      value={root}
+      onChange={onChange}
+      options={roots.map((candidate) => ({ value: candidate.id, label: candidate.ruta }))}
+    />
   );
 }
 
@@ -90,14 +88,14 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="diff-panel" data-root={root ?? ""}>
-      <header className="flex items-center gap-3 border-b border-border px-3 py-1.5">
+      <header className={header}>
         <RootSelect conversation={conversation} root={chosen} onChange={choose} />
         <span className="shrink-0 text-sm text-muted-foreground" data-testid="diff-origin">
           {origin}
         </span>
-        <button type="button" className={`${small} ml-auto shrink-0`} onClick={() => void load()}>
-          Actualizar
-        </button>
+        <IconButton label="Actualizar" className="ml-auto" onClick={() => void load()}>
+          <IconRefresh />
+        </IconButton>
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {problem && <p className="text-base text-secondary-foreground">{problem}</p>}
@@ -180,7 +178,7 @@ export function FilesPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="files-panel">
-      <header className="flex items-center gap-3 border-b border-border px-3 py-1.5">
+      <header className={header}>
         <RootSelect
           conversation={conversation}
           root={root}
@@ -191,17 +189,18 @@ export function FilesPanel({
           }}
         />
         {file && (
-          <button
-            type="button"
-            className={`${small} ml-auto shrink-0`}
+          <Button
+            variant="ghost"
+            className="ml-auto"
             data-testid="files-back"
+            icon={<IconArrowBack />}
             onClick={() => {
               setFile(null);
               setProblem(null);
             }}
           >
             Volver a la lista
-          </button>
+          </Button>
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-2 text-base">
@@ -218,15 +217,16 @@ export function FilesPanel({
             </pre>
           </>
         ) : (
-          <ul>
+          <ul className="flex flex-col gap-px">
             {folder && (
               <li>
                 <button
                   type="button"
-                  className="w-full rounded-lg px-2 py-1 text-left text-secondary-foreground hover:bg-secondary"
+                  className="flex h-8 w-full cursor-default items-center gap-2 rounded-lg px-2 text-left text-secondary-foreground hover:bg-secondary hover:text-foreground"
                   data-testid="files-up"
                   onClick={() => setFolder(parent)}
                 >
+                  <IconFolder className="shrink-0 text-muted-foreground" />
                   ..
                 </button>
               </li>
@@ -237,13 +237,18 @@ export function FilesPanel({
                   type="button"
                   data-testid="file-entry"
                   data-name={entry.nombre}
-                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-secondary"
+                  className="flex h-8 w-full cursor-default items-center gap-2 rounded-lg px-2 text-left text-secondary-foreground hover:bg-secondary hover:text-foreground"
                   onClick={() => {
                     const path = join(folder, entry.nombre);
                     if (entry.carpeta) setFolder(path);
                     else void open(path);
                   }}
                 >
+                  {entry.carpeta ? (
+                    <IconFolder className="shrink-0 text-muted-foreground" />
+                  ) : (
+                    <IconFile className="shrink-0 text-muted-foreground" />
+                  )}
                   <span className="min-w-0 truncate">
                     {entry.nombre}
                     {entry.carpeta && "/"}

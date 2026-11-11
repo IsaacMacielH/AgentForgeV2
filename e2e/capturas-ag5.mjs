@@ -293,7 +293,98 @@ async function selector(page, cdp) {
   return r;
 }
 
-const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector };
+// ---------------------------------------------------------------------------------------------------------
+// 4.4 Paneles (45-panel-terminal, 46-panel-browser, 44-panel-review, 47-panel-open-file). La referencia pone
+// las pestañas en la franja de herramientas y acopla un único panel lateral; AgentForge conserva el lienzo
+// (decisión 1 de plan.md) y cada división es su propia tarjeta con su franja de pestañas de 40 px, como la
+// franja de herramientas, separadas 8 px (`--card-gap`). Pestañas de 28 px en píldora (interactions.md).
+// ---------------------------------------------------------------------------------------------------------
+const REF_44 = { franja: 40, pestana: 28, hueco: 8, radio: "12px" };
+
+async function paneles(page, cdp) {
+  const r = {};
+  await openConversation(page);
+  await page.getByTestId("composer-input").fill("edit nuevo.txt");
+  await page.getByTestId("composer-input").press("Enter");
+  await page.getByTestId("approval-allow").click();
+  await page.locator('[data-testid="conversation"][aria-current="true"][data-turn="idle"]').waitFor({ timeout: 30_000 });
+
+  const tarjetas = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('[data-testid="leaf"]')].map((hoja) => {
+        const { x, y, width, height } = hoja.getBoundingClientRect();
+        const style = getComputedStyle(hoja);
+        const franja = hoja.querySelector('[role="tablist"]')?.parentElement?.getBoundingClientRect();
+        const pestana = hoja.querySelector('[role="tab"][aria-selected="true"]');
+        return {
+          x,
+          y,
+          width,
+          height,
+          radio: style.borderRadius,
+          fondo: style.backgroundColor,
+          franja: franja?.height ?? null,
+          pestana: pestana
+            ? {
+                alto: pestana.getBoundingClientRect().height,
+                fondo: getComputedStyle(pestana).backgroundColor,
+                radio: getComputedStyle(pestana).borderRadius,
+              }
+            : null,
+        };
+      }),
+    );
+
+  await page.getByTestId("open-terminal").click();
+  await page.getByTestId("terminal").waitFor();
+  await page.mouse.move(120, 700);
+  await foto(page, "45-terminal.png");
+  const hojas = await tarjetas();
+  r.terminal = {
+    hojas,
+    cabecera: await medir(page, '[data-testid="terminal"] > header', ["font-size", "font-weight"]),
+    main: await medir(page, "main", ["background-color"]),
+  };
+  const [chat, lateral] = hojas;
+  r.errorPx = {
+    franja: lateral?.franja != null ? Math.abs(lateral.franja - REF_44.franja) : null,
+    pestana: lateral?.pestana ? Math.abs(lateral.pestana.alto - REF_44.pestana) : null,
+    hueco: chat && lateral ? Math.round(Math.abs(lateral.x - (chat.x + chat.width) - REF_44.hueco) * 10) / 10 : null,
+    radio: lateral?.radio === REF_44.radio && chat?.radio === REF_44.radio ? 0 : 1,
+  };
+
+  await page.getByTestId("open-browser").click();
+  await page.getByTestId("browser").waitFor();
+  await page.getByTestId("browser-address").fill("about:blank");
+  await page.getByTestId("browser-address").press("Enter");
+  await pausa(500);
+  await page.mouse.move(120, 700);
+  await foto(page, "46-navegador.png");
+  r.navegador = {
+    barra: await medir(page, '[data-testid="browser"] > form'),
+    direccion: await medir(page, '[data-testid="browser-address"]', ["border-radius", "background-color", "font-size"]),
+  };
+
+  await page.getByTestId("open-diff").click();
+  await page.getByTestId("diff-panel").waitFor();
+  await pausa(400);
+  await foto(page, "44-cambios.png");
+  r.cambios = { cabecera: await medir(page, '[data-testid="diff-panel"] > header') };
+
+  await page.getByTestId("open-files").click();
+  await page.getByTestId("files-panel").waitFor();
+  await pausa(400);
+  await foto(page, "47-archivos.png");
+  r.archivos = { fila: await medir(page, '[data-testid="file-entry"]', ["border-radius"]) };
+
+  await comparar(page, cdp, "comparar-45-terminal.png", "45-terminal.png", "45-panel-terminal.png");
+  await comparar(page, cdp, "comparar-46-navegador.png", "46-navegador.png", "46-panel-browser.png");
+  await comparar(page, cdp, "comparar-44-cambios.png", "44-cambios.png", "44-panel-review.png");
+  await comparar(page, cdp, "comparar-47-archivos.png", "47-archivos.png", "47-panel-open-file.png");
+  return r;
+}
+
+const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector, 4: paneles };
 
 const pedidas = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SUBTAREAS);
 for (const n of pedidas) {

@@ -8,7 +8,10 @@ import {
   browserOpen,
   browserPlace,
 } from "./core";
+import { IconArrowBack, IconArrowForward, IconRefresh } from "./icons";
 import type { Panel } from "./layout";
+import { IconButton } from "./ui/IconButton";
+import { Tooltip } from "./ui/Tooltip";
 
 const START = "about:blank";
 /** Lo que se dibuja encima: la WebView del navegador es una ventana hermana y lo taparía. */
@@ -45,8 +48,6 @@ function covered(rect: DOMRect): boolean {
     );
   });
 }
-
-const tool = "rounded-lg px-2 py-1 text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50";
 
 export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -134,23 +135,24 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="browser" data-tab={panel.id}>
+      {/* La barra del navegador (46-panel-browser.png): atrás, adelante, recargar y la dirección en píldora. */}
       <form
-        className="flex shrink-0 items-center gap-1 border-b border-border px-2 py-1.5 text-base"
+        className="flex h-10 shrink-0 items-center gap-1 border-b border-border px-1.5 text-base"
         onSubmit={(event) => {
           event.preventDefault();
           editing.current = false;
           go(address);
         }}
       >
-        <button type="button" className={tool} aria-label="Atrás" data-testid="browser-back" onClick={() => void browserHistory(panel.id, -1)}>
-          ←
-        </button>
-        <button type="button" className={tool} aria-label="Adelante" data-testid="browser-forward" onClick={() => void browserHistory(panel.id, 1)}>
-          →
-        </button>
-        <button type="button" className={tool} aria-label="Recargar" data-testid="browser-reload" onClick={() => void browserHistory(panel.id, 0)}>
-          ↻
-        </button>
+        <IconButton label="Atrás" data-testid="browser-back" onClick={() => void browserHistory(panel.id, -1)}>
+          <IconArrowBack />
+        </IconButton>
+        <IconButton label="Adelante" data-testid="browser-forward" onClick={() => void browserHistory(panel.id, 1)}>
+          <IconArrowForward />
+        </IconButton>
+        <IconButton label="Recargar" data-testid="browser-reload" onClick={() => void browserHistory(panel.id, 0)}>
+          <IconRefresh />
+        </IconButton>
         <label className="sr-only" htmlFor={`address-${panel.id}`}>
           Dirección
         </label>
@@ -167,24 +169,23 @@ export function BrowserPanel({ panel, onUrl }: { panel: Panel; onUrl: (url: stri
             editing.current = false;
           }}
           onChange={(event) => setAddress(event.target.value)}
-          className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1 font-mono text-sm outline-none focus:border-muted-foreground"
+          className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-muted px-3 text-base text-foreground outline-none placeholder:text-placeholder focus-visible:bg-secondary"
         />
-        <span
-          data-testid="browser-state"
-          data-loading={state.loading}
-          className="max-w-[40%] shrink-0 truncate px-1 text-sm text-muted-foreground"
-          title={state.title ?? undefined}
-        >
-          {state.loading ? "Cargando…" : (state.title ?? "")}
-        </span>
-        {memory !== null && (
+        <Tooltip content={state.title ?? "Sin título"}>
           <span
-            data-testid="browser-memory"
-            className="shrink-0 px-1 text-sm text-muted-foreground tabular-nums"
-            title="Memoria privada del navegador, con todas sus pestañas. Las que no se ven se suspenden."
+            data-testid="browser-state"
+            data-loading={state.loading}
+            className="max-w-[40%] shrink-0 truncate px-1 text-sm text-muted-foreground"
           >
-            {memory} MB
+            {state.loading ? "Cargando…" : (state.title ?? "")}
           </span>
+        </Tooltip>
+        {memory !== null && (
+          <Tooltip content="Memoria privada del navegador, con todas sus pestañas. Las que no se ven se suspenden.">
+            <span data-testid="browser-memory" className="shrink-0 px-1 text-sm text-muted-foreground tabular-nums">
+              {memory} MB
+            </span>
+          </Tooltip>
         )}
       </form>
       {error && (

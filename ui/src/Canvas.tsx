@@ -1,17 +1,30 @@
 import { type ReactNode, useRef, useState } from "react";
+import { IconDiff, IconFile, IconLanguage, IconSplit, IconTerminal } from "./icons";
+import { IconButton } from "./ui/IconButton";
 import { Sash } from "./ui/Sash";
+import { Tabs } from "./ui/Tabs";
 import {
   CHAT_ID,
   type Layout,
   type Leaf,
   movePanel,
   type Panel,
+  type PanelKind,
   setActive,
   setRatio,
   type Zone,
 } from "./layout";
 
 const DRAG_TYPE = "application/x-agentforge-panel";
+
+/** El icono de cada pestaña, el mismo que su botón de la franja de herramientas. */
+const KIND_ICON: Record<PanelKind, ReactNode> = {
+  chat: undefined,
+  terminal: <IconTerminal />,
+  diff: <IconDiff />,
+  files: <IconFile />,
+  browser: <IconLanguage />,
+};
 
 function zoneAt(event: React.DragEvent<HTMLElement>): Zone {
   const box = event.currentTarget.getBoundingClientRect();
@@ -54,7 +67,10 @@ function LeafView({
     <section
       data-testid="leaf"
       data-leaf={leaf.id}
-      className="relative flex h-full min-h-0 min-w-0 flex-col"
+      // Con el lienzo dividido, cada división es su propia tarjeta insertada (decisión 1 de plan.md).
+      className={`relative flex h-full min-h-0 min-w-0 flex-col ${
+        root.type === "split" ? "panel-card overflow-hidden rounded-xl bg-background" : ""
+      }`}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
         event.preventDefault();
@@ -71,51 +87,36 @@ function LeafView({
       }}
     >
       {!bare && (
-        <div role="tablist" className="flex h-8 shrink-0 items-stretch overflow-x-auto border-b border-border bg-shell">
-          {leaf.panels.map((panel) => (
-            <div
-              key={panel.id}
-              className={`group flex max-w-[220px] items-center gap-1 border-r border-border px-3 text-sm ${
-                panel.id === leaf.active ? "bg-background text-foreground" : "text-secondary-foreground hover:bg-secondary"
-              }`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={panel.id === leaf.active}
-                draggable
-                data-testid="panel-tab"
-                data-kind={panel.kind}
-                data-panel={panel.id}
-                onDragStart={(event) => event.dataTransfer.setData(DRAG_TYPE, panel.id)}
-                onClick={() => onChange(setActive(root, panel.id))}
-                className="min-w-0 truncate"
-              >
-                {title(panel)}
-              </button>
-              {panel.id !== CHAT_ID && (
-                <button
-                  type="button"
-                  aria-label={`Cerrar ${title(panel)}`}
-                  data-testid="panel-close"
-                  onClick={() => onClose(panel)}
-                  className="shrink-0 text-muted-foreground hover:text-foreground"
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ))}
+        // La franja de pestañas de la división (inventory.md, 9): 40 px, como la franja de herramientas.
+        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-1.5">
+          <Tabs
+            label="Paneles de esta división"
+            className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none]"
+            tabTestId="panel-tab"
+            closeTestId="panel-close"
+            value={leaf.active}
+            tabs={leaf.panels.map((panel) => ({
+              id: panel.id,
+              label: title(panel),
+              icon: KIND_ICON[panel.kind],
+              closable: panel.id !== CHAT_ID,
+              data: { "data-kind": panel.kind, "data-panel": panel.id },
+            }))}
+            onChange={(id) => onChange(setActive(root, id))}
+            onClose={(id) => {
+              const panel = leaf.panels.find((candidate) => candidate.id === id);
+              if (panel) onClose(panel);
+            }}
+            onDragStart={(id, event) => event.dataTransfer.setData(DRAG_TYPE, id)}
+          />
           {/* Lo mismo que arrastrar, para quien usa el teclado. */}
-          <button
-            type="button"
-            aria-label="Mover esta pestaña a una división a la derecha"
+          <IconButton
             data-testid="panel-split-right"
+            label="Mover esta pestaña a una división a la derecha"
             onClick={() => onChange(movePanel(root, leaf.active, leaf.id, "right"))}
-            className="ml-auto shrink-0 px-2 text-sm text-muted-foreground hover:text-foreground"
           >
-            ◫
-          </button>
+            <IconSplit />
+          </IconButton>
         </div>
       )}
       {/* Los paneles ocultos siguen montados: un chat o una terminal no se pierden al cambiar de pestaña. */}
@@ -129,7 +130,7 @@ function LeafView({
           {render(panel)}
         </div>
       ))}
-      {zone && <div aria-hidden className={`pointer-events-none absolute rounded-lg bg-primary/15 ${ZONE_CLASS[zone]}`} />}
+      {zone && <div aria-hidden className={`pointer-events-none absolute z-10 rounded-lg bg-primary/15 ${ZONE_CLASS[zone]}`} />}
     </section>
   );
 }
@@ -180,7 +181,7 @@ function SplitView({
         min={0}
         max={100}
         valueText={`${Math.round(node.ratio * 100)} %`}
-        resting
+        className={row ? "w-2!" : "h-2!"}
         onDrag={dragTo}
         onStep={(direction) => onChange(setRatio(root, node.id, node.ratio + direction * 0.05))}
         onReset={() => onChange(setRatio(root, node.id, 0.5))}

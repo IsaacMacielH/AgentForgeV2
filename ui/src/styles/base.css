@@ -346,7 +346,8 @@
 
 /* Tarjeta de contenido (inventory.md, 1): el filo de 0,5 px va por encima de lo que haya dentro, en la
    capa del filo (tokens.md, 8), para que un panel con fondo propio no lo tape. */
-.content-card::after {
+.content-card::after,
+.panel-card::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -380,4 +381,9 @@
    el fondo y el color cambian al instante. */
 :where(button, input, select, textarea, a, [tabindex]) {
   transition: box-shadow 150ms var(--ease-standard);
+}
+
+/* Con el lienzo dividido, el filo lo lleva cada división, no la tarjeta que las reúne. */
+.content-card[data-split]::after {
+  display: none;
 }
