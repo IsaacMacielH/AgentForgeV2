@@ -88,7 +88,10 @@ test("se abre con el botón y con Ctrl + K, es un diálogo accesible y Escape lo
   await expect(palette(page)).toHaveCount(0);
 });
 
-test("el buscador se centra sobre el área principal, más abajo, sin tapar la barra lateral", async () => {
+// AG-5 (4.3): como la referencia (14-search.png), la caja mide 640 px, se centra en la ventana y su borde
+// superior queda a un cuarto del alto; si centrada en la ventana tapara la barra lateral, se centra en el
+// área principal, como antes.
+test("el buscador se centra en la ventana, a un cuarto del alto, sin tapar la barra lateral", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
   await sayDone(page, "primera conversacion");
@@ -100,14 +103,17 @@ test("el buscador se centra sobre el área principal, más abajo, sin tapar la b
   const main = await page.locator("main").boundingBox();
   const sidebar = await page.getByTestId("new-conversation").boundingBox();
   const box = await palette(page).boundingBox();
-  // Dentro de `main`, es decir, a la derecha de la barra lateral, y centrado en él.
+  // Sobre `main`, a la derecha de la barra lateral; centrada en la ventana si cabe así, y si no, en `main`.
   expect(main.x).toBeGreaterThan(200);
   expect(box.x).toBeGreaterThanOrEqual(main.x);
   expect(box.x).toBeGreaterThan(sidebar.x + sidebar.width - 1);
   expect(box.x + box.width).toBeLessThanOrEqual(main.x + main.width);
-  expect(Math.abs(box.x + box.width / 2 - (main.x + main.width / 2))).toBeLessThanOrEqual(1);
-  // Su borde superior queda hacia el 22 % del alto; no pasa del 60 % de alto.
-  expect(Math.abs(box.y - size.height * 0.22)).toBeLessThanOrEqual(2);
+  const enVentana = (size.width - Math.min(640, size.width - 32)) / 2 >= main.x + 16;
+  const centro = enVentana ? size.width / 2 : main.x + main.width / 2;
+  expect(Math.abs(box.x + box.width / 2 - centro)).toBeLessThanOrEqual(1);
+  expect(box.width).toBeLessThanOrEqual(640);
+  // Su borde superior queda a un cuarto del alto; no pasa del 60 % de alto.
+  expect(Math.abs(box.y - size.height * 0.25)).toBeLessThanOrEqual(2);
   expect(box.height).toBeLessThanOrEqual(size.height * 0.6 + 1);
   await page.keyboard.press("Escape");
 

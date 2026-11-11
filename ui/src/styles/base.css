@@ -136,6 +136,11 @@
   mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.35) 100%);
 }
 
+/* Selector rápido (tokens.md, 7): desenfoque de 40 px. Sobre --glass opaco no se nota, pero es la receta. */
+.quick-picker {
+  backdrop-filter: var(--quick-picker-blur);
+}
+
 /* El final del transcript se funde con el compositor. */
 .transcript-fade {
   mask-image: var(--transcript-fade-mask);

@@ -1,0 +1,52 @@
+{
+  "buscar": {
+    "caja": {
+      "x": 448,
+      "y": 204,
+      "width": 640,
+      "height": 146.6,
+      "border-radius": "12px",
+      "background-color": "rgb(19, 19, 23)",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.12) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.03) 0px 0px 0px 4px, rgba(0, 0, 0, 0.376) 0px 20px 44px -12px, rgba(0, 0, 0, 0.275) 0px 3px 10px -2px",
+      "backdrop-filter": "blur(40px) saturate(1.8)"
+    },
+    "cabecera": {
+      "x": 448.8,
+      "y": 204.8,
+      "width": 638.4,
+      "height": 37
+    },
+    "modo": {
+      "x": 452.8,
+      "y": 208.9,
+      "width": 139.3,
+      "height": 28,
+      "border-radius": "2.68435e+07px",
+      "background-color": "rgba(255, 255, 255, 0.075)"
+    },
+    "filas": [
+      {
+        "y": 245.8000030517578,
+        "height": 32,
+        "fondo": "rgba(255, 255, 255, 0.075)",
+        "radio": "8px"
+      },
+      {
+        "y": 279.8000183105469,
+        "height": 32,
+        "fondo": "rgba(0, 0, 0, 0)",
+        "radio": "8px"
+      }
+    ]
+  },
+  "errorPx": {
+    "caja": 0,
+    "cabecera": 0,
+    "modo": 0,
+    "fila": 0,
+    "paso": 0
+  },
+  "comandos": {
+    "filas": 11
+  }
+}

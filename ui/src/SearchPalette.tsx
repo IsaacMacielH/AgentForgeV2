@@ -3,7 +3,10 @@ import { dotClass } from "./attention";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import { IconChevronDown, IconCommand, IconFile, IconFilter, IconFolder } from "./icons";
+import { IconButton } from "./ui/IconButton";
+import { Kbd } from "./ui/Kbd";
 import { Menu, type MenuItem } from "./ui/Menu";
+import { Tooltip } from "./ui/Tooltip";
 import type { Project } from "./projects";
 import {
   ageLabel,
@@ -72,20 +75,29 @@ const EMPTY: Record<SearchMode, string> = {
   commands: "Ningún comando coincide.",
 };
 
-/** Horizontal del área principal (`<main>`): sobre ella se centra el buscador, sin tapar la barra lateral. */
-function mainArea(): { left: number; width: number } {
-  const rect = document.querySelector("main")?.getBoundingClientRect();
-  if (!rect || rect.width === 0) return { left: 0, width: window.innerWidth };
-  return { left: rect.left, width: rect.width };
+/** Lo que mide la caja: 640 px, o lo que quepa con 16 px de margen. */
+const WIDTH = 640;
+
+/**
+ * Dónde se centra: en la ventana, como la referencia, salvo que así tape la barra lateral; entonces, en el
+ * área principal (`<main>`). Devuelve los bordes de la franja donde se centra.
+ */
+function band(): { left: number; right: number } {
+  const main = document.querySelector("main")?.getBoundingClientRect();
+  const width = Math.min(WIDTH, window.innerWidth - 32);
+  if (!main || main.width === 0) return { left: 0, right: 0 };
+  return (window.innerWidth - width) / 2 >= main.left + 16
+    ? { left: 0, right: 0 }
+    : { left: main.left, right: window.innerWidth - main.right };
 }
 
-function useMainArea(): { left: number; width: number } {
-  const [area, setArea] = useState(mainArea);
+function useBand(): { left: number; right: number } {
+  const [area, setArea] = useState(band);
   useLayoutEffect(() => {
     const update = () =>
       setArea((old) => {
-        const next = mainArea();
-        return old.left === next.left && old.width === next.width ? old : next;
+        const next = band();
+        return old.left === next.left && old.right === next.right ? old : next;
       });
     update();
     window.addEventListener("resize", update);
@@ -124,7 +136,7 @@ export function SearchPalette({
   const listId = `${uid}-list`;
   const optionId = (index: number) => `${uid}-opt-${index}`;
   const dialog = useRef<HTMLDivElement>(null);
-  const area = useMainArea();
+  const area = useBand();
   const input = useRef<HTMLInputElement>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -389,17 +401,14 @@ export function SearchPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-transparent"
+      className="fixed inset-0 z-(--z-quick-picker) bg-transparent"
       data-testid="search-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      {/* Centrado sobre el área principal, con 16 px de margen; el ancho baja hasta 360 px. */}
-      <div
-        className="pointer-events-none absolute top-[22vh] flex justify-center px-4"
-        style={{ left: area.left, width: area.width }}
-      >
+      {/* A un cuarto del alto (tokens.md, 3), con 16 px de margen; el ancho baja hasta 360 px. */}
+      <div className="pointer-events-none absolute top-[25vh] flex justify-center px-4" style={area}>
       <div
         ref={dialog}
         role="dialog"
@@ -413,24 +422,25 @@ export function SearchPalette({
           const target = event.target as HTMLElement;
           if (target.tagName !== "INPUT" && !target.closest("button")) event.preventDefault();
         }}
-        className="search-enter pointer-events-auto flex max-h-[60vh] w-[800px] max-w-full min-w-[360px] flex-col rounded-xl border border-glass-border bg-glass shadow-quick-picker"
+        className="search-enter quick-picker pointer-events-auto flex max-h-[min(60vh,446px)] w-160 max-w-full min-w-[360px] flex-col overflow-hidden rounded-xl border border-glass-border bg-glass shadow-quick-picker"
       >
-        <div className="flex shrink-0 items-center gap-2 border-b border-border p-2">
+        <div className="flex h-[37px] shrink-0 items-center gap-1 border-b border-border p-1">
           <div className="relative shrink-0">
-            <button
-              ref={modeButton}
-              type="button"
-              data-testid="search-mode"
-              data-mode={mode}
-              title="Cambiar el modo de búsqueda"
-              aria-haspopup="menu"
-              aria-expanded={menu === "mode"}
-              onClick={() => setMenu(menu === "mode" ? null : "mode")}
-              className="flex items-center gap-1.5 rounded-full border border-card-border bg-muted py-1 pr-2.5 pl-3 text-sm hover:bg-secondary"
-            >
-              {modeInfo(mode).label}
-              <IconChevronDown size={12} />
-            </button>
+            <Tooltip content="Cambiar el modo de búsqueda">
+              <button
+                ref={modeButton}
+                type="button"
+                data-testid="search-mode"
+                data-mode={mode}
+                aria-haspopup="menu"
+                aria-expanded={menu === "mode"}
+                onClick={() => setMenu(menu === "mode" ? null : "mode")}
+                className="flex h-7 cursor-default items-center gap-1 rounded-full bg-secondary pr-2 pl-3 text-base text-foreground hover:bg-sidebar-secondary aria-expanded:bg-sidebar-secondary"
+              >
+                {modeInfo(mode).label}
+                <IconChevronDown className="text-secondary-foreground" />
+              </button>
+            </Tooltip>
             {menu === "mode" && (
               <Menu
                 items={modeItems}
@@ -458,26 +468,24 @@ export function SearchPalette({
             value={text}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={onInputKeyDown}
-            className="min-w-0 flex-1 bg-transparent px-1 py-1 text-base outline-none placeholder:text-placeholder"
+            className="min-w-0 flex-1 bg-transparent px-2 py-1 text-base outline-none placeholder:text-placeholder"
             style={{ outline: "none" }}
           />
           {mode === "conversations" && (
             <div className="relative shrink-0">
-              <button
+              <IconButton
                 ref={filterButton}
-                type="button"
                 data-testid="search-filter"
-                data-filtered={hasFilters(view)}
-                aria-label="Ordenar y filtrar"
-                title="Ordenar y filtrar"
+                data-filtered={String(hasFilters(view))}
+                label="Ordenar y filtrar"
                 aria-haspopup="menu"
                 aria-expanded={menu === "filter"}
                 onClick={() => setMenu(menu === "filter" ? null : "filter")}
-                className="relative flex size-8 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground"
+                className="relative"
               >
                 <IconFilter />
-                {hasFilters(view) && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-foreground" />}
-              </button>
+                {hasFilters(view) && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />}
+              </IconButton>
               {menu === "filter" && (
                 <Menu
                   items={filterItems}
@@ -496,7 +504,7 @@ export function SearchPalette({
           id={listId}
           role="listbox"
           aria-label={modeInfo(mode).label}
-          className={`min-h-0 overflow-y-auto p-1 ${rows.length === 0 ? "hidden" : "flex-1"}`}
+          className={`min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none] ${rows.length === 0 ? "hidden" : "flex flex-1"}`}
         >
           {rows.map((row, position) => {
             const selected = position === activeRow;
@@ -513,7 +521,7 @@ export function SearchPalette({
                   if (!selected) setActive(position);
                 }}
                 onClick={() => activate(row)}
-                className="flex cursor-default items-center gap-2 rounded-lg px-3 py-1.5 text-base aria-selected:bg-secondary"
+                className="flex h-8 shrink-0 cursor-default items-center gap-2 rounded-lg px-2.5 py-1 text-base text-foreground aria-selected:bg-secondary"
               >
                 {row.kind === "conversation" && <ConversationRow hit={row.hit} query={text} now={now} />}
                 {row.kind === "project" && <ProjectRow project={row.project} query={text} now={now} />}
@@ -546,7 +554,7 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
   const dot = dotClass(hit.attention);
   return (
     <>
-      <span className="flex size-2 shrink-0 items-center justify-center" title={ATTENTION_LABEL[hit.attention]}>
+      <span className="flex size-2 shrink-0 items-center justify-center">
         {dot && <span className={`size-2 rounded-full ${dot}`} />}
       </span>
       {dot && <span className="sr-only">{ATTENTION_LABEL[hit.attention]}: </span>}
@@ -555,7 +563,7 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
       </span>
       {hit.project && (
         <span className="flex min-w-0 shrink-[2] items-center gap-1 text-sm text-muted-foreground">
-          <IconFolder size={13} />
+          <IconFolder />
           <span className="truncate">
             <Marked text={hit.project} query={query} />
           </span>
@@ -573,12 +581,12 @@ function ProjectRow({ project, query, now }: { project: Project; query: string; 
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconFolder size={13} />
+        <IconFolder />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={project.espacio.nombre} query={query} />
       </span>
-      <span className="min-w-0 truncate font-mono text-sm text-muted-foreground" title={project.carpeta}>
+      <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">
         <Marked text={project.carpeta} query={query} />
       </span>
       {project.lastMs > 0 && (
@@ -595,7 +603,7 @@ function FileRow({ file, query, severalRoots }: { file: FileEntry; query: string
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconFile size={13} />
+        <IconFile />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={file.name} query={query} />
@@ -613,15 +621,13 @@ function CommandRow({ command, query }: { command: PaletteCommand; query: string
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconCommand size={13} />
+        <IconCommand />
       </span>
       <span className="min-w-0 truncate">
         <Marked text={command.label} query={query} />
       </span>
       {command.shortcut && (
-        <kbd className="ml-auto shrink-0 rounded-sm border border-card-border px-1.5 font-sans text-xs text-muted-foreground">
-          {command.shortcut}
-        </kbd>
+        <Kbd keys={command.shortcut} className="ml-auto shrink-0 pl-2" />
       )}
     </>
   );

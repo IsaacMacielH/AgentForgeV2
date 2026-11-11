@@ -243,7 +243,57 @@ async function conversacion(page, cdp) {
   return r;
 }
 
-const SUBTAREAS = { 1: inicio, 2: conversacion };
+// ---------------------------------------------------------------------------------------------------------
+// 4.3 Selector rápido (14-search, 24-command-palette). Medidas de 14-search.png: 640 px de ancho, a 204 px
+// del borde superior de la ventana (un cuarto de su alto) y centrado en ella; cabecera de 37 px con la
+// píldora de modo de 28; filas de 32 px a 4 px del borde, separadas 2 px.
+// ---------------------------------------------------------------------------------------------------------
+const REF_43 = { caja: { x: 448, y: 204, width: 640 }, cabecera: 37, modo: 28, fila: 32, paso: 34 };
+
+async function selector(page, cdp) {
+  const r = {};
+  // Unas cuantas conversaciones con nombre, como en la referencia.
+  for (const texto of ["Cambiar el folio por taller en planos", "Filtro de KPI completadas hoy", "Prueba de formato de chat"]) {
+    await openConversation(page);
+    await page.getByTestId("composer-input").fill(texto);
+    await page.getByTestId("composer-input").press("Enter");
+    await page.locator('[data-testid="conversation"][aria-current="true"][data-turn="idle"]').waitFor({ timeout: 30_000 });
+  }
+  await page.keyboard.press("Control+k");
+  await page.getByTestId("search-palette").waitFor();
+  await page.mouse.move(120, 700);
+  await foto(page, "14-buscar.png");
+  const caja = await medir(page, '[data-testid="search-palette"]', ["border-radius", "background-color", "box-shadow", "backdrop-filter"]);
+  const cabecera = await medir(page, '[data-testid="search-palette"] > div:first-child');
+  const modo = await medir(page, '[data-testid="search-mode"]', ["border-radius", "background-color"]);
+  const filas = await page.evaluate(() =>
+    [...document.querySelectorAll('[data-testid="search-result"]')].slice(0, 2).map((fila) => {
+      const { y, height } = fila.getBoundingClientRect();
+      return { y, height, fondo: getComputedStyle(fila).backgroundColor, radio: getComputedStyle(fila).borderRadius };
+    }),
+  );
+  r.buscar = { caja, cabecera, modo, filas };
+  r.errorPx = {
+    caja: error(caja, REF_43.caja),
+    cabecera: cabecera ? Math.abs(cabecera.height - REF_43.cabecera) : null,
+    modo: modo ? Math.abs(modo.height - REF_43.modo) : null,
+    fila: filas[0] ? Math.abs(filas[0].height - REF_43.fila) : null,
+    paso: filas[1] ? Math.round(Math.abs(filas[1].y - filas[0].y - REF_43.paso) * 10) / 10 : null,
+  };
+
+  // Comandos: `>` cambia de modo.
+  await page.getByTestId("search-input").fill(">");
+  await pausa(200);
+  await foto(page, "24-comandos.png");
+  r.comandos = { filas: await page.getByTestId("search-result").count() };
+  await page.keyboard.press("Escape");
+
+  await comparar(page, cdp, "comparar-14-buscar.png", "14-buscar.png", "14-search.png");
+  await comparar(page, cdp, "comparar-24-comandos.png", "24-comandos.png", "24-command-palette.png");
+  return r;
+}
+
+const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector };
 
 const pedidas = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SUBTAREAS);
 for (const n of pedidas) {

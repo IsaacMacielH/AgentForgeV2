@@ -11,6 +11,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 3: componentes base en `ui/src/ui/` con sus estados, teclado y foco; los botones de la franja dicen su nombre y su atajo en un tooltip. |
 | 2026-11-11 | Fase 4.1: inicio con marca, saludo y brillo; el compositor lleva arriba, en el marco, el proyecto, las carpetas y la forma de trabajo, y sus selectores son píldoras. Cambia D4. |
 | 2026-11-11 | Fase 4.2: la actividad de cada turno terminado se pliega bajo «Trabajó durante…», la hora y Copiar de la respuesta salen al pasar el ratón, y hay navegador de turnos. Cambia D5. |
+| 2026-11-11 | Fase 4.3: el selector rápido mide 640 px y va a un cuarto del alto, centrado en la ventana. |
 
 ## Fuentes de verdad
 
@@ -361,6 +362,28 @@ Diferencias con la referencia, cerradas o justificadas:
 3. **Menciones de archivo con icono de tipo y plegado de mensajes largos:** sin hacer; la referencia los tiene, y quedan para cuando haya iconos de tipo de archivo con licencia clara (`icons.md`: su origen no se identificó).
 4. **El paso de los puntos es de 12 px** (11,2 en la referencia), para que cada punto tenga un área de 12 × 14 que se pueda pulsar.
 5. **Los pies se ven al pasar por cualquier parte del turno**, no solo por la respuesta: con la lista virtualizada, cada fila es un elemento aparte, y el turno es la unidad que se entiende.
+
+### 4.3 Selector rápido
+
+Referencias: `14-search`, `24-command-palette`.
+
+- **Caja:** 640 px, centrada en la ventana y a un cuarto de su alto (204 px con 816), radio 12, `--glass` con `--glass-border`, `shadow-quick-picker` y el desenfoque de 40 px (`.quick-picker`), en la capa `--z-quick-picker` (4800). Antes iba centrada en la tarjeta, a 800 px y al 22 %. Si centrada en la ventana tapara la barra lateral (una ventana estrecha), se centra en el área principal, que era lo que pedía `buscar.spec.js`; el test cambia para pedir las dos cosas.
+- **Cabecera** de 37 px (36 y su borde): la píldora de modo de 28 px en `--secondary` con el nombre del modo y su chevron, el campo y, en Conversaciones, Ordenar y filtrar como `IconButton` con un punto `--primary` si hay filtros.
+- **Filas** de 32 px con relleno de 4 × 10, radio 8 y 2 px entre ellas; la resaltada en `--secondary`. Iconos de 16 y atajos en `Kbd`. La lista se desplaza sin barra visible.
+
+| Elemento | Referencia | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Caja | 448, 204 · 640 de ancho | 448, 204 · 640, radio 12 | 0 |
+| Cabecera | 37 | 37 | 0 |
+| Píldora de modo | 28 | 28, `--secondary` | 0 |
+| Fila | 32, cada 34 | 32, cada 34, radio 8 | 0 |
+
+Diferencias con la referencia, cerradas o justificadas:
+
+1. **Con la referencia recortada sin su barra de menús**, la caja de AgentForge sale 35 px más abajo en `comparar-14-buscar.png`: las dos están a 204 px del borde de su ventana.
+2. **Las conversaciones dicen su proyecto sin emoji,** porque los proyectos de AgentForge no lo tienen (diferencia 4 de «Diferencias que quedan»).
+3. **Los comandos llevan todos el mismo icono** (`keyboard_command_key`): la referencia da uno propio solo a algunos.
+4. **La altura máxima** es el 60 % de la ventana o 446 px (`~estimado`: la referencia mide 446 con su lista llena).
 
 ## Diferencias que quedan
 
