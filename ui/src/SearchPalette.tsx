@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { dotClass } from "./attention";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import { IconChevronDown, IconCommand, IconFile, IconFilter, IconFolder } from "./icons";
 import { Menu, type MenuItem } from "./Menu";
 import type { Project } from "./projects";
 import {
@@ -40,59 +41,6 @@ type Row =
   | { kind: "command"; key: string; command: PaletteCommand };
 
 type Index = { conversation: string; files: FileEntry[]; truncated: boolean; done: boolean };
-
-const SVG = {
-  fill: "none",
-  stroke: "currentColor",
-  strokeWidth: 1.5,
-  strokeLinecap: "round",
-  strokeLinejoin: "round",
-  "aria-hidden": true,
-} as const;
-
-function IconChevron() {
-  return (
-    <svg width={12} height={12} viewBox="0 0 12 12" {...SVG}>
-      <polyline points="2,4 6,8 10,4" />
-    </svg>
-  );
-}
-
-function IconFilter() {
-  return (
-    <svg width={16} height={16} viewBox="0 0 14 14" {...SVG}>
-      <line x1={1} y1={3} x2={13} y2={3} />
-      <line x1={3} y1={7} x2={11} y2={7} />
-      <line x1={5} y1={11} x2={9} y2={11} />
-    </svg>
-  );
-}
-
-function IconFolder() {
-  return (
-    <svg width={13} height={13} viewBox="0 0 14 14" {...SVG}>
-      <path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h2.586a1 1 0 0 1 .707.293L6.5 3.5H11.5A1.5 1.5 0 0 1 13 5v5.5A1.5 1.5 0 0 1 11.5 12h-9A1.5 1.5 0 0 1 1 10.5z" />
-    </svg>
-  );
-}
-
-function IconFile() {
-  return (
-    <svg width={13} height={13} viewBox="0 0 14 14" {...SVG}>
-      <path d="M3 1.5h5l3 3v8H3z" />
-      <polyline points="8,1.5 8,4.5 11,4.5" />
-    </svg>
-  );
-}
-
-function IconCommand() {
-  return (
-    <svg width={13} height={13} viewBox="0 0 14 14" {...SVG}>
-      <polyline points="3,4 7,7 3,10" />
-      <line x1={8} y1={10.5} x2={11.5} y2={10.5} />
-    </svg>
-  );
-}
 
 /** El texto con lo que coincide marcado, sin importar mayúsculas ni acentos. */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -481,7 +429,7 @@ export function SearchPalette({
               className="flex items-center gap-1.5 rounded-full border border-card-border bg-muted py-1 pr-2.5 pl-3 text-sm hover:bg-secondary"
             >
               {modeInfo(mode).label}
-              <IconChevron />
+              <IconChevronDown size={12} />
             </button>
             {menu === "mode" && (
               <Menu
@@ -605,7 +553,7 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
       </span>
       {hit.project && (
         <span className="flex min-w-0 shrink-[2] items-center gap-1 text-sm text-muted-foreground">
-          <IconFolder />
+          <IconFolder size={13} />
           <span className="truncate">
             <Marked text={hit.project} query={query} />
           </span>
@@ -623,7 +571,7 @@ function ProjectRow({ project, query, now }: { project: Project; query: string; 
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconFolder />
+        <IconFolder size={13} />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={project.espacio.nombre} query={query} />
@@ -645,7 +593,7 @@ function FileRow({ file, query, severalRoots }: { file: FileEntry; query: string
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconFile />
+        <IconFile size={13} />
       </span>
       <span className="min-w-0 shrink-0 truncate">
         <Marked text={file.name} query={query} />
@@ -663,7 +611,7 @@ function CommandRow({ command, query }: { command: PaletteCommand; query: string
   return (
     <>
       <span className="shrink-0 text-secondary-foreground">
-        <IconCommand />
+        <IconCommand size={13} />
       </span>
       <span className="min-w-0 truncate">
         <Marked text={command.label} query={query} />

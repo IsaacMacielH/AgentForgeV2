@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { IconCheck, IconChevron } from "./icons";
 
 /** Una fila del menú. Los grupos de opciones (radio) se abren en un submenú. */
 export type MenuItem =
@@ -37,19 +38,7 @@ export type MenuItem =
 const ROW = "flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-compact outline-none hover:bg-secondary focus-visible:bg-secondary disabled:opacity-40 disabled:hover:bg-transparent";
 
 function Check() {
-  return (
-    <span aria-hidden className="text-secondary-foreground">
-      ✓
-    </span>
-  );
-}
-
-function Chevron() {
-  return (
-    <svg aria-hidden width={12} height={12} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="4,2 8,6 4,10" />
-    </svg>
-  );
+  return <IconCheck className="shrink-0 text-secondary-foreground" />;
 }
 
 /**
@@ -261,7 +250,7 @@ export function Menu({
                   {item.icon && <span className="shrink-0 text-secondary-foreground">{item.icon}</span>}
                   {item.label}
                 </span>
-                <Chevron />
+                <IconChevron />
               </button>
               {open && (
                 <div
@@ -330,7 +319,7 @@ export function Menu({
               <span className="whitespace-nowrap">{item.label}</span>
               <span className="flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground">
                 {current?.label}
-                <Chevron />
+                <IconChevron />
               </span>
             </button>
             {open && (
