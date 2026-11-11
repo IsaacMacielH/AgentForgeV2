@@ -37,7 +37,7 @@ import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import { SearchPalette, type PaletteCommand } from "./SearchPalette";
-import { Settings } from "./Settings";
+import { Settings, type SettingsSection } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { espacioName } from "./sidebarView";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
@@ -125,12 +125,13 @@ export function App() {
   const [closing, setClosing] = useState(false);
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<Problem | null>(null);
-  const [settings, setSettings] = useState(false);
-  /** Ajustes, ya en sus roles. */
-  const openRoles = useCallback(() => {
-    setSettings(true);
-    requestAnimationFrame(() => document.getElementById("settings-roles")?.scrollIntoView({ block: "start" }));
+  /** Ajustes, abierto en una sección, o cerrado. Es un diálogo sobre la ventana (inventory.md, 11). */
+  const [settings, setSettingsSection] = useState<SettingsSection | null>(null);
+  const setSettings = useCallback((open: boolean | SettingsSection) => {
+    setSettingsSection(open === true ? "permisos" : open === false ? null : open);
   }, []);
+  /** Ajustes, ya en sus roles. */
+  const openRoles = useCallback(() => setSettings("roles"), [setSettings]);
   /** La pantalla de elegir proyecto para una conversación nueva. */
   const [choosing, setChoosing] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
@@ -621,7 +622,8 @@ export function App() {
   // El botón del aviso de un comando que falló: lo mismo que el de un turno fallido, sobre la conversación enfocada.
   const retryText = lastUserText(current ? state.threads[current.conversacion.id]?.messages : undefined);
   const onAction = (action: ErrorAction) => {
-    if (action === "settings") setSettings(true);
+    // El límite de uso y el inicio de sesión se miran en los proveedores.
+    if (action === "settings") setSettings("proveedores");
     else if (action === "terminal") void openTerminal();
     else if (current && retryText) {
       void run({
@@ -795,9 +797,9 @@ export function App() {
   );
 
   /** El lienzo está dividido: cada división lleva su tarjeta. */
-  const canvasSplit = current !== undefined && !settings && !choosing && layout.type === "split";
+  const canvasSplit = current !== undefined && !choosing && layout.type === "split";
   /** Hay conversación a la vista: la franja enseña su miga y sus acciones. */
-  const viewing = current !== undefined && !settings && !choosing;
+  const viewing = current !== undefined && !choosing;
   const crumbs =
     viewing && current
       ? { project: espacioName(current, state.espacios), title: current.conversacion.titulo }
@@ -960,21 +962,7 @@ export function App() {
           </div>
         )}
 
-        {settings ? (
-          <Settings
-            versions={state.connection.status === "connected" ? state.connection.versions : undefined}
-            grants={state.grants}
-            providers={state.providers}
-            distros={state.distrosWsl}
-            avisos={state.avisos}
-            roles={state.roles}
-            orchestratorInstructions={state.orchestratorInstructions}
-            disabled={!connected}
-            run={(command) => void run(command)}
-            save={run}
-            onClose={() => setSettings(false)}
-          />
-        ) : current && !choosing ? (
+        {current && !choosing ? (
           <Canvas
             layout={layout}
             onChange={changeLayout}
@@ -1166,6 +1154,23 @@ export function App() {
             <Switch data-testid="remember" checked={remember} onChange={setRemember} />
           </label>
         </Dialog>
+      )}
+      {settings && (
+        <Settings
+          key={settings}
+          section={settings}
+          versions={state.connection.status === "connected" ? state.connection.versions : undefined}
+          grants={state.grants}
+          providers={state.providers}
+          distros={state.distrosWsl}
+          avisos={state.avisos}
+          roles={state.roles}
+          orchestratorInstructions={state.orchestratorInstructions}
+          disabled={!connected}
+          run={(command) => void run(command)}
+          save={run}
+          onClose={() => setSettings(false)}
+        />
       )}
       {searchOpen && (
         <SearchPalette

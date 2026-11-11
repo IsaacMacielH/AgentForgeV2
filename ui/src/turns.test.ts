@@ -35,6 +35,12 @@ describe("turnos", () => {
     expect(shown.map((row) => row.key)).toEqual(["u1", "u1:trabajo", "a1", "t1"]);
   });
 
+  it("con los pasos a la vista, salen desplegados, y `open` dice cuáles se plegaron", () => {
+    const rows = [user("u1"), activity("a1"), text("t1"), user("u2"), activity("a2"), text("t2")];
+    const shown = foldTurns(rows, { ...none, expandAll: true, open: new Set(["u2"]) });
+    expect(shown.map((row) => row.key)).toEqual(["u1", "u1:trabajo", "a1", "t1", "u2", "u2:trabajo", "t2"]);
+  });
+
   it("con la hora de fin, dice cuánto trabajó", () => {
     const rows = [user("u1", 1000), activity("a1"), text("t1")];
     const shown = foldTurns(rows, { ...none, ends: new Map([["u1", 25_000]]) });

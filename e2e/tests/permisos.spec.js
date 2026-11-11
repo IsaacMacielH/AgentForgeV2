@@ -12,6 +12,7 @@ import {
   requestClose,
   say,
   waitDead,
+  choose,
   chooseMode,
 } from "../harness.js";
 
@@ -48,8 +49,8 @@ async function closeEverything(ventana) {
 
 async function addRule(page, efecto, kind, value) {
   await page.getByTestId("open-settings").click();
-  await page.getByTestId("grant-effect").selectOption(efecto);
-  await page.getByTestId("grant-kind").selectOption(kind);
+  await choose(page, "grant-effect", efecto);
+  await choose(page, "grant-kind", kind);
   await page.getByTestId("grant-value").fill(value);
   await page.getByTestId("grant-add").click();
   await expect(page.getByTestId("grant-row").last()).toContainText(value);

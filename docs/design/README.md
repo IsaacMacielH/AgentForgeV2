@@ -13,6 +13,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 4.2: la actividad de cada turno terminado se pliega bajo «Trabajó durante…», la hora y Copiar de la respuesta salen al pasar el ratón, y hay navegador de turnos. Cambia D5. |
 | 2026-11-11 | Fase 4.3: el selector rápido mide 640 px y va a un cuarto del alto, centrado en la ventana. |
 | 2026-11-11 | Fase 4.4: cada división del lienzo es su propia tarjeta con su franja de pestañas; terminal, navegador, cambios y archivos con sus barras de 40 px. Cambia D2. |
+| 2026-11-11 | Fase 4.5: Ajustes es un diálogo con navegación por secciones, incluida Apariencia. |
 
 ## Fuentes de verdad
 
@@ -411,6 +412,29 @@ Diferencias con la referencia, cerradas o justificadas:
 3. **Navegador sin descargas, captura para el chat ni «abrir fuera»:** el núcleo no los tiene. Tampoco indicador de seguridad en la dirección.
 4. **Cambios sin «Uncommitted», Push ni listas por estado:** AgentForge enseña el parche del último turno o de `HEAD`; Push no aplica, porque solo publica el dueño.
 5. **Terminal sin lista de terminales a la derecha:** cada terminal es su pestaña.
+
+### 4.5 Ajustes
+
+Referencias: `28-settings`, `30-settings-appearance`, `32-settings-notifications`, `33-settings-models`, `29-settings-application`.
+
+- **Modal** (`Dialog` con `bare`, que deja el título solo para el lector de pantalla): 1024 × 653 como mucho, y nunca más del 80 % del alto, radio 24 sobre `--scrim`. Antes era una página que sustituía al lienzo; ahora el lienzo sigue debajo. Escape y el cierre de 28 px arriba a la derecha lo cierran y el foco vuelve a quien lo abrió.
+- **Navegación** de 200 px en `--sidebar` con el rótulo «Ajustes» y filas de 30 px, radio 8, la actual en `--secondary`: Permisos, Notificaciones, Apariencia, Roles, Proveedores y Versión. Cada sección tiene su título de 20 px, una línea que dice para qué es y sus grupos: un título de 14 px y filas en una tarjeta de radio 12 con separadores (rótulo, descripción en 13 px tenue y el control a la derecha).
+- **Controles:** el efecto y el tipo de una concesión, y dónde se ejecuta cada CLI, son `Select`; la regla, un `TextInput`; los avisos, `Switch`; Añadir, `Button` principal; Quitar, fantasma. «Editar roles» desde el equipo abre Ajustes ya en Roles, y el aviso de un límite de uso, en Proveedores.
+- **Apariencia:** «Pasos de la conversación», un `Segmented` con Plegados y A la vista, que decide si los turnos terminados salen plegados bajo «Trabajó…» (se recuerda en esta ventana, `prefs.ts`); y el tema, que por ahora solo es oscuro: el selector es de la fase 6.
+
+| Elemento | Referencia | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Diálogo | 1024 × 653, radio 24 | 1024 × 652,8, radio 24, `rgb(19 19 23)` | 0,2 px |
+| Navegación | 200 de ancho | 200 | 0 |
+| Fila de la navegación | 30 | 30, radio 8 | 0 |
+| Cierre | centro a 29 del borde derecho y 30 del superior | 30,8 y 30,8, 28 px | 1,8 px |
+
+Diferencias con la referencia, cerradas o justificadas:
+
+1. **La navegación mide 200 px y no 240,** como dice `inventory.md`: `30-settings-appearance.png` mide 200,8.
+2. **Las secciones son las de AgentForge**: General, Application, Shortcuts, Models, Browser y las de proyecto no tienen equivalente todavía (Atajos es de la fase 6). Sin «Give Feedback» ni la cuenta al pie.
+3. **Apariencia** solo tiene los pasos y el tema oscuro: contraste, fuente, tamaño, preset y colores son de la fase 6.
+4. **El fondo oscurece más que en la captura:** `--scrim` es negro al 64 % (`tokens.md`), y en `30-settings-appearance.png` la barra lateral apenas se apaga. No se toca el token sin medir el de la referencia.
 
 ## Diferencias que quedan
 

@@ -34,10 +34,18 @@ export function turnKeys(rows: Row[]): string[] {
  *
  * La duración solo se sabe de los turnos que terminaron con la ventana abierta (`ends`): el núcleo guarda
  * cuándo empieza cada mensaje, no cuándo acaba. Sin ella, la fila dice lo que hizo.
+ *
+ * Con `expandAll` (Ajustes → Apariencia → «A la vista»), los turnos salen desplegados y `open` dice cuáles
+ * se plegaron a mano.
  */
 export function foldTurns(
   rows: Row[],
-  { open, running, ends }: { open: ReadonlySet<string>; running: boolean; ends: ReadonlyMap<string, number> },
+  {
+    open,
+    running,
+    ends,
+    expandAll = false,
+  }: { open: ReadonlySet<string>; running: boolean; ends: ReadonlyMap<string, number>; expandAll?: boolean },
 ): ShownRow[] {
   const keys = turnKeys(rows);
   const last = keys.at(-1);
@@ -54,7 +62,7 @@ export function foldTurns(
       shown.push(...slice);
       continue;
     }
-    const expanded = open.has(turn);
+    const expanded = expandAll ? !open.has(turn) : open.has(turn);
     const user = slice[0].kind === "user" ? slice[0] : undefined;
     const finished = user ? ends.get(turn) : undefined;
     const parts = activity.flatMap((row) => (row.kind === "activity" ? row.parts : []));

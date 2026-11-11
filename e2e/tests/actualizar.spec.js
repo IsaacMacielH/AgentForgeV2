@@ -4,7 +4,7 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect as base, test } from "@playwright/test";
-import { Entorno } from "../harness.js";
+import { Entorno, openSettings } from "../harness.js";
 
 const expect = base.configure({ timeout: 30_000 });
 
@@ -20,7 +20,7 @@ test.afterEach(() => {
 
 test("Ajustes muestra la versión de la ventana y la del núcleo", async () => {
   const { page } = await entorno.open();
-  await page.getByTestId("open-settings").click();
+  await openSettings(page, "version");
   await expect(page.getByTestId("versions")).toHaveText(/^AgentForge V2 \d+\.\d+\.\d+, con el núcleo \d+\.\d+\.\d+\.$/);
 });
 

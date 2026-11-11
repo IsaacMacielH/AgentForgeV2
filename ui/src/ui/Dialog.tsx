@@ -15,6 +15,8 @@ export function Dialog({
   width = 448,
   dismissable = true,
   testId,
+  bare = false,
+  className = "",
 }: {
   title: string;
   description?: ReactNode;
@@ -27,6 +29,9 @@ export function Dialog({
   /** Con `false`, ni Escape ni un clic fuera lo cierran: hay que elegir. */
   dismissable?: boolean;
   testId?: string;
+  /** Sin relleno ni título a la vista (lo lee el lector de pantalla): el contenido pone su propia forma. */
+  bare?: boolean;
+  className?: string;
 }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -81,9 +86,11 @@ export function Dialog({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         style={{ maxWidth: width }}
-        className="w-full rounded-nux-2xl border border-glass-border bg-card p-6 shadow-dialog outline-none"
+        className={`w-full rounded-nux-2xl border border-glass-border bg-card shadow-dialog outline-none ${
+          bare ? "flex overflow-hidden" : "p-6"
+        } ${className}`}
       >
-        <h2 id={`${id}-title`} className="text-lg font-medium text-foreground">
+        <h2 id={`${id}-title`} className={bare ? "sr-only" : "text-lg font-medium text-foreground"}>
           {title}
         </h2>
         {description && (
@@ -91,7 +98,7 @@ export function Dialog({
             {description}
           </div>
         )}
-        {children && <div className="mt-4">{children}</div>}
+        {children && (bare ? children : <div className="mt-4">{children}</div>)}
         {footer && <div className="mt-6 flex flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>,

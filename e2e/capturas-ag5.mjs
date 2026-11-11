@@ -384,7 +384,68 @@ async function paneles(page, cdp) {
   return r;
 }
 
-const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector, 4: paneles };
+// ---------------------------------------------------------------------------------------------------------
+// 4.5 Ajustes (28-settings, 30-settings-appearance, 32-settings-notifications, 33-settings-models,
+// 29-settings-application). Medidas de 30-settings-appearance.png: 1024 × 653 (como mucho el 80 % del alto),
+// radio 24; navegación de 200 px (inventory.md dice 240, la captura mide 200,8) con filas de 30; el cierre, de 28 px, con su centro a 29 px del borde derecho
+// y a 30 del superior.
+// ---------------------------------------------------------------------------------------------------------
+const REF_45 = { caja: { width: 1024, height: 653 }, nav: 200, fila: 30, cierre: { derecha: 29, arriba: 30 } };
+
+async function ajustes(page, cdp) {
+  const r = {};
+  await openConversation(page);
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("settings").waitFor();
+  await page.mouse.move(120, 790);
+  await foto(page, "28-ajustes.png");
+  const caja = await medir(page, '[data-testid="settings"]', ["border-radius", "background-color", "box-shadow"]);
+  const nav = await medir(page, '[data-testid="settings"] nav', ["background-color"]);
+  const fila = await medir(page, '[data-testid="settings-nav-permisos"]', ["background-color", "border-radius", "font-size"]);
+  const cierre = await medir(page, '[data-testid="close-settings"]');
+  const titulo = await medir(page, '[data-testid="settings"] h3', ["font-size", "font-weight"]);
+  r.ajustes = { caja, nav, fila, cierre, titulo };
+  r.errorPx = {
+    caja: error(caja, REF_45.caja),
+    nav: nav ? Math.abs(nav.width - REF_45.nav) : null,
+    fila: fila ? Math.abs(fila.height - REF_45.fila) : null,
+    cierre:
+      caja && cierre
+        ? Math.max(
+            Math.abs(caja.x + caja.width - (cierre.x + cierre.width / 2) - REF_45.cierre.derecha),
+            Math.abs(cierre.y + cierre.height / 2 - caja.y - REF_45.cierre.arriba),
+          )
+        : null,
+    radio: caja?.["border-radius"] === "24px" ? 0 : 1,
+  };
+
+  for (const [seccion, nombre] of [
+    ["apariencia", "30-apariencia.png"],
+    ["avisos", "32-avisos.png"],
+    ["proveedores", "33-proveedores.png"],
+    ["version", "29-version.png"],
+  ]) {
+    await page.getByTestId(`settings-nav-${seccion}`).click();
+    await page.getByTestId(`settings-${seccion}`).waitFor();
+    await page.mouse.move(120, 790);
+    await foto(page, nombre);
+  }
+  r.apariencia = { segmentado: await page.evaluate(() => null) };
+  await page.getByTestId("settings-nav-apariencia").click();
+  r.apariencia.segmentado = await medir(page, '[data-testid="settings-steps"]', ["background-color", "border-radius", "box-shadow"]);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("settings").waitFor({ state: "detached" });
+  r.escapeCierra = true;
+
+  await comparar(page, cdp, "comparar-28-ajustes.png", "28-ajustes.png", "28-settings.png");
+  await comparar(page, cdp, "comparar-30-apariencia.png", "30-apariencia.png", "30-settings-appearance.png");
+  await comparar(page, cdp, "comparar-32-avisos.png", "32-avisos.png", "32-settings-notifications.png");
+  await comparar(page, cdp, "comparar-33-proveedores.png", "33-proveedores.png", "33-settings-models.png");
+  await comparar(page, cdp, "comparar-29-version.png", "29-version.png", "29-settings-application.png");
+  return r;
+}
+
+const SUBTAREAS = { 1: inicio, 2: conversacion, 3: selector, 4: paneles, 5: ajustes };
 
 const pedidas = process.argv.slice(2).length > 0 ? process.argv.slice(2) : Object.keys(SUBTAREAS);
 for (const n of pedidas) {

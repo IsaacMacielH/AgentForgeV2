@@ -208,6 +208,19 @@ export async function modeOptions(page) {
   return labels;
 }
 
+/** Abre Ajustes en una de sus secciones (permisos, avisos, apariencia, roles, proveedores, version). */
+export async function openSettings(page, section = "permisos") {
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId(`settings-nav-${section}`).click();
+  await page.getByTestId(`settings-${section}`).waitFor();
+}
+
+/** Elige una opción de un `Select` (un desplegable en píldora que abre un menú). */
+export async function choose(page, testId, value) {
+  await page.getByTestId(testId).click();
+  await page.getByTestId(`${testId}-${value}`).click();
+}
+
 /** Abre, si no lo está, el panel de carpetas del selector de entorno. */
 export async function openRoots(page) {
   if (!(await page.getByTestId("roots").isVisible())) await page.getByTestId("environment-picker").click();

@@ -39,6 +39,7 @@ export function Select<T extends string>({
         aria-expanded={open}
         aria-label={`${label}: ${current?.label ?? ""}`}
         data-testid={testId}
+        data-value={value}
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
         onKeyDown={(event) => {

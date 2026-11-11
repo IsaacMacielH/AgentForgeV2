@@ -1,4 +1,6 @@
-import { useState } from "react";
+// Ajustes (inventory.md, 11): un diálogo de 1024 px, como mucho el 80 % del alto, con la navegación de 200 px
+// a la izquierda (la que mide 30-settings-appearance.png; inventory.md dice 240), el cierre arriba a la derecha y cada sección en tarjetas de filas con separadores.
+import { type ReactNode, useState } from "react";
 import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
@@ -7,6 +9,7 @@ import type { Efecto } from "./generated/Efecto";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
 import type { Sujeto } from "./generated/Sujeto";
+import { IconClose } from "./icons";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
   limitsLine,
@@ -17,14 +20,35 @@ import {
   providerNotice,
   stateLabel,
 } from "./picker";
+import { saveSteps, type Steps, useSteps } from "./prefs";
 import { RolesSettings } from "./RolesSettings";
 import type { Versions } from "./store";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { TextInput } from "./ui/Field";
+import { IconButton } from "./ui/IconButton";
+import { Segmented } from "./ui/Segmented";
+import { Select } from "./ui/Select";
+import { Switch } from "./ui/Switch";
 
 const cell = "border-b border-border px-3 py-2 text-left align-top text-base";
-const input =
-  "rounded-lg border border-card-border bg-card px-2 py-1.5 text-base";
 
 type Kind = "comando" | "herramienta" | "ruta_lectura" | "ruta_escritura";
+
+export type SettingsSection = "permisos" | "avisos" | "apariencia" | "roles" | "proveedores" | "version";
+
+const SECTIONS: { id: SettingsSection; label: string; description: string }[] = [
+  {
+    id: "permisos",
+    label: "Permisos",
+    description: "Las reglas que valen en todas las conversaciones, y lo que hace cada modo en cada CLI.",
+  },
+  { id: "avisos", label: "Notificaciones", description: "Cuándo te avisa AgentForge con la ventana sin foco o cerrada." },
+  { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
+  { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
+  { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
+  { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
+];
 
 function buildSubject(kind: Kind, value: string): Sujeto {
   switch (kind) {
@@ -39,6 +63,196 @@ function buildSubject(kind: Kind, value: string): Sujeto {
   }
 }
 
+/** Un grupo de una sección: su título y sus filas en una tarjeta con separadores. */
+function Group({ title, children, testId }: { title?: string; children: ReactNode; testId?: string }) {
+  return (
+    <section className="mt-8 first:mt-6" data-testid={testId}>
+      {title && <h4 className="axes-ui mb-3 text-base font-semibold text-foreground">{title}</h4>}
+      <div className="divide-y divide-border rounded-xl border border-card-border">{children}</div>
+    </section>
+  );
+}
+
+/** Una fila: rótulo y descripción a la izquierda, el control a la derecha. */
+function Row({ label, description, control, id }: { label: string; description?: ReactNode; control?: ReactNode; id?: string }) {
+  return (
+    <div className="flex min-h-14 items-center gap-4 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <p id={id} className="text-base text-foreground">
+          {label}
+        </p>
+        {description && <div className="mt-0.5 text-compact text-muted-foreground">{description}</div>}
+      </div>
+      {control && <div className="flex shrink-0 items-center gap-2">{control}</div>}
+    </div>
+  );
+}
+
+function Grants({
+  grants,
+  disabled,
+  run,
+}: {
+  grants: Concesion[];
+  disabled: boolean;
+  run: (command: Command) => void;
+}) {
+  const [efecto, setEfecto] = useState<Efecto>("deny");
+  const [kind, setKind] = useState<Kind>("comando");
+  const [value, setValue] = useState("");
+  return (
+    <Group title="Concesiones">
+      <div className="px-4 py-3">
+        <p className="text-compact text-muted-foreground">
+          Se evalúan así: rechazar, preguntar, permitir y, si ninguna aplica, lo que diga el modo. Rechazar siempre
+          gana, también en Acceso total, en las CLIs que preguntan o admiten reglas. Agy no las recibe, y Codex solo
+          cuando pregunta.
+        </p>
+        <form
+          className="mt-3 flex flex-wrap items-center gap-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!value.trim()) return;
+            run({ type: "add_grant", efecto, sujeto: buildSubject(kind, value.trim()), ambito: { tipo: "todas" } });
+            setValue("");
+          }}
+        >
+          <Select<Efecto>
+            label="Efecto"
+            testId="grant-effect"
+            value={efecto}
+            onChange={setEfecto}
+            options={[
+              { value: "deny", label: "Rechazar" },
+              { value: "ask", label: "Preguntar" },
+              { value: "allow", label: "Permitir" },
+            ]}
+          />
+          <Select<Kind>
+            label="Tipo"
+            testId="grant-kind"
+            value={kind}
+            onChange={setKind}
+            options={[
+              { value: "comando", label: "Comando" },
+              { value: "herramienta", label: "Herramienta" },
+              { value: "ruta_escritura", label: "Escribir en una ruta" },
+              { value: "ruta_lectura", label: "Leer de una ruta" },
+            ]}
+          />
+          <label className="sr-only" htmlFor="grant-value">
+            Regla
+          </label>
+          <TextInput
+            id="grant-value"
+            className="ml-1 flex-1 font-mono"
+            value={value}
+            data-testid="grant-value"
+            placeholder={kind === "comando" ? "cargo test *" : kind === "herramienta" ? "Write" : "D:\\Apps"}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <Button type="submit" variant="primary" disabled={disabled || !value.trim()} data-testid="grant-add">
+            Añadir
+          </Button>
+        </form>
+      </div>
+      {grants.length === 0 ? (
+        <p className="px-4 py-3 text-base text-muted-foreground" data-testid="grants-empty">
+          Todavía no hay ninguna.
+        </p>
+      ) : (
+        <table className="w-full border-collapse">
+          <thead>
+            <tr className="text-sm text-muted-foreground">
+              <th className={`${cell} pl-4 text-sm font-normal`}>Efecto</th>
+              <th className={`${cell} text-sm font-normal`}>Sobre</th>
+              <th className={`${cell} text-sm font-normal`}>Alcance</th>
+              <th className={cell}>
+                <span className="sr-only">Quitar</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {grants.map((grant) => (
+              <tr key={grant.id} data-testid="grant-row" className="last:[&>td]:border-b-0">
+                <td className={`${cell} pl-4`}>
+                  {grant.efecto === "deny" ? "Rechazar" : grant.efecto === "ask" ? "Preguntar" : "Permitir"}
+                </td>
+                <td className={`${cell} font-mono text-sm break-all`}>{grantSubject(grant)}</td>
+                <td className={cell}>{grantScope(grant)}</td>
+                <td className={`${cell} py-1.5 pr-3 text-right`}>
+                  <Button
+                    variant="ghost"
+                    disabled={disabled}
+                    data-testid="grant-remove"
+                    onClick={() => run({ type: "remove_grant", grant: grant.id })}
+                  >
+                    Quitar
+                  </Button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Group>
+  );
+}
+
+function Coverage({ providers }: { providers: ProviderInfo[] }) {
+  return (
+    <section className="mt-8">
+      <h4 className="axes-ui mb-1 text-base font-semibold text-foreground">Cobertura por proveedor</h4>
+      <p className="mb-3 text-compact text-muted-foreground">
+        Lo que cada CLI hace de verdad en cada modo. Sale de lo que se midió: nada se presenta como barrera si no
+        lo es. En amarillo, lo que la CLI no hace cumplir.
+      </p>
+      <div className="overflow-x-auto rounded-xl border border-card-border">
+        <table className="w-full border-collapse" data-testid="coverage">
+          <thead>
+            <tr className="bg-muted text-muted-foreground">
+              <th className={`${cell} pl-4 text-sm font-normal`}>Modo</th>
+              {providers.map((provider) => (
+                <th key={provider.id} className={`${cell} text-sm font-normal`}>
+                  {provider.nombre}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {MODES.map((row) => (
+              <tr key={row.value}>
+                <td className={`${cell} pl-4`}>{row.label}</td>
+                {providers.map((provider) => {
+                  const entry = provider.modos.find((mode) => mode.modo === row.value);
+                  return (
+                    <td
+                      key={provider.id}
+                      data-testid={`coverage-${provider.id}-${row.value}`}
+                      aria-description={entry?.descripcion}
+                      className={`${cell} ${entry && !entry.barrera ? "text-warning" : "text-secondary-foreground"}`}
+                    >
+                      {entry?.cobertura ?? "No aplica"}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+            <tr>
+              <td className={`${cell} border-b-0 pl-4`}>Tarjetas</td>
+              {providers.map((provider) => (
+                <td key={provider.id} className={`${cell} border-b-0 text-secondary-foreground`}>
+                  {provider.tarjetas ? "Sí" : "Ninguna, con aviso permanente"}
+                </td>
+              ))}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function Settings({
   versions,
   grants,
@@ -51,6 +265,7 @@ export function Settings({
   run,
   save,
   onClose,
+  section: initial = "permisos",
 }: {
   versions?: Versions;
   grants: Concesion[];
@@ -64,298 +279,200 @@ export function Settings({
   /** Como `run`, pero dice cómo fue: el editor de roles sigue abierto si falla. */
   save: (command: Command) => Promise<CommandResult>;
   onClose: () => void;
+  /** La sección con la que abre. */
+  section?: SettingsSection;
 }) {
-  const [efecto, setEfecto] = useState<Efecto>("deny");
-  const [kind, setKind] = useState<Kind>("comando");
-  const [value, setValue] = useState("");
+  const [section, setSection] = useState<SettingsSection>(initial);
+  const steps = useSteps();
+  const current = SECTIONS.find((candidate) => candidate.id === section) ?? SECTIONS[0];
 
   return (
-    <div data-testid="settings" className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto max-w-[860px] px-6 py-6">
-        <header className="flex items-center justify-between">
-          <h2 className="text-2xl font-medium">Ajustes</h2>
+    <Dialog
+      title="Ajustes"
+      testId="settings"
+      bare
+      width={1024}
+      onClose={onClose}
+      className="relative h-[min(653px,80vh)]"
+    >
+      <nav
+        aria-label="Secciones de Ajustes"
+        className="flex w-50 shrink-0 flex-col gap-0.5 overflow-y-auto bg-sidebar p-2 [scrollbar-width:none]"
+      >
+        <p className="px-2.5 pt-2 pb-1.5 text-sm text-muted-foreground">Ajustes</p>
+        {SECTIONS.map((candidate) => (
           <button
+            key={candidate.id}
             type="button"
-            data-testid="close-settings"
-            onClick={onClose}
-            className="rounded-lg border border-card-border px-3 py-1.5 text-base font-medium hover:bg-secondary"
+            data-testid={`settings-nav-${candidate.id}`}
+            aria-current={candidate.id === section ? "page" : undefined}
+            onClick={() => setSection(candidate.id)}
+            className="flex h-[30px] shrink-0 cursor-default items-center rounded-lg px-2.5 text-left text-base text-secondary-foreground hover:bg-secondary hover:text-foreground aria-[current=page]:bg-secondary aria-[current=page]:text-foreground"
           >
-            Cerrar
+            {candidate.label}
           </button>
-        </header>
+        ))}
+      </nav>
+      <div className="min-w-0 flex-1 overflow-y-auto overscroll-contain" data-testid={`settings-${section}`}>
+        <div className="mx-auto max-w-[624px] px-6 pt-10 pb-12">
+          <h3 className="text-2xl font-semibold text-foreground">{current.label}</h3>
+          <p className="mt-1 text-base text-secondary-foreground">{current.description}</p>
 
-        <h3 className="mt-6 text-lg font-medium">Concesiones</h3>
-        <p className="mt-1 text-base text-secondary-foreground">
-          Se evalúan así: rechazar, preguntar, permitir y, si ninguna aplica, lo que diga el modo.
-          Rechazar siempre gana, también en Acceso total, en las CLIs que preguntan o admiten reglas.
-          Agy no las recibe, y Codex solo cuando pregunta.
-        </p>
-        <form
-          className="mt-3 flex flex-wrap gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!value.trim()) return;
-            run({
-              type: "add_grant",
-              efecto,
-              sujeto: buildSubject(kind, value.trim()),
-              ambito: { tipo: "todas" },
-            });
-            setValue("");
-          }}
-        >
-          <label className="sr-only" htmlFor="grant-effect">
-            Efecto
-          </label>
-          <select
-            id="grant-effect"
-            className={input}
-            value={efecto}
-            data-testid="grant-effect"
-            onChange={(event) => setEfecto(event.target.value as Efecto)}
-          >
-            <option value="deny">Rechazar</option>
-            <option value="ask">Preguntar</option>
-            <option value="allow">Permitir</option>
-          </select>
-          <label className="sr-only" htmlFor="grant-kind">
-            Tipo
-          </label>
-          <select
-            id="grant-kind"
-            className={input}
-            value={kind}
-            data-testid="grant-kind"
-            onChange={(event) => setKind(event.target.value as Kind)}
-          >
-            <option value="comando">Comando</option>
-            <option value="herramienta">Herramienta</option>
-            <option value="ruta_escritura">Escribir en una ruta</option>
-            <option value="ruta_lectura">Leer de una ruta</option>
-          </select>
-          <label className="sr-only" htmlFor="grant-value">
-            Regla
-          </label>
-          <input
-            id="grant-value"
-            className={`${input} min-w-0 flex-1`}
-            value={value}
-            data-testid="grant-value"
-            placeholder={kind === "comando" ? "cargo test *" : kind === "herramienta" ? "Write" : "D:\\Apps"}
-            onChange={(event) => setValue(event.target.value)}
-          />
-          <button
-            type="submit"
-            disabled={disabled || !value.trim()}
-            data-testid="grant-add"
-            className="rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50"
-          >
-            Añadir
-          </button>
-        </form>
-        {grants.length === 0 ? (
-          <p className="mt-4 text-base text-muted-foreground" data-testid="grants-empty">
-            Todavía no hay ninguna.
-          </p>
-        ) : (
-          <table className="mt-3 w-full border-collapse">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className={cell}>Efecto</th>
-                <th className={cell}>Sobre</th>
-                <th className={cell}>Alcance</th>
-                <th className={cell}>
-                  <span className="sr-only">Quitar</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {grants.map((grant) => (
-                <tr key={grant.id} data-testid="grant-row">
-                  <td className={cell}>
-                    {grant.efecto === "deny"
-                      ? "Rechazar"
-                      : grant.efecto === "ask"
-                        ? "Preguntar"
-                        : "Permitir"}
-                  </td>
-                  <td className={`${cell} font-mono text-sm break-all`}>{grantSubject(grant)}</td>
-                  <td className={cell}>{grantScope(grant)}</td>
-                  <td className={`${cell} text-right`}>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      data-testid="grant-remove"
-                      onClick={() => run({ type: "remove_grant", grant: grant.id })}
-                      className="text-secondary-foreground underline"
-                    >
-                      Quitar
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-
-        <h3 className="mt-8 text-lg font-medium">Avisos</h3>
-        <p className="mt-1 text-base text-secondary-foreground">
-          Con la ventana sin foco o cerrada: una petición, un fallo o un turno terminado. Al pulsar un aviso,
-          vas a esa conversación.
-        </p>
-        <div className="mt-2 space-y-1 text-base">
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              data-testid="notices-desktop"
-              disabled={disabled}
-              checked={avisos.escritorio}
-              onChange={(event) =>
-                run({ type: "set_notices", avisos: { ...avisos, escritorio: event.target.checked } })
-              }
-            />
-            Avisos de escritorio
-          </label>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              data-testid="notices-sound"
-              disabled={disabled || !avisos.escritorio}
-              checked={avisos.sonido}
-              onChange={(event) =>
-                run({ type: "set_notices", avisos: { ...avisos, sonido: event.target.checked } })
-              }
-            />
-            Con sonido
-          </label>
-        </div>
-
-        <RolesSettings
-          roles={roles}
-          orchestratorInstructions={orchestratorInstructions}
-          providers={providers}
-          disabled={disabled}
-          save={save}
-        />
-
-        <h3 className="mt-8 text-lg font-medium">Modos</h3>
-        <dl className="mt-2 space-y-1 text-base">
-          {MODES.map((mode) => (
-            <div key={mode.value} className="flex gap-2">
-              <dt className="w-36 shrink-0 font-medium">{mode.label}</dt>
-              <dd className="text-secondary-foreground">{mode.description}</dd>
-            </div>
-          ))}
-        </dl>
-
-        <h3 className="mt-8 text-lg font-medium">Cobertura por proveedor</h3>
-        <p className="mt-1 text-base text-secondary-foreground">
-          Lo que cada CLI hace de verdad en cada modo. Sale de lo que se midió: nada se presenta como
-          barrera si no lo es.
-        </p>
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full border-collapse" data-testid="coverage">
-            <thead>
-              <tr className="text-muted-foreground">
-                <th className={cell}>Modo</th>
-                {providers.map((provider) => (
-                  <th key={provider.id} className={cell}>
-                    {provider.nombre}
-                  </th>
+          {section === "permisos" && (
+            <>
+              <Grants grants={grants} disabled={disabled} run={run} />
+              <Group title="Modos">
+                {MODES.map((mode) => (
+                  <Row key={mode.value} label={mode.label} description={mode.description} />
                 ))}
-              </tr>
-            </thead>
-            <tbody>
-              {MODES.map((row) => (
-                <tr key={row.value}>
-                  <td className={`${cell} font-medium`}>{row.label}</td>
-                  {providers.map((provider) => {
-                    const entry = provider.modos.find((mode) => mode.modo === row.value);
-                    return (
-                      <td
-                        key={provider.id}
-                        data-testid={`coverage-${provider.id}-${row.value}`}
-                        title={entry?.descripcion}
-                        className={`${cell} ${entry && !entry.barrera ? "text-warning" : "text-secondary-foreground"}`}
-                      >
-                        {entry?.cobertura ?? "No aplica"}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-              <tr>
-                <td className={`${cell} font-medium`}>Tarjetas</td>
-                {providers.map((provider) => (
-                  <td key={provider.id} className={`${cell} text-secondary-foreground`}>
-                    {provider.tarjetas ? "Sí" : "Ninguna, con aviso permanente"}
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p className="mt-2 text-sm text-muted-foreground">En naranja, lo que la CLI no hace cumplir.</p>
-
-        <h3 className="mt-8 text-lg font-medium">Proveedores y límites de uso</h3>
-        <ul className="mt-2 space-y-3 text-base" data-testid="providers">
-          {providers.map((provider) => (
-            <li key={provider.id} data-testid="provider-detail" data-provider={provider.id}>
-              <p>
-                <span className="font-medium">{provider.nombre}</span>{" "}
-                <span className="text-secondary-foreground">
-                  {stateLabel(provider)} · {originLabel(provider.origen_modelos)}
-                </span>
-              </p>
-              <p className="text-secondary-foreground" data-testid="provider-limits">
-                {limitsLine(provider)}
-              </p>
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-secondary-foreground">
-                <label htmlFor={`donde-${provider.id}`}>Dónde se ejecuta</label>
-                <select
-                  id={`donde-${provider.id}`}
-                  data-testid="provider-place"
-                  data-provider={provider.id}
-                  disabled={disabled}
-                  value={placeValue(provider.donde)}
-                  onChange={(event) =>
-                    run({ type: "set_provider_place", provider: provider.id, donde: placeOf(event.target.value) })
-                  }
-                  className="rounded-lg border border-border bg-card px-2 py-1 text-sm"
-                >
-                  {placeOptions(provider, distros).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-                <span data-testid="provider-runs-in">
-                  {provider.ejecuta_en ? `Ahora en ${provider.ejecuta_en}.` : "Aún sin localizar."}
-                </span>
-                {!provider.admite_wsl && <span>Solo en Windows.</span>}
-              </p>
-              {providerNotice(provider) && <p className="text-secondary-foreground">{providerNotice(provider)}</p>}
-              {provider.aviso && <p className="text-warning">{provider.aviso}</p>}
-            </li>
-          ))}
-        </ul>
-
-        <h3 className="mt-8 text-lg font-medium">Versión</h3>
-        <p className="mt-2 text-base text-secondary-foreground" data-testid="versions">
-          {versions
-            ? `AgentForge V2 ${versions.app}, con el núcleo ${versions.core}.`
-            : "Sin conexión con el núcleo."}
-          {versions && versions.app !== versions.core && (
-            <span className="text-warning">
-              {" "}
-              La ventana y el núcleo son de versiones distintas: cierra AgentForge del todo y vuelve a abrirlo.
-            </span>
+              </Group>
+              <Coverage providers={providers} />
+            </>
           )}
-        </p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Para actualizar, instala la versión nueva encima: tus conversaciones y concesiones se conservan.
-        </p>
+
+          {section === "avisos" && (
+            <Group title="Avisos">
+              <Row
+                id="notices-desktop-label"
+                label="Avisos de escritorio"
+                description="Una petición, un fallo o un turno terminado. Al pulsar un aviso, vas a esa conversación."
+                control={
+                  <Switch
+                    data-testid="notices-desktop"
+                    aria-labelledby="notices-desktop-label"
+                    disabled={disabled}
+                    checked={avisos.escritorio}
+                    onChange={(checked) => run({ type: "set_notices", avisos: { ...avisos, escritorio: checked } })}
+                  />
+                }
+              />
+              <Row
+                id="notices-sound-label"
+                label="Con sonido"
+                control={
+                  <Switch
+                    data-testid="notices-sound"
+                    aria-labelledby="notices-sound-label"
+                    disabled={disabled || !avisos.escritorio}
+                    checked={avisos.sonido}
+                    onChange={(checked) => run({ type: "set_notices", avisos: { ...avisos, sonido: checked } })}
+                  />
+                }
+              />
+            </Group>
+          )}
+
+          {section === "apariencia" && (
+            <>
+              <Group title="Conversación">
+                <Row
+                  label="Pasos de la conversación"
+                  description="Al terminar un turno, lo que hizo el agente queda plegado bajo «Trabajó…» o a la vista."
+                  control={
+                    <Segmented<Steps>
+                      label="Pasos de la conversación"
+                      testId="settings-steps"
+                      value={steps}
+                      onChange={saveSteps}
+                      options={[
+                        { value: "folded", label: "Plegados" },
+                        { value: "expanded", label: "A la vista" },
+                      ]}
+                    />
+                  }
+                />
+              </Group>
+              <Group title="Apariencia">
+                <Row
+                  label="Tema"
+                  description="Por ahora, solo el oscuro. El claro, el contraste fuerte y los presets llegarán más adelante."
+                  control={<span className="text-base text-secondary-foreground">Oscuro</span>}
+                />
+              </Group>
+            </>
+          )}
+
+          {section === "roles" && (
+            <RolesSettings
+              roles={roles}
+              orchestratorInstructions={orchestratorInstructions}
+              providers={providers}
+              disabled={disabled}
+              save={save}
+            />
+          )}
+
+          {section === "proveedores" && (
+            <Group title="Proveedores y límites de uso" testId="providers">
+              {providers.map((provider) => (
+                <div key={provider.id} data-testid="provider-detail" data-provider={provider.id} className="px-4 py-3">
+                  <div className="flex items-start gap-4">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-base text-foreground">
+                        {provider.nombre}{" "}
+                        <span className="text-secondary-foreground">
+                          {stateLabel(provider)} · {originLabel(provider.origen_modelos)}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-compact text-muted-foreground" data-testid="provider-limits">
+                        {limitsLine(provider)}
+                      </p>
+                      <p className="mt-0.5 text-compact text-muted-foreground">
+                        <span data-testid="provider-runs-in">
+                          {provider.ejecuta_en ? `Ahora en ${provider.ejecuta_en}.` : "Aún sin localizar."}
+                        </span>
+                        {!provider.admite_wsl && " Solo en Windows."}
+                      </p>
+                    </div>
+                    <Select
+                      label={`Dónde se ejecuta ${provider.nombre}`}
+                      testId={`provider-place-${provider.id}`}
+                      disabled={disabled}
+                      value={placeValue(provider.donde)}
+                      onChange={(value) => run({ type: "set_provider_place", provider: provider.id, donde: placeOf(value) })}
+                      options={placeOptions(provider, distros)}
+                    />
+                  </div>
+                  {providerNotice(provider) && (
+                    <p className="mt-1 text-compact text-secondary-foreground">{providerNotice(provider)}</p>
+                  )}
+                  {provider.aviso && <p className="mt-1 text-compact text-warning">{provider.aviso}</p>}
+                </div>
+              ))}
+            </Group>
+          )}
+
+          {section === "version" && (
+            <Group>
+              <Row
+                label="AgentForge"
+                description={
+                  <>
+                    <span data-testid="versions">
+                      {versions
+                        ? `AgentForge V2 ${versions.app}, con el núcleo ${versions.core}.`
+                        : "Sin conexión con el núcleo."}
+                    </span>
+                    {versions && versions.app !== versions.core && (
+                      <span className="text-warning">
+                        {" "}
+                        La ventana y el núcleo son de versiones distintas: cierra AgentForge del todo y vuelve a abrirlo.
+                      </span>
+                    )}
+                  </>
+                }
+              />
+              <Row
+                label="Actualizar"
+                description="Instala la versión nueva encima: tus conversaciones y concesiones se conservan."
+              />
+            </Group>
+          )}
+        </div>
       </div>
-    </div>
+      <IconButton data-testid="close-settings" label="Cerrar Ajustes" onClick={onClose} className="absolute top-4 right-4">
+        <IconClose />
+      </IconButton>
+    </Dialog>
   );
 }

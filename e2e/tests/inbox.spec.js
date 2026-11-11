@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { chromium, expect, test } from "@playwright/test";
-import { Entorno, newConversation, openConversation, requestClose, say, target, waitDead } from "../harness.js";
+import { Entorno, newConversation, openConversation, openSettings, requestClose, say, target, waitDead } from "../harness.js";
 
 const PROTOCOL = 15;
 let entorno;
@@ -162,7 +162,7 @@ test("Ctrl+J salta a lo siguiente, y el espacio y la conversación muestran su e
 test("los avisos se pueden apagar en Ajustes", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
-  await page.getByTestId("open-settings").click();
+  await openSettings(page, "avisos");
   await expect(page.getByTestId("notices-desktop")).toBeChecked();
   await expect(page.getByTestId("notices-sound")).not.toBeChecked();
   await page.getByTestId("notices-sound").click();

@@ -16,6 +16,7 @@ import {
 } from "./icons";
 import { IncrementalMarkdown } from "./markdown";
 import { buildRows, type Row, type ToolPart, type TurnEnd, toolInput } from "./rows";
+import { useSteps } from "./prefs";
 import type { Thread } from "./store";
 import { isFinished, TASK_STATE } from "./tasks";
 import { currentTurn, foldTurns, type ShownRow, turnKeys, type WorkedRow } from "./turns";
@@ -606,10 +607,11 @@ export function Transcript({
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const [ended, setEnded] = useState(0);
+  const steps = useSteps();
   const shown: ShownRow[] = useMemo(
-    () => foldTurns(rows, { open, running, ends: turnEnds }),
+    () => foldTurns(rows, { open, running, ends: turnEnds, expandAll: steps === "expanded" }),
     // biome-ignore lint: `turnEnds` es un registro del módulo; `ended` avisa de que cambió.
-    [rows, open, running, ended],
+    [rows, open, running, ended, steps],
   );
   /** Los turnos con «Trabajó…»: su actividad desplegada entra 12 px, como un nivel más. */
   const folded = useMemo(
