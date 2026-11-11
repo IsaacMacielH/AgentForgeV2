@@ -1,0 +1,169 @@
+{
+  "inicio": {
+    "html": {
+      "theme": "dark",
+      "contrast": "normal"
+    },
+    "body": {
+      "background-color": "rgb(17, 17, 20)",
+      "color": "rgb(255, 255, 255)",
+      "font-family": "\"Google Sans Flex\", \"Google Sans\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "font-size": "14px",
+      "line-height": "20px",
+      "font-weight": "350",
+      "font-variation-settings": "\"ROND\" 0, \"wdth\" 92"
+    },
+    "barraLateral": {
+      "background-color": "rgb(17, 17, 20)",
+      "color": "rgb(255, 255, 255)",
+      "border-right-color": "rgba(255, 255, 255, 0.06)",
+      "border-right-width": "0.8px"
+    },
+    "filaBarra": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "14px",
+      "line-height": "20px",
+      "background-color": "rgb(31, 31, 36)",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.067) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.06) 0px 0px 0px 1px inset"
+    },
+    "cabeceraProyectos": {
+      "color": "rgb(135, 136, 143)",
+      "font-size": "12px",
+      "line-height": "16px",
+      "font-weight": "450",
+      "letter-spacing": "-0.18px"
+    },
+    "respuesta": null,
+    "contenido": {
+      "background-color": "rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 255, 255)"
+    },
+    "raiz": {
+      "background-color": "rgb(7, 7, 8)"
+    },
+    "compositorMarco": {
+      "background-color": "rgb(13, 13, 17)",
+      "border-radius": "21px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.275) 0px 1px 2px 0px inset, rgb(13, 13, 17) 0px 0px 0px 4px, rgba(255, 255, 255, 0.067) 0px 0px 0px 5px, rgba(0, 0, 0, 0.36) 0px 18px 40px -12px, rgba(0, 0, 0, 0.25) 0px 2px 8px -2px"
+    },
+    "compositorTarjeta": {
+      "background-color": "rgb(21, 21, 26)",
+      "border-radius": "20px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.11) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.106) 0px 0px 0px 1px, rgba(0, 0, 0, 0.325) 0px 6px 16px -3px, rgba(0, 0, 0, 0.25) 0px 2px 4px 0px"
+    },
+    "compositorCampo": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "14px",
+      "line-height": "24px",
+      "font-family": "\"Google Sans Flex\", \"Google Sans\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "placeholder": "rgb(99, 100, 112)"
+    },
+    "mensajeUsuario": null,
+    "fuentes": [
+      "Google Sans Flex 1 1000 loaded",
+      "Google Sans Code 300 800 loaded"
+    ],
+    "flexCargada": true,
+    "codeCargada": true
+  },
+  "fuenteRealInicio": {
+    "filaBarra": [
+      "Google Sans Flex (empaquetada, 18 glifos)"
+    ],
+    "nuevaConversacion": [
+      "Google Sans Flex (empaquetada, 20 glifos)"
+    ],
+    "rutaEnMono": [
+      "Google Sans Code (empaquetada, 56 glifos)"
+    ]
+  },
+  "conversacion": {
+    "html": {
+      "theme": "dark",
+      "contrast": "normal"
+    },
+    "body": {
+      "background-color": "rgb(17, 17, 20)",
+      "color": "rgb(255, 255, 255)",
+      "font-family": "\"Google Sans Flex\", \"Google Sans\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "font-size": "14px",
+      "line-height": "20px",
+      "font-weight": "350",
+      "font-variation-settings": "\"ROND\" 0, \"wdth\" 92"
+    },
+    "barraLateral": {
+      "background-color": "rgb(17, 17, 20)",
+      "color": "rgb(255, 255, 255)",
+      "border-right-color": "rgba(255, 255, 255, 0.06)",
+      "border-right-width": "0.8px"
+    },
+    "filaBarra": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "14px",
+      "line-height": "20px",
+      "background-color": "rgb(31, 31, 36)",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.067) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.06) 0px 0px 0px 1px inset"
+    },
+    "cabeceraProyectos": {
+      "color": "rgb(135, 136, 143)",
+      "font-size": "12px",
+      "line-height": "16px",
+      "font-weight": "450",
+      "letter-spacing": "-0.18px"
+    },
+    "respuesta": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "14px",
+      "line-height": "22.75px"
+    },
+    "contenido": {
+      "background-color": "rgba(0, 0, 0, 0)",
+      "color": "rgb(255, 255, 255)"
+    },
+    "raiz": {
+      "background-color": "rgb(7, 7, 8)"
+    },
+    "compositorMarco": {
+      "background-color": "rgb(13, 13, 17)",
+      "border-radius": "21px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.275) 0px 1px 2px 0px inset, rgb(13, 13, 17) 0px 0px 0px 4px, rgba(255, 255, 255, 0.067) 0px 0px 0px 5px, rgba(0, 0, 0, 0.36) 0px 18px 40px -12px, rgba(0, 0, 0, 0.25) 0px 2px 8px -2px"
+    },
+    "compositorTarjeta": {
+      "background-color": "rgb(21, 21, 26)",
+      "border-radius": "20px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.11) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.106) 0px 0px 0px 1px, rgba(0, 0, 0, 0.325) 0px 6px 16px -3px, rgba(0, 0, 0, 0.25) 0px 2px 4px 0px"
+    },
+    "compositorCampo": {
+      "color": "rgb(255, 255, 255)",
+      "font-size": "14px",
+      "line-height": "24px",
+      "font-family": "\"Google Sans Flex\", \"Google Sans\", system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "placeholder": "rgb(99, 100, 112)"
+    },
+    "mensajeUsuario": {
+      "background-color": "rgb(19, 19, 23)",
+      "color": "rgb(255, 255, 255)",
+      "border-radius": "20px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.086) 0px 1px 0px 0px inset, rgba(255, 255, 255, 0.086) 0px 0px 0px 1px"
+    },
+    "fuentes": [
+      "Google Sans Flex 1 1000 loaded",
+      "Google Sans Code 300 800 loaded"
+    ],
+    "flexCargada": true,
+    "codeCargada": true
+  },
+  "fuenteRealConversacion": {
+    "mensajeUsuario": [
+      "Google Sans Flex (empaquetada, 4 glifos)"
+    ],
+    "respuesta": [
+      "Google Sans Flex (empaquetada, 21 glifos)"
+    ],
+    "filaBarra": [
+      "Google Sans Flex (empaquetada, 4 glifos)"
+    ]
+  },
+  "peticionesRemotas": [],
+  "sinRed": true
+}

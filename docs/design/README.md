@@ -1,83 +1,232 @@
-# Diseño aprobado de la interfaz (H0)
+# Diseño de la interfaz
 
-Aprobado por el dueño el 2026-10-31. Es la referencia visual de H0 (`docs/v2/04-plan.md`).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-2, fase 1 del rediseño).
 
-| Archivo | Qué muestra |
+| Fecha | Qué cambió |
 |---|---|
-| `Main.dc.html` | Inicio: barra lateral y compositor centrado |
-| `Conversacion.dc.html` | Inbox, transcript plegado y tarjeta de permisos sobre el compositor |
-| `Lienzo.dc.html` | Chat con paneles de navegador y terminal |
-| `Componentes.dc.html` | Tarjetas de permisos, líneas del transcript, estados, modos y selector |
-| `Tokens.dc.html` | Colores, tipografía, radios y espaciado |
-| `canvas.json` | Índice del lienzo original |
-| `capturas/` | Capturas locales de cada tablero, si se pudieron generar |
+| 2026-10-31 | El dueño aprueba el diseño de H0: grafito, ámbar, Inter y JetBrains Mono (`*.dc.html`). |
+| 2026-11-10 | El chat se acerca a Antigravity 2.31 con una paleta propia dentro de `.chat`. |
+| 2026-11-11 | El dueño aprueba el rediseño completo según Antigravity 2.31 (`docs/antigravity-reference/plan.md`). Cambian D2, D7 y D8. La fase 1 sustituye la paleta grafito y la de `.chat` por una sola, con las fuentes de la referencia. |
 
-Los `.dc.html` usan el formato del tipo Design de claude.ai. Al abrirlos fuera de ese editor falta su runtime (`support.js`), así que `Tokens.dc.html` no rellena sus listas. Los valores de los tokens están también aquí abajo.
+## Fuentes de verdad
+
+- **Valores:** `docs/antigravity-reference/tokens.md` y `motion.md`. Cada token sale de ahí; lo que no está se marca `~estimado`.
+- **Plan y fases:** `docs/antigravity-reference/plan.md`. Lo que queda por hacer en cada fase está allí.
+- **Referencia visual:** `docs/antigravity-reference/screenshots/`.
+- **Tableros de H0** (`*.dc.html`, `capturas/`): muestran la paleta grafito anterior. Siguen valiendo para la estructura de D1 a D6, no para el color ni la tipografía. Al abrirlos fuera del editor de claude.ai falta su runtime (`support.js`).
 
 ## Decisiones (D1–D8)
 
-1. **Barra lateral** de unos 280 px: nueva conversación y búsqueda, Inbox solo si hay algo pendiente, espacios con conversaciones, y ajustes abajo. Plegable.
-2. **Lienzo:** el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio.
+1. **Barra lateral** de unos 280 px: nueva conversación y búsqueda, Inbox solo si hay algo pendiente, espacios con conversaciones, y ajustes abajo. Plegable. *La fase 2 la lleva a 275 px con filas de 32 px.*
+2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: cada división es una tarjeta insertada sobre `--shell` con su franja de pestañas (fase 2).
 3. **Sin columna fija de tarjetas:** la información de sesión va en el compositor y en un panel «Sesión». Los cambios van en una tarjeta al final de cada turno.
 4. **Compositor en dos franjas:** dentro, `+`, agente y modelo, modo de permisos y enviar. Debajo, carpetas, rama y Directo u Orquestar.
 5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta.
 6. **Tarjeta de permisos justo encima del compositor,** sin modal: Permitir, Permitir y recordar, Rechazar. También aparece en el Inbox. «Carpeta añadida» es solo una línea con botón para quitarla.
-7. **Estilo:** grafito neutro con Mica en la barra lateral, ámbar solo para lo que requiere atención, Inter 14 y JetBrains Mono. Solo tema oscuro por ahora.
-8. **Barra de título propia** que conserva Snap Layouts, paleta `Ctrl+K` en lugar de menús, e interfaz en español.
+7. **Estilo** *(cambia el 2026-11-11)*: el tema «onyx» de Antigravity con una sola paleta para toda la ventana. Azul `#2F71E3` (`--primary`) para el foco y las acciones, y amarillo `#f3c949` (`--warning`) para lo que requiere atención; el ámbar `#E8A33D` desaparece. Google Sans Flex (`wdth` 92, pesos 350, 450, 550 y 650) y Google Sans Code, empaquetadas. Solo el tema oscuro por defecto, con los tokens del claro y del contraste fuerte ya declarados. La barra lateral es opaca: Mica deja de verse.
+8. **Barra de título propia** *(cambia el 2026-11-11)* que conserva Snap Layouts, sin barra de menús: la paleta `Ctrl+K` los sustituye. `Ctrl+J` abrirá la terminal y «lo siguiente que te necesita» pasará a otro atajo (fase 6). Interfaz en español.
+
+## Cómo se usan los tokens
+
+```
+ui/src/
+  index.css          Solo importa Tailwind y los cuatro archivos de styles/
+  styles/tokens.css  Variables del tema con los nombres de la referencia. Oscuro en :root;
+                     claro en [data-theme="light"]; contraste fuerte en [data-contrast="strong"]
+  styles/theme.css   @theme de Tailwind: clases que apuntan a las variables, y las escalas
+                     (texto, pesos, radios, familias) con sus valores
+  styles/base.css    @font-face, cuerpo, ejes de la fuente, foco, selección, barras de
+                     desplazamiento y el texto del agente (markdown y sintaxis)
+  styles/motion.css  Fotogramas y la regla de movimiento reducido
+  fonts/             woff2 variables con su OFL.txt
+  theme/theme.ts     applyTheme() escribe data-theme y data-contrast en <html>;
+                     themeColor() resuelve una variable para lo que no lee CSS (xterm)
+```
+
+- Los componentes no escriben colores: usan clases (`bg-card`, `text-muted-foreground`, `border-glass-border`). Tailwind no tiene más colores que los del tema, así que una clase de su paleta por defecto (`bg-black`, `text-zinc-400`) no genera CSS.
+- Las sombras de varias capas son tokens con su clase: `shadow-menu`, `shadow-composer-frame`…
+- Cambiar de tema solo cambia variables: las clases usan `var(--card)` directamente (`@theme inline`).
+- Las fuentes se cargan del propio paquete, sin red: la CSP solo admite `'self'`. Son los `.ttf` variables de `github.com/google/fonts` (`ofl/googlesansflex`, `ofl/googlesanscode`) pasados a woff2 sin tocar los glifos. Licencia SIL OFL 1.1 sin nombres reservados.
 
 ## Tokens
 
-| Token | Valor |
+Valores del tema oscuro con contraste normal. Entre corchetes, el apartado de `tokens.md`.
+
+### Color [1.1, 1.2]
+
+| Variable | Clase | Valor | Uso |
+|---|---|---|---|
+| `--background` | `bg-background` | `#070708` | Contenido: chat, paneles, campos |
+| `--foreground` | `text-foreground` | `#FFFFFF` | Texto principal |
+| `--shell` | `bg-shell` | `#111114` | Lienzo exterior y franjas |
+| `--sidebar` | `bg-sidebar` | `#111114` | Barra lateral y barra de título |
+| `--sidebar-secondary` | `bg-sidebar-secondary` | blanco 9 % | Nueva conversación |
+| `--sidebar-muted` | `bg-sidebar-muted` | blanco 4,8 % | Fila de la barra al pasar el ratón |
+| `--card` | `bg-card` | `#131317` | Tarjetas, avisos, globo del usuario, diálogos |
+| `--glass` | `bg-glass` | `#131317` | Menús, desplegables, buscador |
+| `--secondary` | `bg-secondary` | blanco 7,5 % | Fondo al pasar el ratón; cabecera de tabla |
+| `--muted` | `bg-muted` | blanco 4,2 % | Botones secundarios, chips, código en línea |
+| `--secondary-foreground` | `text-secondary-foreground` | `#BCBDC6` | Texto secundario |
+| `--muted-foreground` | `text-muted-foreground` | `#87888F` | Texto tenue |
+| `--placeholder` | `placeholder:text-placeholder` | `#636470` | Marcadores de los campos |
+| `--border` | `border-border` | blanco 6 % | Borde por defecto |
+| `--card-border` | `border-card-border` | blanco 8 % | Borde de tarjetas y controles |
+| `--glass-border` | `border-glass-border` | blanco 8,5 % | Borde de superficies flotantes |
+| `--scrim` | `bg-scrim` | negro 64 % | Fondo de los diálogos |
+| `--primary` | `bg-primary` | `#2F71E3` | Acciones, enviar, zonas de soltar |
+| `--primary-foreground` | `text-primary-foreground` | `#FFFFFF` | Texto sobre el acento o sobre el color de un proveedor |
+| `--nux-focus-ring` | `outline-focus-ring` | `--primary` al 55 % | Anillo de foco |
+| `--warning` | `text-warning` | `#f3c949` | Atención: permisos, avisos, «bloqueada» |
+| `--error` | `text-error` | `#de5555` | Errores, borrar, líneas eliminadas |
+| `--success` | `text-success` | `#7aae66` | Hecho, conectado, líneas añadidas, copiado |
+| `--link` | — | `#6a9fcb` | Enlaces del markdown |
+| `--code-foreground` | — | `--secondary-foreground` 65 % con `--primary` | Código en línea |
+| `--onyx-frame` · `--onyx-raised` | `bg-onyx-frame` · `bg-onyx-raised` | `#0D0D11` · `#15151A` | Marco y tarjeta del compositor |
+| `--onyx-selected` | `bg-onyx-selected` | `#1F1F24` | Conversación seleccionada |
+| `--sash-line` | `bg-sash-line` | blanco 22 % | Divisor al pasar el ratón |
+| `--search-match` | `bg-search-match` | `rgba(234 179 8 / 0.35)` | Coincidencia en el buscador |
+| `--editor-selection-background` | — | `rgba(47 113 227 / 0.4)` | Selección de texto y de la terminal. `~estimado`: la referencia lo usa en el editor; aquí, en toda la ventana |
+| `--warning-border` | `border-warning-border` | `--warning` al 35 % | `~estimado`: borde de la tarjeta de permisos y de los avisos de atención. `tokens.md` no da uno |
+
+`tokens.css` también declara `--onyx-well`, `--onyx-key`, `--card-edge`, `--sash-glow`, `--home-glow`, `--focus-ring-color`, los colores de diff y de búsqueda, `--chart-1` a `-6`, `--color-orange`, `--color-gold`, `--color-green` y la sintaxis [1.5], aunque la fase 1 no los use todos.
+
+### Tipografía [2]
+
+| Uso | Pila |
 |---|---|
-| Barra lateral | `#121315` |
-| Lienzo | `#17181A` |
-| Franja | `#1A1B1E` |
-| Superficie | `#1E2023` |
-| Elevada | `#26282C` |
-| Hover | `#2C2F33` |
-| Borde | `#2E3135` |
-| Borde fuerte | `#3A3E43` |
-| Texto | `#ECEDEE` |
-| Texto secundario | `#B4B8BD` |
-| Texto tenue | `#8E9399` |
-| Atención | `#E8A33D` |
-| Borde de atención | `#5C4A2A` |
-| Éxito | `#4CC38A` |
-| Peligro | `#F2726F` |
+| Interfaz (`font-sans`) | `"Google Sans Flex", "Google Sans", system-ui, …, sans-serif` |
+| Código y terminal (`font-mono`) | `"Google Sans Code", ui-monospace, …, monospace` |
 
-**Tipografía:** título 30/500, mensaje 15/400, cuerpo 14/400, etiqueta 13/500, secundario 12/400, código 12,5/400.
-**Radios:** 8 en controles, 12 en tarjetas, 16 en el compositor.
-**Espaciado:** 4, 8, 12, 16, 24, 32. **Movimiento:** 120, 180 y 260 ms, con «Reducir movimiento».
+- Ejes: `wdth` 92 y `ROND` 0 en todo el texto; `h1` y `h2` a `wdth` 100 y `ROND` 20; `h3` a `h6` a `wdth` 94 y `ROND` 20. Cursiva con el eje `slnt` (−10). `font-variant-ligatures: no-contextual`. Un `h1`–`h6` que es rótulo de interfaz y no título de contenido (nombre del proyecto, cabecera del chat, grupos de la barra, resumen de la tarjeta de permisos) lleva `axes-ui` y vuelve a los ejes del texto: en la referencia esos rótulos no son títulos.
+- Pesos: `font-light` 250 · `font-normal` 350 · `font-medium` 450 · `font-semibold` 550 · `font-bold` 650 · `font-black` 850. Negrita del texto 490 y de los títulos 650. Dentro del código vuelven a 300 a 900.
 
-## Chat (2026-11-10)
+| Clase | Tamaño / interlineado | Uso en AgentForge |
+|---|---|---|
+| `text-xs` | 11 / 16 | Letra de proveedor, teclas |
+| `text-sm` | 12 / 16 | Antigüedad, chips, selectores del compositor, cabecera «Proyectos», código |
+| `text-compact` | 13 / 18,57 | Solo entradas de menú y desplegables |
+| `text-base` | 14 / 20 | Cuerpo, filas, botones, avisos, campo del compositor, globo del usuario |
+| `text-lg` | 16 / 24 | Títulos de diálogo y de sección de Ajustes |
+| `text-xl` | 18 / 28 | Cerrar la imagen ampliada |
+| `text-2xl` | 20 / 28 | Título de Ajustes, `h1` del markdown |
+| `text-3xl` | 24 / 32 | Saludo de inicio, con `letter-spacing` −0,36 px |
 
-El dueño pidió que el panel del chat se parezca lo más posible al de Antigravity 2.31. Los valores salen de medir su ventana por CDP. Se aplican con la clase `.chat` de `ui/src/index.css`, que redefine los tokens dentro del panel: transcript, avisos, tarjeta de permisos y compositor. La barra lateral y el resto conservan los tokens de arriba.
+El tamaño raíz es 16 px × `--app-font-scale` (1 por ahora), y la escala va en `rem`. Respuesta del agente en 14 / 22,75. `~estimado`: `h2` del markdown en 18 / 28 y `h3`–`h4` en 16 / 24, por debajo del `h1` medido.
 
-| Token del chat | Valor |
+### Radios [4]
+
+| Clase | Valor | Uso |
+|---|---|---|
+| `rounded-xs` · `rounded-sm` | 2 · 4 px | Código en línea, teclas, marcas |
+| `rounded-md` | 6 px | Chips, letra de proveedor |
+| `rounded-lg` | 8 px | Controles y filas |
+| `rounded-xl` | 12 px | Tarjetas, menús, buscador |
+| `rounded-nux-xl` · `rounded-composer` | 20 px | Globo del usuario · tarjeta del compositor |
+| `rounded-composer-frame` | 21 px | Marco del compositor |
+| `rounded-nux-md` · `rounded-nux-lg` · `rounded-nux-2xl` | 12 · 16 · 24 px | Menús, tooltip y diálogos de la fase 3 |
+
+Los botones en píldora (`--nux-radius-pill`) llegan con los componentes base de la fase 3; hasta entonces los controles conservan 8 px. Dos radios sin token pasan al más cercano: la letra de proveedor de 5 a 6 px, y la marca de parar y el resaltado del buscador de 3 a 4 px.
+
+### Sombras [6]
+
+| Clase | Receta | Uso |
+|---|---|---|
+| `shadow-menu` | filo `--glass-highlight` + `--glass-shadow` | Menús y desplegables |
+| `shadow-quick-picker` | filo, halo de 4 px y `--glass-shadow` | Buscador `Ctrl+K` |
+| `shadow-dialog` | `0 25px 50px -12px` negro 25 % | Diálogos, imagen ampliada |
+| `shadow-chip` | `--nux-chip-shadow` | Botón Ir al final, cerrar la imagen |
+| `shadow-composer-frame` · `shadow-composer-card` · `shadow-composer-card-focus` | recetas del compositor | Compositor en reposo y con foco |
+| `shadow-user-bubble` | filo y anillo de blanco 8,6 % | Globo del usuario |
+| `shadow-row-selected` | filo y anillo interiores | Conversación seleccionada |
+| `shadow-send` | relieve del botón | Botón de enviar |
+
+La salida de una herramienta pierde su sombra pequeña: no hay token para ella.
+
+### Movimiento y capas
+
+Curvas en `tokens.css`: `--ease-expo-out`, `--ease-cubic-out`, `--ease-onyx` (la curva «onyx» de `motion.md`, que allí no tiene nombre), `--ease-in`, `--ease-out`; duración por defecto 150 ms. Con `prefers-reduced-motion` no hay transiciones ni animaciones (`motion.css`). Las entradas de menús, diálogos y paneles son de la fase 5.
+
+Capas en `tokens.css` (`--z-menu` 6000, `--z-toast` 7000, `--z-tooltip` 8000…). La fase 1 no las aplica: los `z-*` actuales mantienen su orden relativo hasta que los componentes base las usen.
+
+Barras de desplazamiento: carril de 12 px y pulgar de 6 px en `--scrollbar-thumb`. Las superpuestas, que solo aparecen al pasar el ratón, son de la fase 2.
+
+## Correspondencia con la paleta anterior
+
+Para leer diffs y capturas anteriores al 2026-11-11.
+
+| Antes | Ahora |
 |---|---|
-| Fondo | `#070708` |
-| Tarjeta (mensaje del usuario, superficies) | `#131317` |
-| Marco y tarjeta del compositor | `#0D0D11` y `#15151A` |
-| Fondo suave (hover, código en línea) | blanco al 4,2 % |
-| Fondo secundario (cabecera de tabla) | blanco al 7,5 % |
-| Borde y borde fuerte | blanco al 6 % y al 8,5 % |
-| Texto, secundario, tenue y marcador | `#FFFFFF`, `#BCBDC6`, `#87888F` y `#636470` |
-| Enlace | `#6A9FCB`, sin subrayado y con icono de abrir fuera |
-| Código en línea | `#BCBDC6` mezclado al 35 % con `#2F71E3` |
-| Enviar con texto | `#2F71E3` |
-| Añadido y borrado | `#63984F` y `#DE5555` |
+| `bg-sidebar` (`#121315`, al 70 % sobre Mica) | `bg-sidebar` (`#111114`, opaco) |
+| `bg-canvas` · `bg-strip` | `bg-background` · `bg-shell` |
+| `bg-surface` | `bg-card`, o `bg-glass` si flota |
+| `bg-raised` | `bg-muted` en botones y chips, `bg-glass` en menús, `bg-card` en diálogos |
+| `bg-hover` | `bg-secondary`; `bg-sidebar-muted` en las filas de la barra lateral |
+| `border-line` · `border-line-strong` | `border-border` · `border-card-border`, o `border-glass-border` si flota |
+| `text-ink` · `text-ink-soft` · `text-ink-faint` | `text-foreground` · `text-secondary-foreground` · `text-muted-foreground` |
+| `attention` (`#E8A33D`) | `warning` (`#f3c949`); el foco y las zonas de soltar pasan a `primary` |
+| `ok` · `danger` · `added` · `removed` | `success` · `error` · `success` · `error` |
+| `frame` · `composer` | `onyx-frame` · `onyx-raised` |
+| `rounded-control` · `rounded-card` | `rounded-lg` · `rounded-xl` |
+| `text-xs` (12 px) · `text-[13px]` · `[14px]` · `[15px]` · `[30px]` | `text-sm` · `text-base` (`text-compact` en menús) · `text-base` · `text-lg` · `text-3xl` |
+| Inter · JetBrains Mono | Google Sans Flex · Google Sans Code |
+
+El verde de las líneas añadidas pasa de `#63984F` (medido en el chat, no está en `tokens.md`) a `--success`. El buscador ya no oscurece la ventana: la referencia no pone fondo detrás del selector rápido (`screenshots/14-search.png`).
+
+## Chat (2026-11-10, colores del 2026-11-11)
+
+El chat se acercó a Antigravity 2.31 midiendo su ventana por CDP. Desde la fase 1 sus colores son los tokens de arriba: la clase `.chat` ya no redefine nada.
 
 - **Columna** de 768 px de contenido.
-- **Mensaje del usuario:** a la derecha, hasta el 80 % del ancho. Tarjeta de radio 20, relleno de 8 × 12 y texto de 14/20, con un borde de luz de 1 px. Al pasar el ratón aparecen debajo su hora («hace 3 min») y Copiar.
+- **Mensaje del usuario:** a la derecha, hasta el 80 % del ancho. `bg-card`, radio 20, relleno de 8 × 12 y texto de 14/20, con `shadow-user-bubble`. Al pasar el ratón aparecen debajo su hora («hace 3 min») y Copiar.
 - **Respuesta:** sin globo, en texto de 14/22,75 y con 8 px de margen lateral. Al final van su hora y Copiar.
 - **Turnos:** 24 px antes de cada mensaje del usuario y 12 px entre el pie de la respuesta y el turno siguiente.
 - **Actividad:** filas de 32 px en texto tenue que se iluminan al pasar el ratón, con un chevron que gira al desplegar. Cada nivel entra 12 px. Una herramienta desplegada enseña su salida como una terminal: cabecera con el comando o la ruta, y una salida de 300 px como máximo. Un escudo marca lo que permitiste.
-- **Markdown:** bloques de código en tarjeta de radio 12 con cabecera (lenguaje y Copiar), tablas con borde redondeado y cabecera sombreada, citas con una barra de 4 px, y títulos de 20/28 con 24 px encima.
+- **Markdown:** bloques de código en tarjeta de radio 12 con cabecera (lenguaje y Copiar), tablas con borde redondeado y cabecera sombreada, citas con una barra de 4 px, y títulos de 20/28 con 24 px encima. Enlaces en `--link`, sin subrayado y con icono de abrir fuera.
 - **Archivos cambiados:** tarjeta con borde, su resumen («3 archivos cambiados +2 ~1»), un chevron y Revisar, que abre el diff. Cada archivo y cada «Tocó» abren el archivo en su panel.
 - **Trabajando:** un brillo recorre el texto. Con «Reducir movimiento», el texto queda quieto.
 - **Ir al final:** un botón redondo aparece sobre el compositor si subes, y el final del transcript se funde con el compositor.
 
 Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un mensaje, los puntos de navegación entre turnos, las menciones de archivo con icono por tipo y el plegado de mensajes largos del usuario.
+
+## Pendiente
+
+- **Tema claro y contraste fuerte:** declarados, sin forma de activarlos. Faltan en `tokens.md` las recetas de sombra del tema claro y las superficies `--onyx-*` con contraste fuerte; mientras tanto heredan las del oscuro.
+- **Mica:** la ventana sigue pidiendo el efecto (`crates/af-app/src/main.rs`), pero ya no se ve. Se puede retirar.
+- **Nueva conversación:** el relleno `--sidebar-secondary` es de la referencia; el cambio al pasar el ratón (el borde a `--card-border`) es `~estimado`.
+
+## Comprobación de la fase 1 (2026-11-11)
+
+`node e2e/capturas-ag2.mjs` abre la ventana real a 1536 × 816 px CSS y escala 1,25, como la referencia, **con la red cortada** (emulación de CDP, `navigator.onLine` falso), y deja en `capturas/ag2/` las capturas, la comparación lado a lado (`comparar-inicio.png`, `comparar-conversacion.png`; AgentForge a la izquierda) y `medidas.json`.
+
+| Elemento | Propiedad | Medido (CDP) | `tokens.md` |
+|---|---|---|---|
+| Barra lateral | fondo · texto · borde | `rgb(17 17 20)` · `rgb(255 255 255)` · blanco 6 % | `--sidebar` `#111114` · `--foreground` · `--border` 6 % |
+| Fila de la barra | texto · tamaño | `--secondary-foreground` en reposo, blanco seleccionada · 14/20 | igual (interactions.md) · `text-base` |
+| Fila seleccionada | fondo · sombra | `rgb(31 31 36)` · filo 6,7 % y anillo 6 % | `--onyx-selected` `#1F1F24` · su receta |
+| Cabecera «Proyectos» | tamaño · peso · espaciado | 12/16 · 450 · −0,18 px | igual |
+| Contenido | fondo · texto | `rgb(7 7 8)` · blanco | `--background` `#070708` · `--foreground` |
+| Compositor, marco | fondo · radio · sombra | `rgb(13 13 17)` · 21 px · receta completa | `--onyx-frame` `#0D0D11` · 21 px · igual |
+| Compositor, tarjeta | fondo · radio · sombra con foco | `rgb(21 21 26)` · 20 px · receta de foco | `--onyx-raised` `#15151A` · 20 px · igual |
+| Campo | texto · marcador | 14/24 blanco · `rgb(99 100 112)` | 14/24 · `--placeholder` `#636470` |
+| Globo del usuario | fondo · sombra | `rgb(19 19 23)` · filo y anillo 8,6 % | `--card` `#131317` · igual |
+| Respuesta | texto | 14/22,75 blanco | 14/22,75 |
+| Cuerpo | fuente · ejes · peso | Google Sans Flex · `wdth` 92, `ROND` 0 · 350 | igual |
+
+El anillo de 5 px del marco mide blanco al 6,7 % y no al 6,5 %: Chromium guarda el alfa en 1/255.
+
+Sin red, `CSS.getPlatformFontsForNode` dice que la fila de la barra, Nueva conversación, el mensaje del usuario y la respuesta se dibujan en Google Sans Flex, y la ruta del compositor en Google Sans Code, ambas como fuente empaquetada. No hubo ninguna petición a otro origen.
+
+## Diferencias para la fase 2
+
+De la comparación con `screenshots/01-inicio.png` y `52-conversation-top.png`. Las de color y tipografía se corrigieron en la fase 1 (filas en `--secondary-foreground`, 14 px en filas y botones, 12 px en los selectores del compositor, cabecera de sección a 450 y −0,18 px, rótulos de interfaz sin los ejes de título con `axes-ui`). Quedan las de estructura:
+
+1. **Tarjeta insertada:** el contenido va a ras de la barra lateral, separado por una línea. En la referencia es una tarjeta de radio 12 sobre `--shell`, con 8 px de margen y filo de 0,5 px. Por eso la cabecera del chat queda sobre `--background` y no sobre `--shell`.
+2. **Franja de herramientas:** AgentForge tiene el nombre en texto, plegar y buscar, y a la derecha cinco enlaces de texto (Abrir en terminal, Terminal, Cambios, Archivos, Navegador). La referencia tiene logo, plegar, atrás, adelante y buscar en botones de icono de 28 px, la miga «Proyecto / Conversación» en `--secondary-foreground` sin negrita, y pestañas del panel a la derecha.
+3. **Barra lateral:** 272 px frente a 275; filas más altas que 32 px; sin antigüedad a la derecha de cada conversación ni «Ver todas»; proyectos sin icono de carpeta; Nueva conversación con «+» de texto en lugar de icono y algo más alta. Abajo, AgentForge separa Ajustes y el estado de conexión con una línea; la referencia solo tiene Ajustes con icono.
+4. **Iconos:** propios, de trazo; la referencia usa Material Symbols con relleno.
+5. **Inicio** (fase 4.1): falta la marca atenuada, el saludo de 24/32 y el brillo radial.
+6. **Compositor** (fase 4.1): la franja de proyecto y entorno va arriba, dentro del marco, en la referencia; en AgentForge va debajo, con la ruta en mono y enlaces subrayados (Añadir carpeta, Directo). Selectores en píldora; botón redondo blanco con micrófono cuando el campo está vacío, en lugar del gris deshabilitado.
+7. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta la fila «Trabajó durante…», el navegador de turnos y la barra de desplazamiento superpuesta.
 
 ## Provisional
 
