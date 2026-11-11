@@ -109,6 +109,14 @@
   transition-duration: 160ms;
 }
 
+/* Interruptor: los colores en 200 ms, ease-in-out (motion.md); el pulgar le acompaña. */
+.switch {
+  transition: background-color 200ms ease-in-out, box-shadow 150ms var(--ease-standard);
+}
+.switch-thumb {
+  transition: transform 200ms ease-in-out;
+}
+
 /* Movimiento reducido: un solo sitio que lo anula todo, al final para ganar a todo lo de arriba. */
 @media (prefers-reduced-motion: reduce) {
   * {

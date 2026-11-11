@@ -3,10 +3,7 @@
 // empieza a 16 px del borde de la tarjeta; a la derecha, las acciones de la vista.
 import type { ReactNode } from "react";
 import { IconArrowBack, IconArrowForward, IconSearch, IconSideNavigation } from "./icons";
-
-/** Botón de icono de la franja: 28 px, icono en tono secundario y fondo al pasar el ratón (interactions.md). */
-export const TOOL_BUTTON =
-  "flex size-7 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-secondary-foreground";
+import { IconButton } from "./ui/IconButton";
 
 export function Toolbar({
   sidebarOpen,
@@ -42,63 +39,37 @@ export function Toolbar({
         style={sidebarOpen ? { width: sidebarWidth + 1 } : undefined}
         data-testid="toolbar-start"
       >
-        <button
-          type="button"
+        <IconButton
           data-testid="logo"
-          aria-label="AgentForge: conversación nueva"
-          title="Conversación nueva"
+          label="Conversación nueva"
+          aria-description="AgentForge"
           onClick={onNew}
-          className={`${TOOL_BUTTON} mr-1 text-foreground`}
+          className="mr-1 text-foreground"
         >
           {/* Marcador de la marca hasta que haya logo (icons.md, «Marca de AgentForge»). */}
           <span aria-hidden className="axes-ui text-sm font-bold tracking-tight">
             AF
           </span>
-        </button>
-        <button
-          type="button"
+        </IconButton>
+        <IconButton
           data-testid="toggle-sidebar"
-          aria-label="Mostrar u ocultar la barra lateral"
-          title="Mostrar u ocultar la barra lateral (Ctrl + B)"
+          label="Mostrar u ocultar la barra lateral"
+          shortcut="Ctrl + B"
           aria-expanded={sidebarOpen}
           aria-controls="sidebar"
           onClick={onToggleSidebar}
-          className={TOOL_BUTTON}
         >
           <IconSideNavigation />
-        </button>
-        <button
-          type="button"
-          data-testid="go-back"
-          aria-label="Atrás"
-          title="Atrás (Ctrl + [ o Alt + ←)"
-          disabled={!canBack}
-          onClick={onBack}
-          className={TOOL_BUTTON}
-        >
+        </IconButton>
+        <IconButton data-testid="go-back" label="Atrás" shortcut="Alt + ←" disabled={!canBack} onClick={onBack}>
           <IconArrowBack />
-        </button>
-        <button
-          type="button"
-          data-testid="go-forward"
-          aria-label="Adelante"
-          title="Adelante (Ctrl + ] o Alt + →)"
-          disabled={!canForward}
-          onClick={onForward}
-          className={TOOL_BUTTON}
-        >
+        </IconButton>
+        <IconButton data-testid="go-forward" label="Adelante" shortcut="Alt + →" disabled={!canForward} onClick={onForward}>
           <IconArrowForward />
-        </button>
-        <button
-          type="button"
-          data-testid="open-search"
-          aria-label="Buscar (Ctrl + K)"
-          title="Buscar (Ctrl + K)"
-          onClick={onSearch}
-          className={TOOL_BUTTON}
-        >
+        </IconButton>
+        <IconButton data-testid="open-search" label="Buscar" shortcut="Ctrl + K" onClick={onSearch}>
           <IconSearch />
-        </button>
+        </IconButton>
       </div>
       <nav aria-label="Ubicación" className="flex min-w-0 flex-1 items-center pl-4">
         {crumbs && (

@@ -70,6 +70,9 @@
   --chart-6: #38bdf8;
   /* ~estimado: borde de los avisos de atención. tokens.md no da uno; es --warning al 35 %. */
   --warning-border: color-mix(in srgb, var(--warning) 35%, transparent);
+  /* ~estimado: estados de los componentes base que tokens.md no recoge. */
+  --primary-hover: color-mix(in srgb, var(--primary) 88%, #ffffff);
+  --error-muted: color-mix(in srgb, var(--error) 14%, transparent);
 
   /* [1.5] Resaltado de sintaxis, preset Default Dark. */
   --syntax-comment: #8292a2;
@@ -134,6 +137,8 @@
   --z-card-edge: 45;
   --z-scrollbar: 50;
   --z-quick-picker: 4800;
+  /* ~estimado: una de las capas intermedias sin identificar, por debajo de los menús. */
+  --z-dialog: 5000;
   --z-menu: 6000;
   --z-toast: 7000;
   --z-tooltip: 8000;
@@ -144,6 +149,8 @@
   --ease-onyx: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-out: cubic-bezier(0, 0, 0.2, 1);
+  /* La de las utilidades de Tailwind (motion.md, --default-transition-timing-function). */
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --duration-default: 150ms;
 
   /* Máscaras: solo cuenta su opacidad. Las paradas de «trabajando» se midieron en el chat del 2026-11-10;

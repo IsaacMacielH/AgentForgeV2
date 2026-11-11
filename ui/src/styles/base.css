@@ -353,3 +353,9 @@
 .scroll-thumb {
   background: var(--scrollbar-thumb);
 }
+
+/* motion.md, «El color al pasar el ratón no se anima»: en lo interactivo solo se anima la sombra (150 ms);
+   el fondo y el color cambian al instante. */
+:where(button, input, select, textarea, a, [tabindex]) {
+  transition: box-shadow 150ms var(--ease-standard);
+}

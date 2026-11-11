@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
 import { applyTheme } from "./theme/theme";
+import { ToastProvider } from "./ui/Toast";
 
 // Sin el menú del navegador («Actualizar», «Guardar como», «Imprimir»…). Solo se deja el de los campos de
 // texto, que es el que sirve para cortar, copiar y pegar.
@@ -20,6 +21,8 @@ const root = document.getElementById("root");
 if (!root) throw new Error("falta #root");
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <ToastProvider>
+      <App />
+    </ToastProvider>
   </StrictMode>,
 );

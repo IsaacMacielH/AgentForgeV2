@@ -43,7 +43,8 @@ import { espacioName } from "./sidebarView";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
 import { IconDiff, IconFile, IconLanguage, IconOpenInNew, IconTerminal } from "./icons";
-import { TOOL_BUTTON, Toolbar } from "./Toolbar";
+import { Toolbar } from "./Toolbar";
+import { IconButton } from "./ui/IconButton";
 import { Sash } from "./ui/Sash";
 import {
   closeLeaf,
@@ -801,58 +802,43 @@ export function App() {
       : null;
   const toolbarActions = viewing ? (
     <>
-      <button
-        type="button"
-        className={TOOL_BUTTON}
+      <IconButton
         data-testid="open-tui"
         disabled={!connected}
-        aria-label="Abrir en la terminal de la CLI"
-        title="Abrir en la terminal de la CLI: su interfaz propia, en esta conversación"
+        label="Abrir en la terminal de la CLI"
         onClick={requestTui}
       >
         <IconOpenInNew />
-      </button>
-      <button
-        type="button"
-        className={TOOL_BUTTON}
+      </IconButton>
+      <IconButton
         data-testid="open-terminal"
         disabled={!connected}
-        aria-label="Terminal"
-        title="Terminal"
+        label="Terminal"
         onClick={() => void openTerminal()}
       >
         <IconTerminal />
-      </button>
-      <button
-        type="button"
-        className={TOOL_BUTTON}
+      </IconButton>
+      <IconButton
         data-testid="open-diff"
-        aria-label="Cambios"
-        title="Cambios"
+        label="Cambios"
         onClick={() => openPanel("diff")}
       >
         <IconDiff />
-      </button>
-      <button
-        type="button"
-        className={TOOL_BUTTON}
+      </IconButton>
+      <IconButton
         data-testid="open-files"
-        aria-label="Archivos"
-        title="Archivos"
+        label="Archivos"
         onClick={() => openPanel("files")}
       >
         <IconFile />
-      </button>
-      <button
-        type="button"
-        className={TOOL_BUTTON}
+      </IconButton>
+      <IconButton
         data-testid="open-browser"
-        aria-label="Navegador"
-        title="Navegador: con su propio perfil. Los agentes de este espacio pueden usarlo."
+        label="Navegador"
         onClick={() => changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }))}
       >
         <IconLanguage />
-      </button>
+      </IconButton>
     </>
   ) : null;
 

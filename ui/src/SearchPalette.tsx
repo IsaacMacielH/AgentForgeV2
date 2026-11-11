@@ -3,7 +3,7 @@ import { dotClass } from "./attention";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import { IconChevronDown, IconCommand, IconFile, IconFilter, IconFolder } from "./icons";
-import { Menu, type MenuItem } from "./Menu";
+import { Menu, type MenuItem } from "./ui/Menu";
 import type { Project } from "./projects";
 import {
   ageLabel,
@@ -436,7 +436,8 @@ export function SearchPalette({
                 items={modeItems}
                 label="Modo de búsqueda"
                 anchorRef={modeButton}
-                placement="left-0 w-[200px]"
+                align="start"
+                width={200}
                 onClose={closeMenu}
               />
             )}
@@ -482,7 +483,8 @@ export function SearchPalette({
                   items={filterItems}
                   label="Ordenar y filtrar"
                   anchorRef={filterButton}
-                  placement="right-0 w-[260px]"
+                  align="end"
+                  width={260}
                   onClose={closeMenu}
                 />
               )}

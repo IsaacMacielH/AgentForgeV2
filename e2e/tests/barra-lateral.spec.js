@@ -60,7 +60,12 @@ test("plegar la barra lateral deja la franja como estaba y la tarjeta ocupa el r
   const toggle = page.getByTestId("toggle-sidebar");
   await expect(toggle).toHaveAttribute("aria-expanded", "true");
   await expect(toggle).toHaveAccessibleName("Mostrar u ocultar la barra lateral");
-  await expect(page.getByTestId("open-search")).toHaveAttribute("title", "Buscar (Ctrl + K)");
+  // AG-4: el nombre y el atajo van en el tooltip, no en `title`.
+  await expect(page.getByTestId("open-search")).toHaveAccessibleName("Buscar");
+  await page.getByTestId("open-search").hover();
+  await expect(page.getByRole("tooltip")).toHaveText("BuscarCtrl + K");
+  await page.mouse.move(700, 400);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "AgentForge" })).toHaveCount(1);
   await expect(page.getByTestId("new-conversation")).toBeVisible();
   const logoBox = await page.getByTestId("logo").boundingBox();

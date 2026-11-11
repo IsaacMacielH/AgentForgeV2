@@ -10,6 +10,7 @@
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
   --color-shell: var(--shell);
   --color-sidebar: var(--sidebar);
   --color-sidebar-secondary: var(--sidebar-secondary);
@@ -31,6 +32,7 @@
   --color-onyx-selected: var(--onyx-selected);
   --color-onyx-key: var(--onyx-key);
   --color-error: var(--error);
+  --color-error-muted: var(--error-muted);
   --color-warning: var(--warning);
   --color-warning-border: var(--warning-border);
   --color-success: var(--success);

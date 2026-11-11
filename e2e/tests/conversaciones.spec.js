@@ -161,8 +161,11 @@ test("el menú de una conversación se cierra con Escape y por fuera, y se mueve
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await options(page, "hola");
-  await page.getByTestId("composer-input").click();
+  // AG-4: con el menú abierto el resto de la ventana queda inerte (interactions.md): el clic fuera solo cierra.
+  const composer = await page.getByTestId("composer-input").boundingBox();
+  await page.mouse.click(composer.x + 20, composer.y + composer.height / 2);
   await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId("composer-input")).not.toBeFocused();
 });
 
 test("archivar la saca de la lista; «Ver solo archivadas» la muestra y Restaurar la devuelve", async () => {

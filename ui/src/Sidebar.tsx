@@ -23,7 +23,7 @@ import {
   IconTrash,
 } from "./icons";
 import { Inbox } from "./Inbox";
-import { Menu, type MenuItem } from "./Menu";
+import { Menu, type MenuItem } from "./ui/Menu";
 import {
   applyFilters,
   ATTENTION_LABEL,
@@ -385,7 +385,7 @@ export function Sidebar({
   const viewButton = useRef<HTMLButtonElement>(null);
 
   /** Las opciones abiertas de una conversación, y bajo qué botón. */
-  const [rowMenu, setRowMenu] = useState<{ id: string; top: number; left: number; above: number } | null>(null);
+  const [rowMenu, setRowMenu] = useState<{ id: string } | null>(null);
   const rowAnchor = useRef<HTMLElement | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ConversationInfo | null>(null);
@@ -395,8 +395,7 @@ export function Sidebar({
       return;
     }
     rowAnchor.current = button;
-    const box = button.getBoundingClientRect();
-    setRowMenu({ id, top: box.bottom + 4, left: box.left, above: box.top - 4 });
+    setRowMenu({ id });
   };
 
   const visible = applyFilters(state.conversations, state.approvals, state.tareas, view);
@@ -812,7 +811,8 @@ export function Sidebar({
               items={menu}
               label="Opciones de vista"
               anchorRef={viewButton}
-              placement="left-2 w-[300px]"
+              align="start"
+              width={300}
               onClose={() => setMenuOpen(false)}
             />
           )}
@@ -872,8 +872,7 @@ export function Sidebar({
           items={conversationMenu(menuInfo)}
           label="Opciones de la conversación"
           anchorRef={rowAnchor}
-          fixedAt={{ top: rowMenu.top, left: rowMenu.left, above: rowMenu.above }}
-          placement="w-[232px]"
+          width={232}
           onClose={() => setRowMenu(null)}
         />
       )}
