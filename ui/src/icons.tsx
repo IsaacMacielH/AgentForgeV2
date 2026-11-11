@@ -1,4 +1,4 @@
-// Iconos SVG en línea de 14 px (trazo `currentColor`) para las acciones de las conversaciones.
+// Iconos SVG en línea de 14 px (trazo `currentColor`) para las conversaciones y su chat.
 
 const SVG = {
   width: 14,
@@ -113,6 +113,105 @@ export function IconRestore() {
     <svg {...SVG}>
       <path d="M3.2 6.2H8.5a2.8 2.8 0 0 1 0 5.6H5.5" />
       <polyline points="5.4,3.4 2.6,6.2 5.4,9" />
+    </svg>
+  );
+}
+
+// Los del chat aceptan una clase: el chevron gira al desplegar.
+type IconProps = { className?: string };
+
+export function IconChevron({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <polyline points="5.5,3.5 9,7 5.5,10.5" />
+    </svg>
+  );
+}
+
+export function IconShield({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <path d="M7 1.8 11.5 3.5V7c0 2.6-1.9 4.6-4.5 5.3C4.4 11.6 2.5 9.6 2.5 7V3.5z" />
+    </svg>
+  );
+}
+
+export function IconFile({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <path d="M8 1.8H4a1 1 0 0 0-1 1v8.4a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.8z" />
+      <polyline points="8,1.8 8,4.8 11,4.8" />
+    </svg>
+  );
+}
+
+export function IconFolder({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <path d="M1.8 4a1 1 0 0 1 1-1h2.6l1.2 1.4h4.6a1 1 0 0 1 1 1V10a1 1 0 0 1-1 1H2.8a1 1 0 0 1-1-1z" />
+    </svg>
+  );
+}
+
+export function IconArrowDown({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <line x1={7} y1={2.5} x2={7} y2={11.5} />
+      <polyline points="3.5,8 7,11.5 10.5,8" />
+    </svg>
+  );
+}
+
+export function IconArrowUp({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <line x1={7} y1={11.5} x2={7} y2={2.5} />
+      <polyline points="3.5,6 7,2.5 10.5,6" />
+    </svg>
+  );
+}
+
+export function IconCheck({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <polyline points="2.8,7.4 5.6,10 11.2,4" />
+    </svg>
+  );
+}
+
+export function IconPlus({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <line x1={7} y1={2.5} x2={7} y2={11.5} />
+      <line x1={2.5} y1={7} x2={11.5} y2={7} />
+    </svg>
+  );
+}
+
+export function IconPaperclip({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <path d="M11.6 6.6 7 11.2a2.9 2.9 0 0 1-4.1-4.1l4.8-4.8a1.9 1.9 0 0 1 2.7 2.7L5.6 9.8a.9.9 0 0 1-1.3-1.3L8.6 4.2" />
+    </svg>
+  );
+}
+
+export function IconLock({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <rect x={3} y={6.2} width={8} height={5.8} rx={1.2} />
+      <path d="M4.8 6.2V4.6a2.2 2.2 0 0 1 4.4 0v1.6" />
+    </svg>
+  );
+}
+
+export function IconDiff({ className }: IconProps) {
+  return (
+    <svg {...SVG} className={className}>
+      <rect x={2.2} y={1.8} width={9.6} height={10.4} rx={1.2} />
+      <line x1={7} y1={3.8} x2={7} y2={7.4} />
+      <line x1={5.2} y1={5.6} x2={8.8} y2={5.6} />
+      <line x1={5.2} y1={9.6} x2={8.8} y2={9.6} />
     </svg>
   );
 }

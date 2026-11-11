@@ -11,7 +11,7 @@ import type { ModoPermisos } from "./generated/ModoPermisos";
 import { providerNotice } from "./picker";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
 import { isFinished, taskOfConversation } from "./tasks";
-import { RootsContext, TasksContext, Transcript } from "./Transcript";
+import { ChatActionsContext, RootsContext, TasksContext, Transcript } from "./Transcript";
 
 const button =
   "rounded-control border border-line-strong bg-raised px-3 py-1.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50";
@@ -30,6 +30,8 @@ export function ConversationPane({
   onCloseTerminal,
   onMode,
   onAddRoot,
+  onOpenFile,
+  onReview,
 }: {
   state: State;
   conversation: ConversationInfo;
@@ -49,6 +51,10 @@ export function ConversationPane({
   onCloseTerminal: (terminal: string) => void;
   onMode: (mode: ModoPermisos) => void;
   onAddRoot: () => void;
+  /** Abre un archivo de una carpeta suya en el panel de archivos. */
+  onOpenFile: (root: string, path: string) => void;
+  /** Abre el diff de sus carpetas. */
+  onReview: () => void;
 }) {
   const id = current.conversacion.id;
   const running = current.turn.state === "running";
@@ -107,6 +113,7 @@ export function ConversationPane({
     }),
     [state.tareas, conversations, providers, connected, select, run],
   );
+  const actions = useMemo(() => ({ openFile: onOpenFile, review: onReview }), [onOpenFile, onReview]);
   // El hilo de un worker lo escribe su orquestador: aquí solo se mira.
   const workerTask = taskOfConversation(state.tareas, id);
   const orchestrator = workerTask
@@ -114,14 +121,17 @@ export function ConversationPane({
     : undefined;
 
   return (
-    <>
+    // `chat` le da su paleta: todo lo de dentro, del transcript al compositor, la toma.
+    <div className="chat flex min-h-0 flex-1 flex-col">
       <RootsContext.Provider value={roots}>
         <TasksContext.Provider value={tasks}>
-          <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
+          <ChatActionsContext.Provider value={actions}>
+            <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
+          </ChatActionsContext.Provider>
         </TasksContext.Provider>
       </RootsContext.Provider>
       {current.turn.state === "queued" && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
             role="status"
             data-testid="turn-queued"
@@ -144,7 +154,7 @@ export function ConversationPane({
         </div>
       )}
       {firstRoot?.estado_config === "sin_cargar" && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
             role="status"
             data-testid="repo-config-notice"
@@ -178,7 +188,7 @@ export function ConversationPane({
         </div>
       )}
       {provider?.aviso && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <p
             role="status"
             data-testid="agent-warning"
@@ -192,7 +202,7 @@ export function ConversationPane({
         </div>
       )}
       {notice && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <p
             role="status"
             data-testid="provider-notice"
@@ -203,7 +213,7 @@ export function ConversationPane({
         </div>
       )}
       {problem && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
             role="alert"
             className="flex items-center gap-3 rounded-control border border-line-strong bg-surface px-3 py-2 text-[13px] text-ink-soft"
@@ -233,7 +243,7 @@ export function ConversationPane({
         onResolve={(approvals, decision) => void run({ type: "resolve_approval", approvals, decision })}
       />
       {tui && (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
             role="status"
             data-testid="tui-open"
@@ -249,7 +259,7 @@ export function ConversationPane({
         </div>
       )}
       {workerTask ? (
-        <div className="mx-auto w-full max-w-[760px] px-6 pb-5">
+        <div className="mx-auto w-full max-w-[816px] px-6 pb-5">
           <div
             role="status"
             data-testid="worker-thread"
@@ -324,6 +334,6 @@ export function ConversationPane({
           onEditRoles={onEditRoles}
         />
       )}
-    </>
+    </div>
   );
 }

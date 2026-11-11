@@ -6,8 +6,11 @@ import type { TipoAdjunto } from "./generated/TipoAdjunto";
 
 export type ToolPart = Extract<Parte, { tipo: "tool_call" }>;
 
-export type Row =
-  | { kind: "user"; key: string; text: string; files: { name: string; kind: TipoAdjunto }[] }
+/** El pie de una respuesta: cuándo llegó y su texto, para copiarlo. Va en su última fila. */
+export type TurnEnd = { at: number; text: string };
+
+export type Row = (
+  | { kind: "user"; key: string; text: string; files: { name: string; kind: TipoAdjunto }[]; at: number }
   | { kind: "text"; key: string; text: string }
   | { kind: "activity"; key: string; parts: Parte[]; summary: string }
   | { kind: "denied"; key: string; tool: ToolPart }
@@ -16,7 +19,8 @@ export type Row =
   | { kind: "result"; key: string; roots: ResultadoRaiz[]; outside: string[] }
   | { kind: "delegation"; key: string; task: string }
   | { kind: "error"; key: string; text: string }
-  | { kind: "question"; key: string; text: string };
+  | { kind: "question"; key: string; text: string }
+) & { end?: TurnEnd };
 
 const VERBS: Record<string, string> = {
   Read: "leyó",
@@ -61,9 +65,10 @@ export function buildRows(messages: Mensaje[]): Row[] {
       const files = message.partes.flatMap((part) =>
         part.tipo === "adjunto" ? [{ name: part.nombre, kind: part.tipo_adjunto }] : [],
       );
-      rows.push({ kind: "user", key: message.id, text, files });
+      rows.push({ kind: "user", key: message.id, text, files, at: message.creado_ms });
       continue;
     }
+    const first = rows.length;
     let activity: Parte[] = [];
     let activityStart = 0;
     const flush = () => {
@@ -127,6 +132,35 @@ export function buildRows(messages: Mensaje[]): Row[] {
       }
     });
     flush();
+    const last = rows.at(-1);
+    if (last && rows.length > first) {
+      const text = message.partes.flatMap((part) => (part.tipo === "text" ? [part.texto] : [])).join("\n\n");
+      last.end = { at: message.creado_ms, text };
+    }
   }
   return rows;
+}
+
+const SHELLS = new Set(["Bash", "PowerShell", "shell", "exec_command", "local_shell"]);
+const INPUT_FIELDS = ["command", "cmd", "file_path", "path", "pattern", "url", "query"];
+
+/** Lo que más dice de una llamada, para la cabecera de su salida: el comando, con `$`, o la ruta. */
+export function toolInput(tool: ToolPart): string {
+  let input: unknown;
+  try {
+    input = JSON.parse(tool.entrada);
+  } catch {
+    return "";
+  }
+  if (typeof input !== "object" || input === null) return "";
+  const fields = input as Record<string, unknown>;
+  for (const field of INPUT_FIELDS) {
+    const value = fields[field];
+    const text = Array.isArray(value) ? value.join(" ") : value;
+    if (typeof text === "string" && text.trim()) {
+      const shell = SHELLS.has(tool.herramienta) || field === "command" || field === "cmd";
+      return shell ? `$ ${text.trim()}` : text.trim();
+    }
+  }
+  return "";
 }

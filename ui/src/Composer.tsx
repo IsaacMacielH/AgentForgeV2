@@ -14,6 +14,7 @@ import type { Raiz } from "./generated/Raiz";
 import type { Rol } from "./generated/Rol";
 import { MODES, modeLabel } from "./permissions";
 import { isBusy } from "./store";
+import { IconArrowUp, IconChevron, IconLock, IconPlus } from "./icons";
 import { teamRows, workModeLabel } from "./roles";
 import { TeamPicker } from "./Team";
 
@@ -349,12 +350,13 @@ export function Composer({
   };
 
   return (
-    <div ref={root} className="mx-auto w-full max-w-[760px] px-6 pb-5">
+    <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-5">
+      {/* Un marco con la franja de carpetas, y dentro la tarjeta donde se escribe. */}
       <form
         data-testid="composer"
         data-dropping={dropping || undefined}
-        className={`rounded-[16px] border bg-surface focus-within:border-ink-faint ${
-          dropping ? "border-ink ring-2 ring-ink/30" : "border-line-strong"
+        className={`rounded-[21px] bg-frame shadow-[inset_0_1px_2px_rgb(0_0_0/0.275),0_0_0_4px_var(--color-frame),0_0_0_5px_rgb(255_255_255/0.065),0_18px_40px_-12px_rgb(0_0_0/0.36)] ${
+          dropping ? "ring-2 ring-primary/60" : ""
         }`}
         onSubmit={(event) => {
           event.preventDefault();
@@ -362,115 +364,140 @@ export function Composer({
         }}
         onPaste={paste}
       >
-        <AttachmentStrip
-          attachments={attachments}
-          disabled={!canAttach}
-          onRemove={(path) => {
-            setAttachments((current) => removeAttachment(current, path));
-            setAttachError(null);
-          }}
-        />
-        {dropping && (
-          <p data-testid="drop-hint" className="px-4 pt-2 text-xs text-ink-soft">
-            Suelta para adjuntar
-          </p>
-        )}
-        {attachError && (
-          <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-xs text-attention">
-            {attachError}
-          </p>
-        )}
-        <label className="sr-only" htmlFor={inputId}>
-          Mensaje para {agent}
-        </label>
-        <textarea
-          id={inputId}
-          ref={input}
-          rows={1}
-          // biome-ignore lint: el cuadro de escribir recibe el foco al abrir la conversación, que es lo que se pide.
-          autoFocus={autoFocus}
-          value={text}
-          disabled={disabled}
-          data-testid="composer-input"
-          placeholder={
-            locked ? "Esta conversación sigue en su terminal" : queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
-          }
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none! placeholder:text-ink-faint disabled:opacity-50"
-        />
-        <div className="flex items-center gap-3 px-3 pb-2">
-          <AgentPicker
-            provider={provider}
-            model={conversation.conversacion.modelo}
-            providers={providers}
-            presets={presets}
-            favorites={favorites}
-            disabled={disabled || running}
-            onPick={onPick}
-            onFavorite={onFavorite}
-            onSavePreset={onSavePreset}
-            onRemovePreset={onRemovePreset}
-            onRefresh={onRefresh}
+        <div className="rounded-[20px] bg-composer shadow-[inset_0_1px_0_rgb(255_255_255/0.08),0_0_0_1px_rgb(255_255_255/0.075),0_3px_10px_-2px_rgb(0_0_0/0.275)] transition-shadow focus-within:shadow-[inset_0_1px_0_rgb(255_255_255/0.11),0_0_0_1px_rgb(255_255_255/0.106),0_6px_16px_-3px_rgb(0_0_0/0.325)]">
+          <AttachmentStrip
+            attachments={attachments}
+            disabled={!canAttach}
+            onRemove={(path) => {
+              setAttachments((current) => removeAttachment(current, path));
+              setAttachError(null);
+            }}
           />
-          <label className="sr-only" htmlFor="mode">
-            Modo de permisos
+          {dropping && (
+            <p data-testid="drop-hint" className="px-4 pt-2 text-xs text-ink-soft">
+              Suelta para adjuntar
+            </p>
+          )}
+          {attachError && (
+            <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-xs text-attention">
+              {attachError}
+            </p>
+          )}
+          <label className="sr-only" htmlFor={inputId}>
+            Mensaje para {agent}
           </label>
-          <select
-            id="mode"
-            data-testid="mode-select"
-            value={mode}
+          <textarea
+            id={inputId}
+            ref={input}
+            rows={1}
+            // biome-ignore lint: el cuadro de escribir recibe el foco al abrir la conversación, que es lo que se pide.
+            autoFocus={autoFocus}
+            value={text}
             disabled={disabled}
-            title={current?.descripcion ?? MODES.find((m) => m.value === mode)?.description}
-            onChange={(event) => onMode(event.target.value as ModoPermisos)}
-            className="ml-auto rounded-control bg-transparent px-1 py-1 text-xs text-ink-soft hover:bg-hover"
-          >
-            {modes.length > 0
-              ? modes.map((entry) => (
-                  <option key={entry.modo} value={entry.modo}>
-                    {modeLabel(entry.modo)}
-                  </option>
-                ))
-              : MODES.map((m) => (
-                  <option key={m.value} value={m.value}>
-                    {m.label}
-                  </option>
-                ))}
-          </select>
-          {running ? (
+            data-testid="composer-input"
+            placeholder={
+              locked ? "Esta conversación sigue en su terminal" : queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
+            }
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[14px] leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
+          />
+          <div className="flex items-center gap-1 px-1.5 pt-0.5 pb-1.5">
             <button
               type="button"
-              aria-label="Detener"
-              data-testid="stop"
-              disabled={disabled}
-              onClick={onStop}
-              className="flex size-8 items-center justify-center rounded-full bg-ink text-sidebar disabled:opacity-50"
+              data-testid="add-files"
+              aria-label="Añadir archivos"
+              disabled={!canAttach}
+              title="Añadir archivos. También puedes arrastrarlos sobre el chat, o pegar una imagen con Ctrl + V"
+              onClick={() => {
+                void pickFiles().then((paths) => {
+                  if (paths.length > 0) void attach(paths);
+                });
+              }}
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-ink-soft hover:bg-hover hover:text-ink disabled:opacity-50"
             >
-              <span aria-hidden className="size-2.5 rounded-[2px] bg-sidebar" />
+              <IconPlus />
             </button>
-          ) : (
-            <button
-              type="submit"
-              aria-label="Enviar"
-              data-testid="send"
-              disabled={disabled || locked || !hasContent}
-              className="flex size-8 items-center justify-center rounded-full bg-ink text-sidebar disabled:opacity-30"
-            >
-              <span aria-hidden>↑</span>
-            </button>
+            <AgentPicker
+              provider={provider}
+              model={conversation.conversacion.modelo}
+              providers={providers}
+              presets={presets}
+              favorites={favorites}
+              disabled={disabled || running}
+              onPick={onPick}
+              onFavorite={onFavorite}
+              onSavePreset={onSavePreset}
+              onRemovePreset={onRemovePreset}
+              onRefresh={onRefresh}
+            />
+            <label className="sr-only" htmlFor="mode">
+              Modo de permisos
+            </label>
+            {/* Se ve la etiqueta del modo con su chevron; encima, transparente, el `select` que la cambia. */}
+            <span className="relative ml-auto flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-[13px] text-ink-soft hover:bg-hover hover:text-ink has-[select:disabled]:opacity-50 has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-attention">
+              <IconLock />
+              {modes.length > 0 ? modeLabel(mode) : MODES.find((m) => m.value === mode)?.label}
+              <IconChevron className="size-3 -rotate-90" />
+              <select
+                id="mode"
+                data-testid="mode-select"
+                value={mode}
+                disabled={disabled}
+                title={current?.descripcion ?? MODES.find((m) => m.value === mode)?.description}
+                onChange={(event) => onMode(event.target.value as ModoPermisos)}
+                className="absolute inset-0 cursor-pointer appearance-none opacity-0 disabled:cursor-default"
+              >
+                {modes.length > 0
+                  ? modes.map((entry) => (
+                      <option key={entry.modo} value={entry.modo}>
+                        {modeLabel(entry.modo)}
+                      </option>
+                    ))
+                  : MODES.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+              </select>
+            </span>
+            {running ? (
+              <button
+                type="button"
+                aria-label="Detener"
+                data-testid="stop"
+                disabled={disabled}
+                onClick={onStop}
+                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary hover:bg-hover disabled:opacity-50"
+              >
+                <span aria-hidden className="size-2.5 rounded-[3px] bg-removed" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                aria-label="Enviar"
+                data-testid="send"
+                disabled={disabled || locked || !hasContent}
+                className={`flex size-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${
+                  hasContent ? "bg-primary text-white" : "bg-ink text-canvas"
+                }`}
+              >
+                <IconArrowUp />
+              </button>
+            )}
+          </div>
+          {current && !current.barrera && provider?.tarjetas && mode !== "acceso_total" && (
+            <p data-testid="mode-warning" className="px-3.5 pb-2 text-xs text-attention">
+              {current.descripcion}
+            </p>
           )}
         </div>
-        {current && !current.barrera && provider?.tarjetas && mode !== "acceso_total" && (
-          <p data-testid="mode-warning" className="px-4 pb-1.5 text-xs text-attention">
-            {current.descripcion}
-          </p>
-        )}
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-t border-line px-4 py-1.5 text-xs text-ink-soft">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 pt-2 pb-1.5 text-xs text-ink-faint">
           <div data-testid="roots" className="flex min-w-0 flex-1 flex-col gap-1">
             {roots.map((root, index) => (
               <RootChip
@@ -486,20 +513,6 @@ export function Composer({
             ))}
           </div>
           <div className="flex shrink-0 items-center gap-3">
-            <button
-              type="button"
-              data-testid="add-files"
-              disabled={!canAttach}
-              title="También puedes arrastrarlos sobre el chat, o pegar una imagen con Ctrl + V"
-              onClick={() => {
-                void pickFiles().then((paths) => {
-                  if (paths.length > 0) void attach(paths);
-                });
-              }}
-              className={smallButton}
-            >
-              Añadir archivos
-            </button>
             <button
               type="button"
               data-testid="add-root"

@@ -4,7 +4,7 @@ import bash from "highlight.js/lib/languages/bash";
 import json from "highlight.js/lib/languages/json";
 import rust from "highlight.js/lib/languages/rust";
 import typescript from "highlight.js/lib/languages/typescript";
-import { Marked } from "marked";
+import { Marked, Renderer } from "marked";
 
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("json", json);
@@ -20,6 +20,13 @@ function escapeHtml(text: string): string {
 }
 
 const SAFE_LINK = /^(https?:|mailto:)/i;
+const defaultTable = Renderer.prototype.table;
+
+// Iconos del mismo trazo que `icons.tsx`.
+const EXTERNAL_ICON =
+  '<svg width="11" height="11" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2.5H3.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V8"/><path d="M8.5 2.5h3v3"/><path d="M11.5 2.5 6.5 7.5"/></svg>';
+const COPY_ICON =
+  '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="4.5" width="7.5" height="7.5" rx="1.2"/><path d="M9.5 4.5V3.2A1.2 1.2 0 0 0 8.3 2H3.2A1.2 1.2 0 0 0 2 3.2v5.1a1.2 1.2 0 0 0 1.2 1.2h1.3"/></svg>';
 
 // El texto viene de un modelo, que puede repetir contenido de una web o un archivo: es un dato.
 // Ningún HTML suyo llega a la página, y ninguna imagen se descarga.
@@ -37,7 +44,7 @@ const marked = new Marked({
       const label = this.parser.parseInline(tokens);
       if (!SAFE_LINK.test(href)) return label;
       const titleAttr = title ? ` title="${escapeHtml(title)}"` : "";
-      return `<a href="${escapeHtml(href)}"${titleAttr}>${label}</a>`;
+      return `<a href="${escapeHtml(href)}"${titleAttr}>${label}${EXTERNAL_ICON}</a>`;
     },
     code({ text, lang }) {
       const name = (lang ?? "").split(/\s+/)[0];
@@ -45,7 +52,16 @@ const marked = new Marked({
       const body = hljs.getLanguage(language)
         ? hljs.highlight(text, { language }).value
         : escapeHtml(text);
-      return `<pre><code>${body}</code></pre>\n`;
+      // El botón lo atiende `Transcript.tsx`: copia el texto del `pre` de su bloque.
+      return (
+        `<div class="md-code"><div class="md-code-head"><span>${escapeHtml(name || "código")}</span>` +
+        `<button type="button" class="md-code-copy" data-copy-code aria-label="Copiar código" title="Copiar código">${COPY_ICON}</button></div>` +
+        `<pre><code>${body}</code></pre></div>\n`
+      );
+    },
+    table(token) {
+      // La tabla de siempre, dentro de una caja que se desplaza si no cabe.
+      return `<div class="md-table">${defaultTable.call(this, token)}</div>\n`;
     },
   },
 });

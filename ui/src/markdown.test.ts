@@ -72,3 +72,22 @@ describe("el texto del modelo es un dato", () => {
     expect(parseBlock("```cobol\n<b>\n```")).toContain("&lt;b&gt;");
   });
 });
+
+describe("cómo se ve", () => {
+  it("un bloque de código lleva su lenguaje y un botón para copiarlo", () => {
+    const html = parseBlock("```ts\nconst a = 1;\n```");
+    expect(html).toContain('<div class="md-code">');
+    expect(html).toContain("<span>ts</span>");
+    expect(html).toContain("data-copy-code");
+    expect(parseBlock("```\nsin lenguaje\n```")).toContain("<span>código</span>");
+  });
+
+  it("una tabla va en su caja, y un enlace con el icono de abrir fuera", () => {
+    expect(parseBlock("| a | b |\n|---|---|\n| 1 | 2 |")).toMatch(/^<div class="md-table"><table>/);
+    expect(parseBlock("[a](https://example.com)")).toMatch(/<a href="https:\/\/example.com">a<svg/);
+  });
+
+  it("el nombre del lenguaje también es un dato", () => {
+    expect(parseBlock('```<img src=x>\nx\n```')).not.toContain("<img");
+  });
+});

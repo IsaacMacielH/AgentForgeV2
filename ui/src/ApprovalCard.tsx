@@ -52,7 +52,7 @@ export function ApprovalCard({
   const all = approvals.map((a) => a.id);
 
   return (
-    <div className="mx-auto w-full max-w-[760px] px-6 pb-2">
+    <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
       <section
         aria-label="Petición de permiso"
         data-testid="approval-card"

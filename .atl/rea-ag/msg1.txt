@@ -1,0 +1,1 @@
+Sin modificar ni crear ningún archivo y sin ejecutar comandos que cambien nada: lee README.md de la raíz del proyecto y respóndeme con un título, un párrafo corto, una lista con viñetas de 3 puntos, una tabla pequeña de 2 columnas, un bloque de código TypeScript de unas 6 líneas y una cita. Es una prueba de cómo se ve el chat.

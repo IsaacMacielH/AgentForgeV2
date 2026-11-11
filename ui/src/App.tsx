@@ -926,6 +926,8 @@ export function App() {
                   onCloseTerminal={closeTui}
                   onMode={changeMode}
                   onAddRoot={() => void addRoot()}
+                  onOpenFile={openFile}
+                  onReview={() => openPanel("diff")}
                 />
               );
               return (

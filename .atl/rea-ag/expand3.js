@@ -1,0 +1,1 @@
+(() => { const t = [...document.querySelectorAll('div,span')].filter(e => e.textContent.includes('list directory')).at(-1); if (!t) return 'no'; let e = t; while (e && !/cursor-pointer/.test(e.className)) e = e.parentElement; const r = (e||t).getBoundingClientRect(); return [t.textContent.trim().slice(0,60), r.x + 20, r.y + r.height/2, e && e.className.slice(0,60)]; })()

@@ -1,0 +1,1 @@
+(() => { const out = []; for (const s of document.styleSheets) { try { for (const r of s.cssRules) { const t = r.cssText; if (/shimmer-text|agy-user-bubble|surface-composer|files-changed-header|\.md-|markdown|leading-relaxed/.test(t) && t.length < 900) out.push(t); } } catch {} } return out.slice(0, 60).join('\n'); })()

@@ -17,6 +17,17 @@
   --color-attention-line: #5c4a2a;
   --color-ok: #4cc38a;
   --color-danger: #f2726f;
+  /* Solo los usa el chat; sus valores están en `.chat`. */
+  --color-muted: rgb(255 255 255 / 0.042);
+  --color-secondary: rgb(255 255 255 / 0.075);
+  --color-placeholder: #636470;
+  --color-link: #6a9fcb;
+  --color-code: #a9b6d6;
+  --color-primary: #2f71e3;
+  --color-added: #63984f;
+  --color-removed: #de5555;
+  --color-frame: #0d0d11;
+  --color-composer: #15151a;
   --font-sans: Inter, "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", Consolas, monospace;
   --radius-control: 8px;
@@ -90,25 +101,110 @@ body {
   }
 }
 
+/* El chat tiene su paleta (docs/design/README.md, «Chat»): casi negro, tarjetas algo más claras y
+   bordes de blanco translúcido. Redefinir los tokens aquí cambia todo lo que vive dentro del panel. */
+.chat {
+  --color-canvas: #070708;
+  --color-sidebar: #070708;
+  --color-surface: #131317;
+  --color-raised: #1a1a1f;
+  --color-hover: rgb(255 255 255 / 0.042);
+  --color-line: rgb(255 255 255 / 0.06);
+  --color-line-strong: rgb(255 255 255 / 0.085);
+  --color-ink: #ffffff;
+  --color-ink-soft: #bcbdc6;
+  --color-ink-faint: #87888f;
+  --color-muted: rgb(255 255 255 / 0.042);
+  --color-secondary: rgb(255 255 255 / 0.075);
+  --color-placeholder: #636470;
+  --color-link: #6a9fcb;
+  --color-code: color-mix(in oklab, #bcbdc6 65%, #2f71e3);
+  --color-primary: #2f71e3;
+  --color-added: #63984f;
+  --color-removed: #de5555;
+  --color-danger: #de5555;
+  background: var(--color-canvas);
+}
+
+/* «Trabajando»: un brillo que recorre el texto. Con movimiento reducido, texto tenue sin más. */
+@keyframes shimmer-text {
+  0% {
+    mask-position: 100% 50%;
+  }
+  68%,
+  100% {
+    mask-position: 0% 50%;
+  }
+}
+.shimmer {
+  color: color-mix(in srgb, var(--color-ink), var(--color-ink-soft));
+  mask-image: linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.57) 0%,
+    rgb(0 0 0 / 0.57) 35%,
+    rgb(0 0 0 / 0.8) 43%,
+    #000 50%,
+    rgb(0 0 0 / 0.8) 57%,
+    rgb(0 0 0 / 0.57) 65%,
+    rgb(0 0 0 / 0.57) 100%
+  );
+  mask-size: 300% 100%;
+  animation: shimmer-text 1.9s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    mask-image: none;
+    color: var(--color-ink-faint);
+  }
+}
+
+/* El final del transcript se funde con el compositor. */
+.transcript-fade {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+}
+
 /* Texto del agente. */
 .md {
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.625;
   overflow-wrap: anywhere;
 }
 .md > * + * {
   margin-top: 8px;
 }
-.md h1,
-.md h2,
-.md h3 {
+.md strong,
+.md b {
+  font-weight: 600;
+}
+.md h1 {
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+.md h2 {
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.md h3,
+.md h4 {
   font-size: 15px;
-  font-weight: 500;
-  margin-top: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.md > :is(h1, h2, h3, h4):not(:first-child) {
+  margin-top: 24px;
+}
+.md > * + :is(ul, ol, .md-table, .md-code, blockquote) {
+  margin-top: 8px;
+}
+.md :is(h1, h2, h3, h4) + * {
+  margin-top: 8px;
 }
 .md ul,
 .md ol {
-  padding-left: 20px;
+  padding-left: 16px;
 }
 .md ul {
   list-style: disc;
@@ -116,48 +212,151 @@ body {
 .md ol {
   list-style: decimal;
 }
+.md li + li {
+  margin-top: 2px;
+}
+.md li > :is(ul, ol) {
+  margin-top: 2px;
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--color-line);
+  margin: 24px 0;
+}
 .md a {
+  color: var(--color-link);
+  text-decoration: none;
+}
+.md a:hover {
   text-decoration: underline;
 }
+.md a svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -1px;
+}
 .md code {
-  font: 400 12.5px var(--font-mono);
-  background: var(--color-raised);
+  font: 400 0.9em/1.45 var(--font-mono);
+  color: var(--color-code);
+  background: var(--color-muted);
   border-radius: 4px;
-  padding: 1px 4px;
-}
-.md pre {
-  background: var(--color-sidebar);
-  border: 1px solid var(--color-line);
-  border-radius: 8px;
-  overflow-x: auto;
-  padding: 10px 12px;
-}
-.md pre code {
-  background: none;
-  padding: 0;
+  padding: 2px 4px;
 }
 .md blockquote {
-  border-left: 2px solid var(--color-line-strong);
+  position: relative;
+  padding-left: 16px;
+}
+.md blockquote::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  border-radius: 9999px;
+  background: var(--color-line-strong);
+}
+
+/* Bloque de código: cabecera con el lenguaje y el botón de copiar. */
+.md-code {
+  background: var(--color-muted);
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.md-code-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--color-line);
+  font-size: 13px;
+  color: var(--color-ink-faint);
+}
+.md-code-copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
   color: var(--color-ink-soft);
-  padding-left: 12px;
 }
+.md-code-copy:hover {
+  color: var(--color-ink);
+  background: var(--color-muted);
+}
+.md-code-copy[data-copied] {
+  color: var(--color-added);
+}
+.md pre {
+  overflow-x: auto;
+  padding: 12px;
+}
+.md pre code {
+  display: block;
+  font: 400 12px/1.6 var(--font-mono);
+  color: var(--color-ink);
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+/* Tabla: tarjeta con borde, cabecera sombreada y desplazamiento horizontal si no cabe. */
+.md-table {
+  overflow-x: auto;
+}
+.md-table table {
+  min-width: 100%;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: hidden;
+}
+.md-table :is(th, td) {
+  padding: 8px 12px;
+  text-align: start;
+  line-height: 1.375;
+  vertical-align: top;
+}
+.md-table th {
+  background: var(--color-secondary);
+  font-weight: 500;
+}
+.md-table :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--color-line);
+}
+.md-table tbody td {
+  border-top: 1px solid var(--color-line);
+}
+
+/* Colores de código, los del tema oscuro de la referencia. */
 .hljs-keyword,
-.hljs-built_in,
-.hljs-type {
-  color: #c4a7e7;
+.hljs-selector-tag {
+  color: #66d9ef;
 }
+.hljs-built_in,
+.hljs-type,
 .hljs-string,
-.hljs-regexp {
-  color: #9ccfa0;
+.hljs-attr {
+  color: #a6e22e;
+}
+.hljs-title,
+.hljs-function,
+.hljs-class {
+  color: #e6db74;
 }
 .hljs-number,
 .hljs-literal {
-  color: #e8b27a;
+  color: #ae81ff;
+}
+.hljs-regexp {
+  color: #fd971f;
+}
+.hljs-meta,
+.hljs-deletion {
+  color: #f92672;
 }
 .hljs-comment {
-  color: var(--color-ink-faint);
-}
-.hljs-title,
-.hljs-function {
-  color: #8ab4e8;
+  color: #8292a2;
 }

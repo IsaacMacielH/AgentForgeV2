@@ -1,0 +1,1 @@
+Sin usar herramientas: explica en dos frases qué es un git worktree y añade un enlace a la documentación oficial.

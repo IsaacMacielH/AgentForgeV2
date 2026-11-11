@@ -76,7 +76,7 @@ test("se adjuntan con el botón, la imagen se ve en grande y la CLI recibe el co
   await say(page, "mira");
   await expect(adjuntos).toHaveCount(0);
   const enviado = page.getByTestId("message-user");
-  await expect(enviado.getByTestId("message-attachment")).toHaveText(["📎 notas.txt", "📎 captura.png"]);
+  await expect(enviado.getByTestId("message-attachment")).toHaveText(["notas.txt", "captura.png"]);
   const base64 = readFileSync(png).toString("base64").length;
   await expect(page.getByText(`[adjunto image/png ${base64}]`, { exact: false })).toBeVisible({
     timeout: 30_000,
@@ -120,7 +120,7 @@ test("una captura se pega con Ctrl + V, se ve, la CLI la recibe y su carpeta no 
   await say(page, "mira la captura");
   await expect(adjuntos).toHaveCount(0);
   await expect(page.getByTestId("message-user").getByTestId("message-attachment")).toHaveText([
-    `📎 ${guardadas[0]}`,
+    guardadas[0],
   ]);
   await expect(page.getByText(`[adjunto image/png ${PNG.toString("base64").length}]`, { exact: false })).toBeVisible({
     timeout: 30_000,

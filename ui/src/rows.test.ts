@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Aprobacion } from "./generated/Aprobacion";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
-import { buildRows, summarize } from "./rows";
+import { buildRows, summarize, type ToolPart, toolInput } from "./rows";
 
 const tool = (herramienta: string, aprobacion: Aprobacion = "no_requerida"): Parte => ({
   tipo: "tool_call",
@@ -61,7 +61,7 @@ describe("filas", () => {
         creado_ms: 1,
       },
     ]);
-    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [] }]);
+    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [], at: 1 }]);
   });
 
   it("los adjuntos del usuario van en su fila, por su nombre", () => {
@@ -87,6 +87,7 @@ describe("filas", () => {
           { name: "captura.png", kind: "imagen" },
           { name: "notas.txt", kind: "texto" },
         ],
+        at: 1,
       },
     ]);
   });
@@ -163,5 +164,33 @@ describe("errores", () => {
   it("un texto distinto antes del error se queda", () => {
     const rows = buildRows([agent(text("Voy a mirarlo."), { tipo: "error", texto: "falló" })]);
     expect(rows.map((row) => row.kind)).toEqual(["text", "error"]);
+  });
+});
+
+describe("pie de la respuesta", () => {
+  it("va en la última fila de cada respuesta, con su hora y todo su texto", () => {
+    const rows = buildRows([agent(text("uno"), tool("Read"), text("dos"))]);
+    expect(rows.map((row) => row.end)).toEqual([undefined, undefined, { at: 1, text: "uno\n\ndos" }]);
+  });
+
+  it("una respuesta sin filas no deja pie en la anterior", () => {
+    const rows = buildRows([agent(text("a")), { ...agent(), id: "n" }]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].end).toEqual({ at: 1, text: "a" });
+  });
+});
+
+describe("entrada de una herramienta", () => {
+  const call = (herramienta: string, entrada: string): ToolPart => ({ ...(tool(herramienta) as ToolPart), entrada });
+
+  it("un comando lleva `$` y una ruta va tal cual", () => {
+    expect(toolInput(call("Bash", '{"command":"ls -la"}'))).toBe("$ ls -la");
+    expect(toolInput(call("Read", '{"file_path":"src/a.txt"}'))).toBe("src/a.txt");
+    expect(toolInput(call("exec_command", '{"cmd":["git","status"]}'))).toBe("$ git status");
+  });
+
+  it("sin un campo conocido, o con JSON roto, no dice nada", () => {
+    expect(toolInput(call("Otra", '{"x":1}'))).toBe("");
+    expect(toolInput(call("Read", "{roto"))).toBe("");
   });
 });

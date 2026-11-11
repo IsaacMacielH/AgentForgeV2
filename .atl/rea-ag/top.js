@@ -1,0 +1,1 @@
+(() => { const s = [...document.querySelectorAll('*')].filter(e => e.scrollHeight > e.clientHeight + 50 && /auto|scroll/.test(getComputedStyle(e).overflowY) && e.getBoundingClientRect().width > 700); s.forEach(e => e.scrollTop = 0); return s.length; })()

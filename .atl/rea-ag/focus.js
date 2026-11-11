@@ -1,0 +1,1 @@
+(() => { const e = document.querySelector('.surface-composer [contenteditable="true"], .surface-composer textarea'); if (!e) return 'none'; e.focus(); return e.tagName + ' ' + String(e.className).slice(0,80); })()
