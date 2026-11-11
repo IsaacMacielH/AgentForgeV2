@@ -10,7 +10,10 @@ const COMMIT = "10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7";
 const VARIANT = { style: "materialsymbolsrounded", file: "wght300_24px" };
 const OUT = join(dirname(fileURLToPath(import.meta.url)), "../src/icons");
 
-/** Componente → símbolo. Los chevrones son de 14 px; el resto, de 16 (tokens.md, 9). */
+/**
+ * Componente → símbolo. Los chevrones son de 14 px; el resto, de 16 (tokens.md, 9). Un tercer valor
+ * `true` pide la variante rellena (marca de favorito, parar).
+ */
 const ICONS = {
   Plus: "add",
   Archive: "archive",
@@ -50,20 +53,47 @@ const ICONS = {
   Command: "keyboard_command_key",
   Close: "close",
   Inbox: "inbox",
+  ChevronUp: ["keyboard_arrow_up", 14],
+  Mic: "mic",
+  Computer: "computer",
+  Visibility: "visibility",
+  LockOpen: "lock_open",
+  EditNote: "edit_note",
+  Stop: ["stop", 16, true],
+  Star: "star",
+  StarFilled: ["star", 16, true],
+  Refresh: "refresh",
+  Undo: "undo",
+  Group: "group",
+  Hub: "hub",
+  Palette: "palette",
+  Tune: "tune",
+  Notifications: "notifications",
+  Info: "info",
+  Warning: "warning",
+  Person: "person",
+  Keyboard: "keyboard",
+  Fullscreen: "fullscreen",
+  Download: "download",
+  Screenshot: "screenshot_region",
+  Description: "description",
+  Code: "code",
+  Badge: "badge",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;
 const lines = [];
 for (const [name, entry] of Object.entries(ICONS)) {
-  const [symbol, size] = Array.isArray(entry) ? entry : [entry, 16];
-  const url = `${base}/symbols/web/${symbol}/${VARIANT.style}/${symbol}_${VARIANT.file}.svg`;
+  const [symbol, size, filled] = Array.isArray(entry) ? entry : [entry, 16, false];
+  const file = filled ? VARIANT.file.replace("_24px", "fill1_24px") : VARIANT.file;
+  const url = `${base}/symbols/web/${symbol}/${VARIANT.style}/${symbol}_${file}.svg`;
   const response = await fetch(url);
   if (!response.ok) throw new Error(`${symbol}: ${response.status} ${url}`);
   const svg = await response.text();
   if (!svg.includes('viewBox="0 -960 960 960"')) throw new Error(`${symbol}: rejilla inesperada`);
   const paths = [...svg.matchAll(/<path d="([^"]+)"/g)].map((match) => match[1]);
   if (paths.length !== 1) throw new Error(`${symbol}: ${paths.length} trazados`);
-  lines.push(`/** \`${symbol}\` */\nexport const Icon${name} = icon("${paths[0]}"${size === 16 ? "" : `, ${size}`});`);
+  lines.push(`/** \`${symbol}\`${filled ? ", relleno" : ""} */\nexport const Icon${name} = icon("${paths[0]}"${size === 16 ? "" : `, ${size}`});`);
 }
 
 const license = await fetch(`${base}/LICENSE`);

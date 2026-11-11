@@ -191,3 +191,31 @@ export async function startSlowTurn(page, entorno) {
   expect(pid).toBeGreaterThan(0);
   return pid;
 }
+
+/** Elige el modo de permisos en su menú del compositor. */
+export async function chooseMode(page, mode) {
+  await page.getByTestId("mode-select").click();
+  await page.getByTestId(`mode-select-${mode}`).click();
+}
+
+/** Los nombres de los modos que ofrece el menú de permisos. Lo abre y lo cierra. */
+export async function modeOptions(page) {
+  await page.getByTestId("mode-select").click();
+  const menu = page.getByRole("menu", { name: "Modo de permisos" });
+  await menu.waitFor();
+  const labels = await menu.locator('[role="menuitemradio"]').evaluateAll((rows) => rows.map((row) => row.dataset.label));
+  await page.keyboard.press("Escape");
+  return labels;
+}
+
+/** Abre, si no lo está, el panel de carpetas del selector de entorno. */
+export async function openRoots(page) {
+  if (!(await page.getByTestId("roots").isVisible())) await page.getByTestId("environment-picker").click();
+  await page.getByTestId("roots").waitFor();
+}
+
+/** Cierra el panel de carpetas, si está abierto, con su propio disparador. */
+export async function closeRoots(page) {
+  if (await page.getByTestId("roots").isVisible()) await page.getByTestId("environment-picker").click();
+  await page.getByTestId("roots").waitFor({ state: "detached" });
+}

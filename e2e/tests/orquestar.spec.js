@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect as base, test } from "@playwright/test";
-import { Entorno, corePid, forceKill, newConversation, say, waitDead } from "../harness.js";
+import { Entorno, corePid, forceKill, newConversation, say, waitDead, chooseMode } from "../harness.js";
 
 // Orquestar encadena varios turnos, cada uno con su foto de Git: con Git lento, 5 s no bastan.
 const expect = base.configure({ timeout: 90_000 });
@@ -114,7 +114,7 @@ test("dos workers escriben a la vez en dos worktrees y otro espera por la carpet
   repositorio(entorno.carpeta);
   const { page } = await entorno.open();
   await orquestador(page);
-  await page.getByTestId("mode-select").selectOption("aceptar_ediciones");
+  await chooseMode(page, "aceptar_ediciones");
   await say(
     page,
     orquesta(

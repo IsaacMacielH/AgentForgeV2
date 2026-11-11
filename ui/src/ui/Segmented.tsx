@@ -12,6 +12,7 @@ export function Segmented<T extends string>({
   onChange,
   disabled = false,
   testId,
+  optionTestId = testId,
 }: {
   label: string;
   options: SegmentedOption<T>[];
@@ -19,6 +20,8 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
   testId?: string;
+  /** Prefijo del `data-testid` de cada opción; por defecto, el del grupo. */
+  optionTestId?: string;
 }) {
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
   const current = options.findIndex((option) => option.value === value);
@@ -56,7 +59,7 @@ export function Segmented<T extends string>({
             aria-checked={checked}
             disabled={off[index]}
             tabIndex={checked || (current < 0 && index === 0) ? 0 : -1}
-            data-testid={testId ? `${testId}-${option.value}` : undefined}
+            data-testid={optionTestId ? `${optionTestId}-${option.value}` : undefined}
             onClick={() => onChange(option.value)}
             className={`inline-flex h-6 cursor-default items-center gap-1.5 rounded-full px-3 text-base whitespace-nowrap disabled:cursor-not-allowed ${
               checked

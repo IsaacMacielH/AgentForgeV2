@@ -12,6 +12,7 @@ import {
   requestClose,
   say,
   waitDead,
+  chooseMode,
 } from "../harness.js";
 
 let entorno;
@@ -58,7 +59,7 @@ async function addRule(page, efecto, kind, value) {
 test("en Preguntar, una edición muestra la tarjeta y solo escribe al permitir", async () => {
   const ventana = await entorno.open();
   await openConversation(ventana.page);
-  await expect(ventana.page.getByTestId("mode-select")).toHaveValue("preguntar");
+  await expect(ventana.page.getByTestId("mode-select")).toHaveAttribute("data-value", "preguntar");
   await say(ventana.page, "edit uno.txt");
   await expect(card(ventana.page)).toBeVisible();
   await expect(ventana.page.getByTestId("approval-summary")).toHaveText("Claude quiere escribir uno.txt");
@@ -174,20 +175,20 @@ test("una regla de rechazo gana en todos los modos, y Acceso total pide confirma
   await sayDone(ventana.page, "edit preguntar.txt");
   await expect(card(ventana.page)).toBeHidden();
 
-  await modo.selectOption("aceptar_ediciones");
+  await chooseMode(ventana.page, "aceptar_ediciones");
   await sayDone(ventana.page, "edit ediciones.txt");
 
-  await modo.selectOption("automatico");
+  await chooseMode(ventana.page, "automatico");
   await sayDone(ventana.page, "edit automatico.txt");
 
-  await modo.selectOption("acceso_total");
+  await chooseMode(ventana.page, "acceso_total");
   const dialogo = ventana.page.getByTestId("full-access-dialog");
   await expect(dialogo).toBeVisible();
   await ventana.page.getByTestId("full-access-cancel").click();
-  await expect(modo).toHaveValue("automatico");
-  await modo.selectOption("acceso_total");
+  await expect(modo).toHaveAttribute("data-value", "automatico");
+  await chooseMode(ventana.page, "acceso_total");
   await ventana.page.getByTestId("full-access-confirm").click();
-  await expect(modo).toHaveValue("acceso_total");
+  await expect(modo).toHaveAttribute("data-value", "acceso_total");
   await sayDone(ventana.page, "edit total.txt");
 
   for (const name of ["preguntar", "ediciones", "automatico", "total"]) {
@@ -196,7 +197,7 @@ test("una regla de rechazo gana en todos los modos, y Acceso total pide confirma
 
   // Acceso total no queda de predeterminado.
   await newConversation(ventana.page);
-  await expect(ventana.page.getByTestId("mode-select")).toHaveValue("preguntar");
+  await expect(ventana.page.getByTestId("mode-select")).toHaveAttribute("data-value", "preguntar");
   await closeEverything(ventana);
 });
 

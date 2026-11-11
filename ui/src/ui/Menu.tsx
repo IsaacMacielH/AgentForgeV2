@@ -34,6 +34,8 @@ export type MenuItem =
       shortcut?: string;
       /** Lo que no se puede deshacer, en rojo. */
       destructive?: boolean;
+      /** Una segunda línea en tono tenue: la fila crece. */
+      description?: string;
     }
   /** Un submenú de acciones. */
   | {
@@ -44,7 +46,17 @@ export type MenuItem =
       options: { label: string; testId: string; onAction: () => void; disabled?: boolean; shortcut?: string }[];
     }
   /** Una opción de un grupo, directamente en el menú (se elige y se cierra). */
-  | { kind: "radio"; label: string; testId: string; checked: boolean; onSelect: () => void; icon?: ReactNode }
+  | {
+      kind: "radio";
+      label: string;
+      testId: string;
+      checked: boolean;
+      onSelect: () => void;
+      icon?: ReactNode;
+      /** Una segunda línea en tono tenue (selector de permisos, inventory.md, 6). */
+      description?: string;
+      disabled?: boolean;
+    }
   /** Un rótulo sin acción que titula las filas siguientes. */
   | { kind: "heading"; label: string }
   | { kind: "separator" };
@@ -73,6 +85,20 @@ function Trail({ children }: { children: ReactNode }) {
 
 function Icon({ children }: { children?: ReactNode }) {
   return children ? <span className="flex size-4 shrink-0 items-center justify-center">{children}</span> : null;
+}
+
+/** ~estimado: una fila con descripción crece a dos líneas, con el icono centrado en ellas (19-permissions-selector.png). */
+const TALL = "h-auto! min-h-[27px] py-1.5! gap-2.5!";
+
+/** El rótulo de una fila y, si la tiene, su descripción debajo. */
+function Label({ label, description }: { label: string; description?: string }) {
+  if (!description) return <span className="truncate">{label}</span>;
+  return (
+    <span className="flex min-w-0 flex-col">
+      <span className="truncate text-base">{label}</span>
+      <span className="text-compact text-muted-foreground">{description}</span>
+    </span>
+  );
 }
 
 export function Menu({
@@ -143,11 +169,10 @@ export function Menu({
     anchorRef.current?.focus();
   };
 
-  // El foco entra en la primera fila que se puede usar.
+  // El foco entra en la opción elegida, si la hay; si no, en la primera fila que se puede usar.
   useEffect(() => {
-    rowsOf(root.current)
-      .find((row) => !(row as HTMLButtonElement).disabled)
-      ?.focus();
+    const rows = rowsOf(root.current).filter((row) => !(row as HTMLButtonElement).disabled);
+    (rows.find((row) => row.getAttribute("aria-checked") === "true") ?? rows[0])?.focus();
   }, []);
 
   useEffect(() => {
@@ -272,6 +297,7 @@ export function Menu({
             );
           }
           if (item.kind === "radio" || item.kind === "check") {
+            const description = item.kind === "radio" ? item.description : undefined;
             return (
               <button
                 key={index}
@@ -281,8 +307,9 @@ export function Menu({
                 data-mi={item.kind}
                 data-label={item.label}
                 data-testid={item.testId}
+                disabled={item.kind === "radio" ? item.disabled : undefined}
                 tabIndex={-1}
-                className={MENU_ROW}
+                className={`${MENU_ROW} ${description ? TALL : ""}`}
                 onPointerEnter={(event) => hover(event)}
                 onClick={() => {
                   if (item.kind === "radio") {
@@ -294,7 +321,7 @@ export function Menu({
                 }}
               >
                 <Icon>{item.icon}</Icon>
-                <span className="truncate">{item.label}</span>
+                <Label label={item.label} description={description} />
                 {item.checked && (
                   <Trail>
                     <IconCheck />
@@ -314,7 +341,7 @@ export function Menu({
                 data-testid={item.testId}
                 disabled={item.disabled}
                 tabIndex={-1}
-                className={`${MENU_ROW} ${item.destructive ? "text-error focus:text-error" : ""}`}
+                className={`${MENU_ROW} ${item.destructive ? "text-error focus:text-error" : ""} ${item.description ? TALL : ""}`}
                 onPointerEnter={(event) => hover(event)}
                 onClick={() => {
                   item.onAction();
@@ -322,7 +349,7 @@ export function Menu({
                 }}
               >
                 <Icon>{item.icon}</Icon>
-                <span className="truncate">{item.label}</span>
+                <Label label={item.label} description={item.description} />
                 {item.shortcut && <Trail>{item.shortcut}</Trail>}
               </button>
             );

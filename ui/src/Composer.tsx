@@ -1,5 +1,10 @@
+// El compositor (inventory.md, 6): un marco y, dentro, la tarjeta donde se escribe. Arriba, en el marco, la
+// franja de 36 px con el proyecto, el entorno (las carpetas de la conversación) y, a la derecha, la forma de
+// trabajo, que es de AgentForge. En la tarjeta, el campo y la fila de controles: añadir archivos, agente y
+// modelo, permisos y el botón redondo, blanco con el micrófono si el campo está vacío y azul con la flecha
+// si tiene texto.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { type ClipboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
@@ -12,15 +17,55 @@ import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
 import type { Rol } from "./generated/Rol";
+import {
+  IconArrowForward,
+  IconChevronDown,
+  IconChevronUp,
+  IconClose,
+  IconComputer,
+  IconEditNote,
+  IconFolder,
+  IconFolderPlus,
+  IconHub,
+  IconLock,
+  IconLockOpen,
+  IconMic,
+  IconPlus,
+  IconShield,
+  IconStop,
+  IconVisibility,
+} from "./icons";
 import { MODES, modeLabel } from "./permissions";
-import { isBusy } from "./store";
-import { IconArrowUp, IconChevron, IconLock, IconPlus } from "./icons";
+import type { Project } from "./projects";
 import { teamRows, workModeLabel } from "./roles";
+import { isBusy } from "./store";
 import { TeamPicker } from "./Team";
+import { Button } from "./ui/Button";
+import { IconButton } from "./ui/IconButton";
+import { Menu, type MenuItem } from "./ui/Menu";
+import { Popover } from "./ui/Popover";
+import { Segmented } from "./ui/Segmented";
+import { Tooltip } from "./ui/Tooltip";
 
-const smallButton = "shrink-0 text-secondary-foreground underline hover:text-foreground disabled:opacity-50";
+/** Un selector en píldora de 28 px, como los del compositor de la referencia. */
+export const pickerPill =
+  "inline-flex h-7 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-full px-2 whitespace-nowrap text-secondary-foreground enabled:hover:bg-secondary enabled:hover:text-foreground focus-visible:bg-secondary focus-visible:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground disabled:cursor-not-allowed disabled:opacity-50";
 
-function RootChip({
+/** Cada modo con su icono, como el selector de permisos de la referencia (19-permissions-selector.png). */
+const MODE_ICON: Record<ModoPermisos, ReactNode> = {
+  solo_lectura: <IconVisibility />,
+  preguntar: <IconLock />,
+  aceptar_ediciones: <IconEditNote />,
+  automatico: <IconShield />,
+  acceso_total: <IconLockOpen />,
+};
+
+function folderName(path: string): string {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+}
+
+/** Una carpeta de la conversación, en el panel del entorno. */
+function RootRow({
   root,
   first,
   disabled,
@@ -38,63 +83,174 @@ function RootChip({
   onRepoConfig: (load: boolean) => void;
 }) {
   return (
-    // Con poco ancho, lo que sigue a la ruta baja de línea en vez de montarse sobre lo de al lado.
-    <span data-testid="root-chip" className="flex max-w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-      <span className="min-w-0 max-w-full truncate font-mono text-sm" title={root.ruta}>
-        {root.ruta}
-      </span>
-      {!root.es_git && (
-        <>
-          <span data-testid="root-no-git" className="shrink-0 text-muted-foreground">
-            sin Git, sin diff verificado
+    <li data-testid="root-chip" className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5">
+      <IconFolder className="mt-0.5 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <span className="block font-mono text-sm break-all text-foreground">{root.ruta}</span>
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-sm text-muted-foreground">
+          {root.es_git ? "Repositorio Git" : "Sin Git: los cambios no se verifican"}
+          {first && root.estado_config === "cargada" && <span>· su configuración se carga</span>}
+          {first && root.estado_config === "rechazada" && <span>· su configuración no se carga</span>}
+        </span>
+        {(!root.es_git || (first && (root.estado_config === "rechazada" || root.estado_config === "cargada"))) && (
+          <span className="mt-1 -ml-2.5 flex flex-wrap gap-1">
+            {!root.es_git && (
+              <Button variant="ghost" disabled={disabled} onClick={onGitInit}>
+                git init
+              </Button>
+            )}
+            {first && root.estado_config === "rechazada" && (
+              <Button variant="ghost" data-testid="config-load-later" disabled={disabled} onClick={() => onRepoConfig(true)}>
+                Cargar su configuración
+              </Button>
+            )}
+            {first && root.estado_config === "cargada" && (
+              <Button variant="ghost" data-testid="config-unload" disabled={disabled} onClick={() => onRepoConfig(false)}>
+                Dejar de cargar su configuración
+              </Button>
+            )}
           </span>
-          <button
-            type="button"
-            data-testid="root-git-init"
-            disabled={disabled}
-            onClick={onGitInit}
-            className={smallButton}
-          >
-            git init
-          </button>
-        </>
-      )}
-      {first && root.estado_config === "rechazada" && (
-        <button
-          type="button"
-          data-testid="config-load-later"
-          disabled={disabled}
-          onClick={() => onRepoConfig(true)}
-          className={smallButton}
-        >
-          Cargar su configuración
-        </button>
-      )}
-      {first && root.estado_config === "cargada" && (
-        <button
-          type="button"
-          data-testid="config-unload"
-          disabled={disabled}
-          onClick={() => onRepoConfig(false)}
-          className={smallButton}
-        >
-          Dejar de cargar su configuración
-        </button>
-      )}
+        )}
+      </div>
       {!first && (
-        <button
-          type="button"
-          aria-label={`Quitar ${root.ruta}`}
-          title={locked ? "Las carpetas se cambian entre turnos" : `Quitar ${root.ruta}`}
+        <IconButton
           data-testid="root-remove"
+          size={24}
+          tone="muted"
+          label={locked ? "Las carpetas se cambian entre turnos" : `Quitar ${root.ruta}`}
           disabled={disabled || locked}
           onClick={onRemove}
-          className="shrink-0 text-secondary-foreground hover:text-foreground disabled:opacity-50"
         >
-          ×
-        </button>
+          <IconClose size={14} />
+        </IconButton>
       )}
-    </span>
+    </li>
+  );
+}
+
+/** El proyecto: elegir otro empieza en él una conversación nueva (15-project-selector.png). */
+function ProjectPicker({
+  name,
+  projects,
+  current,
+  disabled,
+  onNewIn,
+  onOpenFolder,
+}: {
+  name: string;
+  projects: Project[];
+  current: string;
+  disabled: boolean;
+  onNewIn: (folder: string) => void;
+  onOpenFolder: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const items: MenuItem[] = [
+    { kind: "heading", label: "Conversación nueva en" },
+    ...projects.slice(0, 8).map(
+      (project): MenuItem => ({
+        kind: "radio",
+        label: project.espacio.nombre,
+        testId: "project-picker-item",
+        icon: <IconFolder />,
+        checked: project.espacio.id === current,
+        onSelect: () => onNewIn(project.carpeta),
+      }),
+    ),
+    { kind: "separator" },
+    { kind: "action", label: "Otra carpeta…", testId: "project-picker-folder", icon: <IconFolderPlus />, onAction: onOpenFolder },
+  ];
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        data-testid="project-picker"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Proyecto: ${name}`}
+        disabled={disabled}
+        onClick={() => setOpen((was) => !was)}
+        className={`${pickerPill} max-w-[40%] text-base`}
+      >
+        <IconFolder className="shrink-0" />
+        <span className="truncate">{name}</span>
+        <IconChevronDown className="shrink-0" />
+      </button>
+      {open && <Menu label="Proyecto" anchorRef={trigger} side="top" onClose={() => setOpen(false)} items={items} width={280} />}
+    </>
+  );
+}
+
+/** El entorno: las carpetas de la conversación, con lo que se puede hacer con cada una (16-environment-selector.png). */
+function EnvironmentPicker({
+  roots,
+  disabled,
+  locked,
+  onAddRoot,
+  onRemoveRoot,
+  onGitInit,
+  onRepoConfig,
+}: {
+  roots: Raiz[];
+  disabled: boolean;
+  locked: boolean;
+  onAddRoot: () => void;
+  onRemoveRoot: (root: string) => void;
+  onGitInit: (root: string) => void;
+  onRepoConfig: (load: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const label = roots.length === 1 ? "Carpeta local" : `${roots.length} carpetas`;
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        data-testid="environment-picker"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={`Carpetas: ${label}`}
+        onClick={() => setOpen((was) => !was)}
+        className={`${pickerPill} max-w-[30%] text-sm`}
+      >
+        <IconComputer className="shrink-0" />
+        <span className="truncate">{label}</span>
+        <IconChevronDown className="shrink-0" />
+      </button>
+      {open && (
+        <Popover label="Carpetas" testId="roots" anchorRef={trigger} side="top" width={420} onClose={() => setOpen(false)} className="p-1">
+          <p className="px-2 pt-1.5 pb-1 text-sm text-muted-foreground">Carpetas de esta conversación</p>
+          <ul className="flex flex-col">
+            {roots.map((root, index) => (
+              <RootRow
+                key={root.id}
+                root={root}
+                first={index === 0}
+                disabled={disabled}
+                locked={locked}
+                onRemove={() => onRemoveRoot(root.id)}
+                onGitInit={() => onGitInit(root.id)}
+                onRepoConfig={onRepoConfig}
+              />
+            ))}
+          </ul>
+          <div className="-mx-1 my-1 h-px shrink-0 bg-border" />
+          <Button
+            variant="ghost"
+            data-testid="add-root"
+            disabled={disabled || locked}
+            icon={<IconFolderPlus />}
+            onClick={onAddRoot}
+            className="justify-start self-start"
+          >
+            Añadir carpeta
+          </Button>
+        </Popover>
+      )}
+    </>
   );
 }
 
@@ -115,71 +271,55 @@ function WorkMode({
   onEditRoles: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   const forma = conversation.conversacion.forma_trabajo;
   const team = conversation.conversacion.equipo;
   const rows = teamRows(roles, team, providers);
-  const panel = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!panel.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", escape);
-    };
-  }, [open]);
   return (
-    <div ref={panel} className="relative shrink-0">
-      <button
-        type="button"
-        data-testid="work-mode"
-        data-forma={forma}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        disabled={disabled}
-        title="Directo: la CLI trabaja sola. Orquestar: reparte el trabajo entre otras."
-        onClick={() => setOpen(!open)}
-        className={`${smallButton} no-underline`}
-      >
-        {workModeLabel(forma === "orquestar", rows)} <span aria-hidden>▾</span>
-      </button>
-      {open && (
-        <div
-          role="dialog"
-          aria-label="Forma de trabajo"
-          data-testid="work-mode-panel"
-          className="absolute right-0 bottom-full z-20 mb-2 max-h-[70vh] w-80 overflow-y-auto rounded-xl border border-glass-border bg-glass p-3 text-compact text-foreground shadow-menu"
+    <>
+      <Tooltip content="Directo: la CLI trabaja sola. Orquestar: reparte el trabajo entre otras.">
+        <button
+          ref={trigger}
+          type="button"
+          data-testid="work-mode"
+          data-forma={forma}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          disabled={disabled}
+          onClick={() => setOpen((was) => !was)}
+          className={`${pickerPill} text-sm`}
         >
-          <fieldset className="space-y-1.5">
-            <legend className="sr-only">Forma de trabajo</legend>
-            {(
-              [
-                ["directo", "Directo", "La CLI trabaja sola en esta conversación."],
-                ["orquestar", "Orquestar", "Reparte tareas entre workers y recibe sus resultados."],
-              ] as const
-            ).map(([value, label, description]) => (
-              <label key={value} className="flex cursor-pointer gap-2">
-                <input
-                  type="radio"
-                  name="forma"
-                  data-testid={`work-mode-${value}`}
-                  checked={forma === value}
-                  onChange={() => onChange(value, team)}
-                  className="mt-0.5"
-                />
-                <span>
-                  <span className="font-medium">{label}</span>
-                  <span className="block text-sm text-secondary-foreground">{description}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <IconHub className="shrink-0" />
+          <span className="truncate">{workModeLabel(forma === "orquestar", rows)}</span>
+          <IconChevronDown className="shrink-0" />
+        </button>
+      </Tooltip>
+      {open && (
+        <Popover
+          label="Forma de trabajo"
+          testId="work-mode-panel"
+          anchorRef={trigger}
+          side="top"
+          align="end"
+          width={340}
+          onClose={() => setOpen(false)}
+          className="p-3"
+        >
+          <Segmented
+            label="Forma de trabajo"
+            optionTestId="work-mode"
+            value={forma}
+            onChange={(value) => onChange(value, team)}
+            options={[
+              { value: "directo", label: "Directo" },
+              { value: "orquestar", label: "Orquestar" },
+            ]}
+          />
+          <p className="mt-2 text-sm text-secondary-foreground">
+            {forma === "orquestar"
+              ? "Reparte tareas entre workers y recibe sus resultados."
+              : "La CLI trabaja sola en esta conversación."}
+          </p>
           {forma === "orquestar" && (
             <TeamPicker
               rows={rows}
@@ -191,9 +331,68 @@ function WorkMode({
               }}
             />
           )}
-        </div>
+        </Popover>
       )}
-    </div>
+    </>
+  );
+}
+
+/** Los permisos de la conversación: cada modo con su icono y lo que hace de verdad en esta CLI. */
+function ModePicker({
+  mode,
+  provider,
+  disabled,
+  onMode,
+}: {
+  mode: ModoPermisos;
+  provider: ProviderInfo | undefined;
+  disabled: boolean;
+  onMode: (mode: ModoPermisos) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  // Solo los modos que tiene esta CLI, con lo que hacen de verdad en ella.
+  const modes = provider?.modos ?? [];
+  const options =
+    modes.length > 0
+      ? modes.map((entry) => ({ value: entry.modo, description: entry.descripcion }))
+      : MODES.map((entry) => ({ value: entry.value, description: entry.description }));
+  const items: MenuItem[] = [
+    { kind: "heading", label: "Permisos" },
+    ...options.map(
+      (option): MenuItem => ({
+        kind: "radio",
+        label: modeLabel(option.value),
+        description: option.description,
+        testId: `mode-select-${option.value}`,
+        icon: MODE_ICON[option.value],
+        checked: option.value === mode,
+        onSelect: () => onMode(option.value),
+      }),
+    ),
+  ];
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        data-testid="mode-select"
+        data-value={mode}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Modo de permisos: ${modeLabel(mode)}`}
+        disabled={disabled}
+        onClick={() => setOpen((was) => !was)}
+        className={`${pickerPill} ml-auto text-sm`}
+      >
+        <span className="flex shrink-0">{MODE_ICON[mode]}</span>
+        {modeLabel(mode)}
+        <IconChevronUp className="shrink-0" />
+      </button>
+      {open && (
+        <Menu label="Modo de permisos" anchorRef={trigger} side="top" align="end" width={360} onClose={() => setOpen(false)} items={items} />
+      )}
+    </>
   );
 }
 
@@ -204,6 +403,8 @@ export function Composer({
   providers,
   presets,
   favorites,
+  projectName,
+  projects,
   onPick,
   onFavorite,
   onSavePreset,
@@ -218,6 +419,8 @@ export function Composer({
   onGitInit,
   onRepoConfig,
   onWorkMode,
+  onNewIn,
+  onOpenFolder,
   roles,
   onEditRoles,
   autoFocus = true,
@@ -229,6 +432,10 @@ export function Composer({
   providers: ProviderInfo[];
   presets: Preset[];
   favorites: string[];
+  /** El nombre de su proyecto. */
+  projectName: string;
+  /** Los proyectos conocidos, para empezar en otro una conversación nueva. */
+  projects: Project[];
   onPick: (agent: string, model: string | null) => void;
   onFavorite: (agent: string, model: string, favorite: boolean) => void;
   onSavePreset: (name: string) => void;
@@ -244,6 +451,10 @@ export function Composer({
   onGitInit: (root: string) => void;
   onRepoConfig: (load: boolean) => void;
   onWorkMode: (forma: FormaTrabajo, equipo: Equipo) => void;
+  /** Una conversación nueva en esa carpeta. */
+  onNewIn: (folder: string) => void;
+  /** Una conversación nueva en una carpeta que se elige. */
+  onOpenFolder: () => void;
   /** Los roles de worker, para el equipo de Orquestar. */
   roles: Rol[];
   /** Abre Ajustes en sus roles. */
@@ -263,15 +474,15 @@ export function Composer({
   const mode = conversation.conversacion.modo_permisos;
   const roots = conversation.conversacion.raices;
   const agent = provider?.nombre ?? "la CLI";
-  // Solo los modos que tiene esta CLI, con lo que hacen de verdad en ella.
-  const modes = provider?.modos ?? [];
-  const current = modes.find((entry) => entry.modo === mode);
+  const current = provider?.modos.find((entry) => entry.modo === mode);
+  const noGit = roots.find((candidate) => !candidate.es_git);
 
+  // El campo crece con lo escrito: de 40 px a 300 px (inventory.md, 6).
   useLayoutEffect(() => {
     const element = input.current;
     if (!element) return;
     element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 200)}px`;
+    element.style.height = `${Math.min(element.scrollHeight, 300)}px`;
   });
 
   const canAttach = !disabled && !running && !locked;
@@ -332,8 +543,10 @@ export function Composer({
   }, []);
 
   const hasContent = !!text.trim() || attachments.length > 0;
+  // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
+  const blocked = disabled || locked;
   const submit = () => {
-    if (disabled || running || locked || !hasContent) return;
+    if (blocked || running || !hasContent) return;
     const sentText = text;
     const sent = attachments;
     setText("");
@@ -350,21 +563,64 @@ export function Composer({
   };
 
   return (
-    <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-5">
-      {/* Un marco con la franja de carpetas, y dentro la tarjeta donde se escribe. */}
+    <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-6">
       <form
         data-testid="composer"
         data-dropping={dropping || undefined}
-        className={`rounded-composer-frame bg-onyx-frame shadow-composer-frame ${
-          dropping ? "ring-2 ring-primary/60" : ""
-        }`}
+        className={`rounded-composer-frame bg-onyx-frame p-px shadow-composer-frame ${dropping ? "ring-2 ring-primary/60" : ""}`}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
         }}
         onPaste={paste}
       >
-        <div className="rounded-composer bg-onyx-raised shadow-composer-card transition-shadow focus-within:shadow-composer-card-focus">
+        {/* La franja del marco: proyecto y entorno a la izquierda; la forma de trabajo a la derecha. */}
+        <div data-testid="composer-strip" className="flex h-9 min-w-0 items-center gap-0.5 px-1.5">
+          <ProjectPicker
+            name={projectName || folderName(roots[0]?.ruta ?? "")}
+            projects={projects}
+            current={conversation.conversacion.espacio}
+            disabled={disabled}
+            onNewIn={onNewIn}
+            onOpenFolder={onOpenFolder}
+          />
+          <EnvironmentPicker
+            roots={roots}
+            disabled={disabled}
+            locked={running}
+            onAddRoot={onAddRoot}
+            onRemoveRoot={onRemoveRoot}
+            onGitInit={onGitInit}
+            onRepoConfig={onRepoConfig}
+          />
+          {noGit && (
+            <span className="ml-1 flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
+              <span data-testid="root-no-git" className="truncate">
+                sin Git, sin diff verificado
+              </span>
+              <Button
+                variant="ghost"
+                data-testid="root-git-init"
+                disabled={disabled}
+                onClick={() => onGitInit(noGit.id)}
+                className="h-6! px-2! text-sm!"
+              >
+                git init
+              </Button>
+            </span>
+          )}
+          <span className="ml-auto flex shrink-0 items-center">
+            <WorkMode
+              conversation={conversation}
+              providers={providers}
+              roles={roles}
+              disabled={disabled || running}
+              onChange={onWorkMode}
+              onEditRoles={onEditRoles}
+            />
+          </span>
+        </div>
+        <div className="rounded-composer bg-onyx-raised p-1 shadow-composer-card transition-shadow focus-within:shadow-composer-card-focus">
           <AttachmentStrip
             attachments={attachments}
             disabled={!canAttach}
@@ -374,12 +630,12 @@ export function Composer({
             }}
           />
           {dropping && (
-            <p data-testid="drop-hint" className="px-4 pt-2 text-sm text-secondary-foreground">
+            <p data-testid="drop-hint" className="px-2 pt-2 text-sm text-secondary-foreground">
               Suelta para adjuntar
             </p>
           )}
           {attachError && (
-            <p role="alert" data-testid="attachment-error" className="px-4 pt-2 text-sm text-warning">
+            <p role="alert" data-testid="attachment-error" className="px-2 pt-2 text-sm text-warning">
               {attachError}
             </p>
           )}
@@ -405,24 +661,21 @@ export function Composer({
                 submit();
               }
             }}
-            className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-base leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
+            className="block min-h-10 w-full resize-none rounded-md bg-transparent p-2 text-base leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
           />
-          <div className="flex items-center gap-1 px-1.5 pt-0.5 pb-1.5">
-            <button
-              type="button"
+          <div className="flex items-center gap-1 p-0.5">
+            <IconButton
               data-testid="add-files"
-              aria-label="Añadir archivos"
+              label="Añadir archivos"
               disabled={!canAttach}
-              title="Añadir archivos. También puedes arrastrarlos sobre el chat, o pegar una imagen con Ctrl + V"
               onClick={() => {
                 void pickFiles().then((paths) => {
                   if (paths.length > 0) void attach(paths);
                 });
               }}
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-secondary-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50"
             >
               <IconPlus />
-            </button>
+            </IconButton>
             <AgentPicker
               provider={provider}
               model={conversation.conversacion.modelo}
@@ -436,101 +689,37 @@ export function Composer({
               onRemovePreset={onRemovePreset}
               onRefresh={onRefresh}
             />
-            <label className="sr-only" htmlFor="mode">
-              Modo de permisos
-            </label>
-            {/* Se ve la etiqueta del modo con su chevron; encima, transparente, el `select` que la cambia. */}
-            <span className="relative ml-auto flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-sm text-secondary-foreground hover:bg-secondary hover:text-foreground has-[select:disabled]:opacity-50 has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-focus-ring">
-              <IconLock />
-              {modes.length > 0 ? modeLabel(mode) : MODES.find((m) => m.value === mode)?.label}
-              <IconChevron className="size-3 -rotate-90" />
-              <select
-                id="mode"
-                data-testid="mode-select"
-                value={mode}
-                disabled={disabled}
-                title={current?.descripcion ?? MODES.find((m) => m.value === mode)?.description}
-                onChange={(event) => onMode(event.target.value as ModoPermisos)}
-                className="absolute inset-0 cursor-pointer appearance-none opacity-0 disabled:cursor-default"
-              >
-                {modes.length > 0
-                  ? modes.map((entry) => (
-                      <option key={entry.modo} value={entry.modo}>
-                        {modeLabel(entry.modo)}
-                      </option>
-                    ))
-                  : MODES.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-              </select>
-            </span>
+            <ModePicker mode={mode} provider={provider} disabled={disabled} onMode={onMode} />
             {running ? (
-              <button
-                type="button"
-                aria-label="Detener"
+              <IconButton
                 data-testid="stop"
+                label="Detener"
                 disabled={disabled}
                 onClick={onStop}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary hover:bg-secondary disabled:opacity-50"
+                className="bg-secondary"
               >
-                <span aria-hidden className="size-2.5 rounded-sm bg-error" />
-              </button>
+                <IconStop className="text-error" />
+              </IconButton>
             ) : (
               <button
                 type="submit"
                 aria-label="Enviar"
                 data-testid="send"
-                disabled={disabled || locked || !hasContent}
-                className={`flex size-8 shrink-0 items-center justify-center rounded-full disabled:opacity-30 ${
-                  hasContent ? "bg-primary text-primary-foreground shadow-send" : "bg-foreground text-background shadow-send"
-                }`}
+                data-empty={!hasContent || undefined}
+                disabled={blocked || !hasContent}
+                className={`flex size-7 shrink-0 cursor-default items-center justify-center rounded-full shadow-send ${
+                  hasContent ? "bg-primary text-primary-foreground enabled:hover:bg-primary-hover" : "bg-foreground text-background"
+                } ${blocked ? "disabled:opacity-50" : ""}`}
               >
-                <IconArrowUp />
+                {hasContent ? <IconArrowForward /> : <IconMic />}
               </button>
             )}
           </div>
           {current && !current.barrera && provider?.tarjetas && mode !== "acceso_total" && (
-            <p data-testid="mode-warning" className="px-3.5 pb-2 text-sm text-warning">
+            <p data-testid="mode-warning" className="px-2 pt-1 pb-1 text-sm text-warning">
               {current.descripcion}
             </p>
           )}
-        </div>
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 px-3.5 pt-2 pb-1.5 text-sm text-muted-foreground">
-          <div data-testid="roots" className="flex min-w-0 flex-1 flex-col gap-1">
-            {roots.map((root, index) => (
-              <RootChip
-                key={root.id}
-                root={root}
-                first={index === 0}
-                disabled={disabled}
-                locked={running}
-                onRemove={() => onRemoveRoot(root.id)}
-                onGitInit={() => onGitInit(root.id)}
-                onRepoConfig={onRepoConfig}
-              />
-            ))}
-          </div>
-          <div className="flex shrink-0 items-center gap-3">
-            <button
-              type="button"
-              data-testid="add-root"
-              disabled={disabled || running}
-              onClick={onAddRoot}
-              className={smallButton}
-            >
-              Añadir carpeta
-            </button>
-            <WorkMode
-              conversation={conversation}
-              providers={providers}
-              roles={roles}
-              disabled={disabled || running}
-              onChange={onWorkMode}
-              onEditRoles={onEditRoles}
-            />
-          </div>
         </div>
       </form>
     </div>

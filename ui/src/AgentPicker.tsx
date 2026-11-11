@@ -1,7 +1,10 @@
+// Agente y modelo (inventory.md, 6, «Modelo»): una píldora en la fila del compositor que abre, hacia arriba,
+// un panel de vidrio con buscador, presets, proveedores y sus modelos, y debajo los límites y el preset.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
+import { IconCheck, IconChevronUp, IconClose, IconRefresh, IconStar, IconStarFilled } from "./icons";
 import {
   DEFAULT_MODEL,
   limitsLine,
@@ -12,16 +15,25 @@ import {
   providerNotice,
   stateLabel,
 } from "./picker";
+import { Button } from "./ui/Button";
+import { inputClass } from "./ui/Field";
+import { IconButton } from "./ui/IconButton";
+import { Popover } from "./ui/Popover";
+import { Tooltip } from "./ui/Tooltip";
 
 const ROW_HEIGHT = 32;
 const LIST_HEIGHT = 320;
+
+/** Una fila que se puede elegir, como las entradas de menú: radio 7 y el resaltado al pasar el ratón. */
+const choice =
+  "group/row flex h-full items-center gap-2 rounded-(--nux-radius-menu-item) pr-1 text-secondary-foreground hover:bg-secondary hover:text-foreground";
 
 function ProviderIcon({ provider }: { provider: ProviderInfo }) {
   return (
     <span
       aria-hidden
       style={{ backgroundColor: provider.color }}
-      className="flex size-5 shrink-0 items-center justify-center rounded-md text-xs font-medium text-primary-foreground"
+      className="flex size-4 shrink-0 items-center justify-center rounded-sm text-xs font-medium text-primary-foreground"
     >
       {provider.letra}
     </span>
@@ -56,7 +68,7 @@ export function AgentPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [presetName, setPresetName] = useState("");
-  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(
@@ -71,50 +83,47 @@ export function AgentPicker({
     initialRect: { width: 360, height: LIST_HEIGHT },
   });
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
-  }, [open]);
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+  };
 
   const pick = (agent: string, chosen: string | null) => {
     onPick(agent, chosen);
-    setOpen(false);
-    setQuery("");
+    close();
+    trigger.current?.focus();
   };
 
   const renderRow = (row: PickerRow) => {
     switch (row.kind) {
       case "section":
-        return <span className="px-3 text-sm text-muted-foreground">{row.label}</span>;
+        return <span className="flex h-full items-end px-2 pb-1.5 text-sm text-muted-foreground">{row.label}</span>;
       case "preset":
         return (
-          <div className="group flex h-full items-center gap-2 rounded-lg px-3 hover:bg-secondary">
+          <div className={`${choice} pl-2`}>
             <button
               type="button"
               data-testid="preset-row"
               data-name={row.preset.nombre}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left"
               onClick={() => pick(row.preset.proveedor, row.preset.modelo)}
             >
               <ProviderIcon provider={row.provider} />
-              <span className="truncate font-medium">{row.preset.nombre}</span>
-              <span className="ml-auto truncate text-sm text-secondary-foreground">
+              <span className="truncate">{row.preset.nombre}</span>
+              <span className="ml-auto truncate text-sm text-muted-foreground">
                 {row.provider.nombre} · {modelName(row.provider, row.preset.modelo)}
               </span>
             </button>
-            <button
-              type="button"
-              aria-label={`Borrar el preset ${row.preset.nombre}`}
+            <IconButton
+              label={`Borrar el preset ${row.preset.nombre}`}
               data-testid="preset-remove"
-              className="shrink-0 text-muted-foreground hover:text-foreground"
+              size={20}
+              tone="muted"
+              tooltip={false}
               onClick={() => onRemovePreset(row.preset.id)}
             >
-              ×
-            </button>
+              <IconClose size={14} />
+            </IconButton>
           </div>
         );
       case "provider":
@@ -122,7 +131,7 @@ export function AgentPicker({
           <div
             data-testid="provider-row"
             data-provider={row.provider.id}
-            className="flex h-full items-center gap-2 px-3"
+            className="flex h-full items-center gap-2 px-2 text-foreground"
           >
             <ProviderIcon provider={row.provider} />
             <span className="truncate font-medium">{row.provider.nombre}</span>
@@ -133,9 +142,7 @@ export function AgentPicker({
             )}
             <span
               data-testid="provider-state"
-              className={`ml-auto shrink-0 text-sm ${
-                row.provider.tarjetas ? "text-secondary-foreground" : "text-warning"
-              }`}
+              className={`ml-auto shrink-0 text-sm ${row.provider.tarjetas ? "text-muted-foreground" : "text-warning"}`}
             >
               {stateLabel(row.provider)}
             </span>
@@ -145,36 +152,40 @@ export function AgentPicker({
         const id = row.model?.id ?? null;
         const selected = provider?.id === row.provider.id && model === id;
         return (
-          <div className="flex h-full items-center gap-2 rounded-lg pr-3 pl-10 hover:bg-secondary">
+          <div className={`${choice} pl-8`}>
             <button
               type="button"
               data-testid="model-row"
               data-provider={row.provider.id}
               data-model={id ?? ""}
               aria-current={selected}
-              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+              className="flex min-w-0 flex-1 cursor-default items-center gap-2 text-left"
               onClick={() => pick(row.provider.id, id)}
             >
               <span className="truncate">{row.model?.nombre ?? DEFAULT_MODEL}</span>
-              {selected && <span aria-hidden>✓</span>}
+              {selected && <IconCheck className="ml-auto shrink-0 text-foreground" />}
             </button>
             {row.model && (
-              <button
-                type="button"
-                aria-label={
+              <IconButton
+                label={
                   row.favorite
                     ? `Quitar ${row.model.nombre} de favoritos`
                     : `Marcar ${row.model.nombre} como favorito`
                 }
                 aria-pressed={row.favorite}
                 data-testid="model-favorite"
-                className={`shrink-0 ${row.favorite ? "text-warning" : "text-muted-foreground hover:text-foreground"}`}
+                size={20}
+                tone="muted"
+                tooltip={false}
+                className={
+                  row.favorite ? "text-warning!" : "opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100"
+                }
                 onClick={() => {
                   if (row.model) onFavorite(row.provider.id, row.model.id, !row.favorite);
                 }}
               >
-                {row.favorite ? "★" : "☆"}
-              </button>
+                {row.favorite ? <IconStarFilled size={14} /> : <IconStar size={14} />}
+              </IconButton>
             )}
           </div>
         );
@@ -190,121 +201,116 @@ export function AgentPicker({
   };
 
   return (
-    <div ref={root} className="relative min-w-0">
-      <button
-        type="button"
-        data-testid="agent-picker"
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        disabled={disabled}
-        title={limitsLine(provider) ?? undefined}
-        onClick={() => setOpen((value) => !value)}
-        className="flex max-w-[280px] items-center gap-2 rounded-lg px-1 py-1 hover:bg-secondary disabled:opacity-50"
-      >
-        {provider && <ProviderIcon provider={provider} />}
-        <span className="truncate text-sm font-medium" data-testid="agent-name">
-          {provider?.nombre ?? "Sin proveedor"}
-        </span>
-        {model && (
-          <span className="truncate text-sm text-secondary-foreground" data-testid="agent-model">
-            {modelName(provider, model)}
+    <>
+      <Tooltip content={limitsLine(provider) ?? "Agente y modelo"}>
+        <button
+          ref={trigger}
+          type="button"
+          data-testid="agent-picker"
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={`Agente y modelo: ${provider?.nombre ?? "sin proveedor"}${model ? `, ${modelName(provider, model)}` : ""}`}
+          disabled={disabled}
+          onClick={() => (open ? close() : setOpen(true))}
+          className="inline-flex h-7 max-w-[280px] min-w-0 cursor-default items-center gap-1.5 rounded-full px-2 text-sm text-foreground enabled:hover:bg-secondary focus-visible:bg-secondary aria-expanded:bg-secondary disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {provider && <ProviderIcon provider={provider} />}
+          <span className="truncate font-medium" data-testid="agent-name">
+            {provider?.nombre ?? "Sin proveedor"}
           </span>
-        )}
-      </button>
+          {model && (
+            <span className="truncate text-secondary-foreground" data-testid="agent-model">
+              {modelName(provider, model)}
+            </span>
+          )}
+          <IconChevronUp className="shrink-0 text-secondary-foreground" />
+        </button>
+      </Tooltip>
 
       {open && (
-        <div
-          role="dialog"
-          aria-label="Agente y modelo"
-          data-testid="agent-panel"
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false);
-            // Enter aquí no debe enviar el mensaje del compositor.
-            if (event.key === "Enter" && event.target instanceof HTMLInputElement) {
-              event.preventDefault();
-            }
-          }}
-          className="absolute bottom-full left-0 z-20 mb-2 w-[min(440px,calc(100vw-48px))] rounded-xl border border-glass-border bg-glass shadow-menu"
+        <Popover
+          label="Agente y modelo"
+          testId="agent-panel"
+          anchorRef={trigger}
+          side="top"
+          width={Math.min(440, window.innerWidth - 48)}
+          onClose={close}
         >
-          <div className="p-2">
-            <label className="sr-only" htmlFor="agent-search">
-              Buscar agente o modelo
-            </label>
-            <input
-              id="agent-search"
-              autoFocus
-              data-testid="agent-search"
-              value={query}
-              placeholder="Buscar agente o modelo"
-              onChange={(event) => setQuery(event.target.value)}
-              className="w-full rounded-lg border border-card-border bg-card px-2 py-1.5 text-compact outline-none! placeholder:text-placeholder"
-            />
-          </div>
+          {/* biome-ignore lint: Intro en sus campos no debe enviar el mensaje del compositor. */}
           <div
-            ref={list}
-            data-testid="agent-list"
-            className="overflow-y-auto px-1 text-compact"
-            style={{ maxHeight: LIST_HEIGHT }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
+            }}
           >
-            {rows.length === 0 ? (
-              <p className="px-3 py-2 text-muted-foreground">Nada coincide con esa búsqueda.</p>
-            ) : (
-              <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-                {virtualizer.getVirtualItems().map((item) => (
-                  <div
-                    key={item.key}
-                    className="absolute top-0 left-0 w-full"
-                    style={{ height: item.size, transform: `translateY(${item.start}px)` }}
-                  >
-                    {renderRow(rows[item.index])}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="space-y-2 border-t border-border p-3 text-sm text-secondary-foreground">
-            {notice && <p data-testid="agent-notice">{notice}</p>}
-            <p data-testid="agent-limits">{limitsLine(provider)}</p>
-            {provider && <p data-testid="agent-origin">{originLabel(provider.origen_modelos)}</p>}
-            <div className="flex items-center gap-2">
-              <label className="sr-only" htmlFor="preset-name">
-                Nombre del preset
+            <div className="p-2">
+              <label className="sr-only" htmlFor="agent-search">
+                Buscar agente o modelo
               </label>
               <input
-                id="preset-name"
-                data-testid="preset-name"
-                value={presetName}
-                placeholder="Guardar lo elegido como preset"
-                onChange={(event) => setPresetName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    savePreset();
-                  }
-                }}
-                className="min-w-0 flex-1 rounded-lg border border-border bg-card px-2 py-1 outline-none! placeholder:text-placeholder"
+                id="agent-search"
+                data-autofocus
+                data-testid="agent-search"
+                value={query}
+                placeholder="Buscar agente o modelo"
+                onChange={(event) => setQuery(event.target.value)}
+                className={inputClass}
               />
-              <button
-                type="button"
-                data-testid="preset-save"
-                disabled={!presetName.trim()}
-                onClick={savePreset}
-                className="shrink-0 underline disabled:opacity-50"
-              >
-                Guardar
-              </button>
-              <button
-                type="button"
-                data-testid="providers-refresh"
-                className="shrink-0 underline"
-                onClick={onRefresh}
-              >
-                Comprobar de nuevo
-              </button>
+            </div>
+            <div
+              ref={list}
+              data-testid="agent-list"
+              className="overflow-y-auto overscroll-contain px-1 text-compact [scrollbar-width:none]"
+              style={{ maxHeight: LIST_HEIGHT }}
+            >
+              {rows.length === 0 ? (
+                <p className="px-2 py-2 text-muted-foreground">Nada coincide con esa búsqueda.</p>
+              ) : (
+                <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+                  {virtualizer.getVirtualItems().map((item) => (
+                    <div
+                      key={item.key}
+                      className="absolute top-0 left-0 w-full"
+                      style={{ height: item.size, transform: `translateY(${item.start}px)` }}
+                    >
+                      {renderRow(rows[item.index])}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="mt-1 space-y-2 border-t border-border p-3 text-sm text-secondary-foreground">
+              {notice && <p data-testid="agent-notice">{notice}</p>}
+              <p data-testid="agent-limits">{limitsLine(provider)}</p>
+              {provider && <p data-testid="agent-origin">{originLabel(provider.origen_modelos)}</p>}
+              <div className="flex items-center gap-1">
+                <label className="sr-only" htmlFor="preset-name">
+                  Nombre del preset
+                </label>
+                <input
+                  id="preset-name"
+                  data-testid="preset-name"
+                  value={presetName}
+                  placeholder="Guardar lo elegido como preset"
+                  onChange={(event) => setPresetName(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      savePreset();
+                    }
+                  }}
+                  className={`${inputClass} flex-1`}
+                />
+                <Button variant="ghost" data-testid="preset-save" disabled={!presetName.trim()} onClick={savePreset}>
+                  Guardar
+                </Button>
+                <IconButton label="Comprobar de nuevo" data-testid="providers-refresh" onClick={onRefresh}>
+                  <IconRefresh />
+                </IconButton>
+              </div>
             </div>
           </div>
-        </div>
+        </Popover>
       )}
-    </div>
+    </>
   );
 }

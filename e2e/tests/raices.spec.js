@@ -11,6 +11,9 @@ import {
   requestClose,
   say,
   waitDead,
+  chooseMode,
+  closeRoots,
+  openRoots,
 } from "../harness.js";
 
 let entorno;
@@ -68,13 +71,14 @@ test("una ruta del mensaje funciona sin tarjeta ni registro, y se ve", async () 
   const fuera = otra("apps");
   const ventana = await entorno.open();
   await openConversation(ventana.page);
-  await expect(ventana.page.getByTestId("mode-select")).toHaveValue("preguntar");
+  await expect(ventana.page.getByTestId("mode-select")).toHaveAttribute("data-value", "preguntar");
 
   await sayDone(ventana.page, `edit ${join(fuera, "x.txt")}`);
   await expect(card(ventana.page)).toBeHidden();
   expect(existsSync(join(fuera, "x.txt"))).toBe(true);
 
   await expect(ventana.page.getByTestId("root-added")).toContainText(`Carpeta añadida: ${fuera}`);
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(2);
   await expect(chips(ventana.page).nth(1)).toContainText(fuera);
 
@@ -98,10 +102,14 @@ test("quitar la carpeta desde su línea hace que vuelva a preguntar", async () =
   const ventana = await entorno.open();
   await openConversation(ventana.page);
   await sayDone(ventana.page, `mira ${fuera}`);
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(2);
+  await closeRoots(ventana.page);
 
   await ventana.page.getByTestId("root-added-remove").click();
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(1);
+  await closeRoots(ventana.page);
   await expect(ventana.page.getByTestId("root-added-remove")).toHaveCount(0);
   await expect(ventana.page.getByTestId("root-added")).toContainText(fuera);
 
@@ -146,12 +154,15 @@ test("el texto de un archivo que menciona una ruta no la añade", async () => {
 
   await say(ventana.page, "mention");
   await expect(card(ventana.page)).toBeVisible();
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(1);
+  await closeRoots(ventana.page);
   await expect(ventana.page.getByTestId("root-added")).toHaveCount(0);
   expect(existsSync(objetivo)).toBe(false);
 
   await ventana.page.getByTestId("approval-deny").click();
   await idle(ventana.page);
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(1);
   expect(existsSync(objetivo)).toBe(false);
   await closeEverything(ventana);
@@ -184,6 +195,7 @@ test("un repositorio con hooks hostiles no los ejecuta hasta aceptar, y sus inst
   await expect(aviso).toBeHidden();
   await sayDone(ventana.page, "hola");
   expect(existsSync(marca)).toBe(true);
+  await openRoots(ventana.page);
   await expect(ventana.page.getByTestId("config-unload")).toBeVisible();
   await closeEverything(ventana);
 });
@@ -201,6 +213,7 @@ test("no cargar se recuerda para esa carpeta, también en otra conversación", a
   await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await expect(ventana.page.getByTestId("repo-config-notice")).toBeHidden();
+  await openRoots(ventana.page);
   await expect(ventana.page.getByTestId("config-load-later")).toBeVisible();
   await closeEverything(ventana);
 });
@@ -287,15 +300,17 @@ test("«Usar un worktree» desbloquea el turno, sin tocar la carpeta original", 
 
   await newConversation(ventana.page);
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
-  await ventana.page.getByTestId("mode-select").selectOption("aceptar_ediciones");
+  await chooseMode(ventana.page, "aceptar_ediciones");
   await say(ventana.page, "edit nuevo.txt");
   const boton = ventana.page.getByTestId("use-worktree");
   await expect(boton).toBeVisible();
-  await expect(boton).toHaveAttribute("title", /no incluye los cambios sin confirmar/);
+  await boton.hover();
+  await expect(ventana.page.getByRole("tooltip")).toContainText("no incluye los cambios sin confirmar");
   await boton.click();
 
   await idle(ventana.page);
   await expect(ventana.page.getByTestId("transcript")).toContainText("No incluye los cambios sin confirmar");
+  await openRoots(ventana.page);
   const ruta = await chips(ventana.page).first().locator("span").first().textContent();
   expect(ruta).toContain(".worktrees");
   expect(existsSync(join(ruta, "nuevo.txt"))).toBe(true);
@@ -317,6 +332,7 @@ test("«Añadir carpeta» añade sin tarjeta y las carpetas sobreviven a reinici
   entorno.env = (port) => ({ ...base(port), AF_E2E_ROOT: fuera });
   let ventana = await entorno.open();
   await openConversation(ventana.page);
+  await openRoots(ventana.page);
   await ventana.page.getByTestId("add-root").click();
   await expect(chips(ventana.page)).toHaveCount(2);
   await sayDone(ventana.page, `edit ${join(fuera, "x.txt")}`);
@@ -327,6 +343,7 @@ test("«Añadir carpeta» añade sin tarjeta y las carpetas sobreviven a reinici
   await waitDead(ventana.child.pid);
 
   ventana = await entorno.open();
+  await openRoots(ventana.page);
   await expect(chips(ventana.page)).toHaveCount(2);
   await expect(chips(ventana.page).nth(1)).toContainText(fuera);
   await ventana.page.getByTestId("root-remove").click();

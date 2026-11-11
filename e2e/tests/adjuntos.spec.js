@@ -3,7 +3,7 @@
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, say } from "../harness.js";
+import { Entorno, openConversation, say, openRoots } from "../harness.js";
 
 // Una imagen PNG de 1 × 1 de verdad, para que el navegador la pinte.
 const PNG = Buffer.from(
@@ -83,6 +83,7 @@ test("se adjuntan con el botón, la imagen se ve en grande y la CLI recibe el co
   });
   await expect(page.getByText("hola desde un archivo", { exact: false }).first()).toBeVisible();
   // Q22: la carpeta del adjunto entra en la conversación.
+  await openRoots(page);
   await expect(page.getByTestId("root-chip").filter({ hasText: fuera })).toHaveCount(1);
 });
 
@@ -102,6 +103,7 @@ function pegar(page, data) {
 test("una captura se pega con Ctrl + V, se ve, la CLI la recibe y su carpeta no entra", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
+  await openRoots(page);
   const carpetas = await page.getByTestId("root-chip").count();
 
   await pegar(page, { png: PNG.toString("base64") });
@@ -125,5 +127,6 @@ test("una captura se pega con Ctrl + V, se ve, la CLI la recibe y su carpeta no 
   await expect(page.getByText(`[adjunto image/png ${PNG.toString("base64").length}]`, { exact: false })).toBeVisible({
     timeout: 30_000,
   });
+  await openRoots(page);
   await expect(page.getByTestId("root-chip")).toHaveCount(carpetas);
 });

@@ -1,7 +1,12 @@
+import { HomeMark } from "./Home";
+import { IconFolder, IconFolderPlus } from "./icons";
 import type { Project } from "./projects";
+import { Button } from "./ui/Button";
+import { ScrollArea } from "./ui/ScrollArea";
 
 /**
- * Dónde empieza la conversación nueva: uno de los proyectos conocidos o cualquier otra carpeta.
+ * Dónde empieza la conversación nueva: uno de los proyectos conocidos o cualquier otra carpeta. Tiene la
+ * forma del inicio (inventory.md, 5): la marca atenuada, el saludo y el brillo radial.
  *
  * El agente y el modelo se eligen ya dentro del chat, antes del primer mensaje; dónde se ejecuta cada
  * CLI (Windows o WSL) se decide en Ajustes.
@@ -23,50 +28,43 @@ export function NewConversation({
   onCancel?: () => void;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center overflow-y-auto p-8" data-testid="empty">
-      <div className="w-full max-w-lg">
-        <h2 className="text-center text-3xl font-medium tracking-[-0.36px]">
+    <div className="home-glow flex min-h-0 flex-1 flex-col items-center justify-center p-8" data-testid="empty">
+      <div className="flex w-full max-w-lg min-h-0 flex-col items-center">
+        <HomeMark />
+        <h2 className="axes-ui mt-14 text-center text-3xl font-normal tracking-[-0.36px]">
           {connecting ? "Conectando con el núcleo…" : "¿En qué proyecto trabajamos?"}
         </h2>
         {!connecting && projects.length > 0 && (
-          <ul aria-label="Proyectos" className="mt-6 max-h-[40vh] space-y-1 overflow-y-auto">
-            {projects.map((project) => (
-              <li key={project.espacio.id}>
-                <button
-                  type="button"
-                  data-testid="project-choice"
-                  data-project={project.espacio.id}
-                  disabled={disabled}
-                  onClick={() => onProject(project)}
-                  className="flex w-full flex-col rounded-lg px-3 py-2 text-left hover:bg-secondary disabled:opacity-50"
-                >
-                  <span className="truncate text-base font-medium">{project.espacio.nombre}</span>
-                  <span className="truncate text-sm text-muted-foreground">{project.carpeta}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <ScrollArea className="mt-6 w-full" viewportClassName="max-h-[40vh]">
+            <ul aria-label="Proyectos" className="flex flex-col gap-px">
+              {projects.map((project) => (
+                <li key={project.espacio.id}>
+                  <button
+                    type="button"
+                    data-testid="project-choice"
+                    data-project={project.espacio.id}
+                    disabled={disabled}
+                    onClick={() => onProject(project)}
+                    className="flex h-8 w-full cursor-default items-center gap-2 rounded-lg px-2.5 text-left text-base text-secondary-foreground enabled:hover:bg-secondary enabled:hover:text-foreground focus-visible:bg-secondary focus-visible:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <IconFolder className="shrink-0" />
+                    <span className="shrink-0 truncate">{project.espacio.nombre}</span>
+                    <span className="min-w-0 truncate font-mono text-sm text-muted-foreground">{project.carpeta}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </ScrollArea>
         )}
         {!connecting && (
-          <div className="mt-6 flex items-center justify-center gap-3">
-            <button
-              type="button"
-              data-testid="open-folder"
-              disabled={disabled}
-              onClick={onFolder}
-              className="rounded-lg border border-card-border px-3 py-2 text-base font-medium hover:bg-secondary disabled:opacity-50"
-            >
+          <div className="mt-6 flex items-center justify-center gap-2">
+            <Button size="md" data-testid="open-folder" disabled={disabled} icon={<IconFolderPlus />} onClick={onFolder}>
               {projects.length > 0 ? "Elegir otra carpeta…" : "Abrir una carpeta"}
-            </button>
+            </Button>
             {onCancel && (
-              <button
-                type="button"
-                data-testid="new-cancel"
-                onClick={onCancel}
-                className="rounded-lg px-3 py-2 text-base text-secondary-foreground hover:bg-secondary"
-              >
+              <Button size="md" variant="ghost" data-testid="new-cancel" onClick={onCancel}>
                 Volver
-              </button>
+              </Button>
             )}
           </div>
         )}

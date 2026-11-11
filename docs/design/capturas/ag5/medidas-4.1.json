@@ -1,0 +1,181 @@
+{
+  "inicio": {
+    "main": {
+      "x": 276,
+      "y": 40,
+      "width": 1252,
+      "height": 768
+    },
+    "marco": {
+      "x": 518,
+      "y": 666,
+      "width": 768,
+      "height": 118,
+      "border-radius": "21px",
+      "background-color": "rgb(13, 13, 17)",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0.275) 0px 1px 2px 0px inset, rgb(13, 13, 17) 0px 0px 0px 4px, rgba(255, 255, 255, 0.067) 0px 0px 0px 5px, rgba(0, 0, 0, 0.36) 0px 18px 40px -12px, rgba(0, 0, 0, 0.25) 0px 2px 8px -2px"
+    },
+    "franja": {
+      "x": 519,
+      "y": 667,
+      "width": 766,
+      "height": 36
+    },
+    "tarjeta": {
+      "x": 519,
+      "y": 703,
+      "width": 766,
+      "height": 80,
+      "border-radius": "20px",
+      "background-color": "rgb(21, 21, 26)"
+    },
+    "enviar": {
+      "x": 1251,
+      "y": 749,
+      "width": 28,
+      "height": 28,
+      "background-color": "rgb(255, 255, 255)",
+      "color": "rgb(7, 7, 8)",
+      "border-radius": "2.68435e+07px",
+      "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.28) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.11) 0px -1.5px 0px 0px inset, rgba(0, 0, 0, 0.176) 0px 1px 2px 0px, rgba(0, 0, 0, 0.224) 0px 4px 12px -4px"
+    },
+    "saludo": {
+      "x": 785.7,
+      "y": 397,
+      "width": 232.7,
+      "height": 32,
+      "font-size": "24px",
+      "line-height": "32px",
+      "letter-spacing": "-0.36px",
+      "font-weight": "350"
+    },
+    "marca": {
+      "x": 866.1,
+      "y": 277,
+      "width": 71.8,
+      "height": 64,
+      "opacity": "0.15",
+      "mask-image": "linear-gradient(rgb(0, 0, 0) 0%, rgba(0, 0, 0, 0.35) 100%)"
+    },
+    "brillo": "radial-gradient(62% 38% at 50% 0%, color(srgb 0.184314 0.443137 0.890196 / 0.11) 0%, color(srgb 0.184314 0.443137 0.890196 / 0.0352) 52%, rgba(0, 0, 0, 0) 100%)",
+    "pildoras": {
+      "project-picker": {
+        "x": 525,
+        "y": 671,
+        "width": 115.3,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "14px",
+        "color": "rgb(188, 189, 198)"
+      },
+      "environment-picker": {
+        "x": 642.3,
+        "y": 671,
+        "width": 132.8,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "12px",
+        "color": "rgb(188, 189, 198)"
+      },
+      "work-mode": {
+        "x": 1179.6,
+        "y": 671,
+        "width": 99.4,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "12px",
+        "color": "rgb(188, 189, 198)"
+      },
+      "agent-picker": {
+        "x": 557,
+        "y": 749,
+        "width": 98.3,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "12px",
+        "color": "rgb(255, 255, 255)"
+      },
+      "mode-select": {
+        "x": 1133.1,
+        "y": 749,
+        "width": 113.9,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "12px",
+        "color": "rgb(188, 189, 198)"
+      },
+      "add-files": {
+        "x": 525,
+        "y": 749,
+        "width": 28,
+        "height": 28,
+        "border-radius": "2.68435e+07px",
+        "font-size": "14px",
+        "color": "rgb(188, 189, 198)"
+      }
+    },
+    "campo": {
+      "x": 523,
+      "y": 707,
+      "width": 758,
+      "height": 40,
+      "font-size": "14px",
+      "line-height": "24px",
+      "padding-top": "8px",
+      "min-height": "40px"
+    }
+  },
+  "errorPx": {
+    "marco": 0.2,
+    "franja": 0,
+    "enviar": 0.2,
+    "saludo": 0.4,
+    "marca": 0
+  },
+  "escrito": {
+    "enviar": {
+      "x": 1251,
+      "y": 749,
+      "width": 28,
+      "height": 28,
+      "background-color": "rgb(47, 113, 227)",
+      "color": "rgb(255, 255, 255)"
+    }
+  },
+  "permisos": {
+    "x": 887,
+    "y": 358.8,
+    "width": 360,
+    "height": 386.2,
+    "border-radius": "12px",
+    "background-color": "rgb(19, 19, 23)",
+    "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.086) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.376) 0px 20px 44px -12px, rgba(0, 0, 0, 0.275) 0px 3px 10px -2px"
+  },
+  "entorno": {
+    "x": 642.3,
+    "y": 498,
+    "width": 420,
+    "height": 166.6,
+    "border-radius": "12px",
+    "background-color": "rgb(19, 19, 23)",
+    "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.086) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.376) 0px 20px 44px -12px, rgba(0, 0, 0, 0.275) 0px 3px 10px -2px"
+  },
+  "proyecto": {
+    "x": 525,
+    "y": 565.4,
+    "width": 280,
+    "height": 101.6,
+    "border-radius": "12px",
+    "background-color": "rgb(19, 19, 23)",
+    "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.086) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.376) 0px 20px 44px -12px, rgba(0, 0, 0, 0.275) 0px 3px 10px -2px"
+  },
+  "modelo": {
+    "x": 557,
+    "y": 272,
+    "width": 440,
+    "height": 470.4,
+    "border-radius": "12px",
+    "background-color": "rgb(19, 19, 23)",
+    "box-shadow": "rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(0, 0, 0, 0) 0px 0px 0px 0px, rgba(255, 255, 255, 0.086) 0px 1px 0px 0px inset, rgba(0, 0, 0, 0.376) 0px 20px 44px -12px, rgba(0, 0, 0, 0.275) 0px 3px 10px -2px"
+  }
+}

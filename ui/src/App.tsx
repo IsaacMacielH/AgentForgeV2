@@ -44,7 +44,10 @@ import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBA
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
 import { IconDiff, IconFile, IconLanguage, IconOpenInNew, IconTerminal } from "./icons";
 import { Toolbar } from "./Toolbar";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
 import { IconButton } from "./ui/IconButton";
+import { Switch } from "./ui/Switch";
 import { Sash } from "./ui/Sash";
 import {
   closeLeaf,
@@ -116,9 +119,6 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
   }
 }
-
-const button =
-  "rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50";
 
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
@@ -920,14 +920,9 @@ export function App() {
                 versión; si había turnos en curso, se detendrán. Detalle: {state.connection.reason}.
               </p>
             </div>
-            <button
-              type="button"
-              className={button}
-              data-testid="replace-core"
-              onClick={() => void replaceAndStart()}
-            >
+            <Button data-testid="replace-core" onClick={() => void replaceAndStart()}>
               Reiniciar el núcleo
-            </button>
+            </Button>
           </div>
         )}
         {state.connection.status === "lost" && !state.connection.mismatch && (
@@ -942,23 +937,21 @@ export function App() {
                 Los turnos en curso se detuvieron con él. Motivo: {state.connection.reason}.
               </p>
             </div>
-            <button type="button" className={button} data-testid="restart-core" onClick={() => void start()}>
+            <Button data-testid="restart-core" onClick={() => void start()}>
               Arrancar el núcleo
-            </button>
+            </Button>
           </div>
         )}
         {commandError && (
           <div role="alert" className="m-4 mb-0 flex items-center gap-3 text-base text-error">
             <p data-testid="command-error">{commandError.text}</p>
             {commandError.action && (
-              <button
-                type="button"
-                className={button}
+              <Button
                 data-testid="command-error-action"
                 onClick={() => commandError.action && onAction(commandError.action)}
               >
                 {ACTION_LABEL[commandError.action]}
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -1035,6 +1028,9 @@ export function App() {
                   onAddRoot={() => void addRoot()}
                   onOpenFile={openFile}
                   onReview={() => openPanel("diff")}
+                  projects={projects}
+                  onNewIn={(folder) => void startIn(folder)}
+                  onOpenFolder={() => void openFolder()}
                 />
               );
               return (
@@ -1073,34 +1069,19 @@ export function App() {
       </div>
 
       {confirmTui && selectedId && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="tui-title"
-            data-testid="tui-dialog"
-            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
-          >
-            <h2 id="tui-title" className="text-lg font-medium">
-              Esta conversación tiene un turno en curso
-            </h2>
-            <p className="mt-2 text-secondary-foreground">
-              Dos procesos sobre la misma sesión se pisarían. Para abrir su terminal, hay que detener el
-              turno.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                className={button}
-                data-testid="tui-keep"
-                onClick={() => setConfirmTui(false)}
-              >
+        <Dialog
+          testId="tui-dialog"
+          title="Esta conversación tiene un turno en curso"
+          description="Dos procesos sobre la misma sesión se pisarían. Para abrir su terminal, hay que detener el turno."
+          onClose={() => setConfirmTui(false)}
+          footer={
+            <>
+              <Button size="md" data-autofocus="" data-testid="tui-keep" onClick={() => setConfirmTui(false)}>
                 Seguir con el turno
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="md"
+                variant="primary"
                 data-testid="tui-stop"
                 onClick={() => {
                   setConfirmTui(false);
@@ -1109,42 +1090,29 @@ export function App() {
                 }}
               >
                 Detener y abrir
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          }
+        />
       )}
 
       {confirmFull && selectedId && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="full-title"
-            data-testid="full-access-dialog"
-            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
-          >
-            <h2 id="full-title" className="text-lg font-medium">
-              ¿Dar acceso total en esta conversación?
-            </h2>
-            <p className="mt-2 text-secondary-foreground">
-              {provider?.modos.find((mode) => mode.modo === "acceso_total")?.descripcion ??
-                `${agentName} podrá escribir y ejecutar cualquier cosa sin preguntar.`}{" "}
-              No se guarda como predeterminado.
-            </p>
-            <div className="mt-6 flex justify-end gap-2">
-              <button
-                type="button"
-                autoFocus
-                className={button}
-                data-testid="full-access-cancel"
-                onClick={() => setConfirmFull(false)}
-              >
+        <Dialog
+          testId="full-access-dialog"
+          title="¿Dar acceso total en esta conversación?"
+          description={`${
+            provider?.modos.find((mode) => mode.modo === "acceso_total")?.descripcion ??
+            `${agentName} podrá escribir y ejecutar cualquier cosa sin preguntar.`
+          } No se guarda como predeterminado.`}
+          onClose={() => setConfirmFull(false)}
+          footer={
+            <>
+              <Button size="md" data-autofocus="" data-testid="full-access-cancel" onClick={() => setConfirmFull(false)}>
                 Cancelar
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
+                size="md"
+                variant="destructive"
                 data-testid="full-access-confirm"
                 onClick={() => {
                   setConfirmFull(false);
@@ -1157,61 +1125,43 @@ export function App() {
                 }}
               >
                 Dar acceso total
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          }
+        />
       )}
 
       {closing && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center bg-scrim p-4">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="close-title"
-            data-testid="close-dialog"
-            className="w-full max-w-md rounded-xl border border-card-border bg-card shadow-dialog p-6"
-          >
-            <h2 id="close-title" className="text-lg font-medium">
-              Hay trabajo en curso
-            </h2>
-            <p className="mt-2 text-secondary-foreground">
-              Puede seguir en segundo plano aunque cierres la ventana. Al volver a abrirla, lo
-              encontrarás aquí.
-            </p>
-            <label className="mt-4 flex items-center gap-2 text-base text-secondary-foreground">
-              <input
-                type="checkbox"
-                data-testid="remember"
-                checked={remember}
-                onChange={(event) => setRemember(event.target.checked)}
-              />
-              Recordar mi elección
-            </label>
-            <div className="mt-6 flex flex-wrap justify-end gap-2">
-              <button type="button" className={button} onClick={() => setClosing(false)}>
+        <Dialog
+          testId="close-dialog"
+          title="Hay trabajo en curso"
+          description="Puede seguir en segundo plano aunque cierres la ventana. Al volver a abrirla, lo encontrarás aquí."
+          onClose={() => setClosing(false)}
+          footer={
+            <>
+              <Button size="md" variant="ghost" onClick={() => setClosing(false)}>
                 Cancelar
-              </button>
-              <button
-                type="button"
-                className={button}
-                data-testid="close-stop"
-                onClick={() => void chooseClose("stop_all")}
-              >
+              </Button>
+              <Button size="md" data-testid="close-stop" onClick={() => void chooseClose("stop_all")}>
                 Detener todo
-              </button>
-              <button
-                type="button"
-                autoFocus
-                className={button}
+              </Button>
+              <Button
+                size="md"
+                variant="primary"
+                data-autofocus=""
                 data-testid="close-keep"
                 onClick={() => void chooseClose("keep_running")}
               >
                 Seguir en segundo plano
-              </button>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          }
+        >
+          <label className="flex items-center justify-between gap-3 text-base text-secondary-foreground">
+            Recordar mi elección
+            <Switch data-testid="remember" checked={remember} onChange={setRemember} />
+          </label>
+        </Dialog>
       )}
       {searchOpen && (
         <SearchPalette

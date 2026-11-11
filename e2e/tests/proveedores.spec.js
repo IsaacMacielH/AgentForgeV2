@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, requestClose, say, target, waitDead } from "../harness.js";
+import { Entorno, openConversation, requestClose, say, target, waitDead, chooseMode, modeOptions, openRoots } from "../harness.js";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const MANIFIESTOS = resolve(AQUI, "../../crates/af-core-host/tests/manifiestos");
@@ -109,6 +109,7 @@ test("una ruta en el mensaje llega a OpenCode sin tarjeta", async () => {
   await sayDone(page, `outside ${destino}`);
   await expect(card(page)).toBeHidden();
   expect(existsSync(destino)).toBe(true);
+  await openRoots(page);
   await expect(page.getByTestId("root-chip")).toHaveCount(2);
 });
 
@@ -118,7 +119,7 @@ test("Agy lleva su aviso siempre, sin tarjetas y sin los modos que no tiene", as
   await expect(page.getByTestId("agent-warning")).toHaveCount(0);
   await elegir(page, "agy");
   await expect(page.getByTestId("agent-warning")).toContainText("no pregunta antes de actuar");
-  const opciones = await page.getByTestId("mode-select").locator("option").allTextContents();
+  const opciones = await modeOptions(page);
   expect(opciones).not.toContain("Automático");
   await sayDone(page, "edit uno.txt");
   await expect(card(page)).toBeHidden();
@@ -129,14 +130,14 @@ test("Agy lleva su aviso siempre, sin tarjetas y sin los modos que no tiene", as
 test("solo se ofrecen los modos de la CLI, y un modo sin barrera lo dice", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
-  const opciones = () => page.getByTestId("mode-select").locator("option").allTextContents();
+  const opciones = () => modeOptions(page);
   expect(await opciones()).toContain("Automático");
-  await page.getByTestId("mode-select").selectOption("automatico");
+  await chooseMode(page, "automatico");
   await elegir(page, "codex");
-  await expect(page.getByTestId("mode-select")).toHaveValue("preguntar");
+  await expect(page.getByTestId("mode-select")).toHaveAttribute("data-value", "preguntar");
   await expect(page.getByText("no tiene ese modo: la conversación pasa a Preguntar")).toBeVisible();
   expect(await opciones()).not.toContain("Automático");
-  await page.getByTestId("mode-select").selectOption("aceptar_ediciones");
+  await chooseMode(page, "aceptar_ediciones");
   await expect(page.getByTestId("mode-warning")).toContainText("no impidió escribir fuera");
 });
 

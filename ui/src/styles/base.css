@@ -119,6 +119,23 @@
   background: transparent;
 }
 
+/* Inicio (tokens.md, 7): el brillo radial que cae del borde superior de la tarjeta. */
+.home-glow {
+  background-image: radial-gradient(
+    62% 38% at 50% 0%,
+    var(--home-glow) 0%,
+    color-mix(in srgb, var(--home-glow) 32%, transparent) 52%,
+    transparent 100%
+  );
+}
+
+/* Inicio: la marca atenuada (opacidad 0,15 en oscuro). ~estimado: la máscara de degradado, que la referencia
+   tiene pero no mide, va del todo arriba a nada abajo. */
+.home-mark {
+  opacity: var(--opacity-home-mark);
+  mask-image: linear-gradient(to bottom, #000 0%, rgb(0 0 0 / 0.35) 100%);
+}
+
 /* El final del transcript se funde con el compositor. */
 .transcript-fade {
   mask-image: var(--transcript-fade-mask);

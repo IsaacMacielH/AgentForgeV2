@@ -9,7 +9,7 @@ const SIZE = { 20: "size-5", 24: "size-6", 28: "size-7" } as const;
 export function iconButtonClass(size: keyof typeof SIZE = 28, tone: "secondary" | "muted" = "secondary") {
   return `inline-flex shrink-0 cursor-default items-center justify-center rounded-full ${SIZE[size]} ${
     tone === "muted" ? "text-muted-foreground" : "text-secondary-foreground"
-  } enabled:hover:bg-secondary enabled:hover:text-foreground focus-visible:bg-secondary focus-visible:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground aria-pressed:text-foreground disabled:cursor-not-allowed disabled:opacity-50`;
+  } enabled:hover:bg-secondary enabled:hover:text-foreground focus-visible:bg-secondary focus-visible:text-foreground [&[aria-haspopup][aria-expanded=true]]:bg-secondary [&[aria-haspopup][aria-expanded=true]]:text-foreground aria-pressed:text-foreground disabled:cursor-not-allowed disabled:opacity-50`;
 }
 
 export function IconButton({

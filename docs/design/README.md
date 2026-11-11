@@ -1,6 +1,6 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-4, fase 3 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-5, fase 4 del rediseño).
 
 | Fecha | Qué cambió |
 |---|---|
@@ -9,6 +9,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | El dueño aprueba el rediseño completo según Antigravity 2.31 (`docs/antigravity-reference/plan.md`). Cambian D2, D7 y D8. La fase 1 sustituye la paleta grafito y la de `.chat` por una sola, con las fuentes de la referencia. |
 | 2026-11-11 | Fase 2: lienzo `--shell` con la tarjeta insertada, franja de herramientas, barra lateral de 275 px redimensionable y asomada, divisores y barras superpuestas, e iconos Material Symbols. |
 | 2026-11-11 | Fase 3: componentes base en `ui/src/ui/` con sus estados, teclado y foco; los botones de la franja dicen su nombre y su atajo en un tooltip. |
+| 2026-11-11 | Fase 4.1: inicio con marca, saludo y brillo; el compositor lleva arriba, en el marco, el proyecto, las carpetas y la forma de trabajo, y sus selectores son píldoras. Cambia D4. |
 
 ## Fuentes de verdad
 
@@ -22,7 +23,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 1. **Barra lateral** de 275 px *(2026-11-11)*, redimensionable: nueva conversación, Inbox solo si hay algo pendiente, proyectos plegables con sus conversaciones, y Ajustes abajo. Plegable con `Ctrl+B`; plegada, se asoma al acercar el ratón al borde. La búsqueda está en la franja.
 2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: todo el contenido va en una tarjeta insertada sobre `--shell` (fase 2); que cada división sea su propia tarjeta con franja de pestañas es de la fase 4.
 3. **Sin columna fija de tarjetas:** la información de sesión va en el compositor y en un panel «Sesión». Los cambios van en una tarjeta al final de cada turno.
-4. **Compositor en dos franjas:** dentro, `+`, agente y modelo, modo de permisos y enviar. Debajo, carpetas, rama y Directo u Orquestar.
+4. **Compositor en dos capas** *(cambia el 2026-11-11)*: en el marco, arriba, el proyecto, las carpetas (el «entorno») y Directo u Orquestar con su equipo; en la tarjeta, el campo y la fila de `+`, agente y modelo, modo de permisos y el botón redondo.
 5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta.
 6. **Tarjeta de permisos justo encima del compositor,** sin modal: Permitir, Permitir y recordar, Rechazar. También aparece en el Inbox. «Carpeta añadida» es solo una línea con botón para quitarla.
 7. **Estilo** *(cambia el 2026-11-11)*: el tema «onyx» de Antigravity con una sola paleta para toda la ventana. Azul `#2F71E3` (`--primary`) para el foco y las acciones, y amarillo `#f3c949` (`--warning`) para lo que requiere atención; el ámbar `#E8A33D` desaparece. Google Sans Flex (`wdth` 92, pesos 350, 450, 550 y 650) y Google Sans Code, empaquetadas. Solo el tema oscuro por defecto, con los tokens del claro y del contraste fuerte ya declarados. La barra lateral es opaca: Mica deja de verse.
@@ -293,12 +294,53 @@ Viven en `ui/src/ui/`, sin lógica de producto ni dependencias. La lógica de te
 
 El anillo mide 1,6 px y no 2: a escala 1,25 Chromium lo redondea a píxeles de pantalla. Con solo el teclado, el menú se abre con Intro, «f» lleva a «Fijada», Intro la desmarca sin cerrar, → abre «Copiar» y dos Escape devuelven el foco al disparador; el diálogo entra por Cancelar, Tab no sale de él y Escape devuelve el foco al botón que lo abrió. El aviso normal sale con `role="status"` y el de error con `role="alert"`.
 
+## Pantallas (fase 4, 2026-11-11)
+
+`node e2e/capturas-ag5.mjs <n>` abre la ventana real a 1536 × 816 px CSS y escala 1,25, lleva la pantalla de la subtarea 4.`n` al estado de su captura de referencia, mide por CDP y deja en `capturas/ag5/` la captura, la comparación lado a lado (`comparar-*.png`, AgentForge a la izquierda) y `medidas-4.n.json`. Las medidas de la referencia se leen píxel a píxel en su PNG, sin su barra de menús de 35 px. Como AgentForge no tiene esa barra, su tarjeta es 35 px más alta: lo que va pegado al borde inferior (el compositor) se compara contra ese borde.
+
+Los componentes nuevos de esta fase: `ui/Popover.tsx`, un panel de vidrio anclado a su disparador para contenido libre, que no deja la ventana inerte (un clic fuera lo cierra y sigue su camino); y en `Menu`, filas con descripción en una segunda línea. Los iconos nuevos salen del mismo generador, que ahora admite la variante rellena (favorito y parar).
+
+### 4.1 Inicio y compositor
+
+Referencias: `01-inicio`, `23-composer-typed`, `15-project-selector`, `16-environment-selector`, `18-model-selector`, `19-permissions-selector`.
+
+- **Inicio:** una conversación sin mensajes enseña la marca atenuada (el monograma «AF» de 64 px, opacidad `--opacity-home-mark` y máscara de degradado) y el saludo «¿Qué construimos hoy?» en 24/32 con −0,36 px, centrados sobre el compositor, con el brillo radial de `tokens.md` 7 (`.home-glow`). Elegir proyecto para una conversación nueva (`NewConversation`) tiene la misma forma.
+- **Marco:** 768 × 118 px, radio 21, relleno de 1 px. Arriba, la franja de 36 px: el **proyecto** en píldora (carpeta, nombre y chevron, 14 px), que abre un menú «Conversación nueva en» con los proyectos recientes y «Otra carpeta…»; el **entorno** en píldora (12 px, «Carpeta local» o «N carpetas»), que abre un panel con cada carpeta, su estado de Git y de configuración, `git init`, quitar y «Añadir carpeta»; si alguna carpeta no tiene Git, el aviso «sin Git, sin diff verificado» y `git init` siguen a la vista en la franja; y a la derecha, **Directo u Orquestar** (el sitio propio de AgentForge), que abre un panel con un segmentado y el equipo.
+- **Tarjeta:** radio 20 y relleno de 4; campo de 40 a 300 px con relleno de 8 y texto 14/24; fila de controles de 28 px con 2 px de aire: `+` (botón de icono), agente y modelo en píldora de 12 px con la letra del proveedor y chevron hacia arriba, y a la derecha los permisos en píldora (icono del modo, nombre y chevron) y el botón redondo.
+- **Botón redondo:** 28 px. Vacío, blanco (`--foreground`) con el micrófono; con texto o adjuntos, `--primary` con la flecha. Solo se apaga (50 %) si no se puede escribir; vacío no envía. Con un turno en curso es Detener, con el cuadrado rojo relleno.
+- **Permisos:** menú hacia arriba con el rótulo «Permisos» y cada modo en dos líneas (nombre 14 px y lo que hace en esta CLI, 13 px tenue) con su icono: ojo, candado, edición, escudo y candado abierto. Abre con el foco en el modo elegido.
+- **Agente y modelo:** el panel de vidrio de siempre, ahora un `Popover`, con el buscador en píldora, filas de 32 px con radio 7 como las de los menús, la marca de selección y la estrella de favorito como iconos (la estrella vacía solo al pasar el ratón), y Guardar y Comprobar de nuevo como botones.
+- **Diálogos** de Acceso total, abrir la terminal con un turno en curso y cerrar con trabajo en curso: `Dialog`, con `Switch` para «Recordar mi elección».
+- **Botón de icono:** el fondo de «menú abierto» solo vale para los que abren un menú o un panel (`aria-haspopup`). El de plegar la barra lateral, que lleva `aria-expanded` sin abrir nada, salía siempre resaltado.
+
+| Elemento | Referencia | AgentForge (CDP) | Error |
+|---|---|---|---|
+| Marco | 518 · −142,2 desde el borde · 768 × 118 | 518 · −142 · 768 × 118, radio 21, `rgb(13 13 17)` | 0,2 px |
+| Franja | 36 de alto | 36 | 0 |
+| Tarjeta | 80 de alto | 80, radio 20, `rgb(21 21 26)` | 0 |
+| Botón redondo | 1251,2 · −59,2 desde el borde · 28 × 28 | 1251 · −59 · 28 × 28, blanco; con texto `rgb(47 113 227)` | 0,2 px |
+| Saludo | centro en 412,6 | centro en 413; 24/32, −0,36 px, peso 350 | 0,4 px |
+| Marca | arriba en 277 | 277; opacidad 0,15 | 0 |
+| Píldoras | 28 de alto | proyecto, entorno, forma, agente, permisos: 28, píldora | 0 |
+
+Diferencias con la referencia, cerradas o justificadas:
+
+1. **El brillo radial no se ve en la referencia.** `tokens.md` 7 lo declara y la tarea lo pide, pero en `01-inicio.png` y `23-composer-typed.png` toda la tarjeta mide `rgb(7 7 8)`, sin tinte. Aquí se ve como un azul tenue arriba. **Decide el dueño** si se queda.
+2. **Saludo sin nombre:** el núcleo no sabe cómo se llama el usuario.
+3. **Marca:** monograma «AF» hasta que haya logo; la referencia mide 84 × 77 px y el monograma 72 × 64.
+4. **La franja se ve siempre**, también con mensajes: en AgentForge las carpetas cambian entre turnos y el aviso sin Git debe seguir a la vista. En la referencia solo sale en la conversación nueva.
+5. **El proyecto no se cambia en la conversación:** elegir otro empieza una conversación nueva en él, como el «+» de cada proyecto. El núcleo no mueve una conversación de proyecto.
+6. **Entorno:** «Local Checkout» y «New Worktree» no tienen equivalente directo; el worktree se ofrece solo cuando un turno espera por la carpeta («Usar un worktree»).
+7. **Sin dictado:** el micrófono del botón vacío es solo su forma de reposo; voz está fuera de alcance (`plan.md`), así que tampoco está el botón «Record voice memo».
+8. **Agente y modelo:** lleva la letra del proveedor, que la referencia no tiene: AgentForge mezcla CLIs. Sin esfuerzo, uso por modelo ni subagentes, que el núcleo no da.
+9. **Marcador del campo:** «Escribe a Claude», sin «@ para mencionar, / para acciones»: esas dos funciones dependen del núcleo.
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
 
 1. **Paneles** (fase 4.4): cada división del lienzo debería ser su propia tarjeta con franja de pestañas; ahora comparten la tarjeta y las pestañas van dentro.
-2. **Inicio y compositor** (fase 4.1): falta la marca atenuada, el saludo y el brillo radial; la franja de proyecto y entorno va debajo del compositor y no arriba, dentro del marco; selectores en píldora; botón blanco con micrófono cuando el campo está vacío.
+2. **Inicio y compositor:** cerrado en la fase 4.1, salvo lo justificado en su apartado; el brillo radial espera la decisión del dueño.
 3. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta «Trabajó durante…» y el navegador de turnos.
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
 5. **Marca:** monograma «AF» en texto hasta que haya logo.

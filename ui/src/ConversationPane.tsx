@@ -3,18 +3,20 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
+import { Home } from "./Home";
 import { ACTION_LABEL, type ErrorAction, lastUserText, turnProblem } from "./errors";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import { providerNotice } from "./picker";
+import type { Project } from "./projects";
+import { espacioName } from "./sidebarView";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
 import { isFinished, taskOfConversation } from "./tasks";
 import { ChatActionsContext, RootsContext, TasksContext, Transcript } from "./Transcript";
-
-const button =
-  "rounded-lg border border-card-border bg-muted px-3 py-1.5 text-base font-medium hover:bg-secondary disabled:opacity-50";
+import { Button } from "./ui/Button";
+import { Tooltip } from "./ui/Tooltip";
 
 export function ConversationPane({
   state,
@@ -32,6 +34,9 @@ export function ConversationPane({
   onAddRoot,
   onOpenFile,
   onReview,
+  projects,
+  onNewIn,
+  onOpenFolder,
 }: {
   state: State;
   conversation: ConversationInfo;
@@ -55,6 +60,12 @@ export function ConversationPane({
   onOpenFile: (root: string, path: string) => void;
   /** Abre el diff de sus carpetas. */
   onReview: () => void;
+  /** Los proyectos conocidos, para el selector de proyecto del compositor. */
+  projects: Project[];
+  /** Una conversación nueva en esa carpeta. */
+  onNewIn: (folder: string) => void;
+  /** Una conversación nueva en una carpeta que se elige. */
+  onOpenFolder: () => void;
 }) {
   const id = current.conversacion.id;
   const running = current.turn.state === "running";
@@ -120,16 +131,22 @@ export function ConversationPane({
     ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
     : undefined;
 
+  // Sin mensajes todavía, es el inicio: la marca y el saludo sobre el compositor.
+  const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !workerTask;
+
   return (
-    // `chat` le da su paleta: todo lo de dentro, del transcript al compositor, la toma.
-    <div className="flex min-h-0 flex-1 flex-col">
-      <RootsContext.Provider value={roots}>
-        <TasksContext.Provider value={tasks}>
-          <ChatActionsContext.Provider value={actions}>
-            <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
-          </ChatActionsContext.Provider>
-        </TasksContext.Provider>
-      </RootsContext.Provider>
+    <div className={`relative flex min-h-0 flex-1 flex-col ${home ? "home-glow" : ""}`}>
+      {home ? (
+        <Home />
+      ) : (
+        <RootsContext.Provider value={roots}>
+          <TasksContext.Provider value={tasks}>
+            <ChatActionsContext.Provider value={actions}>
+              <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
+            </ChatActionsContext.Provider>
+          </TasksContext.Provider>
+        </RootsContext.Provider>
+      )}
       {current.turn.state === "queued" && (
         <div className="mx-auto w-full max-w-[816px] px-6 pb-2">
           <div
@@ -139,16 +156,15 @@ export function ConversationPane({
           >
             <span className="min-w-0 break-words">{current.turn.reason}</span>
             {current.turn.can_use_worktree && (
-              <button
-                type="button"
-                className={button}
-                data-testid="use-worktree"
-                disabled={!connected}
-                title="Empieza desde el último commit: no incluye los cambios sin confirmar."
-                onClick={() => void run({ type: "use_worktree", conversation: id })}
-              >
-                Usar un worktree
-              </button>
+              <Tooltip content="Empieza desde el último commit: no incluye los cambios sin confirmar.">
+                <Button
+                  data-testid="use-worktree"
+                  disabled={!connected}
+                  onClick={() => void run({ type: "use_worktree", conversation: id })}
+                >
+                  Usar un worktree
+                </Button>
+              </Tooltip>
             )}
           </div>
         </div>
@@ -165,24 +181,20 @@ export function ConversationPane({
               ejecuta nada de eso, y sus instrucciones llegan igualmente.
             </span>
             <span className="flex shrink-0 gap-2">
-              <button
-                type="button"
-                className={button}
+              <Button
                 data-testid="repo-config-skip"
                 disabled={!connected}
                 onClick={() => void run({ type: "set_repo_config", conversation: id, load: false })}
               >
                 No cargar
-              </button>
-              <button
-                type="button"
-                className={button}
+              </Button>
+              <Button
                 data-testid="repo-config-load"
                 disabled={!connected}
                 onClick={() => void run({ type: "set_repo_config", conversation: id, load: true })}
               >
                 Cargar
-              </button>
+              </Button>
             </span>
           </div>
         </div>
@@ -222,15 +234,13 @@ export function ConversationPane({
               {problem.text}
             </p>
             {problem.action && (problem.action !== "retry" || retryText) && (
-              <button
-                type="button"
-                className={button}
+              <Button
                 data-testid="turn-problem-action"
                 disabled={!connected}
                 onClick={() => problem.action && onAction(problem.action)}
               >
                 {ACTION_LABEL[problem.action]}
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -252,9 +262,9 @@ export function ConversationPane({
             <span className="min-w-0">
               Esta conversación sigue en su terminal. Ciérrala para volver a escribir aquí.
             </span>
-            <button type="button" className={button} data-testid="tui-close" onClick={() => onCloseTerminal(tui.id)}>
+            <Button data-testid="tui-close" onClick={() => onCloseTerminal(tui.id)}>
               Cerrar la terminal
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -282,15 +292,13 @@ export function ConversationPane({
               , y aquí solo se mira.
             </span>
             {!isFinished(workerTask.estado) && (
-              <button
-                type="button"
-                className={button}
+              <Button
                 data-testid="worker-stop"
                 disabled={!connected}
                 onClick={() => void run({ type: "cancel_task", task: workerTask.id })}
               >
                 Detener
-              </button>
+              </Button>
             )}
           </div>
         </div>
@@ -304,6 +312,10 @@ export function ConversationPane({
           providers={state.providers}
           presets={state.presets}
           favorites={state.favorites}
+          projectName={espacioName(current, state.espacios)}
+          projects={projects}
+          onNewIn={onNewIn}
+          onOpenFolder={onOpenFolder}
           onPick={(agent, model) => void run({ type: "set_agent", conversation: id, agent, model })}
           onFavorite={(proveedor, modelo, favorito) =>
             void run({ type: "set_favorite", proveedor, modelo, favorito })
