@@ -15,14 +15,18 @@ Además, el bundle registra nombres de Codicons y de Lucide (`lucide-file-text`,
 
 Los iconos de tipo de archivo de las menciones (por ejemplo, el de Markdown) son imágenes `img` de 16 px. No se identificó su origen.
 
-### Variante de Material Symbols: sin resolver
+### Variante de Material Symbols: Rounded, peso 300, tamaño óptico 24
 
-La rejilla de 960 unidades es la de Material Symbols. El trazo de `add` mide 60 unidades, que corresponde al peso 400. Al comparar con los SVG oficiales (`marella/material-symbols`, peso 400, tamaño óptico 48):
+Resuelta el 2026-11-11 (AG-3). El `add` de Antigravity tiene un trazo de 60 unidades, brazo hasta 250 y extremos redondeados. Entre los SVG oficiales (`google/material-design-icons`, carpeta `symbols/web`), el único que coincide coordenada a coordenada es **Rounded, peso 300, tamaño óptico 24**: `M450-450H250q-12.75 0-21.37-8.63…`. Los de peso 400 y tamaño óptico 48 que se probaron antes (brazo hasta 230) eran otra variante.
 
-- `add` de Antigravity tiene extremos redondeados, como el estilo Rounded, pero sus coordenadas no coinciden con las del oficial (brazo hasta 250 frente a 230).
-- `chevron_right` y `filter_list` de Antigravity tienen esquinas vivas, como Outlined, y tampoco coinciden coordenada a coordenada.
+| Variante probada | `add` |
+|---|---|
+| Rounded 300, 24 | `M450-450H250`, trazo 60: **coincide** |
+| Rounded 400, 48 | `M450-450H230`, trazo 60 |
+| Rounded 400, 20 y 24 | trazo 72 y 80 |
+| Outlined y Sharp, todos | esquinas vivas |
 
-Lo más probable es que usen otro tamaño óptico (20 o 24) u otro grado, y una mezcla de estilos. Queda por confirmar exportando las variantes desde la fuente variable y comparando. Hasta entonces, la variante es `~estimado`: Material Symbols, peso 400, tamaño óptico 20 o 24.
+`chevron_right` y `filter_list` no se compararon coordenada a coordenada: se toman de la misma variante (`~estimado`). AgentForge genera sus iconos con `ui/scripts/icons.mjs` desde el commit `10ecc14` del repositorio oficial, sin dependencia nueva.
 
 ## Licencias
 

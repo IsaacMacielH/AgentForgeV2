@@ -1,12 +1,13 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-2, fase 1 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-3, fase 2 del rediseño).
 
 | Fecha | Qué cambió |
 |---|---|
 | 2026-10-31 | El dueño aprueba el diseño de H0: grafito, ámbar, Inter y JetBrains Mono (`*.dc.html`). |
 | 2026-11-10 | El chat se acerca a Antigravity 2.31 con una paleta propia dentro de `.chat`. |
 | 2026-11-11 | El dueño aprueba el rediseño completo según Antigravity 2.31 (`docs/antigravity-reference/plan.md`). Cambian D2, D7 y D8. La fase 1 sustituye la paleta grafito y la de `.chat` por una sola, con las fuentes de la referencia. |
+| 2026-11-11 | Fase 2: lienzo `--shell` con la tarjeta insertada, franja de herramientas, barra lateral de 275 px redimensionable y asomada, divisores y barras superpuestas, e iconos Material Symbols. |
 
 ## Fuentes de verdad
 
@@ -17,8 +18,8 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 
 ## Decisiones (D1–D8)
 
-1. **Barra lateral** de unos 280 px: nueva conversación y búsqueda, Inbox solo si hay algo pendiente, espacios con conversaciones, y ajustes abajo. Plegable. *La fase 2 la lleva a 275 px con filas de 32 px.*
-2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: cada división es una tarjeta insertada sobre `--shell` con su franja de pestañas (fase 2).
+1. **Barra lateral** de 275 px *(2026-11-11)*, redimensionable: nueva conversación, Inbox solo si hay algo pendiente, proyectos plegables con sus conversaciones, y Ajustes abajo. Plegable con `Ctrl+B`; plegada, se asoma al acercar el ratón al borde. La búsqueda está en la franja.
+2. **Lienzo** *(cambia el 2026-11-11)*: el chat es el centro. Terminal, navegador, diff y archivos se abren como divisiones movibles y apilables, y el diseño se guarda por espacio. Se conserva el lienzo, vestido como Antigravity: todo el contenido va en una tarjeta insertada sobre `--shell` (fase 2); que cada división sea su propia tarjeta con franja de pestañas es de la fase 4.
 3. **Sin columna fija de tarjetas:** la información de sesión va en el compositor y en un panel «Sesión». Los cambios van en una tarjeta al final de cada turno.
 4. **Compositor en dos franjas:** dentro, `+`, agente y modelo, modo de permisos y enviar. Debajo, carpetas, rama y Directo u Orquestar.
 5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta.
@@ -41,6 +42,10 @@ ui/src/
   fonts/             woff2 variables con su OFL.txt
   theme/theme.ts     applyTheme() escribe data-theme y data-contrast en <html>;
                      themeColor() resuelve una variable para lo que no lee CSS (xterm)
+  icons/index.tsx    Material Symbols Rounded, peso 300, tamaño óptico 24 (Apache 2.0, LICENSE
+                     al lado). Lo genera ui/scripts/icons.mjs: no se edita a mano
+  ui/Sash.tsx        Divisor redimensionable con ratón y teclado
+  ui/ScrollArea.tsx  Área con barra de desplazamiento superpuesta
 ```
 
 - Los componentes no escriben colores: usan clases (`bg-card`, `text-muted-foreground`, `border-glass-border`). Tailwind no tiene más colores que los del tema, así que una clase de su paleta por defecto (`bg-black`, `text-zinc-400`) no genera CSS.
@@ -192,6 +197,7 @@ Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un men
 
 - **Tema claro y contraste fuerte:** declarados, sin forma de activarlos. Faltan en `tokens.md` las recetas de sombra del tema claro y las superficies `--onyx-*` con contraste fuerte; mientras tanto heredan las del oscuro.
 - **Mica:** la ventana sigue pidiendo el efecto (`crates/af-app/src/main.rs`), pero ya no se ve. Se puede retirar.
+- **Barra de título:** la ventana usa la del sistema; la franja de herramientas va debajo, dentro de la página.
 - **Nueva conversación:** el relleno `--sidebar-secondary` es de la referencia; el cambio al pasar el ratón (el borde a `--card-border`) es `~estimado`.
 
 ## Comprobación de la fase 1 (2026-11-11)
@@ -216,17 +222,43 @@ El anillo de 5 px del marco mide blanco al 6,7 % y no al 6,5 %: Chromium guarda 
 
 Sin red, `CSS.getPlatformFontsForNode` dice que la fila de la barra, Nueva conversación, el mensaje del usuario y la respuesta se dibujan en Google Sans Flex, y la ruta del compositor en Google Sans Code, ambas como fuente empaquetada. No hubo ninguna petición a otro origen.
 
-## Diferencias para la fase 2
+## Estructura de la ventana (fase 2, 2026-11-11)
 
-De la comparación con `screenshots/01-inicio.png` y `52-conversation-top.png`. Las de color y tipografía se corrigieron en la fase 1 (filas en `--secondary-foreground`, 14 px en filas y botones, 12 px en los selectores del compositor, cabecera de sección a 450 y −0,18 px, rótulos de interfaz sin los ejes de título con `axes-ui`). Quedan las de estructura:
+Medidas de `docs/antigravity-reference/screenshots/01-inicio.png` leídas píxel a píxel, y las mismas en AgentForge medidas por CDP con `node e2e/capturas-ag3.mjs` (capturas en `capturas/ag3/`). La referencia tiene encima una barra de menús de 35 px que AgentForge no añade (decisión 2 de `plan.md`): sus valores van aquí sin ella.
 
-1. **Tarjeta insertada:** el contenido va a ras de la barra lateral, separado por una línea. En la referencia es una tarjeta de radio 12 sobre `--shell`, con 8 px de margen y filo de 0,5 px. Por eso la cabecera del chat queda sobre `--background` y no sobre `--shell`.
-2. **Franja de herramientas:** AgentForge tiene el nombre en texto, plegar y buscar, y a la derecha cinco enlaces de texto (Abrir en terminal, Terminal, Cambios, Archivos, Navegador). La referencia tiene logo, plegar, atrás, adelante y buscar en botones de icono de 28 px, la miga «Proyecto / Conversación» en `--secondary-foreground` sin negrita, y pestañas del panel a la derecha.
-3. **Barra lateral:** 272 px frente a 275; filas más altas que 32 px; sin antigüedad a la derecha de cada conversación ni «Ver todas»; proyectos sin icono de carpeta; Nueva conversación con «+» de texto en lugar de icono y algo más alta. Abajo, AgentForge separa Ajustes y el estado de conexión con una línea; la referencia solo tiene Ajustes con icono.
-4. **Iconos:** propios, de trazo; la referencia usa Material Symbols con relleno.
-5. **Inicio** (fase 4.1): falta la marca atenuada, el saludo de 24/32 y el brillo radial.
-6. **Compositor** (fase 4.1): la franja de proyecto y entorno va arriba, dentro del marco, en la referencia; en AgentForge va debajo, con la ruta en mono y enlaces subrayados (Añadir carpeta, Directo). Selectores en píldora; botón redondo blanco con micrófono cuando el campo está vacío, en lugar del gris deshabilitado.
-7. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta la fila «Trabajó durante…», el navegador de turnos y la barra de desplazamiento superpuesta.
+| Elemento | Referencia | AgentForge | Error |
+|---|---|---|---|
+| Franja de herramientas | 0, 0 · 1536 × 40 | 0, 0 · 1536 × 40 | 0 px |
+| Barra lateral | 0, 40 · 275 de ancho, relleno 8 | 0, 40 · 275 × 776, relleno 8 | 0 px |
+| Tarjeta de contenido | 276, 40 · 1252 × 733 | 276, 40 · 1252 × 768 | 0 px en posición y ancho |
+| Tarjeta, barra plegada | 8, 40 · 1520 de ancho | 8, 40 · 1520 × 768 | 0 px |
+| Botones de la franja | 28 px en 14, 50, 82, 114 y 146 | iguales | 0 px |
+| Miga | 16 px dentro de la tarjeta | 292 = 276 + 16 | 0 px |
+| Filas de la barra | 32 px, de 8 a 267 | 32 px, de 8 a 267 | 0 px |
+
+La tarjeta es 35 px más alta porque la ventana de AgentForge no pierde ese alto con la barra de menús: llega igual a 8 px del borde inferior. En la superposición (`superpuesta-inicio.png`, en modo diferencia) los bordes de la franja, la barra y la tarjeta desaparecen: coinciden.
+
+- **Lienzo y tarjeta:** `--shell` de fondo; la tarjeta en `--background`, radio 12 y filo interior de 0,5 px en `--card-edge` por encima de su contenido (`.content-card::after`, capa 45). Sus márgenes siguen a la barra en 500 ms con `--ease-expo-out`.
+- **Franja (`Toolbar.tsx`):** marca (monograma «AF», abre una conversación nueva), plegar, atrás, adelante y buscar; la miga «Proyecto / Conversación» en `--secondary-foreground`; a la derecha, la terminal de la CLI, Terminal, Cambios, Archivos y Navegador como botones de icono de 28 px con su nombre en `title`. La cabecera que había sobre el chat desaparece.
+- **Atrás y adelante:** historial en memoria de las conversaciones miradas (`history.ts`), con `Ctrl+[` y `Ctrl+]` como la referencia y además `Alt+←` y `Alt+→`, porque en un teclado español los corchetes piden AltGr.
+- **Barra lateral:** filas de 32 px. Las conversaciones entran 30 px y llevan su antigüedad a la derecha («3 min», «19 h», «27 d»; 12/16 al 60 %), que cede el sitio a Archivar, Fijar y Opciones (24 px) al pasar el ratón. Cada proyecto se pliega con su carpeta (`folder` / `folder_open`) y enseña 6 conversaciones con «Ver todas (N)»; la que se mira siempre se ve. Cabecera «Proyectos» con botones de 20 px. Abajo, Ajustes con su icono y, a su derecha, el estado del núcleo.
+- **Redimensionar (`ui/Sash.tsx`):** zona activa de 8 px; al pasar el ratón, una línea de 1,5 px en `--sash-line` con brillo en `--sash-glow` que crece en 120 ms tras 60 ms; arrastrando, sin espera. Con el teclado: flechas de 8 px (con Mayúsculas, 32), Inicio y Fin a 200 y 480 px, Intro o doble clic vuelven a 275. Se recuerda. Los divisores del lienzo y del chat dividido usan el mismo componente, con una línea fina en reposo.
+- **Barra asomada:** plegada, acercar el ratón al borde izquierdo la saca sobre la tarjeta tras 330 ms, con `--peek-shadow` y sin mover el contenido; entra en 200 ms y se va en 160 al salir el ratón o con Escape.
+- **Barras de desplazamiento (`ui/ScrollArea.tsx`):** superpuestas, carril de 12 px y pulgar de 6 px, visibles al pasar el ratón por el área o al desplazar. En la lista de la barra lateral y en el transcript.
+- **Iconos:** un solo módulo, `icons/index.tsx`, con Material Symbols Rounded, peso 300 y tamaño óptico 24, la variante que coincide con la referencia (`icons.md`). Sustituye a `icons.tsx` y a los SVG sueltos de la barra, el buscador, el menú y el título; la marca de selección de los menús deja de ser el carácter «✓».
+
+`~estimado` en esta fase: los límites de 200 y 480 px y los pasos del teclado del divisor; el brillo de 2 px a cada lado de la línea; el pulgar mínimo de 24 px y los 800 ms que sigue a la vista; los 6 de «Ver todas» salen de la captura.
+
+## Diferencias que quedan
+
+De comparar `capturas/ag3/comparar-*.png` con la referencia:
+
+1. **Paneles** (fase 4.4): cada división del lienzo debería ser su propia tarjeta con franja de pestañas; ahora comparten la tarjeta y las pestañas van dentro.
+2. **Inicio y compositor** (fase 4.1): falta la marca atenuada, el saludo y el brillo radial; la franja de proyecto y entorno va debajo del compositor y no arriba, dentro del marco; selectores en píldora; botón blanco con micrófono cuando el campo está vacío.
+3. **Conversación** (fase 4.2): la hora y Copiar de cada respuesta se ven siempre; falta «Trabajó durante…» y el navegador de turnos.
+4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
+5. **Marca:** monograma «AF» en texto hasta que haya logo.
+6. **Tooltips:** los botones de icono dicen su nombre con `title`; el tooltip con atajo es de la fase 3.
 
 ## Provisional
 

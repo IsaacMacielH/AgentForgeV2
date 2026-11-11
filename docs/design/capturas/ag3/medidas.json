@@ -1,0 +1,326 @@
+{
+  "inicio": {
+    "franja": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 40
+    },
+    "barra": {
+      "x": 0,
+      "y": 40,
+      "width": 275,
+      "height": 776
+    },
+    "tarjeta": {
+      "x": 276,
+      "y": 40,
+      "width": 1252,
+      "height": 768
+    },
+    "radioTarjeta": "12px",
+    "fondoLienzo": "rgb(17, 17, 20)",
+    "fondoTarjeta": "rgb(7, 7, 8)",
+    "filoTarjeta": "rgba(255, 255, 255, 0.1) 0px 0px 0px 0.5px inset",
+    "fila": {
+      "x": 8,
+      "y": 158,
+      "width": 259,
+      "height": 32
+    },
+    "nueva": {
+      "x": 8,
+      "y": 40,
+      "width": 259,
+      "height": 32
+    },
+    "ajustes": {
+      "x": 8,
+      "y": 776,
+      "width": 113.32500457763672,
+      "height": 32
+    },
+    "botones": [
+      {
+        "x": 14,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 50,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 82,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 114,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 146,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      }
+    ],
+    "miga": {
+      "x": 292,
+      "y": 10,
+      "width": 57.26250076293945,
+      "height": 20
+    }
+  },
+  "errorPx": {
+    "franja": 0,
+    "barra": 0,
+    "tarjeta": 0
+  },
+  "conversacion": {
+    "franja": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 40
+    },
+    "barra": {
+      "x": 0,
+      "y": 40,
+      "width": 275,
+      "height": 776
+    },
+    "tarjeta": {
+      "x": 276,
+      "y": 40,
+      "width": 1252,
+      "height": 768
+    },
+    "radioTarjeta": "12px",
+    "fondoLienzo": "rgb(17, 17, 20)",
+    "fondoTarjeta": "rgb(7, 7, 8)",
+    "filoTarjeta": "rgba(255, 255, 255, 0.1) 0px 0px 0px 0.5px inset",
+    "fila": {
+      "x": 8,
+      "y": 158,
+      "width": 259,
+      "height": 32
+    },
+    "nueva": {
+      "x": 8,
+      "y": 40,
+      "width": 259,
+      "height": 32
+    },
+    "ajustes": {
+      "x": 8,
+      "y": 776,
+      "width": 113.32500457763672,
+      "height": 32
+    },
+    "botones": [
+      {
+        "x": 14,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 50,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 82,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 114,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 146,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      }
+    ],
+    "miga": {
+      "x": 292,
+      "y": 10,
+      "width": 57.26250076293945,
+      "height": 20
+    }
+  },
+  "plegada": {
+    "franja": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 40
+    },
+    "barra": null,
+    "tarjeta": {
+      "x": 8,
+      "y": 40,
+      "width": 1520,
+      "height": 768
+    },
+    "radioTarjeta": "12px",
+    "fondoLienzo": "rgb(17, 17, 20)",
+    "fondoTarjeta": "rgb(7, 7, 8)",
+    "filoTarjeta": "rgba(255, 255, 255, 0.1) 0px 0px 0px 0.5px inset",
+    "fila": null,
+    "nueva": null,
+    "ajustes": null,
+    "botones": [
+      {
+        "x": 14,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 50,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 82,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 114,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 146,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      }
+    ],
+    "miga": {
+      "x": 190,
+      "y": 10,
+      "width": 57.26250076293945,
+      "height": 20
+    }
+  },
+  "asomada": {
+    "franja": {
+      "x": 0,
+      "y": 0,
+      "width": 1536,
+      "height": 40
+    },
+    "barra": {
+      "x": 0,
+      "y": 40,
+      "width": 275,
+      "height": 776
+    },
+    "tarjeta": {
+      "x": 8,
+      "y": 40,
+      "width": 1520,
+      "height": 768
+    },
+    "radioTarjeta": "12px",
+    "fondoLienzo": "rgb(17, 17, 20)",
+    "fondoTarjeta": "rgb(7, 7, 8)",
+    "filoTarjeta": "rgba(255, 255, 255, 0.1) 0px 0px 0px 0.5px inset",
+    "fila": {
+      "x": 8,
+      "y": 158,
+      "width": 259,
+      "height": 32
+    },
+    "nueva": {
+      "x": 8,
+      "y": 40,
+      "width": 259,
+      "height": 32
+    },
+    "ajustes": {
+      "x": 8,
+      "y": 776,
+      "width": 113.32500457763672,
+      "height": 32
+    },
+    "botones": [
+      {
+        "x": 14,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 50,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 82,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 114,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      },
+      {
+        "x": 146,
+        "y": 6,
+        "width": 28,
+        "height": 28
+      }
+    ],
+    "miga": {
+      "x": 190,
+      "y": 10,
+      "width": 57.26250076293945,
+      "height": 20
+    }
+  },
+  "asomadaSeVa": true,
+  "arrastrada": {
+    "x": 0,
+    "y": 40,
+    "width": 320,
+    "height": 776
+  },
+  "trasIntro": {
+    "x": 0,
+    "y": 40,
+    "width": 275,
+    "height": 776
+  },
+  "trasFlecha": {
+    "x": 0,
+    "y": 40,
+    "width": 283,
+    "height": 776
+  }
+}

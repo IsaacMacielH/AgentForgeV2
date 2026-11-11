@@ -43,7 +43,7 @@ ui/src/
 - **Tokens.** `tokens.css` declara las variables con los nombres de Antigravity (`--background`, `--card`, `--sidebar`, `--onyx-raised`…) en `:root` para oscuro y en `[data-theme="light"]` para claro. `theme.css` las expone a Tailwind (`bg-card`, `text-muted-foreground`), así que los componentes no escriben colores literales. La redefinición `.chat` desaparece.
 - **Tema.** `theme.ts` escribe `data-theme` y `data-contrast` en `<html>` y, con un fondo o texto a medida, calcula las superficies con las fórmulas de `tokens.md`, apartado 1.4. La preferencia se guarda donde hoy se guardan los ajustes de la interfaz.
 - **Componentes base.** Los menús, el diálogo y el tooltip se escriben a mano sobre lo que ya hace `Menu.tsx`: posición, foco y teclado. Añadir Base UI ahorraría ese trabajo a cambio de una dependencia. Lo decide el dueño; el plan cuenta sin ella.
-- **Iconos.** Un script de desarrollo en `ui/scripts/` lee los SVG del paquete oficial de Material Symbols y genera `icons/index.tsx`. El paquete es dependencia de desarrollo; a la aplicación solo llegan los iconos usados.
+- **Iconos.** Un script de desarrollo en `ui/scripts/` lee los SVG oficiales de Material Symbols y genera `icons/index.tsx`; a la aplicación solo llegan los iconos usados. *(2026-11-11: se leen de `google/material-design-icons` en un commit fijo, porque el paquete de npm solo trae el tamaño óptico 48. No hay dependencia nueva.)*
 - **Movimiento.** `motion.css` define `--ease-expo-out`, `--ease-onyx` y las clases `enter-menu`, `enter-dialog` y `enter-panel` con `@starting-style`. La regla de `prefers-reduced-motion` y el ajuste «Reducir movimiento» las anulan en un solo sitio.
 
 `docs/design/README.md` se reescribe al cerrar la fase 1, porque es el documento vivo del diseño. `docs/design-system.md` explica cómo usar tokens y componentes.
@@ -112,4 +112,4 @@ Automations, Customizations, voz, Remote Control, onboarding, y las menciones `@
 
 1. Confirmar en `main` los cambios del chat que están sin confirmar en la carpeta principal.
 2. Alta de estas tareas en `docs/tracker.html`. El análisis se hizo en la rama `task/AG-1-referencia-antigravity`, sin entrada en el tracker.
-3. Identificar la variante exacta de Material Symbols (`icons.md`). Hace falta para la fase 2, no para la 1.
+3. ~~Identificar la variante exacta de Material Symbols.~~ Resuelto el 2026-11-11: Rounded, peso 300, tamaño óptico 24 (`icons.md`).
