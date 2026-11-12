@@ -10,7 +10,7 @@ Cambian D2, D7 y D8 de `docs/design/README.md`, que se reescribe al cerrar la fa
 2. **Barra de menús:** no se añade.
 3. **Acento:** azul `#2F71E3` para foco y acciones, y `#f3c949` para atención. El ámbar desaparece.
 4. **Temas:** primero solo el oscuro por defecto, con los tokens preparados para claro y oscuro.
-5. **`Ctrl+J`:** abre la terminal. «Lo siguiente que te necesita» pasa a otro atajo, por elegir en la fase 6.
+5. **`Ctrl+J`:** abre la terminal. «Lo siguiente que te necesita» pasa a otro atajo, por elegir en la fase 6. *(2026-11-12: `Ctrl+Mayús+J`.)*
 6. **Componentes base:** escritos a mano, sin Base UI.
 7. **Cambios del chat sin confirmar en la carpeta principal:** la fase 1 parte de ellos. Tienen que estar confirmados en `main` antes de crear su worktree.
 8. **Idioma:** la interfaz sigue en español.

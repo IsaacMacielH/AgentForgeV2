@@ -57,6 +57,8 @@ Superficies del compositor y de la selección (JS):
 | `--editor-selection-background` | `rgba(47 113 227 / 0.4)` |
 | Diff, línea añadida y borrada | `#1e863829` · `#ff00001f` |
 | Diff, texto añadido y borrado | `#1e86383c` · `#ff000034` |
+
+Tema claro (JS, leído el 2026-11-12): `--error` `#f05151`, `--warning` `#ac830b`, `--success` `#58983f`, `--link` `#3e8ed1`; gráficas `#1d4ed8` · `#b45309` · `#15803d` · `#7e22ce` · `#be123c` · `#0369a1`; diff, líneas `#66e87b1f` · `#f5918233` y texto `#66e87b38` · `#f5918240`; selección del editor, el acento al 34 % (40 % en oscuro).
 | Búsqueda, coincidencia y actual | `rgba(234 179 8 / 0.35)` · `rgba(249 115 22 / 0.5)` |
 | Pulgar de la barra de desplazamiento | `rgba(128,128,128,0.38)` |
 | `--color-orange`, `--color-gold`, `--color-green` | `#e8975f` · `#cab43e` · `#7aae66` |
@@ -87,7 +89,7 @@ Cada preset fija fondo, texto y acento.
 | One Light | `#F5F5F5` | `#383A42` | `#4078F2` |
 | Solarized Light | `#FAF4E5` | `#435155` | `#CB4B16` |
 
-El emparejamiento de «Default Dark» con la tabla base es una inferencia: la instancia en vivo tiene ese preset activo y sus variables coinciden con la tabla base, no con `#101010`.
+«Default Dark» y «Default Light» (las filas Legacy) no se aplican como preset: la referencia trata un preset igual a la tabla base o a esos valores como «sin preset» y deja la tabla base de 1.1 (JS, leído el 2026-11-12). Por eso la instancia en vivo, con «Default Dark» activo, enseña `#070708` y no `#101010`.
 
 ### 1.4 Derivación desde un fondo personalizado (JS)
 
@@ -124,7 +126,7 @@ Con un texto personalizado `T`, los tonos son `color-mix(in srgb, T P, fondo)`:
 | property, tag, constant, deleted | `#f92672` | string, inserted, attrName, builtin | `#a6e22e` |
 | number | `#ae81ff` | regex | `#fd971f` |
 
-Los demás presets traen su propia tabla en el bundle. Se extraerán cuando se implemente el selector de preset.
+Los demás presets traen su propia tabla (JS, leídas el 2026-11-12): 18 colores por preset, en `ui/src/theme/presets.ts`. Un preset sin tabla usa la del tema base de su modo. La del claro base: comment `slategray`; punctuation `#999`; property, deleted, tag, constant y number `#905`; inserted, string, attrName y builtin `#5c8a00`; operator `#9a6e3a`; variable y regex `#e90`; attrValue y keyword `#07a`; function y className `#dd4a68`. El texto sin token va en `--foreground`.
 
 ## 2. Tipografía
 
@@ -250,7 +252,20 @@ Recetas por componente, tema oscuro:
 | Globo del usuario | `inset 0 1px 0 rgb(255 255 255 / 0.086), 0 0 0 1px rgb(255 255 255 / 0.086)` |
 | Grupo segmentado | `inset 0 1px 2px rgb(0 0 0 / 0.25)` con fondo `#111115` |
 
-Las recetas del tema claro están en las mismas reglas CSS (`body[data-newux-theme="onyx"]` sin `.dark`). Se copiarán sus valores al implementar el tema claro.
+Recetas del tema claro (CSS, `body[data-newux-theme="onyx"]` sin `.dark`, leídas el 2026-11-12):
+
+| Componente | `box-shadow` |
+|---|---|
+| `--glass-shadow` de onyx (gana a la general de arriba) | `0 14px 34px -10px rgb(10 10 12 / 0.06), 0 2px 6px -1px rgb(10 10 12 / 0.025)` |
+| Selector rápido | `inset 0 1px 0 var(--glass-highlight), 0 0 0 4px rgb(10 10 12 / 0.04), var(--glass-shadow)` |
+| Marco del compositor | `inset 0 1px 2px rgb(10 10 12 / 0.015), 0 0 0 4px var(--onyx-frame), 0 0 0 5px rgb(10 10 12 / 0.065), 0 12px 28px -10px rgb(10 10 12 / 0.04), 0 2px 6px -1px rgb(10 10 12 / 0.02)` |
+| Tarjeta del compositor | `inset 0 1px 0 #fff, 0 0 0 1px rgb(10 10 12 / 0.06), 0 2px 6px -1px rgb(10 10 12 / 0.03), 0 1px 2px rgb(10 10 12 / 0.02)` |
+| Tarjeta del compositor con foco | `inset 0 1px 0 #fff, 0 0 0 1px rgb(10 10 12 / 0.09), 0 4px 12px -2px rgb(10 10 12 / 0.04), 0 1px 3px rgb(10 10 12 / 0.024)` |
+| Fila seleccionada | `inset 0 1px 0 #fff, inset 0 0 0 1px rgb(10 10 12 / 0.055)` |
+| Botón de enviar | `inset 0 1px 0 rgb(255 255 255 / 0.32), inset 0 -1.5px 0 rgb(0 0 0 / 0.125), 0 1px 2px rgb(10 10 12 / 0.12), 0 4px 10px -2px rgb(10 10 12 / 0.11)` |
+| Globo del usuario (en los dos temas) | `inset 0 1px 0 var(--glass-highlight), 0 0 0 1px var(--glass-border), var(--glass-shadow)` sobre `--glass` |
+| Grupo segmentado | `inset 0 1px 2px rgb(10 10 12 / 0.02)` sobre `--onyx-well`, borde `rgb(10 10 12 / 0.06)` |
+| Pulgar del interruptor | `0 1px 2px rgb(0 0 0 / 0.18), 0 0 0 0.5px rgb(0 0 0 / 0.04)`; el interruptor apagado, `--foreground` al 16 % sobre `--card` |
 
 ## 7. Desenfoque y opacidad (CSS)
 

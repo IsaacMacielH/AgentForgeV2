@@ -1,6 +1,6 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-6, fase 5 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-7, fase 6 del rediseño).
 
 | Fecha | Qué cambió |
 |---|---|
@@ -16,6 +16,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-
 | 2026-11-11 | Fase 4.5: Ajustes es un diálogo con navegación por secciones, incluida Apariencia. |
 | 2026-11-11 | Fase 4.6: Inbox, equipo, roles y la tarjeta de aprobación con los componentes base; los botones de la barra lateral dicen su nombre en un tooltip. |
 | 2026-11-12 | Fase 5: entradas y salidas de menús, paneles flotantes, diálogos, tooltips, avisos y paneles del lienzo con las curvas y duraciones de `motion.md`, y el ajuste «Reducir movimiento». |
+| 2026-11-12 | Fase 6: tema claro y 13 presets en Ajustes → Apariencia, registro de atajos con Ajustes → Atajos, y `docs/design-system.md`. `Ctrl+J` abre la terminal y «lo siguiente que te necesita» pasa a `Ctrl+Mayús+J`. Cambian D7 y D8. |
 
 ## Fuentes de verdad
 
@@ -32,8 +33,8 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-
 4. **Compositor en dos capas** *(cambia el 2026-11-11)*: en el marco, arriba, el proyecto, las carpetas (el «entorno») y Directo u Orquestar con su equipo; en la tarjeta, el campo y la fila de `+`, agente y modelo, modo de permisos y el botón redondo.
 5. **Transcript con actividad plegada por niveles** y tarjeta de archivos cambiados por carpeta. *(2026-11-11)* Al terminar un turno, su actividad entera se pliega bajo «Trabajó durante…».
 6. **Tarjeta de permisos justo encima del compositor,** sin modal: Permitir, Permitir y recordar, Rechazar. También aparece en el Inbox. «Carpeta añadida» es solo una línea con botón para quitarla.
-7. **Estilo** *(cambia el 2026-11-11)*: el tema «onyx» de Antigravity con una sola paleta para toda la ventana. Azul `#2F71E3` (`--primary`) para el foco y las acciones, y amarillo `#f3c949` (`--warning`) para lo que requiere atención; el ámbar `#E8A33D` desaparece. Google Sans Flex (`wdth` 92, pesos 350, 450, 550 y 650) y Google Sans Code, empaquetadas. Solo el tema oscuro por defecto, con los tokens del claro y del contraste fuerte ya declarados. La barra lateral es opaca: Mica deja de verse.
-8. **Barra de título propia** *(cambia el 2026-11-11)* que conserva Snap Layouts, sin barra de menús: la paleta `Ctrl+K` los sustituye. `Ctrl+J` abrirá la terminal y «lo siguiente que te necesita» pasará a otro atajo (fase 6). Interfaz en español.
+7. **Estilo** *(cambia el 2026-11-11)*: el tema «onyx» de Antigravity con una sola paleta para toda la ventana. Azul `#2F71E3` (`--primary`) para el foco y las acciones, y amarillo `#f3c949` (`--warning`) para lo que requiere atención; el ámbar `#E8A33D` desaparece. Google Sans Flex (`wdth` 92, pesos 350, 450, 550 y 650) y Google Sans Code, empaquetadas. *(2026-11-12)* Oscuro por defecto; en Ajustes → Apariencia, Sistema, Claro u Oscuro, y un preset de color para cada modo. El contraste fuerte queda declarado, sin selector: el dueño no lo pidió. La barra lateral es opaca: Mica deja de verse.
+8. **Barra de título propia** *(cambia el 2026-11-11)* que conserva Snap Layouts, sin barra de menús: la paleta `Ctrl+K` los sustituye. *(2026-11-12)* `Ctrl+J` abre la terminal, como en la referencia, y «lo siguiente que te necesita» pasa a `Ctrl+Mayús+J`. Los atajos salen de un registro y no se reasignan (decisión del dueño). Interfaz en español.
 
 ## Cómo se usan los tokens
 
@@ -49,8 +50,11 @@ ui/src/
   styles/motion.css  Fotogramas, entradas, salidas y transiciones de motion.md; al final, el
                      bloque de movimiento reducido
   fonts/             woff2 variables con su OFL.txt
-  theme/theme.ts     applyTheme() escribe data-theme y data-contrast en <html>;
-                     themeColor() resuelve una variable para lo que no lee CSS (xterm)
+  theme/theme.ts     Modo (Sistema, Claro, Oscuro) y preset: data-theme en <html> y, con un preset,
+                     sus variables derivadas en su estilo. themeColor() resuelve una variable para
+                     lo que no lee CSS (xterm), y onThemeChange() avisa al cambiar
+  theme/presets.ts   Los presets de la referencia: fondo, texto, acento y tabla de sintaxis
+  shortcuts.ts       Registro de atajos: teclas, nombre, grupo; useShortcut() registra quién los atiende
   theme/motion.ts    «Reducir movimiento»: el ajuste o Windows dejan data-motion="reduce" en <html>
   ui/leave.ts        Salidas: una copia muda de lo que se cierra hace su animación y se quita
   icons/index.tsx    Material Symbols Rounded, peso 300, tamaño óptico 24 (Apache 2.0, LICENSE
@@ -101,7 +105,7 @@ Valores del tema oscuro con contraste normal. Entre corchetes, el apartado de `t
 | `--onyx-selected` | `bg-onyx-selected` | `#1F1F24` | Conversación seleccionada |
 | `--sash-line` | `bg-sash-line` | blanco 22 % | Divisor al pasar el ratón |
 | `--search-match` | `bg-search-match` | `rgba(234 179 8 / 0.35)` | Coincidencia en el buscador |
-| `--editor-selection-background` | — | `rgba(47 113 227 / 0.4)` | Selección de texto y de la terminal. `~estimado`: la referencia lo usa en el editor; aquí, en toda la ventana |
+| `--editor-selection-background` | — | `--primary` al 40 % (34 % en claro) | Selección de texto y de la terminal. `~estimado`: la referencia lo usa en el editor; aquí, en toda la ventana |
 | `--warning-border` | `border-warning-border` | `--warning` al 35 % | `~estimado`: borde de la tarjeta de permisos y de los avisos de atención. `tokens.md` no da uno |
 
 `tokens.css` también declara `--onyx-well`, `--onyx-key`, `--card-edge`, `--sash-glow`, `--home-glow`, `--focus-ring-color`, los colores de diff y de búsqueda, `--chart-1` a `-6`, `--color-orange`, `--color-gold`, `--color-green` y la sintaxis [1.5], aunque la fase 1 no los use todos.
@@ -206,7 +210,7 @@ Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un men
 
 ## Pendiente
 
-- **Tema claro y contraste fuerte:** declarados, sin forma de activarlos. Faltan en `tokens.md` las recetas de sombra del tema claro y las superficies `--onyx-*` con contraste fuerte; mientras tanto heredan las del oscuro.
+- **Contraste fuerte:** declarado en `tokens.css`, sin selector. Si se activa, faltan las superficies `--onyx-*` con contraste fuerte y sus recetas de sombra.
 - **Mica:** la ventana sigue pidiendo el efecto (`crates/af-app/src/main.rs`), pero ya no se ve. Se puede retirar.
 - **Barra de título:** la ventana usa la del sistema; la franja de herramientas va debajo, dentro de la página.
 - **Nueva conversación:** el relleno `--sidebar-secondary` es de la referencia; el cambio al pasar el ratón (el borde a `--card-border`) es `~estimado`.
@@ -505,6 +509,76 @@ Cada fila de `docs/antigravity-reference/motion.md` que aplica a AgentForge, con
 
 **Verificación (2026-11-12):** `npm --prefix ui run typecheck` sin errores, `npm --prefix ui run test` con 214 tests en 22 archivos, `e2e/compilar.ps1` y la suite completa de Playwright, 124 de 124, con los 5 de `movimiento.spec.js`. Seguir en segundo plano cierra la ventana antes de que Playwright confirme el clic: los tests que lo pulsan usan `clickClosing` (`e2e/harness.js`).
 
+## Temas y atajos (fase 6, 2026-11-12)
+
+### Temas
+
+Ajustes → Apariencia: **Tema** (Sistema, Claro, Oscuro; Sistema sigue a Windows y cambia con él) y los **colores** de cada modo, con una muestra de su fondo y su acento. Se guarda en `af.tema`. Oscuro con su preset predeterminado es el valor de partida, como se diseñó AgentForge.
+
+- **Tema claro:** el bloque `[data-theme="light"]` de `tokens.css` ya tenía los colores de `tokens.md`, 1.1. El 2026-11-12 se leyó de la referencia en marcha, solo leyendo, lo que faltaba: las recetas de sombra del claro (vidrio, marco y tarjeta del compositor, con foco, fila elegida, enviar, buscador, grupo segmentado, pulgar del interruptor), los semánticos (`--error` `#f05151`, `--warning` `#ac830b`, `--success` `#58983f`, `--link` `#3e8ed1`), las gráficas, el diff y la sintaxis del claro, y el interruptor apagado (`--foreground` al 16 % sobre `--card`). La sombra de vidrio del claro es la de onyx (`0 14px 34px -10px` al 6 %), que en la referencia gana a la general que recoge `tokens.md`.
+- **Presets** (`theme/presets.ts`): 8 oscuros (Catppuccin, Dracula, Gruvbox Material, Monokai, One Dark Pro, Tokyo Night, Solarized Dark, Vesper) y 4 claros (Catppuccin, Gruvbox Material, One Light, Solarized Light), más el predeterminado de cada modo, que es el tema base y no escribe nada. Los «Default Dark» y «Default Light» de la tabla de la referencia (`#101010` y `#F9F9F9`) se tratan allí como «sin preset», así que aquí no aparecen. Cada preset fija fondo, texto y acento, y `theme.ts` deriva el resto con las fórmulas de `tokens.md`, 1.4 (columna de contraste normal): las superficies mezclan blanco (oscuro) o casi negro (claro) con el fondo, y los tonos de texto mezclan el texto con el fondo. El texto sobre el acento se elige por contraste, salvo Gruvbox oscuro, que lo fija (`#141617`) junto con su color de código (`#a9b665`).
+- **Sintaxis:** 18 tokens con los nombres de la referencia (`--syntax-comment`, `--syntax-keyword`, `--syntax-attr-name`…), cada clase de highlight.js con el suyo (`base.css`). Cada preset trae su tabla; el predeterminado usa la del tema base.
+- **Terminal:** xterm no lee CSS; al cambiar de tema o de preset, las terminales abiertas toman los colores nuevos (`onThemeChange`).
+- **Transiciones:** al cambiar de tema, las sombras del compositor (200 ms) y el fondo de las filas de la barra (150 ms) cambian con su transición de `motion.md`; el resto cambia en el acto.
+
+`~estimado`: el pulgar del interruptor, blanco en claro (la referencia solo da su sombra).
+
+**Contraste** (WCAG 2), calculado con las fórmulas de la derivación (`presetPalette`, Vitest). `temas.spec.js` mide el del cuerpo y el de la fila elegida en la ventana real, sobre el estilo computado y ya acabadas las transiciones, y coinciden:
+
+| Preset | Cuerpo sobre fondo | Cuerpo sobre tarjeta | Fila elegida | Secundario sobre fondo | Texto sobre el acento |
+|---|---|---|---|---|---|
+| Oscuro predeterminado | 20,14 | 18,53 | 16,41 | 10,77 | 4,57 |
+| Catppuccin | 9,92 | 8,62 | 7,34 | 6,03 | 6,84 |
+| Dracula | 13,36 | 11,58 | 9,93 | 7,82 | 5,90 |
+| Gruvbox Material | 10,04 | 8,94 | 7,74 | 5,88 | 7,04 |
+| Monokai | 13,94 | 12,13 | 10,29 | 8,13 | **3,93** |
+| One Dark Pro | 6,57 | 5,69 | 4,87 | **4,25** | 5,92 |
+| Tokyo Night | 8,10 | 7,11 | 6,11 | 4,95 | 6,79 |
+| Solarized Dark | 5,61 | 4,91 | **4,25** | **3,64** | **4,08** |
+| Vesper | 19,03 | 17,22 | 14,94 | 10,24 | 12,58 |
+| Claro predeterminado | 19,78 | 19,78 | 19,78 | 10,44 | 4,72 |
+| Catppuccin (claro) | 6,75 | 7,59 | 7,59 | **4,01** | 5,41 |
+| Gruvbox Material (claro) | 9,88 | 10,57 | 10,57 | 5,29 | 4,64 |
+| One Light | 10,40 | 11,05 | 11,05 | 5,49 | 4,89 |
+| Solarized Light | 7,51 | 8,04 | 8,04 | **4,32** | 4,61 |
+
+El texto del cuerpo (las respuestas del agente, en `--foreground`) pasa 4,5:1 en todos, sobre el fondo, la tarjeta y el lienzo: es lo que pide `plan.md`. En negrita, lo que no llega a 4,5:1 con la derivación de la referencia: el texto secundario en cuatro presets, la conversación elegida de la barra lateral en Solarized Dark y el texto sobre el acento en Monokai y Solarized Dark. No se ha corregido: son los valores de la referencia, y cambiarlos es decisión del dueño.
+
+### Atajos
+
+Un registro (`ui/src/shortcuts.ts`) da las teclas, el nombre y el grupo de cada acción. De él salen el oyente de la ventana, el atajo de cada tooltip, de los menús y de los comandos del buscador, y Ajustes → Atajos, que los lista por grupos con un campo para filtrarlos (`Ctrl+?` lleva allí). Cada acción la registra el componente que sabe hacerla (`useShortcut`); con el chat dividido, los del compositor los atiende el panel enfocado.
+
+| Grupo | Acción | Atajo |
+|---|---|---|
+| Navegación | Buscar conversaciones | `Ctrl+K` |
+| | Buscar archivos | `Ctrl+P` |
+| | Selector de comandos | `Ctrl+Mayús+P` |
+| | Conversación nueva | `Ctrl+N`, `Ctrl+Mayús+O`, `Ctrl+Mayús+L` |
+| | Atrás y adelante | `Alt+←`, `Alt+→`; `Ctrl+[`, `Ctrl+]` |
+| | Conversación anterior y siguiente | `Alt+↑`, `Alt+↓` |
+| | Lo siguiente que te necesita | `Ctrl+Mayús+J` (propio) |
+| | Ajustes | `Ctrl+,` |
+| | Atajos de teclado | `Ctrl+?` |
+| Conversación | Escribir en la conversación | `Ctrl+L`, `Ctrl+I` |
+| | Agente y modelo, proyecto, entorno | `Ctrl+/`, `Ctrl+;`, `Ctrl+.` |
+| | Archivar y fijar la conversación abierta | `Ctrl+Alt+A`, `Alt+Mayús+P` |
+| Distribución | Barra lateral | `Ctrl+B` |
+| | Abrir una terminal | `Ctrl+J`, `` Ctrl+` `` |
+
+- **Teclados:** un símbolo vale con o sin Mayús y, con Ctrl, también con AltGr: en un teclado español `/`, `;` y `?` piden Mayús y `[` pide AltGr. La terminal es la tecla física de «`», que en español es «º»; su nombre se lee del teclado (`navigator.keyboard`).
+- **Dentro de una terminal** sus teclas son suyas (`Ctrl+L`, `Ctrl+P`, `Ctrl+N`, `Ctrl+J`…); solo pasan `Ctrl+K`, `Ctrl+B`, `Ctrl+Mayús+J`, `Ctrl+,` y `Ctrl+?`.
+- **Con un diálogo, un menú o el buscador abiertos** no cuenta ninguno, salvo los del buscador: `Ctrl+K`, `Ctrl+P` y `Ctrl+Mayús+P` cambian su modo.
+- **Archivar y fijar** actúan sobre la conversación abierta: solo su menú enseña los atajos.
+- **Sin equivalente:** Automations, pestaña nueva y reabrir pestaña, cerrar pestaña, mover una conversación, pestañas del panel, ventana nueva y salir, dictado y voz, buscar en el panel, añadir la selección al chat, dividir con `Ctrl+D` (pide elegir otra conversación), panel lateral y de resumen, maximizar, pestaña de terminal nueva, dividir terminal y el zoom.
+
+### Comprobación
+
+`e2e/tests/temas.spec.js`: el claro aplica los colores y sombras leídos (estilo computado), se recuerda al recargar; cada uno de los 14 presets pasa 4,5:1 en el cuerpo, medido en la ventana (la fila elegida se apunta), y la terminal toma su fondo; con «Sistema» sigue a `prefers-color-scheme` y cada modo conserva su preset. Capturas en `capturas/ag7/` (`CAPTURAS=1`). `e2e/tests/atajos.spec.js`: cada atajo del registro hace lo suyo, Ajustes → Atajos los lista y filtra, y los tooltips y menús enseñan el atajo. Vitest prueba la derivación, el contraste de cada preset, el guardado y el reconocimiento de teclas (incluidas las de un teclado español).
+
+**De paso:** en un compositor estrecho (el chat junto a un panel), el aviso «sin Git» y su botón se montaban sobre «Directo». Ahora el aviso se recorta primero, luego los selectores de proyecto y carpetas, y el botón queda entero. Y el historial de atrás y adelante se apunta antes de pintar: `Ctrl+[` pulsado justo después de elegir una conversación ya volvía a la anterior equivocada.
+
+**Verificación (2026-11-12):** `npm --prefix ui run typecheck` sin errores; `npm --prefix ui run test`, 242 tests en 23 archivos; `e2e/compilar.ps1`; la suite completa de Playwright, 129 de 132 (fallaron `dividir.spec.js`, «tres paneles», con la ventana cerrada a media prueba como en la fase 5, y dos de `permisos.spec.js` al comprobar que no quedaban procesos tras cerrar; los tres pasan al repetirlos). Después de los dos últimos ajustes del compositor: `atajos`, `temas`, `raices`, `permisos`, `dividir` y `nueva-conversacion`, 42 de 42, y `temas` y `raices` otra vez, 14 de 14.
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
@@ -518,6 +592,8 @@ De comparar `capturas/ag3/comparar-*.png` con la referencia:
 7. **Lo que el núcleo no da** (fase 4): la hora de fin de cada turno, el nombre del usuario, valorar y deshacer, mover una conversación de proyecto, descargas y captura del navegador, y los datos de uso, esfuerzo y subagentes del selector de modelo. Cada pantalla lo cuenta en su apartado.
 8. **Pendiente del dueño:** si se queda el brillo radial del inicio, que la referencia declara pero no enseña (4.1, diferencia 1).
 9. **Movimiento** (fase 5): la ventana aún no lanza avisos, así que su movimiento solo se ve en la galería (`ui/galeria.html`). Los tests miden sus clases y Vitest su ciclo.
+10. **Temas** (fase 6): sin contraste fuerte (no se pidió). Con la derivación de la referencia, el texto secundario de cuatro presets, la conversación elegida en Solarized Dark y el texto sobre el acento de Monokai y Solarized Dark quedan por debajo de 4,5:1 (ver «Temas»).
+11. **Atajos** (fase 6): no se reasignan, a diferencia de la referencia, y los que no tienen equivalente no están (ver «Atajos»).
 
 ## Provisional
 
