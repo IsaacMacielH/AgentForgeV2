@@ -28,7 +28,7 @@ Lee estos archivos antes de escribir nada. La columna dice qué buscar en cada u
 | `crates/af-engine/src/viewer.rs` | `diff_job` y `run_diff`: el patrón a copiar |
 | `crates/af-workspace/src/git.rs` | La función `run`: cómo se lanza un proceso sin ventana con `af_process::windowless_job` y con plazo |
 | `crates/af-core/src/grants.rs` | `path_within` |
-| `ui/src/BrowserPanel.tsx` | Qué pinta cuando el panel no tiene `url`, y `addressOf` |
+| `ui/src/BrowserPanel.tsx` | `START` (`about:blank`), el efecto que coloca la WebView (`place`, `covered`, `browserPlace`), el hueco `browser-view` y `addressOf` |
 | `ui/src/TerminalPanel.tsx` | Dónde se crea el terminal de xterm y por dónde le llega la salida |
 | `ui/src/App.tsx` | Cómo se abre un panel de navegador (comando `browser` de `paletteCommands`) |
 | `docs/research/openchamber-analisis.md`, apartado «Lo observado en vivo» | En Windows, OpenChamber lista todos los puertos, también los del sistema |
@@ -119,9 +119,11 @@ export function serverUrl(server: ServidorLocal): string;
 export function localUrls(text: string): string[];
 ```
 
-**`ui/src/BrowserPanel.tsx`**, con el panel sin `url`:
+**`ui/src/BrowserPanel.tsx`**, cuando la pestaña está en blanco (`state.url === START`, es decir `about:blank`):
 
-- Al montarse y al pulsar un `IconButton` «Volver a buscar» (`data-testid="dev-servers-refresh"`), llama a `list_dev_servers`.
+- **La WebView del navegador es una ventana aparte que tapa el hueco `browser-view`:** nada que pinte React ahí se ve mientras esté visible. Por eso, con la pestaña en blanco, la WebView se oculta y la lista se pinta en su hueco. En la función `place` del efecto que la coloca, `show` pasa a ser `!blank && !covered(...)`, donde `blank` se lee de un `useRef` que sigue a `state.url === START`; y cuando `blank` cambia hay que volver a llamar a `place`.
+- La lista va dentro del `div` `browser-view`, en un contenedor `data-testid="browser-empty"` centrado, de 420 px de ancho como mucho. En cuanto se navega a una dirección, `blank` es `false`, la lista desaparece y la WebView vuelve a mostrarse.
+- Al quedar en blanco y al pulsar un `IconButton` «Volver a buscar» (`data-testid="dev-servers-refresh"`), llama a `list_dev_servers`.
 - Rótulo «Servidores en marcha». Una fila por servidor del proyecto (`data-testid="dev-server"`): `localhost:<puerto>` y, en tenue, el proceso. Pulsarla navega a `serverUrl`.
 - Si hay otros: un botón de texto «Mostrar otros puertos (N)» (`data-testid="dev-servers-others"`) que despliega sus filas, iguales.
 - Sin ninguno del proyecto: «No hay ningún servidor en marcha en este proyecto.» Con error: el mensaje del núcleo y el botón de volver a buscar.
@@ -241,6 +243,7 @@ No lo hagas en esta fase, aunque parezca fácil o relacionado:
 | `Process::cwd()` da `None` para todo | `sysinfo` necesita refrescar los procesos pidiendo también su `cwd`: mira su documentación en `~/.cargo/registry/src/*/sysinfo-0.39.6/` (`ProcessRefreshKind`) |
 | El test 3 no ve su puerto | El `TcpListener` se soltó antes de preguntar: mantenlo vivo en una variable hasta el final |
 | La salida de `netstat` está en español y no se lee | No dependas de las cabeceras: `LISTENING` no se traduce, pero comprueba el test con «Conexiones activas» |
+| La lista de servidores no se ve | La WebView sigue visible encima: con la pestaña en blanco, `place` debe ocultarla |
 | La acción abre dos navegadores | `autoOpen` debe actuar una sola vez por terminal: guarda en un `useRef` que ya se abrió |
 
 ## Definición de hecho
