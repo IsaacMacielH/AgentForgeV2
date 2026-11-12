@@ -16,7 +16,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-
 | 2026-11-11 | Fase 4.5: Ajustes es un diálogo con navegación por secciones, incluida Apariencia. |
 | 2026-11-11 | Fase 4.6: Inbox, equipo, roles y la tarjeta de aprobación con los componentes base; los botones de la barra lateral dicen su nombre en un tooltip. |
 | 2026-11-12 | Fase 5: entradas y salidas de menús, paneles flotantes, diálogos, tooltips, avisos y paneles del lienzo con las curvas y duraciones de `motion.md`, y el ajuste «Reducir movimiento». |
-| 2026-11-12 | Fase 6: tema claro y 13 presets en Ajustes → Apariencia, registro de atajos con Ajustes → Atajos, y `docs/design-system.md`. `Ctrl+J` abre la terminal y «lo siguiente que te necesita» pasa a `Ctrl+Mayús+J`. Cambian D7 y D8. |
+| 2026-11-12 | Fase 6: tema claro y 12 presets (más el predeterminado de cada modo) en Ajustes → Apariencia, registro de atajos con Ajustes → Atajos, y `docs/design-system.md`. `Ctrl+J` abre la terminal y «lo siguiente que te necesita» pasa a `Ctrl+Mayús+J`. Cambian D7 y D8. |
 
 ## Fuentes de verdad
 
