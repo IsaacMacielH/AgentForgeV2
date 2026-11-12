@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import { IconArrowBack, IconArrowForward, IconSearch, IconSideNavigation } from "./icons";
 import { IconButton } from "./ui/IconButton";
+import { shortcutLabel } from "./shortcuts";
 
 export function Toolbar({
   sidebarOpen,
@@ -54,20 +55,20 @@ export function Toolbar({
         <IconButton
           data-testid="toggle-sidebar"
           label="Mostrar u ocultar la barra lateral"
-          shortcut="Ctrl + B"
+          shortcut={shortcutLabel("toggle-sidebar")}
           aria-expanded={sidebarOpen}
           aria-controls="sidebar"
           onClick={onToggleSidebar}
         >
           <IconSideNavigation />
         </IconButton>
-        <IconButton data-testid="go-back" label="Atrás" shortcut="Alt + ←" disabled={!canBack} onClick={onBack}>
+        <IconButton data-testid="go-back" label="Atrás" shortcut={shortcutLabel("back")} disabled={!canBack} onClick={onBack}>
           <IconArrowBack />
         </IconButton>
-        <IconButton data-testid="go-forward" label="Adelante" shortcut="Alt + →" disabled={!canForward} onClick={onForward}>
+        <IconButton data-testid="go-forward" label="Adelante" shortcut={shortcutLabel("forward")} disabled={!canForward} onClick={onForward}>
           <IconArrowForward />
         </IconButton>
-        <IconButton data-testid="open-search" label="Buscar" shortcut="Ctrl + K" onClick={onSearch}>
+        <IconButton data-testid="open-search" label="Buscar" shortcut={shortcutLabel("search")} onClick={onSearch}>
           <IconSearch />
         </IconButton>
       </div>

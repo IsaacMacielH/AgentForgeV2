@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { Canvas } from "./Canvas";
 import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
@@ -37,6 +37,7 @@ import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import { SearchPalette, type PaletteCommand } from "./SearchPalette";
+import type { SearchMode } from "./search";
 import { Settings, type SettingsSection } from "./Settings";
 import { Sidebar } from "./Sidebar";
 import { espacioName } from "./sidebarView";
@@ -71,6 +72,7 @@ import {
   selectedConversation,
 } from "./store";
 import { BrowserPanel } from "./BrowserPanel";
+import { shortcutLabel, useShortcut } from "./shortcuts";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 
@@ -204,9 +206,9 @@ export function App() {
   }, [sidebarOpen]);
 
   /** El buscador (Ctrl+K o el botón de la lupa). */
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchOpenNow = useRef(false);
-  searchOpenNow.current = searchOpen;
+  /** El buscador, abierto en un modo, o cerrado. */
+  const [searchMode, setSearchMode] = useState<SearchMode | null>(null);
+  const searchOpen = searchMode !== null;
   /** El archivo que el buscador pidió abrir en el panel de archivos, hasta que el panel lo atiende. */
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
 
@@ -342,8 +344,9 @@ export function App() {
   const selectedId = current?.conversacion.id;
 
   // Atrás y adelante: las conversaciones que se han mirado, en esta ventana.
+  // Se apunta antes de pintar: un atajo pulsado justo después de elegir ya ve el historial nuevo.
   const [history, setHistory] = useState(emptyHistory);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (selectedId) setHistory((old) => visit(old, selectedId));
   }, [selectedId]);
   const exists = (id: string) => state.conversations.some((info) => info.conversacion.id === id);
@@ -413,7 +416,7 @@ export function App() {
     [state.conversations, state.approvals],
   );
 
-  // Ctrl+J: lo siguiente que te necesita.
+  // Ctrl+Mayús+J: lo siguiente que te necesita.
   const jump = useRef(() => {});
   jump.current = () => {
     const next = nextConversation(inbox, selectedId ?? null);
@@ -428,36 +431,50 @@ export function App() {
     setHistory(next);
     select(id);
   };
-  // Atajos: Ctrl+J salta a lo siguiente que te necesita, Ctrl+B pliega la barra lateral, Ctrl+K busca, y
-  // Ctrl+[ y Ctrl+] (o Alt+← y Alt+→, que no piden AltGr en un teclado español) van atrás y adelante.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const arrow = event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey;
-      if (arrow && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
-        // En Windows, Alt+flecha no edita texto (moverse por palabras es Ctrl): vale también desde el compositor.
-        if (searchOpenNow.current) return;
-        navigate.current(event.key === "ArrowLeft" ? -1 : 1);
-        event.preventDefault();
-        return;
-      }
-      if (event.ctrlKey && (event.key === "[" || event.key === "]") && !searchOpenNow.current) {
-        navigate.current(event.key === "[" ? -1 : 1);
-        event.preventDefault();
-        return;
-      }
-      if (!event.ctrlKey || event.shiftKey || event.altKey) return;
-      const key = event.key.toLowerCase();
-      // Con el buscador abierto, Ctrl+K solo vuelve a él; los demás atajos esperan.
-      if (searchOpenNow.current && key !== "k") return;
-      if (key === "j") jump.current();
-      else if (key === "b") setSidebarOpen((open) => !open);
-      else if (key === "k") setSearchOpen(true);
-      else return;
-      event.preventDefault();
-    };
-    window.addEventListener("keydown", onKey, { capture: true });
-    return () => window.removeEventListener("keydown", onKey, { capture: true });
-  }, []);
+  /**
+   * Alt + ↑ y Alt + ↓: la conversación de encima o de debajo en la barra lateral, tal como se ve (con sus
+   * proyectos plegados y sus filtros). Plegada la barra, no hay orden que seguir.
+   */
+  const stepConversation = (direction: -1 | 1) => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('#sidebar [data-testid="conversation"]'));
+    const at = rows.findIndex((row) => row.getAttribute("aria-current") === "true");
+    const next = rows[at < 0 ? 0 : at + direction];
+    if (!next) return false;
+    next.click();
+  };
+  // Atajos (shortcuts.ts): cada uno lo atiende quien sabe hacerlo; estos son los de la ventana. Con el buscador
+  // abierto solo cuentan los suyos (Ctrl+K vuelve a él; Ctrl+P y Ctrl+Mayús+P cambian de modo dentro).
+  useShortcut("search", () => setSearchMode((mode) => mode ?? "conversations"), { modal: true });
+  useShortcut("search-files", () => setSearchMode("files"));
+  useShortcut("commands", () => setSearchMode("commands"));
+  useShortcut("back", () => navigate.current(-1));
+  useShortcut("forward", () => navigate.current(1));
+  useShortcut("previous-conversation", () => stepConversation(-1));
+  useShortcut("next-conversation", () => stepConversation(1));
+  useShortcut("next-attention", () => jump.current());
+  useShortcut("toggle-sidebar", () => setSidebarOpen((open) => !open));
+  useShortcut("settings", () => setSettings(true));
+  useShortcut("shortcuts", () => setSettings("atajos"));
+  useShortcut("new-conversation", () => {
+    if (latest.current.connection.status !== "connected") return false;
+    newConversation();
+  });
+  useShortcut("archive", () => {
+    const id = latest.current.selected;
+    if (!id || latest.current.connection.status !== "connected") return false;
+    void archive(id, true);
+  });
+  useShortcut("pin", () => {
+    const id = latest.current.selected;
+    const info = latest.current.conversations.find((candidate) => candidate.conversacion.id === id);
+    if (!info || latest.current.connection.status !== "connected") return false;
+    void run({ type: "set_pinned", conversation: info.conversacion.id, pinned: !info.conversacion.fijada });
+  });
+  useShortcut("terminal", () => {
+    if (!current || latest.current.connection.status !== "connected") return false;
+    showCanvas();
+    void openTerminal();
+  });
 
   // Al abrir la ventana, se vuelve a la conversación más reciente.
   const newest = state.conversations.find((info) => !info.conversacion.archivada)?.conversacion.id;
@@ -691,7 +708,7 @@ export function App() {
   };
   if (connected) {
     paletteCommands.push(
-      { id: "new-conversation", label: "Nueva conversación", run: newConversation },
+      { id: "new-conversation", label: "Nueva conversación", shortcut: shortcutLabel("new-conversation"), run: newConversation },
       { id: "new-project", label: "Crear nuevo proyecto", run: () => void openFolder() },
     );
   }
@@ -699,16 +716,17 @@ export function App() {
     {
       id: "toggle-sidebar",
       label: "Mostrar u ocultar la barra lateral",
-      shortcut: "Ctrl + B",
+      shortcut: shortcutLabel("toggle-sidebar"),
       run: () => setSidebarOpen((open) => !open),
     },
-    { id: "settings", label: "Ajustes", run: () => setSettings(true) },
+    { id: "settings", label: "Ajustes", shortcut: shortcutLabel("settings"), run: () => setSettings(true) },
+    { id: "shortcuts", label: "Atajos de teclado", shortcut: shortcutLabel("shortcuts"), run: () => setSettings("atajos") },
   );
   if (inbox.length > 0) {
     paletteCommands.push({
       id: "next",
       label: "Ir a lo siguiente que te necesita",
-      shortcut: "Ctrl + J",
+      shortcut: shortcutLabel("next-attention"),
       run: () => jump.current(),
     });
   }
@@ -718,6 +736,7 @@ export function App() {
         {
           id: "terminal",
           label: "Abrir terminal",
+          shortcut: shortcutLabel("terminal"),
           run: () => {
             showCanvas();
             void openTerminal();
@@ -818,6 +837,7 @@ export function App() {
         data-testid="open-terminal"
         disabled={!connected}
         label="Terminal"
+        shortcut={shortcutLabel("terminal")}
         onClick={() => void openTerminal()}
       >
         <IconTerminal />
@@ -856,7 +876,7 @@ export function App() {
         canBack={previous !== null}
         canForward={following !== null}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
-        onSearch={() => setSearchOpen(true)}
+        onSearch={() => setSearchMode("conversations")}
         onNew={newConversation}
         onBack={() => navigate.current(-1)}
         onForward={() => navigate.current(1)}
@@ -1182,7 +1202,8 @@ export function App() {
           onSelect={select}
           onNewIn={(folder) => void startIn(folder)}
           onOpenFile={openFile}
-          onClose={() => setSearchOpen(false)}
+          initialMode={searchMode}
+          onClose={() => setSearchMode(null)}
         />
       )}
     </div>

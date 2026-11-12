@@ -23,13 +23,13 @@ export function Switch({
       aria-label={label}
       onClick={() => onChange(!checked)}
       className={`switch relative inline-flex h-6 w-11 shrink-0 cursor-default items-center rounded-full p-0.5 disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? "bg-primary" : "bg-secondary enabled:hover:bg-sidebar-secondary"
+        checked ? "bg-primary" : "bg-(--switch-off) enabled:hover:bg-sidebar-secondary"
       } ${className}`}
       {...props}
     >
       <span
         aria-hidden
-        className={`switch-thumb block size-5 rounded-full bg-foreground shadow-chip ${checked ? "translate-x-5" : "translate-x-0"}`}
+        className={`switch-thumb block size-5 rounded-full bg-(--switch-thumb) shadow-(--switch-thumb-shadow) ${checked ? "translate-x-5" : "translate-x-0"}`}
       />
     </button>
   );

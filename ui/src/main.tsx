@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
 import { startMotion } from "./theme/motion";
-import { applyTheme } from "./theme/theme";
+import { startShortcuts } from "./shortcuts";
+import { startTheme } from "./theme/theme";
 import { ToastProvider } from "./ui/Toast";
 
 // Sin el menú del navegador («Actualizar», «Guardar como», «Imprimir»…). Solo se deja el de los campos de
@@ -16,7 +17,8 @@ document.addEventListener("contextmenu", (event) => {
   if (!editable) event.preventDefault();
 });
 
-applyTheme(document.documentElement);
+startTheme(document.documentElement);
+startShortcuts();
 startMotion(document.documentElement);
 
 const root = document.getElementById("root");

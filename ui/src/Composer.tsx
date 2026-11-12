@@ -5,6 +5,7 @@
 // si tiene texto.
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { canAct, useShortcut } from "./shortcuts";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
@@ -146,6 +147,10 @@ function ProjectPicker({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  useShortcut("project-picker", () => {
+    if (!canAct(trigger.current)) return false;
+    setOpen(true);
+  });
   const items: MenuItem[] = [
     { kind: "heading", label: "Conversación nueva en" },
     ...projects.slice(0, 8).map(
@@ -172,7 +177,7 @@ function ProjectPicker({
         aria-label={`Proyecto: ${name}`}
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
-        className={`${pickerPill} max-w-[40%] text-base`}
+        className={`${pickerPill} max-w-[40%] shrink! text-base`}
       >
         <IconFolder className="shrink-0" />
         <span className="truncate">{name}</span>
@@ -203,6 +208,10 @@ function EnvironmentPicker({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  useShortcut("environment-picker", () => {
+    if (!canAct(trigger.current)) return false;
+    setOpen(true);
+  });
   const label = roots.length === 1 ? "Carpeta local" : `${roots.length} carpetas`;
   return (
     <>
@@ -214,7 +223,7 @@ function EnvironmentPicker({
         aria-expanded={open}
         aria-label={`Carpetas: ${label}`}
         onClick={() => setOpen((was) => !was)}
-        className={`${pickerPill} max-w-[30%] text-sm`}
+        className={`${pickerPill} max-w-[30%] shrink! text-sm`}
       >
         <IconComputer className="shrink-0" />
         <span className="truncate">{label}</span>
@@ -468,6 +477,11 @@ export function Composer({
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  // Ctrl+L o Ctrl+I: al campo de escribir (con el chat dividido, el del panel enfocado).
+  useShortcut("focus-composer", () => {
+    if (!canAct(input.current)) return false;
+    input.current.focus();
+  });
   const root = useRef<HTMLDivElement>(null);
   const running = isBusy(conversation.turn);
   const queued = conversation.turn.state === "queued";
@@ -594,8 +608,9 @@ export function Composer({
             onRepoConfig={onRepoConfig}
           />
           {noGit && (
-            <span className="ml-1 flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
-              <span data-testid="root-no-git" className="truncate">
+            // Sin sitio, el aviso se recorta antes que los selectores, con puntos suspensivos; el botón queda entero.
+            <>
+              <span data-testid="root-no-git" className="ml-1 min-w-0 shrink-[1000] truncate text-sm text-muted-foreground">
                 sin Git, sin diff verificado
               </span>
               <Button
@@ -607,7 +622,7 @@ export function Composer({
               >
                 git init
               </Button>
-            </span>
+            </>
           )}
           <span className="ml-auto flex shrink-0 items-center">
             <WorkMode

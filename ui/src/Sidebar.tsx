@@ -41,6 +41,7 @@ import type { State } from "./store";
 import { taskOfConversation, workerName } from "./tasks";
 import { ScrollArea } from "./ui/ScrollArea";
 import { age, exact } from "./when";
+import { shortcutLabel } from "./shortcuts";
 
 const COLLAPSED_KEY = "af.sidebar.proyectosPlegados";
 /** Los proyectos plegados uno a uno (se recuerda). */
@@ -575,6 +576,8 @@ export function Sidebar({
               label: conversation.fijada ? "Desfijar" : "Fijar",
               testId: "conversation-pin-menu-item",
               icon: conversation.fijada ? <IconPinOff /> : <IconPin />,
+              // Los atajos actúan sobre la conversación abierta: solo su menú los enseña.
+              shortcut: id === state.selected ? shortcutLabel("pin") : undefined,
               onAction: () => onPin(id, !conversation.fijada),
             },
           ] satisfies MenuItem[])),
@@ -621,6 +624,7 @@ export function Sidebar({
               label: "Archivar",
               testId: "conversation-archive-menu-item",
               icon: <IconArchive />,
+              shortcut: id === state.selected ? shortcutLabel("archive") : undefined,
               disabled: busy,
               onAction: () => onArchive(id, true),
             },
@@ -843,15 +847,17 @@ export function Sidebar({
       </ScrollArea>
       <footer className="px-2 pb-2">
         <div className="flex h-8 items-center gap-2">
-          <button
-            type="button"
-            data-testid="open-settings"
-            onClick={onSettings}
-            className="sidebar-row flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-base text-foreground hover:bg-sidebar-muted"
-          >
-            <IconSettings className="shrink-0" />
-            Ajustes
-          </button>
+          <Tooltip content="Ajustes" shortcut={shortcutLabel("settings")}>
+            <button
+              type="button"
+              data-testid="open-settings"
+              onClick={onSettings}
+              className="sidebar-row flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-base text-foreground hover:bg-sidebar-muted"
+            >
+              <IconSettings className="shrink-0" />
+              Ajustes
+            </button>
+          </Tooltip>
           <p
             className="flex shrink-0 items-center gap-1.5 pr-2 text-sm text-muted-foreground"
             data-testid="connection"

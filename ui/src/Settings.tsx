@@ -22,7 +22,10 @@ import {
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
 import { RolesSettings } from "./RolesSettings";
+import { ShortcutsSettings } from "./ShortcutsSettings";
 import { saveMotion, useMotion } from "./theme/motion";
+import { type Mode, type Preset, presetsFor } from "./theme/presets";
+import { saveTheme, type ThemeMode, useTheme } from "./theme/theme";
 import type { Versions } from "./store";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -36,7 +39,7 @@ const cell = "border-b border-border px-3 py-2 text-left align-top text-base";
 
 type Kind = "comando" | "herramienta" | "ruta_lectura" | "ruta_escritura";
 
-export type SettingsSection = "permisos" | "avisos" | "apariencia" | "roles" | "proveedores" | "version";
+export type SettingsSection = "permisos" | "avisos" | "apariencia" | "atajos" | "roles" | "proveedores" | "version";
 
 const SECTIONS: { id: SettingsSection; label: string; description: string }[] = [
   {
@@ -46,6 +49,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   },
   { id: "avisos", label: "Notificaciones", description: "Cuándo te avisa AgentForge con la ventana sin foco o cerrada." },
   { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
+  { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
@@ -71,6 +75,23 @@ function Group({ title, children, testId }: { title?: string; children: ReactNod
       {title && <h4 className="axes-ui mb-3 text-base font-semibold text-foreground">{title}</h4>}
       <div className="divide-y divide-border rounded-xl border border-card-border">{children}</div>
     </section>
+  );
+}
+
+/** Las opciones de preset de un modo, con una muestra de su fondo y su acento. */
+function presetOptions(mode: Mode) {
+  return presetsFor(mode).map((preset) => ({ value: preset.id, label: preset.label, icon: <Swatch preset={preset} /> }));
+}
+
+function Swatch({ preset }: { preset: Preset }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-4 shrink-0 items-center justify-center rounded-full border border-glass-border"
+      style={{ background: preset.background }}
+    >
+      <span className="size-1.5 rounded-full" style={{ background: preset.primary }} />
+    </span>
   );
 }
 
@@ -286,6 +307,7 @@ export function Settings({
   const [section, setSection] = useState<SettingsSection>(initial);
   const steps = useSteps();
   const motion = useMotion();
+  const theme = useTheme();
   const current = SECTIONS.find((candidate) => candidate.id === section) ?? SECTIONS[0];
 
   return (
@@ -387,9 +409,37 @@ export function Settings({
               <Group title="Apariencia">
                 <Row
                   label="Tema"
-                  description="Por ahora, solo el oscuro. El claro, el contraste fuerte y los presets llegarán más adelante."
-                  control={<span className="text-base text-secondary-foreground">Oscuro</span>}
+                  description="Sistema sigue a Windows."
+                  control={
+                    <Segmented<ThemeMode>
+                      label="Tema"
+                      testId="settings-theme"
+                      value={theme.choice.mode}
+                      onChange={(mode) => saveTheme({ ...theme.choice, mode })}
+                      options={[
+                        { value: "system", label: "Sistema" },
+                        { value: "light", label: "Claro" },
+                        { value: "dark", label: "Oscuro" },
+                      ]}
+                    />
+                  }
                 />
+                {(["dark", "light"] as const).map((mode) => (
+                  <Row
+                    key={mode}
+                    label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
+                    description={mode === theme.mode ? "Los que ves ahora." : undefined}
+                    control={
+                      <Select
+                        label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
+                        testId={`settings-preset-${mode}`}
+                        value={theme.choice[mode]}
+                        onChange={(id) => saveTheme({ ...theme.choice, [mode]: id })}
+                        options={presetOptions(mode)}
+                      />
+                    }
+                  />
+                ))}
                 <Row
                   id="reduce-motion-label"
                   label="Reducir movimiento"
@@ -461,6 +511,8 @@ export function Settings({
               ))}
             </Group>
           )}
+
+          {section === "atajos" && <ShortcutsSettings />}
 
           {section === "version" && (
             <Group>

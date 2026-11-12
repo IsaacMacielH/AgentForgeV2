@@ -130,7 +130,7 @@ test("un fallo se ve en el Inbox y se puede marcar como visto", async () => {
   await expect(inbox(page)).toBeHidden();
 });
 
-test("Ctrl+J salta a lo siguiente, y el espacio y la conversación muestran su estado", async () => {
+test("Ctrl+Mayús+J salta a lo siguiente, y el espacio y la conversación muestran su estado", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
   await newConversation(page);
@@ -147,15 +147,15 @@ test("Ctrl+J salta a lo siguiente, y el espacio y la conversación muestran su e
   await expect(count(page)).toHaveText("2", { timeout: 15_000 });
   await expect(page.getByTestId("espacio-state")).toHaveAttribute("data-attention", /failed|blocked/);
 
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+Shift+J");
   const primera = await page.locator('[data-testid="conversation"][aria-current="true"]').getAttribute("data-turn");
   expect(primera).toBe("failed");
   await expect(count(page)).toHaveText("1");
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+Shift+J");
   await expect(inbox(page)).toBeHidden();
   // Sin nada pendiente, no hace nada.
   const antes = await page.locator('[data-testid="conversation"][aria-current="true"]').count();
-  await page.keyboard.press("Control+j");
+  await page.keyboard.press("Control+Shift+J");
   await expect(page.locator('[data-testid="conversation"][aria-current="true"]')).toHaveCount(antes);
 });
 

@@ -28,6 +28,7 @@ import {
   searchFiles,
   searchProjects,
 } from "./search";
+import { useShortcut } from "./shortcuts";
 import { ATTENTION_LABEL } from "./sidebarView";
 import type { State } from "./store";
 
@@ -120,6 +121,7 @@ export function SearchPalette({
   onSelect,
   onNewIn,
   onOpenFile,
+  initialMode,
   onClose,
 }: {
   state: Pick<State, "conversations" | "espacios" | "approvals" | "tareas" | "providers">;
@@ -130,6 +132,8 @@ export function SearchPalette({
   onSelect: (conversation: string) => void;
   onNewIn: (folder: string) => void;
   onOpenFile: (root: string, path: string) => void;
+  /** En qué modo abre: Conversaciones (Ctrl+K), Archivos (Ctrl+P) o Comandos (Ctrl+Mayús+P). */
+  initialMode?: SearchMode | null;
   onClose: () => void;
 }) {
   const uid = useId();
@@ -144,8 +148,16 @@ export function SearchPalette({
   const opener = useRef<Element | null | undefined>(undefined);
   if (opener.current === undefined) opener.current = document.activeElement;
 
-  // Siempre abre en Conversaciones; solo la ordenación y los filtros se recuerdan.
-  const [mode, setMode] = useState<SearchMode>("conversations");
+  // Abre en el modo de su atajo (Conversaciones si no); solo la ordenación y los filtros se recuerdan.
+  const [mode, setMode] = useState<SearchMode>(initialMode ?? "conversations");
+  // Abierto, Ctrl+P y Ctrl+Mayús+P cambian de modo y Ctrl+K vuelve a Conversaciones, con el foco en el campo.
+  const switchTo = (next: SearchMode) => {
+    setMode(next);
+    input.current?.focus();
+  };
+  useShortcut("search", () => switchTo("conversations"), { modal: true });
+  useShortcut("search-files", () => switchTo("files"), { modal: true });
+  useShortcut("commands", () => switchTo("commands"), { modal: true });
   const [text, setText] = useState("");
   const [view, setView] = useState<SearchView>(loadSearchView);
   const [menu, setMenu] = useState<"mode" | "filter" | null>(null);

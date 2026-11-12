@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { send } from "./core";
 import type { TerminalInfo } from "./generated/TerminalInfo";
-import { themeColor } from "./theme/theme";
+import { onThemeChange, themeColor } from "./theme/theme";
 import { Button } from "./ui/Button";
 
 type Live = {
@@ -18,6 +18,22 @@ type Live = {
 
 // Las terminales sobreviven a mover paneles y a cambiar de conversación: React solo las coloca.
 const live = new Map<string, Live>();
+
+/** Los colores de la terminal, resueltos del tema: xterm no lee CSS. */
+function terminalTheme() {
+  return {
+    background: themeColor("--background"),
+    foreground: themeColor("--foreground"),
+    cursor: themeColor("--foreground"),
+    selectionBackground: themeColor("--editor-selection-background"),
+  };
+}
+
+// Al cambiar de tema o de preset, las terminales abiertas toman los colores nuevos.
+onThemeChange(() => {
+  const theme = terminalTheme();
+  for (const { term } of live.values()) term.options.theme = theme;
+});
 
 function decode(data: string): Uint8Array {
   return Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
@@ -45,12 +61,7 @@ function ensure(id: string): Live {
     fontSize: 13,
     cursorBlink: true,
     scrollback: 5000,
-    theme: {
-      background: themeColor("--background"),
-      foreground: themeColor("--foreground"),
-      cursor: themeColor("--foreground"),
-      selectionBackground: themeColor("--editor-selection-background"),
-    },
+    theme: terminalTheme(),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

@@ -313,35 +313,79 @@
   border-top: 1px solid var(--border);
 }
 
-/* [1.5] Colores de código. */
-.hljs-keyword,
-.hljs-selector-tag {
-  color: var(--syntax-keyword);
+/* [1.5] Colores de código: cada clase de highlight.js con el token de la referencia que le corresponde. Lo que
+   no lleva clase va en el color del texto. */
+.hljs-comment,
+.hljs-quote {
+  color: var(--syntax-comment);
 }
-.hljs-built_in,
-.hljs-type,
-.hljs-string,
-.hljs-attr {
-  color: var(--syntax-string);
+.hljs-punctuation {
+  color: var(--syntax-punctuation);
 }
-.hljs-title,
-.hljs-function,
-.hljs-class {
-  color: var(--syntax-function);
-}
-.hljs-number,
-.hljs-literal {
-  color: var(--syntax-number);
-}
-.hljs-regexp {
-  color: var(--syntax-regex);
-}
-.hljs-meta,
-.hljs-deletion {
+.hljs-property,
+.hljs-meta {
   color: var(--syntax-property);
 }
-.hljs-comment {
-  color: var(--syntax-comment);
+.hljs-deletion {
+  color: var(--syntax-deleted);
+}
+.hljs-addition {
+  color: var(--syntax-inserted);
+}
+.hljs-tag,
+.hljs-name,
+.hljs-selector-tag {
+  color: var(--syntax-tag);
+}
+.hljs-literal,
+.hljs-symbol,
+.hljs-variable.constant_ {
+  color: var(--syntax-constant);
+}
+.hljs-number {
+  color: var(--syntax-number);
+}
+.hljs-string,
+.hljs-char {
+  color: var(--syntax-string);
+}
+.hljs-attr,
+.hljs-attribute,
+.hljs-selector-attr {
+  color: var(--syntax-attr-name);
+}
+.hljs-built_in {
+  color: var(--syntax-builtin);
+}
+.hljs-operator {
+  color: var(--syntax-operator);
+}
+.hljs-variable,
+.hljs-template-variable,
+.hljs-params {
+  color: var(--syntax-variable);
+}
+.hljs-subst,
+.hljs-template-tag {
+  color: var(--syntax-attr-value);
+}
+.hljs-keyword,
+.hljs-doctag {
+  color: var(--syntax-keyword);
+}
+.hljs-title.function_,
+.hljs-function .hljs-title,
+.hljs-title {
+  color: var(--syntax-function);
+}
+.hljs-title.class_,
+.hljs-type,
+.hljs-class .hljs-title {
+  color: var(--syntax-class-name);
+}
+.hljs-regexp,
+.hljs-link {
+  color: var(--syntax-regex);
 }
 
 /* Tarjeta de contenido (inventory.md, 1): el filo de 0,5 px va por encima de lo que haya dentro, en la

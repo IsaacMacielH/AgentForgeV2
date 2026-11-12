@@ -20,6 +20,7 @@ import { inputClass } from "./ui/Field";
 import { IconButton } from "./ui/IconButton";
 import { Popover } from "./ui/Popover";
 import { Tooltip } from "./ui/Tooltip";
+import { canAct, shortcutLabel, useShortcut } from "./shortcuts";
 
 const ROW_HEIGHT = 32;
 const LIST_HEIGHT = 320;
@@ -69,6 +70,10 @@ export function AgentPicker({
   const [query, setQuery] = useState("");
   const [presetName, setPresetName] = useState("");
   const trigger = useRef<HTMLButtonElement>(null);
+  useShortcut("model-picker", () => {
+    if (!canAct(trigger.current)) return false;
+    setOpen(true);
+  });
   const list = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(
@@ -202,7 +207,7 @@ export function AgentPicker({
 
   return (
     <>
-      <Tooltip content={limitsLine(provider) ?? "Agente y modelo"}>
+      <Tooltip content={limitsLine(provider) ?? "Agente y modelo"} shortcut={shortcutLabel("model-picker")}>
         <button
           ref={trigger}
           type="button"
