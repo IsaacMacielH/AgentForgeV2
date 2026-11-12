@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import {
+  autoEffortHint,
+  effortLabel,
+  effortLevels,
+  keptEffort,
   limitsLine,
   modelName,
   pickerRows,
@@ -23,9 +27,10 @@ const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
   tarjetas: true,
   informa_limites: true,
   modelos: [
-    { id: "a", nombre: "Modelo A" },
-    { id: "b", nombre: "Modelo B" },
+    { id: "a", nombre: "Modelo A", esfuerzos: [], esfuerzo_predeterminado: null },
+    { id: "b", nombre: "Modelo B", esfuerzos: [], esfuerzo_predeterminado: null },
   ],
+  esfuerzos_predeterminado: [],
   origen_modelos: "cli",
   modos: [],
   limites: [],
@@ -95,6 +100,47 @@ describe("las filas del selector", () => {
 
   it("un preset de un proveedor que ya no existe no sale", () => {
     expect(pickerRows([], [preset], [], "")).toEqual([]);
+  });
+});
+
+describe("el esfuerzo", () => {
+  const codex = provider({
+    modelos: [
+      { id: "a", nombre: "Modelo A", esfuerzos: ["low", "high", "xhigh"], esfuerzo_predeterminado: "high" },
+      { id: "b", nombre: "Modelo B", esfuerzos: [], esfuerzo_predeterminado: null },
+    ],
+    esfuerzos_predeterminado: ["low", "high", "xhigh"],
+  });
+
+  it("cada modelo tiene los suyos, y sin modelo los del predeterminado", () => {
+    expect(effortLevels(codex, "a")).toEqual(["low", "high", "xhigh"]);
+    expect(effortLevels(codex, "b")).toEqual([]);
+    expect(effortLevels(codex, "otro")).toEqual([]);
+    expect(effortLevels(codex, null)).toEqual(["low", "high", "xhigh"]);
+    expect(effortLevels(undefined, "a")).toEqual([]);
+  });
+
+  it("se dicen en español, y uno desconocido como lo dice la CLI", () => {
+    expect(["low", "medium", "high", "xhigh", "max"].map(effortLabel)).toEqual([
+      "Bajo",
+      "Medio",
+      "Alto",
+      "Muy alto",
+      "Máximo",
+    ]);
+    expect(effortLabel("turbo")).toBe("turbo");
+  });
+
+  it("al cambiar de modelo, el nivel sigue solo si el nuevo lo tiene", () => {
+    expect(keptEffort(codex, "a", "xhigh")).toBe("xhigh");
+    expect(keptEffort(codex, "b", "xhigh")).toBeNull();
+    expect(keptEffort(codex, null, "low")).toBe("low");
+    expect(keptEffort(codex, "a", null)).toBeNull();
+  });
+
+  it("Auto dice el nivel de la CLI cuando lo sabe", () => {
+    expect(autoEffortHint(codex, "a")).toBe("Auto usa el nivel de Codex: Alto.");
+    expect(autoEffortHint(codex, null)).toBe("Auto usa el nivel de Codex.");
   });
 });
 

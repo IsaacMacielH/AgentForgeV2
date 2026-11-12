@@ -44,6 +44,10 @@ agente: string,
  */
 modelo: string | null, 
 /**
+ * Nivel de esfuerzo del modelo. Sin valor, el predeterminado de la CLI.
+ */
+esfuerzo: string | null, 
+/**
  * Terminó o falló sin que la estuvieras mirando.
  */
 sin_ver: boolean, 

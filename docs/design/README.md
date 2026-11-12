@@ -1,6 +1,6 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-7, fase 6 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (H10-20, esfuerzo en el selector de modelo).
 
 | Fecha | Qué cambió |
 |---|---|
@@ -349,7 +349,7 @@ Diferencias con la referencia, cerradas o justificadas:
 5. **El proyecto no se cambia en la conversación:** elegir otro empieza una conversación nueva en él, como el «+» de cada proyecto. El núcleo no mueve una conversación de proyecto.
 6. **Entorno:** «Local Checkout» y «New Worktree» no tienen equivalente directo; el worktree se ofrece solo cuando un turno espera por la carpeta («Usar un worktree»).
 7. **Sin dictado:** el micrófono del botón vacío es solo su forma de reposo; voz está fuera de alcance (`plan.md`), así que tampoco está el botón «Record voice memo».
-8. **Agente y modelo:** lleva la letra del proveedor, que la referencia no tiene: AgentForge mezcla CLIs. Sin esfuerzo, uso por modelo ni subagentes, que el núcleo no da.
+8. **Agente y modelo:** lleva la letra del proveedor, que la referencia no tiene: AgentForge mezcla CLIs. Sin uso por modelo ni subagentes, que el núcleo no da. El esfuerzo sí (H10-20, 2026-11-12): como en la referencia, la píldora y la fila del modelo elegido llevan el nivel en `--muted-foreground` («Opus Alto»), y el panel tiene debajo un grupo segmentado «Esfuerzo» con Auto y los niveles del modelo. Elegir un modelo con niveles deja el panel abierto con el foco en ese grupo; uno sin niveles lo cierra, como antes. «Auto» y no «Predeterminado» porque seis opciones con «Predeterminado» no caben en los 440 px del panel.
 9. **Marcador del campo:** «Escribe a Claude», sin «@ para mencionar, / para acciones»: esas dos funciones dependen del núcleo.
 
 ### 4.2 Conversación
@@ -589,7 +589,7 @@ De comparar `capturas/ag3/comparar-*.png` con la referencia:
 4. **Barra lateral:** el proyecto no tiene emoji propio ni menú de opciones; no hay filas de Automations y Customizations (fuera de alcance).
 5. **Marca:** monograma «AF» en texto hasta que haya logo.
 6. **Componentes base:** desde la fase 4 los usan todas las pantallas. Quedan `title` solo en textos truncados que no son botones (rutas, el estado de una conversación de la barra lateral), donde el tooltip nativo enseña el texto entero, y las casillas del equipo y del editor de roles son nativas en `--primary`: no hay casilla entre los componentes base.
-7. **Lo que el núcleo no da** (fase 4): la hora de fin de cada turno, el nombre del usuario, valorar y deshacer, mover una conversación de proyecto, descargas y captura del navegador, y los datos de uso, esfuerzo y subagentes del selector de modelo. Cada pantalla lo cuenta en su apartado.
+7. **Lo que el núcleo no da** (fase 4): la hora de fin de cada turno, el nombre del usuario, valorar y deshacer, mover una conversación de proyecto, descargas y captura del navegador, y los datos de uso y subagentes del selector de modelo. Cada pantalla lo cuenta en su apartado.
 8. **Pendiente del dueño:** si se queda el brillo radial del inicio, que la referencia declara pero no enseña (4.1, diferencia 1).
 9. **Movimiento** (fase 5): la ventana aún no lanza avisos, así que su movimiento solo se ve en la galería (`ui/galeria.html`). Los tests miden sus clases y Vitest su ciclo.
 10. **Temas** (fase 6): sin contraste fuerte (no se pidió). Con la derivación de la referencia, el texto secundario de cuatro presets, la conversación elegida en Solarized Dark y el texto sobre el acento de Monokai y Solarized Dark quedan por debajo de 4,5:1 (ver «Temas»).

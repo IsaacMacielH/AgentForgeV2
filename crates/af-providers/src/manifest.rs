@@ -76,6 +76,17 @@ pub struct Modelo {
     pub nombre: String,
 }
 
+/// Los niveles de esfuerzo de una CLI que no los da por modelo.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Esfuerzo {
+    /// Los niveles, de menos a más, como los recibe la CLI.
+    pub niveles: Vec<String>,
+    /// Los modelos que no lo admiten: basta con que su id contenga uno de estos textos.
+    #[serde(default)]
+    pub sin_esfuerzo: Vec<String>,
+}
+
 /// Un modo de permisos en esta CLI. El que no aparece no se ofrece.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -191,6 +202,8 @@ pub struct Manifest {
     /// Modelos de respaldo.
     #[serde(default)]
     pub modelos: Vec<Modelo>,
+    /// Sus niveles de esfuerzo, si no los da por modelo.
+    pub esfuerzo: Option<Esfuerzo>,
     /// Ajustes de ACP.
     #[serde(default)]
     pub acp: AjustesAcp,
@@ -208,6 +221,25 @@ impl Manifest {
     #[must_use]
     pub fn mode(&self, mode: ModoPermisos) -> Option<&ModoCli> {
         self.modos.iter().find(|entry| entry.modo == mode)
+    }
+
+    /// Los niveles de esfuerzo que declara para un modelo. Sin modelo, los del predeterminado.
+    #[must_use]
+    pub fn efforts_of(&self, model: Option<&str>) -> Vec<String> {
+        let Some(esfuerzo) = &self.esfuerzo else {
+            return Vec::new();
+        };
+        let excluded = model.is_some_and(|model| {
+            esfuerzo
+                .sin_esfuerzo
+                .iter()
+                .any(|text| model.contains(text.as_str()))
+        });
+        if excluded {
+            Vec::new()
+        } else {
+            esfuerzo.niveles.clone()
+        }
     }
 
     /// Lee un manifiesto.
@@ -367,6 +399,18 @@ mod tests {
             let error = Manifest::parse(&text).unwrap_err();
             assert!(error.contains(needle), "{error}");
         }
+    }
+
+    #[test]
+    fn claude_declares_its_effort_levels_but_not_for_haiku() {
+        let registry = Registry::load(None);
+        let claude = registry.get("claude").unwrap();
+        let levels = ["low", "medium", "high", "xhigh", "max"];
+        assert_eq!(claude.efforts_of(None), levels);
+        assert_eq!(claude.efforts_of(Some("claude-opus-5-5")), levels);
+        assert!(claude.efforts_of(Some("haiku")).is_empty());
+        assert!(claude.efforts_of(Some("claude-haiku-5-5")).is_empty());
+        assert!(registry.get("codex").unwrap().efforts_of(None).is_empty());
     }
 
     #[test]

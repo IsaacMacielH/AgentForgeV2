@@ -53,6 +53,8 @@ async function elegir(page, proveedor, modelo = "") {
   await page
     .locator(`[data-testid="model-row"][data-provider="${proveedor}"][data-model="${modelo}"]`)
     .click();
+  // Un modelo con niveles de esfuerzo deja el panel abierto para elegirlo.
+  if (await page.getByTestId("effort").isVisible()) await page.keyboard.press("Escape");
   await expect(page.getByTestId("agent-panel")).toBeHidden();
 }
 
@@ -188,6 +190,54 @@ test("con sondeo: los modelos se leen de la CLI y se elige uno", async () => {
   await page.keyboard.press("Escape");
   await sayDone(page, "args");
   await expect(lastAnswer(page)).toContainText("modelo-falso");
+});
+
+test("con sondeo: el esfuerzo se elige con el modelo, llega a la CLI y sobrevive a reiniciar", async () => {
+  conSondeo();
+  let ventana = await entorno.open();
+  let { page } = ventana;
+  await openConversation(page);
+  await abrirSelector(page);
+  await page.getByTestId("agent-search").fill("Modelo falso");
+  const fila = page.locator('[data-testid="model-row"][data-provider="codex"][data-model="modelo-falso"]');
+  await expect(fila).toBeVisible({ timeout: 20_000 });
+  await fila.click();
+  // El panel sigue abierto, con el foco en el nivel: Auto, que dice cuál usa Codex.
+  await expect(page.getByTestId("agent-panel")).toBeVisible();
+  await expect(page.getByTestId("effort-auto")).toBeFocused();
+  await expect(page.getByTestId("effort-auto")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("effort-hint")).toHaveText("Auto usa el nivel de Codex: Medio.");
+  await expect(page.locator('[data-testid^="effort-"][role="radio"]')).toHaveText(["Auto", "Bajo", "Medio", "Alto"]);
+  await page.getByTestId("effort-high").click();
+  await expect(page.getByTestId("effort-high")).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("agent-effort")).toHaveText("Alto");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("agent-panel")).toBeHidden();
+  await sayDone(page, "args");
+  await expect(lastAnswer(page)).toContainText('"turnEffort":"high"');
+
+  // Un modelo sin niveles no ofrece esfuerzo, y el elegido vuelve a Auto.
+  await elegir(page, "codex", "otro-falso");
+  await expect(page.getByTestId("agent-effort")).toHaveCount(0);
+  await abrirSelector(page);
+  await expect(page.getByTestId("effort")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await abrirSelector(page);
+  await page.getByTestId("agent-search").fill("Modelo falso");
+  await fila.click();
+  await page.getByTestId("effort-low").click();
+  await expect(page.getByTestId("agent-effort")).toHaveText("Bajo");
+  await page.keyboard.press("Escape");
+
+  await requestClose(ventana.child.pid);
+  await waitDead(ventana.child.pid);
+  await ventana.browser.close().catch(() => {});
+  ventana = await entorno.open();
+  ({ page } = ventana);
+  await openConversation(page);
+  await expect(page.getByTestId("agent-model")).toHaveText("Modelo falso");
+  await expect(page.getByTestId("agent-effort")).toHaveText("Bajo");
 });
 
 test("los presets, los favoritos y lo último elegido sobreviven a reiniciar", async () => {

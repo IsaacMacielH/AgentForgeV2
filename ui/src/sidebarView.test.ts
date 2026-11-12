@@ -58,6 +58,7 @@ function mkInfo(
       modo_permisos: "preguntar",
       agente: "fake",
       modelo: null,
+      esfuerzo: null,
       sin_ver: opts.sin_ver ?? false,
       fijada: opts.fijada ?? false,
       archivada: opts.archivada ?? false,

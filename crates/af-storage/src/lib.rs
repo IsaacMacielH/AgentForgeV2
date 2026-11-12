@@ -685,6 +685,7 @@ mod tests {
                 modo_permisos: ModoPermisos::Preguntar,
                 agente: "claude".into(),
                 modelo: None,
+                esfuerzo: None,
                 sin_ver: false,
                 fijada: false,
                 archivada: false,

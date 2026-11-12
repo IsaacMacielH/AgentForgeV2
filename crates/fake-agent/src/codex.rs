@@ -10,7 +10,7 @@
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto |
 //! | `auth-error` | un turno `failed` con el 401 real |
 //! | `crash` | sale sin `turn/completed` |
-//! | `args` | repite el `thread/start` o `thread/resume` |
+//! | `args` | repite el `thread/start` o `thread/resume`, con el `effort` de `turn/start` como `turnEffort` |
 //! | (ninguna) | «Turno N» y el prompt, en trozos |
 //!
 //! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `config.mcp_servers`.
@@ -279,7 +279,12 @@ pub fn run() -> io::Result<u8> {
             Some("initialize") => send(&json!({"id": id, "result": {"userAgent": "fake"}}))?,
             Some("model/list") => send(&json!({"id": id, "result": {"data": [
                 {"id": "otro-falso", "displayName": "Otro falso"},
-                {"id": "modelo-falso", "displayName": "Modelo falso", "isDefault": true},
+                {"id": "modelo-falso", "displayName": "Modelo falso", "isDefault": true,
+                 "supportedReasoningEfforts": [
+                    {"reasoningEffort": "low", "description": "Rápido"},
+                    {"reasoningEffort": "medium", "description": "Normal"},
+                    {"reasoningEffort": "high", "description": "Profundo"},
+                 ], "defaultReasoningEffort": "medium"},
                 {"id": "oculto", "displayName": "Oculto", "hidden": true},
             ]}}))?,
             Some("account/read") => {
@@ -335,7 +340,10 @@ pub fn run() -> io::Result<u8> {
                 send(
                     &json!({"id": id, "result": {"turn": {"id": "turno", "status": "inProgress"}}}),
                 )?;
-                let open = opened.get(&thread).cloned().unwrap_or(Value::Null);
+                let mut open = opened.get(&thread).cloned().unwrap_or(Value::Null);
+                if let (Some(effort), Some(fields)) = (params.get("effort"), open.as_object_mut()) {
+                    fields.insert("turnEffort".to_owned(), effort.clone());
+                }
                 let code = run_turn(&prompt, &thread, &open, delta_ms)?;
                 if code != 0 {
                     return Ok(code);

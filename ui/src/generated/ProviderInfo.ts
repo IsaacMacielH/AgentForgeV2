@@ -55,6 +55,10 @@ informa_limites: boolean,
  */
 modelos: Array<ModeloInfo>, 
 /**
+ * Los niveles de esfuerzo del modelo predeterminado, el que se usa sin elegir modelo.
+ */
+esfuerzos_predeterminado: Array<string>, 
+/**
  * De dónde salió esa lista.
  */
 origen_modelos: OrigenModelos, 

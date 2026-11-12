@@ -20,6 +20,8 @@ pub struct TurnRequest<'a> {
     pub resume: Option<&'a str>,
     /// El modelo. Sin valor, el predeterminado de la CLI.
     pub model: Option<&'a str>,
+    /// El nivel de `--effort`. Sin valor, el predeterminado de la CLI.
+    pub effort: Option<&'a str>,
     /// Tope de gasto del turno, en dólares.
     pub max_budget_usd: Option<&'a str>,
     /// Las raíces añadidas, como las ve la CLI.
@@ -109,8 +111,11 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
     // Una conversación guardada con `claude-opus` (un id que una versión anterior inventó) sigue funcionando.
     value(
         "--model",
-        request.model.map(|model| super::legacy_alias(model).unwrap_or(model)),
+        request
+            .model
+            .map(|model| super::legacy_alias(model).unwrap_or(model)),
     )?;
+    value("--effort", request.effort)?;
     value("--max-budget-usd", request.max_budget_usd)?;
     Ok(args)
 }
@@ -137,6 +142,7 @@ mod tests {
         assert!(args.contains(&"--include-partial-messages"));
         assert!(!args.contains(&"--resume"));
         assert!(!args.contains(&"--model"));
+        assert!(!args.contains(&"--effort"));
     }
 
     #[test]
@@ -150,10 +156,11 @@ mod tests {
     }
 
     #[test]
-    fn resume_model_and_budget_are_added() {
+    fn resume_model_effort_and_budget_are_added() {
         let args = args(&TurnRequest {
             resume: Some("00000000-0000-4000-8000-000000000001"),
-            model: Some("claude-haiku-5-5"),
+            model: Some("claude-opus-5-5"),
+            effort: Some("xhigh"),
             max_budget_usd: Some("0.10"),
             ..TurnRequest::default()
         })
@@ -163,10 +170,8 @@ mod tests {
             args.windows(2)
                 .any(|w| w == ["--resume", "00000000-0000-4000-8000-000000000001"])
         );
-        assert!(
-            args.windows(2)
-                .any(|w| w == ["--model", "claude-haiku-5-5"])
-        );
+        assert!(args.windows(2).any(|w| w == ["--model", "claude-opus-5-5"]));
+        assert!(args.windows(2).any(|w| w == ["--effort", "xhigh"]));
         assert!(args.windows(2).any(|w| w == ["--max-budget-usd", "0.10"]));
     }
 
@@ -270,6 +275,13 @@ mod tests {
         assert!(
             args(&TurnRequest {
                 resume: Some("--dangerously-skip-permissions"),
+                ..TurnRequest::default()
+            })
+            .is_err()
+        );
+        assert!(
+            args(&TurnRequest {
+                effort: Some("--dangerously-skip-permissions"),
                 ..TurnRequest::default()
             })
             .is_err()

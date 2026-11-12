@@ -29,6 +29,8 @@ pub struct CodexTurn {
     pub cwd: String,
     /// El modelo. Sin valor, el que marque `model/list`.
     pub model: Option<String>,
+    /// El nivel de esfuerzo. Sin valor, el del modelo.
+    pub effort: Option<String>,
     /// El hilo que se reanuda.
     pub resume: Option<String>,
     /// El `sandbox` del modo.
@@ -271,14 +273,14 @@ impl CodexDriver {
                 self.thread = Some(thread.to_owned());
                 let prompt = std::mem::take(&mut self.turn.prompt);
                 let attachments = std::mem::take(&mut self.turn.attachments);
-                let start = self.call(
-                    Request::TurnStart,
-                    "turn/start",
-                    &json!({
-                        "threadId": thread,
-                        "input": crate::attachments::codex_input(&prompt, &attachments),
-                    }),
-                );
+                let mut params = json!({
+                    "threadId": thread,
+                    "input": crate::attachments::codex_input(&prompt, &attachments),
+                });
+                if let Some(effort) = &self.turn.effort {
+                    params["effort"] = json!(effort);
+                }
+                let start = self.call(Request::TurnStart, "turn/start", &params);
                 vec![
                     event(AgentEvent::SessionStarted {
                         session_id: thread.to_owned(),
@@ -853,5 +855,25 @@ mod tests {
         driver.on_line(br#"{"id":2,"error":{"code":-1,"message":"no rollout found"}}"#);
         assert!(driver.session_gone());
         assert_eq!(driver.failed_kind(), Some(ProviderErrorKind::Other));
+    }
+
+    #[test]
+    fn the_effort_goes_in_turn_start_and_only_if_chosen() {
+        let turn_start = |effort: Option<&str>| {
+            let mut driver = CodexDriver::new(CodexTurn {
+                model: Some("gpt-6-luna".to_owned()),
+                effort: effort.map(str::to_owned),
+                ..turn()
+            });
+            driver.start();
+            driver.on_line(br#"{"id":1,"result":{}}"#);
+            let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+            written(&actions)
+                .into_iter()
+                .find(|message| message["method"] == "turn/start")
+                .unwrap()
+        };
+        assert_eq!(turn_start(Some("xhigh"))["params"]["effort"], "xhigh");
+        assert!(turn_start(None)["params"].get("effort").is_none());
     }
 }

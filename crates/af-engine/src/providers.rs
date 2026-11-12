@@ -61,6 +61,8 @@ impl Default for Known {
 pub(crate) struct Choice {
     pub agent: String,
     pub model: Option<String>,
+    #[serde(default)]
+    pub effort: Option<String>,
 }
 
 /// El estado de los proveedores en el actor.
@@ -112,13 +114,33 @@ fn info_of(
         .map(|model| ModeloInfo {
             id: model.id.clone(),
             nombre: model.nombre.clone(),
+            esfuerzos: Vec::new(),
+            esfuerzo_predeterminado: None,
         })
         .collect();
     let read = known.filter(|known| known.leidos && !known.modelos.is_empty());
-    let (modelos, origen) = match read {
+    let (mut modelos, origen) = match read {
         Some(known) if fresh => (known.modelos.clone(), OrigenModelos::Cli),
         Some(known) => (known.modelos.clone(), OrigenModelos::Ultima),
         None => (fallback, OrigenModelos::Manifiesto),
+    };
+    // Lo que la CLI no dice por modelo lo pone el manifiesto.
+    for model in modelos
+        .iter_mut()
+        .filter(|model| model.esfuerzos.is_empty())
+    {
+        model.esfuerzos = manifest.efforts_of(Some(&model.id));
+    }
+    // Sin modelo, Codex usa el que `model/list` marca como predeterminado, que va primero.
+    let esfuerzos_predeterminado = if manifest.esfuerzo.is_some() {
+        manifest.efforts_of(None)
+    } else if origen == OrigenModelos::Manifiesto {
+        Vec::new()
+    } else {
+        modelos
+            .first()
+            .map(|model| model.esfuerzos.clone())
+            .unwrap_or_default()
     };
     ProviderInfo {
         id: manifest.id.clone(),
@@ -132,6 +154,7 @@ fn info_of(
         tarjetas: manifest.tarjetas,
         informa_limites: manifest.limites,
         modelos,
+        esfuerzos_predeterminado,
         origen_modelos: origen,
         modos: manifest
             .modos
@@ -222,6 +245,34 @@ impl Actor {
     fn save_known(&self) {
         if let Err(error) = self.write_setting(PROVIDERS_KEY, &self.providers.known) {
             tracing::error!(%error, "no se pudo guardar lo leído de los proveedores");
+        }
+    }
+
+    /// Los niveles de esfuerzo de un modelo, sin modelo los del predeterminado. Vacío si no se elige.
+    pub(crate) fn effort_levels(&self, agent: &str, model: Option<&str>) -> Vec<String> {
+        let Some(info) = self
+            .provider_infos()
+            .into_iter()
+            .find(|info| info.id == agent)
+        else {
+            return Vec::new();
+        };
+        match model {
+            None => info.esfuerzos_predeterminado,
+            // Un modelo que no está en la lista: el manifiesto, si lo declara.
+            Some(model) => info
+                .modelos
+                .into_iter()
+                .find(|known| known.id == model)
+                .map_or_else(
+                    || {
+                        self.registry
+                            .get(agent)
+                            .map(|manifest| manifest.efforts_of(Some(model)))
+                            .unwrap_or_default()
+                    },
+                    |known| known.esfuerzos,
+                ),
         }
     }
 
@@ -423,10 +474,16 @@ impl Actor {
     }
 
     /// Lo que elegiste queda como punto de partida de lo siguiente.
-    pub(crate) fn remember_choice(&mut self, agent: &str, model: Option<&str>) {
+    pub(crate) fn remember_choice(
+        &mut self,
+        agent: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) {
         let choice = Choice {
             agent: agent.to_owned(),
             model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
         };
         if let Err(error) = self.write_setting(LAST_CHOICE_KEY, &choice) {
             tracing::error!(%error, "no se pudo guardar la elección");
@@ -525,6 +582,8 @@ mod tests {
             modelos: vec![ModeloInfo {
                 id: "x".into(),
                 nombre: "X".into(),
+                esfuerzos: Vec::new(),
+                esfuerzo_predeterminado: None,
             }],
             leidos: true,
             ..Known::default()
@@ -536,6 +595,47 @@ mod tests {
         assert_eq!(
             info_of(claude, Some(&known), true, &auto).origen_modelos,
             OrigenModelos::Cli
+        );
+    }
+
+    #[test]
+    fn each_model_says_its_effort_levels() {
+        let registry = Registry::load(None);
+        let auto = DondeEjecutar::Automatico;
+        let claude = info_of(registry.get("claude").unwrap(), None, false, &auto);
+        let levels = |id: &str| {
+            claude
+                .modelos
+                .iter()
+                .find(|model| model.id == id)
+                .unwrap()
+                .esfuerzos
+                .clone()
+        };
+        assert_eq!(levels("opus"), ["low", "medium", "high", "xhigh", "max"]);
+        assert!(levels("haiku").is_empty());
+        assert_eq!(claude.esfuerzos_predeterminado.len(), 5);
+
+        // Codex los dice por modelo; sin modelo, los del primero, que es su predeterminado.
+        let codex = registry.get("codex").unwrap();
+        let read = |esfuerzos: Vec<String>| ModeloInfo {
+            id: "m".into(),
+            nombre: "M".into(),
+            esfuerzos,
+            esfuerzo_predeterminado: None,
+        };
+        let known = Known {
+            modelos: vec![read(vec!["low".into(), "high".into()]), read(Vec::new())],
+            leidos: true,
+            ..Known::default()
+        };
+        let info = info_of(codex, Some(&known), true, &auto);
+        assert_eq!(info.esfuerzos_predeterminado, ["low", "high"]);
+        assert!(info.modelos[1].esfuerzos.is_empty());
+        assert!(
+            info_of(codex, None, false, &auto)
+                .esfuerzos_predeterminado
+                .is_empty()
         );
     }
 

@@ -16,6 +16,11 @@ reanudar = ["--resume", "{id}"]
 env = "AF_CLAUDE"
 wsl = "claude"
 
+# Los niveles de `--effort` (`claude --help`). Haiku no lo admite.
+[esfuerzo]
+niveles = ["low", "medium", "high", "xhigh", "max"]
+sin_esfuerzo = ["haiku"]
+
 [[modelos]]
 id = "sonnet"
 nombre = "Sonnet"

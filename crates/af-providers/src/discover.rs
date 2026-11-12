@@ -172,7 +172,24 @@ fn codex_models(list: &Value) -> Vec<ModeloInfo> {
                 .and_then(Value::as_str)
                 .unwrap_or(&id)
                 .to_owned();
-            Some(ModeloInfo { id, nombre })
+            let esfuerzos = model
+                .get("supportedReasoningEfforts")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice)
+                .iter()
+                .filter_map(|level| level.get("reasoningEffort")?.as_str())
+                .map(str::to_owned)
+                .collect();
+            let esfuerzo_predeterminado = model
+                .get("defaultReasoningEffort")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            Some(ModeloInfo {
+                id,
+                nombre,
+                esfuerzos,
+                esfuerzo_predeterminado,
+            })
         })
         .collect()
 }
@@ -232,7 +249,12 @@ fn acp_models(session: &Value) -> Option<Vec<ModeloInfo>> {
                 .and_then(Value::as_str)
                 .unwrap_or(&id)
                 .to_owned();
-            Some(ModeloInfo { id, nombre })
+            Some(ModeloInfo {
+                id,
+                nombre,
+                esfuerzos: Vec::new(),
+                esfuerzo_predeterminado: None,
+            })
         })
         .collect();
     (!models.is_empty()).then_some(models)
@@ -256,6 +278,8 @@ fn tabbed_models(text: &str) -> Option<Vec<ModeloInfo>> {
         .map(|(id, nombre)| ModeloInfo {
             id: id.trim().to_owned(),
             nombre: nombre.trim().to_owned(),
+            esfuerzos: Vec::new(),
+            esfuerzo_predeterminado: None,
         })
         .filter(|model| !model.id.is_empty())
         .collect();
@@ -460,6 +484,21 @@ mod tests {
         ]}));
         let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
         assert_eq!(ids, ["a", "b"]);
+    }
+
+    #[test]
+    fn codex_says_the_effort_levels_of_each_model() {
+        let models = codex_models(&json!({"data": [
+            {"id": "a", "supportedReasoningEfforts": [
+                {"reasoningEffort": "low", "description": "Rápido"},
+                {"reasoningEffort": "xhigh", "description": "Más"},
+            ], "defaultReasoningEffort": "low"},
+            {"id": "b"},
+        ]}));
+        assert_eq!(models[0].esfuerzos, ["low", "xhigh"]);
+        assert_eq!(models[0].esfuerzo_predeterminado.as_deref(), Some("low"));
+        assert!(models[1].esfuerzos.is_empty());
+        assert_eq!(models[1].esfuerzo_predeterminado, None);
     }
 
     #[test]

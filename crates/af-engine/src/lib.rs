@@ -604,7 +604,8 @@ impl Actor {
                 conversation,
                 agent,
                 model,
-            } => self.set_agent(&conversation, agent, model),
+                effort,
+            } => self.set_agent(&conversation, agent, model, effort),
             Command::SavePreset {
                 nombre,
                 proveedor,
@@ -1346,12 +1347,14 @@ impl Actor {
     }
 
     /// Otra CLI no ve lo anterior, así que no se reutiliza su sesión y el transcript lo dice. Un modo que
-    /// no tiene pasa a Preguntar: un permiso nunca se amplía solo.
+    /// no tiene pasa a Preguntar: un permiso nunca se amplía solo. Un nivel de esfuerzo que el modelo no
+    /// ofrece se rechaza.
     fn set_agent(
         &mut self,
         id: &ConversacionId,
         agent: String,
         model: Option<String>,
+        effort: Option<String>,
     ) -> CommandResult {
         let Some(manifest) = self.registry.get(&agent).cloned() else {
             return CommandResult::Error {
@@ -1359,6 +1362,19 @@ impl Actor {
                 message: format!("el proveedor {agent} no existe"),
             };
         };
+        if let Some(effort) = &effort
+            && !self
+                .effort_levels(&agent, model.as_deref())
+                .contains(effort)
+        {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: format!(
+                    "{} no ofrece el nivel de esfuerzo {effort}",
+                    model.as_deref().unwrap_or("el modelo predeterminado")
+                ),
+            };
+        }
         let Some(state) = self.conversations.get_mut(id) else {
             return CommandResult::Error {
                 code: ErrorCode::NotFound,
@@ -1373,9 +1389,10 @@ impl Actor {
         }
         let conversation = &mut state.info.conversacion;
         let changed = conversation.agente != agent;
-        let chosen = (agent.clone(), model.clone());
+        let chosen = (agent.clone(), model.clone(), effort.clone());
         conversation.agente = agent;
         conversation.modelo = model;
+        conversation.esfuerzo = effort;
         let mut notes = Vec::new();
         if changed {
             let started = state.last_message.is_some();
@@ -1406,7 +1423,7 @@ impl Actor {
         self.session_place.remove(id);
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
-        self.remember_choice(&chosen.0, chosen.1.as_deref());
+        self.remember_choice(&chosen.0, chosen.1.as_deref(), chosen.2.as_deref());
         for texto in notes {
             self.add_notice(id, &manifest.id, texto);
         }
@@ -1716,8 +1733,14 @@ impl Actor {
             .as_ref()
             .filter(|choice| self.registry.get(&choice.agent).is_some())
             .map_or_else(
-                || ("claude".to_owned(), None),
-                |choice| (choice.agent.clone(), choice.model.clone()),
+                || ("claude".to_owned(), None, None),
+                |choice| {
+                    (
+                        choice.agent.clone(),
+                        choice.model.clone(),
+                        choice.effort.clone(),
+                    )
+                },
             );
         // El último equipo que se eligió en este proyecto.
         let equipo = espacio.equipo.clone().unwrap_or_default();
@@ -1739,6 +1762,7 @@ impl Actor {
                 modo_permisos: ModoPermisos::default(),
                 agente: choice.0,
                 modelo: choice.1,
+                esfuerzo: choice.2,
                 sin_ver: false,
                 fijada: false,
                 archivada: false,
@@ -2047,6 +2071,12 @@ impl Actor {
             .modelo
             .clone()
             .or_else(|| is_claude.then(|| self.config.claude_model.clone())?);
+        // La lista de modelos puede haber cambiado desde que se eligió: lo que ya no ofrece no se pasa.
+        let chosen_effort = state.info.conversacion.esfuerzo.clone();
+        let effort = chosen_effort.clone().filter(|effort| {
+            self.effort_levels(&manifest.id, model.as_deref())
+                .contains(effort)
+        });
         let budget = self
             .config
             .claude_max_budget_usd
@@ -2084,6 +2114,16 @@ impl Actor {
                 },
             );
         }
+        if let (Some(chosen), None) = (&chosen_effort, &effort) {
+            self.push_part(
+                &id,
+                Parte::Notice {
+                    texto: format!(
+                        "Este modelo ya no ofrece el esfuerzo {chosen}: el turno usa el predeterminado."
+                    ),
+                },
+            );
+        }
         let (text, attachments) = self
             .turns
             .get_mut(&id)
@@ -2103,6 +2143,7 @@ impl Actor {
             manifest: &manifest,
             mode,
             model: model.as_deref(),
+            effort: effort.as_deref(),
             resume: resume.as_deref(),
             prompt: context::prompt(&manifest_roots, &instructions, note.as_deref(), &text),
             attachments,

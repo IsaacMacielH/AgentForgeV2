@@ -79,6 +79,8 @@ pub struct TurnSpec<'a> {
     pub mode: ModoPermisos,
     /// El modelo. Sin valor, el predeterminado de la CLI.
     pub model: Option<&'a str>,
+    /// El nivel de esfuerzo. Sin valor, el predeterminado. Las CLIs que no lo admiten no lo reciben.
+    pub effort: Option<&'a str>,
     /// La sesión que se reanuda.
     pub resume: Option<&'a str>,
     /// El prompt. Nunca va en el argv.
@@ -373,6 +375,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 disallowed: spec.disallowed,
                 resume: spec.resume,
                 model: spec.model,
+                effort: spec.effort,
                 max_budget_usd: spec.max_budget_usd,
                 add_dirs: spec.add_dirs,
                 repo_settings: spec.repo_settings,
@@ -401,11 +404,8 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     .and_then(|entry| pick(entry).clone())
                     .unwrap_or_default()
             };
-            if let Some(model) = spec.model {
-                safe_value(model, Charset::Id)?;
-            }
-            if let Some(resume) = spec.resume {
-                safe_value(resume, Charset::Id)?;
+            for value in [spec.model, spec.effort, spec.resume].into_iter().flatten() {
+                safe_value(value, Charset::Id)?;
             }
             Ok(TurnPlan {
                 args: spec
@@ -420,6 +420,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     attachments: spec.attachments,
                     cwd: spec.cwd.to_owned(),
                     model: spec.model.map(str::to_owned),
+                    effort: spec.effort.map(str::to_owned),
                     resume: spec.resume.map(str::to_owned),
                     sandbox: setting(|entry| &entry.sandbox),
                     approval: setting(|entry| &entry.aprobacion),
@@ -584,6 +585,7 @@ mod bridge_tests {
             manifest: registry.get(id).unwrap(),
             mode: ModoPermisos::Preguntar,
             model: Some("m"),
+            effort: None,
             resume: None,
             prompt: "hola".to_owned(),
             attachments: Vec::new(),
@@ -751,6 +753,7 @@ mod coverage_tests {
                     manifest,
                     mode: entry.modo,
                     model: None,
+                    effort: None,
                     resume: None,
                     prompt: "hola".to_owned(),
                     attachments: Vec::new(),

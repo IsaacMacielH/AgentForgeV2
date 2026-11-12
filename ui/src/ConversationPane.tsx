@@ -316,7 +316,7 @@ export function ConversationPane({
           projects={projects}
           onNewIn={onNewIn}
           onOpenFolder={onOpenFolder}
-          onPick={(agent, model) => void run({ type: "set_agent", conversation: id, agent, model })}
+          onPick={(agent, model, effort) => void run({ type: "set_agent", conversation: id, agent, model, effort })}
           onFavorite={(proveedor, modelo, favorito) =>
             void run({ type: "set_favorite", proveedor, modelo, favorito })
           }

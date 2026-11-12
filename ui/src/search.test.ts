@@ -49,6 +49,7 @@ function info(
       modo_permisos: "preguntar",
       agente: "fake",
       modelo: null,
+      esfuerzo: null,
       sin_ver: opts.sinVer ?? false,
       fijada: false,
       archivada: false,

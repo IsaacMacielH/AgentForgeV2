@@ -167,6 +167,9 @@ pub struct Conversacion {
     /// Modelo. Sin valor, el predeterminado de la CLI.
     #[serde(default)]
     pub modelo: Option<String>,
+    /// Nivel de esfuerzo del modelo. Sin valor, el predeterminado de la CLI.
+    #[serde(default)]
+    pub esfuerzo: Option<String>,
     /// Terminó o falló sin que la estuvieras mirando.
     #[serde(default)]
     pub sin_ver: bool,
@@ -244,6 +247,12 @@ pub struct ModeloInfo {
     pub id: String,
     /// Lo que se muestra.
     pub nombre: String,
+    /// Sus niveles de esfuerzo, como los recibe la CLI. Vacío, no se elige.
+    #[serde(default)]
+    pub esfuerzos: Vec<String>,
+    /// El nivel que usa si no se elige otro, si la CLI lo dice.
+    #[serde(default)]
+    pub esfuerzo_predeterminado: Option<String>,
 }
 
 /// De dónde salió una lista de modelos.
@@ -781,6 +790,7 @@ mod tests {
             modo_permisos: ModoPermisos::default(),
             agente: "claude".into(),
             modelo: None,
+            esfuerzo: None,
             sin_ver: false,
             fijada: false,
             archivada: false,

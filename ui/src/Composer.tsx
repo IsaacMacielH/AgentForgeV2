@@ -445,7 +445,7 @@ export function Composer({
   projectName: string;
   /** Los proyectos conocidos, para empezar en otro una conversación nueva. */
   projects: Project[];
-  onPick: (agent: string, model: string | null) => void;
+  onPick: (agent: string, model: string | null, effort: string | null) => void;
   onFavorite: (agent: string, model: string, favorite: boolean) => void;
   onSavePreset: (name: string) => void;
   onRemovePreset: (preset: string) => void;
@@ -694,6 +694,7 @@ export function Composer({
             <AgentPicker
               provider={provider}
               model={conversation.conversacion.modelo}
+              effort={conversation.conversacion.esfuerzo}
               providers={providers}
               presets={presets}
               favorites={favorites}

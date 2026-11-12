@@ -210,7 +210,11 @@ agent: string,
 /**
  * El modelo. Sin valor, el predeterminado de la CLI.
  */
-model: string | null, } | { "type": "save_preset", 
+model: string | null, 
+/**
+ * Su nivel de esfuerzo. Sin valor, el predeterminado de la CLI.
+ */
+effort: string | null, } | { "type": "save_preset", 
 /**
  * Su nombre.
  */

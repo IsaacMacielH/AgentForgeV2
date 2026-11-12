@@ -114,9 +114,12 @@ fn parse_row(row: &str) -> Option<ModeloInfo> {
         .chars()
         .map(|c| if c == ' ' || c == '.' { '-' } else { c })
         .collect();
+    // Sus niveles de esfuerzo los pone el manifiesto: la TUI no los lista.
     Some(ModeloInfo {
         id: format!("claude-{slug}"),
         nombre: name.to_owned(),
+        esfuerzos: Vec::new(),
+        esfuerzo_predeterminado: None,
     })
 }
 
@@ -320,7 +323,12 @@ mod tests {
         let ids: Vec<&str> = found.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(
             ids,
-            ["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"]
+            [
+                "claude-opus-5-5",
+                "claude-fable-5-1",
+                "claude-sonnet-5-5",
+                "claude-haiku-5-5"
+            ]
         );
         assert_eq!(found[0].nombre, "Opus 5.5");
     }

@@ -1,12 +1,18 @@
 // Agente y modelo (inventory.md, 6, «Modelo»): una píldora en la fila del compositor que abre, hacia arriba,
-// un panel de vidrio con buscador, presets, proveedores y sus modelos, y debajo los límites y el preset.
+// un panel de vidrio con buscador, presets, proveedores y sus modelos, y debajo el esfuerzo, los límites y el
+// preset. Elegir un modelo con niveles de esfuerzo deja el panel abierto, con el foco en ellos (H10-20).
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import { IconCheck, IconChevronUp, IconClose, IconRefresh, IconStar, IconStarFilled } from "./icons";
 import {
+  AUTO_EFFORT,
+  autoEffortHint,
   DEFAULT_MODEL,
+  effortLabel,
+  effortLevels,
+  keptEffort,
   limitsLine,
   modelName,
   originLabel,
@@ -19,6 +25,7 @@ import { Button } from "./ui/Button";
 import { inputClass } from "./ui/Field";
 import { IconButton } from "./ui/IconButton";
 import { Popover } from "./ui/Popover";
+import { Segmented } from "./ui/Segmented";
 import { Tooltip } from "./ui/Tooltip";
 import { canAct, shortcutLabel, useShortcut } from "./shortcuts";
 
@@ -44,6 +51,7 @@ function ProviderIcon({ provider }: { provider: ProviderInfo }) {
 export function AgentPicker({
   provider,
   model,
+  effort,
   providers,
   presets,
   favorites,
@@ -56,11 +64,12 @@ export function AgentPicker({
 }: {
   provider: ProviderInfo | undefined;
   model: string | null;
+  effort: string | null;
   providers: ProviderInfo[];
   presets: Preset[];
   favorites: string[];
   disabled: boolean;
-  onPick: (agent: string, model: string | null) => void;
+  onPick: (agent: string, model: string | null, effort: string | null) => void;
   onFavorite: (agent: string, model: string, favorite: boolean) => void;
   onSavePreset: (name: string) => void;
   onRemovePreset: (preset: string) => void;
@@ -69,7 +78,10 @@ export function AgentPicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [presetName, setPresetName] = useState("");
+  // Lo recién elegido, hasta que el núcleo lo confirme: el esfuerzo es el de ese modelo, no el de antes.
+  const [picked, setPicked] = useState<{ provider: ProviderInfo; model: string | null } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const effortGroup = useRef<HTMLDivElement>(null);
   useShortcut("model-picker", () => {
     if (!canAct(trigger.current)) return false;
     setOpen(true);
@@ -91,13 +103,25 @@ export function AgentPicker({
   const close = () => {
     setOpen(false);
     setQuery("");
+    setPicked(null);
   };
 
   const pick = (agent: string, chosen: string | null) => {
-    onPick(agent, chosen);
+    const target = providers.find((known) => known.id === agent);
+    onPick(agent, chosen, keptEffort(target, chosen, effort));
+    if (target && effortLevels(target, chosen).length > 0) {
+      setPicked({ provider: target, model: chosen });
+      requestAnimationFrame(() =>
+        effortGroup.current?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')?.focus(),
+      );
+      return;
+    }
     close();
     trigger.current?.focus();
   };
+
+  const shown = picked ?? (provider ? { provider, model } : null);
+  const levels = shown ? effortLevels(shown.provider, shown.model) : [];
 
   const renderRow = (row: PickerRow) => {
     switch (row.kind) {
@@ -155,7 +179,7 @@ export function AgentPicker({
         );
       case "model": {
         const id = row.model?.id ?? null;
-        const selected = provider?.id === row.provider.id && model === id;
+        const selected = shown?.provider.id === row.provider.id && shown.model === id;
         return (
           <div className={`${choice} pl-8`}>
             <button
@@ -168,6 +192,9 @@ export function AgentPicker({
               onClick={() => pick(row.provider.id, id)}
             >
               <span className="truncate">{row.model?.nombre ?? DEFAULT_MODEL}</span>
+              {selected && effort && levels.includes(effort) && (
+                <span className="shrink-0 text-muted-foreground">{effortLabel(effort)}</span>
+              )}
               {selected && <IconCheck className="ml-auto shrink-0 text-foreground" />}
             </button>
             {row.model && (
@@ -214,7 +241,7 @@ export function AgentPicker({
           data-testid="agent-picker"
           aria-expanded={open}
           aria-haspopup="dialog"
-          aria-label={`Agente y modelo: ${provider?.nombre ?? "sin proveedor"}${model ? `, ${modelName(provider, model)}` : ""}`}
+          aria-label={`Agente y modelo: ${provider?.nombre ?? "sin proveedor"}${model ? `, ${modelName(provider, model)}` : ""}${effort ? `, esfuerzo ${effortLabel(effort)}` : ""}`}
           disabled={disabled}
           onClick={() => (open ? close() : setOpen(true))}
           className="inline-flex h-7 max-w-[280px] min-w-0 cursor-default items-center gap-1.5 rounded-full px-2 text-sm text-foreground enabled:hover:bg-secondary focus-visible:bg-secondary aria-expanded:bg-secondary disabled:cursor-not-allowed disabled:opacity-50"
@@ -226,6 +253,11 @@ export function AgentPicker({
           {model && (
             <span className="truncate text-secondary-foreground" data-testid="agent-model">
               {modelName(provider, model)}
+            </span>
+          )}
+          {effort && (
+            <span className="shrink-0 text-muted-foreground" data-testid="agent-effort">
+              {effortLabel(effort)}
             </span>
           )}
           <IconChevronUp className="shrink-0 text-secondary-foreground" />
@@ -284,6 +316,26 @@ export function AgentPicker({
               )}
             </div>
             <div className="mt-1 space-y-2 border-t border-border p-3 text-sm text-secondary-foreground">
+              {shown && levels.length > 0 && (
+                <div ref={effortGroup} data-testid="effort" className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 text-foreground">Esfuerzo</span>
+                    <Segmented
+                      label="Esfuerzo"
+                      optionTestId="effort"
+                      value={effort !== null && levels.includes(effort) ? effort : AUTO_EFFORT}
+                      onChange={(value) =>
+                        onPick(shown.provider.id, shown.model, value === AUTO_EFFORT ? null : value)
+                      }
+                      options={[
+                        { value: AUTO_EFFORT, label: "Auto" },
+                        ...levels.map((level) => ({ value: level, label: effortLabel(level) })),
+                      ]}
+                    />
+                  </div>
+                  <p data-testid="effort-hint">{autoEffortHint(shown.provider, shown.model)}</p>
+                </div>
+              )}
               {notice && <p data-testid="agent-notice">{notice}</p>}
               <p data-testid="agent-limits">{limitsLine(provider)}</p>
               {provider && <p data-testid="agent-origin">{originLabel(provider.origen_modelos)}</p>}

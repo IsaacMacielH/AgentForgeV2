@@ -11,4 +11,12 @@ id: string,
 /**
  * Lo que se muestra.
  */
-nombre: string, };
+nombre: string, 
+/**
+ * Sus niveles de esfuerzo, como los recibe la CLI. Vacío, no se elige.
+ */
+esfuerzos: Array<string>, 
+/**
+ * El nivel que usa si no se elige otro, si la CLI lo dice.
+ */
+esfuerzo_predeterminado: string | null, };

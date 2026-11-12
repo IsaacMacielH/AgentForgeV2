@@ -2124,6 +2124,7 @@ impl Client {
                 conversation: id.clone(),
                 agent: agent.to_owned(),
                 model: None,
+                effort: None,
             })
             .await,
             CommandResult::Done
@@ -2343,6 +2344,7 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
                 conversation: id.clone(),
                 agent: "codex".to_owned(),
                 model: Some("modelo-falso".to_owned()),
+                effort: None,
             })
             .await,
         CommandResult::Done
@@ -2369,6 +2371,7 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
                 conversation: id.clone(),
                 agent: "no-existe".to_owned(),
                 model: None,
+                effort: None,
             })
             .await,
         CommandResult::Error {
@@ -2888,6 +2891,66 @@ async fn a_turn_also_tells_the_state_and_the_limits() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_chosen_effort_reaches_claude_and_codex() {
+    use af_core::model::EstadoProveedor;
+    let core = Core::start_discovering(&[]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::Disponible)
+        .await;
+    let set = |id: &ConversacionId, agent: &str, model: Option<&str>, effort: Option<&str>| {
+        Command::SetAgent {
+            conversation: id.clone(),
+            agent: agent.to_owned(),
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+        }
+    };
+
+    // Claude: `--effort`, también sin modelo. Haiku no lo admite.
+    let claude = client.new_conversation(&folder).await;
+    assert!(matches!(
+        client
+            .call(set(&claude, "claude", Some("haiku"), Some("high")))
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            ..
+        }
+    ));
+    assert_eq!(
+        client
+            .call(set(&claude, "claude", Some("opus"), Some("max")))
+            .await,
+        CommandResult::Done
+    );
+    client.say(&claude, "args").await;
+    assert_eq!(client.wait_turn(&claude).await, TurnState::Idle);
+    let args = client.last_text(&claude).await;
+    assert!(args.contains("--effort max"), "{args}");
+    assert_eq!(
+        client.call(set(&claude, "claude", None, None)).await,
+        CommandResult::Done
+    );
+    client.say(&claude, "args").await;
+    client.wait_turn(&claude).await;
+    let args = client.last_text(&claude).await;
+    assert!(!args.contains("--effort"), "{args}");
+
+    // Codex: `effort` en `turn/start`, y sin modelo valen los niveles del predeterminado.
+    let codex = client.new_conversation(&folder).await;
+    assert_eq!(
+        client.call(set(&codex, "codex", None, Some("low"))).await,
+        CommandResult::Done
+    );
+    client.say(&codex, "args").await;
+    assert_eq!(client.wait_turn(&codex).await, TurnState::Idle);
+    let args = client.last_text(&codex).await;
+    assert!(args.contains(r#""turnEffort":"low""#), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn presets_favorites_and_what_was_read_survive_a_restart() {
     use af_core::model::{EstadoProveedor, OrigenModelos};
     let mut core = Core::start_discovering(&[]);
@@ -2926,16 +2989,26 @@ async fn presets_favorites_and_what_was_read_survive_a_restart() {
             .await,
         CommandResult::Error { .. }
     ));
-    // Lo último elegido es el punto de partida de lo siguiente.
+    // Lo último elegido es el punto de partida de lo siguiente, con su esfuerzo.
     let id = client.conversation_with(&folder, "codex").await;
+    let set = |model: &str, effort: &str| Command::SetAgent {
+        conversation: id.clone(),
+        agent: "codex".to_owned(),
+        model: Some(model.to_owned()),
+        effort: Some(effort.to_owned()),
+    };
+    // `otro-falso` no tiene niveles, y `modelo-falso` no tiene `xhigh`.
+    for refused in [set("otro-falso", "high"), set("modelo-falso", "xhigh")] {
+        assert!(matches!(
+            client.call(refused).await,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ));
+    }
     assert_eq!(
-        client
-            .call(Command::SetAgent {
-                conversation: id.clone(),
-                agent: "codex".to_owned(),
-                model: Some("otro-falso".to_owned()),
-            })
-            .await,
+        client.call(set("modelo-falso", "high")).await,
         CommandResult::Done
     );
     assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
@@ -2960,7 +3033,19 @@ async fn presets_favorites_and_what_was_read_survive_a_restart() {
         other => panic!("{other:?}"),
     };
     assert_eq!(created.conversacion.agente, "codex");
-    assert_eq!(created.conversacion.modelo.as_deref(), Some("otro-falso"));
+    assert_eq!(created.conversacion.modelo.as_deref(), Some("modelo-falso"));
+    assert_eq!(created.conversacion.esfuerzo.as_deref(), Some("high"));
+    let levels = |id: &str| {
+        codex
+            .modelos
+            .iter()
+            .find(|model| model.id == id)
+            .map(|model| model.esfuerzos.clone())
+            .unwrap()
+    };
+    assert_eq!(levels("modelo-falso"), ["low", "medium", "high"]);
+    assert!(levels("otro-falso").is_empty());
+    assert_eq!(codex.esfuerzos_predeterminado, ["low", "medium", "high"]);
 
     let preset = snapshot.presets[0].id.clone();
     assert_eq!(

@@ -572,6 +572,7 @@ impl Actor {
                 modo_permisos: mode,
                 agente: agent.clone(),
                 modelo: model,
+                esfuerzo: None,
                 sin_ver: false,
                 fijada: false,
                 archivada: false,
@@ -1404,6 +1405,8 @@ mod tests {
         let known = vec![af_core::model::ModeloInfo {
             id: "haiku".into(),
             nombre: "Haiku 4.5".into(),
+            esfuerzos: Vec::new(),
+            esfuerzo_predeterminado: None,
         }];
         assert_eq!(
             pick_model(None, &allowed, &known),

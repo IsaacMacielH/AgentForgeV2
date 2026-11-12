@@ -28,6 +28,44 @@ export function modelName(provider: ProviderInfo | undefined, model: string | nu
   return provider?.modelos.find((known) => known.id === model)?.nombre ?? model;
 }
 
+/** El valor del grupo de esfuerzo cuando no se elige ninguno: decide la CLI. */
+export const AUTO_EFFORT = "auto";
+
+const EFFORT_LABELS: Record<string, string> = {
+  none: "Ninguno",
+  minimal: "Mínimo",
+  low: "Bajo",
+  medium: "Medio",
+  high: "Alto",
+  xhigh: "Muy alto",
+  max: "Máximo",
+  ultra: "Ultra",
+};
+
+/** Un nivel en español. Uno que no se conoce sale como lo dice la CLI. */
+export function effortLabel(level: string): string {
+  return EFFORT_LABELS[level] ?? level;
+}
+
+/** Los niveles de un modelo; sin modelo, los del predeterminado de la CLI. */
+export function effortLevels(provider: ProviderInfo | undefined, model: string | null): string[] {
+  if (!provider) return [];
+  if (model === null) return provider.esfuerzos_predeterminado;
+  return provider.modelos.find((known) => known.id === model)?.esfuerzos ?? [];
+}
+
+/** Qué hace «Auto»: el nivel que usa la CLI, si lo dice. */
+export function autoEffortHint(provider: ProviderInfo | undefined, model: string | null): string {
+  const level = provider?.modelos.find((known) => known.id === model)?.esfuerzo_predeterminado;
+  const who = provider?.nombre ?? "la CLI";
+  return level ? `Auto usa el nivel de ${who}: ${effortLabel(level)}.` : `Auto usa el nivel de ${who}.`;
+}
+
+/** Al cambiar de modelo, el nivel elegido sigue si el nuevo lo tiene; si no, vuelve a Auto. */
+export function keptEffort(provider: ProviderInfo | undefined, model: string | null, effort: string | null): string | null {
+  return effort !== null && effortLevels(provider, model).includes(effort) ? effort : null;
+}
+
 /** Las filas del selector: presets, y cada proveedor con sus modelos, los favoritos primero. */
 export function pickerRows(
   providers: ProviderInfo[],

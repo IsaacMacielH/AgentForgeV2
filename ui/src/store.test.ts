@@ -18,6 +18,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     modo_permisos: "preguntar",
     agente: "claude",
     modelo: null,
+    esfuerzo: null,
     sin_ver: false,
     fijada: false,
     archivada: false,

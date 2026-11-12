@@ -18,7 +18,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 15;
+pub const PROTOCOL_VERSION: u32 = 16;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -222,6 +222,9 @@ pub enum Command {
         agent: String,
         /// El modelo. Sin valor, el predeterminado de la CLI.
         model: Option<String>,
+        /// Su nivel de esfuerzo. Sin valor, el predeterminado de la CLI.
+        #[serde(default)]
+        effort: Option<String>,
     },
     /// Guarda un preset. Con un nombre que ya existe, lo sustituye.
     SavePreset {
@@ -761,6 +764,8 @@ pub struct ProviderInfo {
     pub informa_limites: bool,
     /// Sus modelos.
     pub modelos: Vec<ModeloInfo>,
+    /// Los niveles de esfuerzo del modelo predeterminado, el que se usa sin elegir modelo.
+    pub esfuerzos_predeterminado: Vec<String>,
     /// De dónde salió esa lista.
     pub origen_modelos: OrigenModelos,
     /// Sus modos.
