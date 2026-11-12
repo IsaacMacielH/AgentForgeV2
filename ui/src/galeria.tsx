@@ -18,6 +18,7 @@ import {
   IconTerminal,
   IconTrash,
 } from "./icons";
+import { startMotion } from "./theme/motion";
 import { applyTheme } from "./theme/theme";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -33,6 +34,7 @@ import { ToastProvider, useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 
 applyTheme(document.documentElement);
+startMotion(document.documentElement);
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

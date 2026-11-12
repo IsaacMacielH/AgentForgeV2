@@ -567,7 +567,7 @@ export function Composer({
       <form
         data-testid="composer"
         data-dropping={dropping || undefined}
-        className={`rounded-composer-frame bg-onyx-frame p-px shadow-composer-frame ${dropping ? "ring-2 ring-primary/60" : ""}`}
+        className={`composer-shadow rounded-composer-frame bg-onyx-frame p-px shadow-composer-frame ${dropping ? "ring-2 ring-primary/60" : ""}`}
         onSubmit={(event) => {
           event.preventDefault();
           submit();
@@ -620,7 +620,7 @@ export function Composer({
             />
           </span>
         </div>
-        <div className="rounded-composer bg-onyx-raised p-1 shadow-composer-card transition-shadow focus-within:shadow-composer-card-focus">
+        <div className="composer-shadow rounded-composer bg-onyx-raised p-1 shadow-composer-card focus-within:shadow-composer-card-focus">
           <AttachmentStrip
             attachments={attachments}
             disabled={!canAttach}
@@ -707,7 +707,7 @@ export function Composer({
                 data-testid="send"
                 data-empty={!hasContent || undefined}
                 disabled={blocked || !hasContent}
-                className={`flex size-7 shrink-0 cursor-default items-center justify-center rounded-full shadow-send ${
+                className={`send-button flex size-7 shrink-0 cursor-default items-center justify-center rounded-full shadow-send ${
                   hasContent ? "bg-primary text-primary-foreground enabled:hover:bg-primary-hover" : "bg-foreground text-background"
                 } ${blocked ? "disabled:opacity-50" : ""}`}
               >

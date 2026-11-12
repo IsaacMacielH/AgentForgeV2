@@ -47,3 +47,23 @@ export function place(
   x = chosen === "right" ? anchor.x + anchor.width + offset : anchor.x - offset - size.width;
   return { x, y, side: chosen, maxHeight: Math.max(0, viewport.height - 2 * margin) };
 }
+
+/**
+ * El origen de la transformación de lo que flota: el punto de su borde que mira al disparador, a la altura de
+ * su centro (motion.md, `--transform-origin`). Así un menú crece desde el botón que lo abre.
+ */
+export function transformOrigin(anchor: Rect, at: { x: number; y: number; side: Side }, size: { width: number; height: number }): string {
+  const clamp = (value: number, max: number) => Math.round(Math.min(Math.max(value, 0), Math.max(0, max)));
+  const x = clamp(anchor.x + anchor.width / 2 - at.x, size.width);
+  const y = clamp(anchor.y + anchor.height / 2 - at.y, size.height);
+  switch (at.side) {
+    case "bottom":
+      return `${x}px 0px`;
+    case "top":
+      return `${x}px 100%`;
+    case "right":
+      return `0px ${y}px`;
+    case "left":
+      return `100% ${y}px`;
+  }
+}

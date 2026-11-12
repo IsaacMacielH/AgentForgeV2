@@ -2,6 +2,8 @@
 // fondo --scrim. Atrapa el foco: entra por lo marcado con `data-autofocus` o por lo primero que se puede usar,
 // Tab da la vuelta dentro, Escape lo cierra y el foco vuelve a donde estaba. No uses `autoFocus`: React no lo
 // deja en el DOM, y con StrictMode la limpieza del efecto devuelve el foco fuera antes de la segunda pasada.
+// Entra en 200 ms, el fondo con opacidad y el panel además con escala de 0,95 (motion.md, `modalFadeIn` y
+// `modalScaleIn`); la referencia no declara salida, así que se cierra sin transición.
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tabbables, trapTab } from "./focus";
@@ -71,7 +73,7 @@ export function Dialog({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-(--z-dialog) flex items-center justify-center bg-scrim p-4"
+      className="enter-scrim fixed inset-0 z-(--z-dialog) flex items-center justify-center bg-scrim p-4"
       onPointerDown={(event) => {
         if (event.target === event.currentTarget && dismissable) closeRef.current();
       }}
@@ -86,7 +88,7 @@ export function Dialog({
         tabIndex={-1}
         onKeyDown={onKeyDown}
         style={{ maxWidth: width }}
-        className={`w-full rounded-nux-2xl border border-glass-border bg-card shadow-dialog outline-none ${
+        className={`enter-dialog w-full rounded-nux-2xl border border-glass-border bg-card shadow-dialog outline-none ${
           bare ? "flex overflow-hidden" : "p-6"
         } ${className}`}
       >

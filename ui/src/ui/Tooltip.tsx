@@ -1,5 +1,7 @@
 // Tooltip (inventory.md, 13): píldora de radio 16 con el nombre y, si lo hay, el atajo en tono tenue. Aparece
 // al dejar el ratón encima un momento o al llegar con el teclado, y se va al salir, al pulsar o con Escape.
+// motion.md no tiene fila para el tooltip: entra con su `fade-in` de las apariciones (200 ms) y se va sin
+// transición, como lo que no declara salida.
 import {
   cloneElement,
   type FocusEvent,
@@ -130,8 +132,9 @@ export function Tooltip({
             ref={tip}
             id={id}
             role="tooltip"
+            data-placed={spot ? "" : undefined}
             style={{ left: spot?.x ?? 0, top: spot?.y ?? 0, visibility: spot ? "visible" : "hidden" }}
-            className="pointer-events-none fixed z-(--z-tooltip) flex items-center gap-2 rounded-nux-lg border border-glass-border bg-glass px-2 py-1 text-sm whitespace-nowrap text-foreground shadow-tooltip"
+            className="tooltip pointer-events-none fixed z-(--z-tooltip) flex items-center gap-2 rounded-nux-lg border border-glass-border bg-glass px-2 py-1 text-sm whitespace-nowrap text-foreground shadow-tooltip"
           >
             {content}
             {shortcut && <Kbd keys={shortcut} />}

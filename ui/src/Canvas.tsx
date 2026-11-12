@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { IconDiff, IconFile, IconLanguage, IconSplit, IconTerminal } from "./icons";
 import { IconButton } from "./ui/IconButton";
 import { Sash } from "./ui/Sash";
@@ -45,6 +45,16 @@ const ZONE_CLASS: Record<Zone, string> = {
   bottom: "inset-x-1 bottom-1 h-[calc(50%-4px)]",
 };
 
+/** Las divisiones de un lienzo, por id. */
+function leafIds(node: Layout, out: string[] = []): string[] {
+  if (node.type === "leaf") out.push(node.id);
+  else {
+    leafIds(node.a, out);
+    leafIds(node.b, out);
+  }
+  return out;
+}
+
 function LeafView({
   leaf,
   root,
@@ -52,7 +62,9 @@ function LeafView({
   title,
   render,
   onClose,
+  entering,
 }: {
+  entering: Set<string>;
   leaf: Leaf;
   root: Layout;
   onChange: (layout: Layout) => void;
@@ -63,6 +75,9 @@ function LeafView({
   const [zone, setZone] = useState<Zone | null>(null);
   // Solo con el chat no hacen falta pestañas: es la ventana de siempre.
   const bare = leaf.panels.length === 1 && leaf.panels[0].id === CHAT_ID;
+  // Entra si es una división nueva. No la del navegador: su vista nativa no sigue a una transformación
+  // (gap-analysis.md, «Navegador embebido»).
+  const enter = entering.has(leaf.id) && !leaf.panels.some((panel) => panel.kind === "browser");
   return (
     <section
       data-testid="leaf"
@@ -70,7 +85,7 @@ function LeafView({
       // Con el lienzo dividido, cada división es su propia tarjeta insertada (decisión 1 de plan.md).
       className={`relative flex h-full min-h-0 min-w-0 flex-col ${
         root.type === "split" ? "panel-card overflow-hidden rounded-xl bg-background" : ""
-      }`}
+      } ${enter ? "enter-panel" : ""}`}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes(DRAG_TYPE)) return;
         event.preventDefault();
@@ -142,7 +157,9 @@ function SplitView({
   title,
   render,
   onClose,
+  entering,
 }: {
+  entering: Set<string>;
   node: Layout;
   root: Layout;
   onChange: (layout: Layout) => void;
@@ -153,7 +170,15 @@ function SplitView({
   const box = useRef<HTMLDivElement>(null);
   if (node.type === "leaf") {
     return (
-      <LeafView leaf={node} root={root} onChange={onChange} title={title} render={render} onClose={onClose} />
+      <LeafView
+        leaf={node}
+        root={root}
+        onChange={onChange}
+        title={title}
+        render={render}
+        onClose={onClose}
+        entering={entering}
+      />
     );
   }
   const row = node.dir === "row";
@@ -167,7 +192,15 @@ function SplitView({
   };
   const child = (branch: Layout, share: number) => (
     <div className="min-h-0 min-w-0" style={{ flex: `${share} 1 0` }}>
-      <SplitView node={branch} root={root} onChange={onChange} title={title} render={render} onClose={onClose} />
+      <SplitView
+        node={branch}
+        root={root}
+        onChange={onChange}
+        title={title}
+        render={render}
+        onClose={onClose}
+        entering={entering}
+      />
     </div>
   );
   return (
@@ -192,15 +225,31 @@ function SplitView({
 }
 
 export function Canvas(props: {
+  /** De qué espacio es el lienzo. */
+  scope?: string;
   layout: Layout;
   onChange: (layout: Layout) => void;
   title: (panel: Panel) => string;
   render: (panel: Panel) => ReactNode;
   onClose: (panel: Panel) => void;
 }) {
+  // Las divisiones que ya estaban al dibujar la última vez; las que no, entran (motion.css, `.enter-panel`) y
+  // conservan la clase: quitarla a media transición la cortaría. La del chat no entra al dividir aunque React
+  // la monte de nuevo, porque conserva su id.
+  // Al cambiar de espacio, lo que se ve ya estaba: no entra nada.
+  const known = useRef<Set<string> | null>(null);
+  const scope = useRef(props.scope);
+  const entering = useRef(new Set<string>());
+  const ids = leafIds(props.layout);
+  if (known.current === null || scope.current !== props.scope) known.current = new Set(ids);
+  scope.current = props.scope;
+  for (const id of ids) if (!known.current.has(id)) entering.current.add(id);
+  useEffect(() => {
+    known.current = new Set(ids);
+  });
   return (
     <div className="min-h-0 flex-1" data-testid="canvas">
-      <SplitView node={props.layout} root={props.layout} {...props} />
+      <SplitView node={props.layout} root={props.layout} {...props} entering={entering.current} />
     </div>
   );
 }

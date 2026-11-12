@@ -964,6 +964,7 @@ export function App() {
 
         {current && !choosing ? (
           <Canvas
+            scope={espacioId ?? undefined}
             layout={layout}
             onChange={changeLayout}
             onClose={closeTerminalOf}

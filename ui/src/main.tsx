@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./index.css";
+import { startMotion } from "./theme/motion";
 import { applyTheme } from "./theme/theme";
 import { ToastProvider } from "./ui/Toast";
 
@@ -16,6 +17,7 @@ document.addEventListener("contextmenu", (event) => {
 });
 
 applyTheme(document.documentElement);
+startMotion(document.documentElement);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("falta #root");

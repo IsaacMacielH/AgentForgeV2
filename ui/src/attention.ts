@@ -28,7 +28,7 @@ export function dotClass(attention: Attention): string {
     case "working":
       return "bg-secondary-foreground animate-pulse";
     case "done":
-      return "bg-success";
+      return "bg-success unread-ping";
     case "unknown":
       return "border border-muted-foreground";
     case "idle":

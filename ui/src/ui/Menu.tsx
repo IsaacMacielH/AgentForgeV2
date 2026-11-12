@@ -5,11 +5,13 @@
 // Mientras está abierto, el resto de la ventana queda inerte: un clic fuera solo lo cierra.
 // Teclado: flechas, Inicio y Fin, escribir para buscar, → abre un submenú, ← y Escape cierran un nivel,
 // Intro y Espacio eligen, Tab cierra. Al cerrar, el foco vuelve al disparador.
+// Entra y sale en 150 ms desde su disparador (motion.md, `.animate-slideIn`; clases en motion.css).
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { IconCheck, IconChevron } from "../icons";
 import { moveIndex, TYPEAHEAD_MS, typeahead } from "./keys";
-import { type Align, place, type Rect, type Side } from "./position";
+import { useLeave } from "./leave";
+import { type Align, place, type Rect, type Side, transformOrigin } from "./position";
 
 /** Una fila del menú. */
 export type MenuItem =
@@ -65,13 +67,34 @@ export const MENU_ROW =
   "menu-item flex h-[27px] w-full shrink-0 cursor-default items-center gap-1.5 rounded-(--nux-radius-menu-item) pt-1 pr-2 pb-1 pl-1.5 text-left text-compact text-secondary-foreground outline-none! focus:bg-secondary focus:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground disabled:cursor-not-allowed disabled:opacity-50";
 
 const SURFACE =
-  "fixed z-(--z-menu) flex min-w-40 flex-col gap-px overflow-y-auto overscroll-contain rounded-nux-md border border-glass-border bg-glass p-1 shadow-menu [scrollbar-width:none]";
+  "floating fixed z-(--z-menu) flex min-w-40 flex-col gap-px overflow-y-auto overscroll-contain rounded-nux-md border border-glass-border bg-glass p-1 shadow-menu [scrollbar-width:none]";
 
 /** Cada fila de un nivel: las de ese menú, no las de sus submenús. */
 function rowsOf(level: HTMLElement | null): HTMLElement[] {
   return Array.from(level?.querySelectorAll<HTMLElement>("[data-mi]") ?? []).filter(
     (row) => row.closest('[role="menu"]') === level,
   );
+}
+
+type Spot = { x: number; y: number; maxHeight: number; side: Side; origin: string };
+
+/**
+ * Lo que comparten lo que flota y se mide antes de verse (menú, submenú, panel flotante): el lado al que abre
+ * y, ya medido, `data-placed`, que es lo que arranca su entrada en motion.css.
+ */
+export function floating(spot: { side: Side } | null, side: Side) {
+  return { "data-side": spot?.side ?? side, "data-placed": spot ? "" : undefined };
+}
+
+export function floatingStyle(spot: { x: number; y: number; maxHeight?: number; origin?: string } | null): React.CSSProperties {
+  return {
+    left: spot?.x ?? 0,
+    top: spot?.y ?? 0,
+    maxHeight: spot?.maxHeight,
+    // Hasta medirlo no se ve, pero ya puede recibir el foco (`visibility: hidden` no lo permite).
+    opacity: spot ? undefined : 0,
+    ["--transform-origin" as string]: spot?.origin,
+  };
 }
 
 function viewport() {
@@ -125,8 +148,8 @@ export function Menu({
 }) {
   const root = useRef<HTMLDivElement>(null);
   const sub = useRef<HTMLDivElement>(null);
-  const [spot, setSpot] = useState<{ x: number; y: number; maxHeight: number } | null>(null);
-  const [subSpot, setSubSpot] = useState<{ x: number; y: number; maxHeight: number } | null>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const [subSpot, setSubSpot] = useState<Spot | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
   /** Al abrir un submenú con el teclado, el foco entra en su primera opción. */
   const focusSub = useRef(false);
@@ -141,8 +164,9 @@ export function Menu({
   useLayoutEffect(() => {
     if (!root.current) return;
     const size = root.current.getBoundingClientRect();
-    const placed = place(anchorRect(), size, viewport(), { side, align, offset: 4 });
-    setSpot({ x: placed.x, y: placed.y, maxHeight: placed.maxHeight });
+    const anchor = anchorRect();
+    const placed = place(anchor, size, viewport(), { side, align, offset: 4 });
+    setSpot({ ...placed, origin: transformOrigin(anchor, placed, size) });
     // biome-ignore lint: se coloca una vez al abrir.
   }, []);
 
@@ -156,13 +180,13 @@ export function Menu({
     const box = row.getBoundingClientRect();
     const size = sub.current.getBoundingClientRect();
     // El submenú arranca a la altura de su fila: se sube lo que miden su borde y su relleno (5 px).
-    const placed = place({ x: box.x, y: box.y - 5, width: box.width, height: box.height }, size, viewport(), {
-      side: "right",
-      align: "start",
-      offset: 4,
-    });
-    setSubSpot({ x: placed.x, y: placed.y, maxHeight: placed.maxHeight });
+    const anchor = { x: box.x, y: box.y - 5, width: box.width, height: box.height };
+    const placed = place(anchor, size, viewport(), { side: "right", align: "start", offset: 4 });
+    setSubSpot({ ...placed, origin: transformOrigin(box, placed, size) });
   }, [openSub]);
+
+  useLeave(root);
+  useLeave(sub, openSub);
 
   const close = () => {
     onClose();
@@ -275,13 +299,10 @@ export function Menu({
         role="menu"
         aria-label={label}
         onKeyDown={onKeyDown}
+        {...floating(spot, side)}
         style={{
-          left: spot?.x ?? 0,
-          top: spot?.y ?? 0,
-          maxHeight: spot?.maxHeight,
+          ...floatingStyle(spot),
           width,
-          // Hasta medirlo no se ve, pero ya puede recibir el foco (`visibility: hidden` no lo permite).
-          opacity: spot ? 1 : 0,
         }}
         className={SURFACE}
       >
@@ -387,12 +408,8 @@ export function Menu({
             role="menu"
             aria-label={subItem.label}
             data-submenu
-            style={{
-              left: subSpot?.x ?? 0,
-              top: subSpot?.y ?? 0,
-              maxHeight: subSpot?.maxHeight,
-              opacity: subSpot ? 1 : 0,
-            }}
+            {...floating(subSpot, "right")}
+            style={floatingStyle(subSpot)}
             className={SURFACE}
           >
             {subItem.kind === "submenu"

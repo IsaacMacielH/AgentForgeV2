@@ -195,7 +195,7 @@ function ConversationButton({
         title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
         aria-current={current}
         onClick={onSelect}
-        className={`flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
+        className={`sidebar-row flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
           projectLabel ? "min-h-8 py-1" : "h-8"
         } ${menuOpen ? "pr-[88px]" : ""} ${indent}`}
       >
@@ -663,7 +663,7 @@ export function Sidebar({
                   data-testid="project-toggle"
                   aria-expanded={!closed}
                   onClick={() => toggleProject(espacio.id)}
-                  className="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-9 pl-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
+                  className="sidebar-row flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-9 pl-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
                 >
                   {closed ? <IconFolder className="shrink-0" /> : <IconFolderOpen className="shrink-0" />}
                   <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
@@ -712,7 +712,7 @@ export function Sidebar({
                   if (!next.delete(espacio.id)) next.add(espacio.id);
                   setShowAll(next);
                 }}
-                className="flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
+                className="sidebar-row flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
               >
                 {all ? "Ver menos" : `Ver todas (${top.length})`}
               </button>
@@ -788,7 +788,7 @@ export function Sidebar({
               collapsed ? "" : "opacity-0 group-focus-within/header:opacity-100 group-hover/header:opacity-100"
             }`}
           >
-            <IconChevronDown style={{ transform: collapsed ? "rotate(-90deg)" : undefined }} />
+            <IconChevronDown className="chevron" style={{ transform: collapsed ? "rotate(-90deg)" : undefined }} />
           </span>
         </button>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -847,7 +847,7 @@ export function Sidebar({
             type="button"
             data-testid="open-settings"
             onClick={onSettings}
-            className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-base text-foreground hover:bg-sidebar-muted"
+            className="sidebar-row flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-base text-foreground hover:bg-sidebar-muted"
           >
             <IconSettings className="shrink-0" />
             Ajustes

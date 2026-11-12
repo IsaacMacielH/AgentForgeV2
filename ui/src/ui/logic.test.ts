@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { trapTab } from "./focus";
 import { fold, moveIndex, typeahead } from "./keys";
-import { place } from "./position";
+import { place, transformOrigin } from "./position";
 import { emptyToasts, TOAST_DURATION, TOAST_LIMIT, toastReducer } from "./toasts";
 
 describe("teclado de las listas", () => {
@@ -101,14 +101,36 @@ describe("pila de avisos", () => {
     expect(state.toasts).toEqual([{ id: 1, title: "Copiado", tone: "neutral", duration: TOAST_DURATION }]);
     state = toastReducer(state, { type: "add", toast: { title: "Fijo", duration: null, tone: "error" } });
     expect(state.toasts[1]).toMatchObject({ id: 2, duration: null, tone: "error" });
+    // Cerrar empieza la salida; quitarlo llega después.
     state = toastReducer(state, { type: "dismiss", id: 1 });
+    expect(state.toasts.map((toast) => [toast.id, toast.leaving === true])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    state = toastReducer(state, { type: "remove", id: 1 });
     expect(state.toasts.map((toast) => toast.id)).toEqual([2]);
   });
 
-  it("no pasa del límite: se va el más viejo", () => {
+  it("no pasa del límite: sale el más viejo", () => {
     let state = emptyToasts;
     for (let i = 0; i < TOAST_LIMIT + 2; i++) state = toastReducer(state, { type: "add", toast: { title: String(i) } });
-    expect(state.toasts).toHaveLength(TOAST_LIMIT);
-    expect(state.toasts[0].title).toBe("2");
+    const shown = state.toasts.filter((toast) => !toast.leaving);
+    expect(shown).toHaveLength(TOAST_LIMIT);
+    expect(shown[0].title).toBe("2");
+    expect(state.toasts.filter((toast) => toast.leaving).map((toast) => toast.title)).toEqual(["0", "1"]);
+  });
+});
+
+describe("origen de lo que flota", () => {
+  const anchor = { x: 100, y: 100, width: 40, height: 20 };
+  it("crece desde el borde que mira al disparador, a la altura de su centro", () => {
+    const size = { width: 200, height: 120 };
+    expect(transformOrigin(anchor, { x: 100, y: 124, side: "bottom" }, size)).toBe("20px 0px");
+    expect(transformOrigin(anchor, { x: 90, y: -24, side: "top" }, size)).toBe("30px 100%");
+    expect(transformOrigin(anchor, { x: 144, y: 90, side: "right" }, size)).toBe("0px 20px");
+    expect(transformOrigin(anchor, { x: -104, y: 100, side: "left" }, size)).toBe("100% 10px");
+  });
+  it("no se sale de lo que flota", () => {
+    expect(transformOrigin(anchor, { x: 400, y: 124, side: "bottom" }, { width: 100, height: 50 })).toBe("0px 0px");
   });
 });

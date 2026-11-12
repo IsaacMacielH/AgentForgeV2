@@ -274,7 +274,7 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
                 </span>
               ),
           )}
-          <IconChevron className="shrink-0 text-muted-foreground transition-transform group-open/result:rotate-90" />
+          <IconChevron className="chevron shrink-0 text-muted-foreground group-open/result:rotate-90" />
         </span>
         {verified && (
           <Button
@@ -375,7 +375,7 @@ function ActivityPart({ part }: { part: Parte }) {
             )}
             {part.ok === false && <span className="shrink-0 text-error">falló</span>}
             {part.salida && (
-              <IconChevron className="ml-0.5 shrink-0 transition-transform group-open/tool:rotate-90 group-hover/tool:text-secondary-foreground" />
+              <IconChevron className="chevron ml-0.5 shrink-0 group-open/tool:rotate-90 group-hover/tool:text-secondary-foreground" />
             )}
           </summary>
           {part.salida && <ToolOutput part={part} />}
@@ -388,7 +388,7 @@ function ActivityPart({ part }: { part: Parte }) {
             className={`${step} cursor-pointer list-none text-muted-foreground group-open/think:bg-secondary [&::-webkit-details-marker]:hidden`}
           >
             <span>Razonamiento</span>
-            <IconChevron className="ml-0.5 shrink-0 transition-transform group-open/think:rotate-90" />
+            <IconChevron className="chevron ml-0.5 shrink-0 group-open/think:rotate-90" />
           </summary>
           <p className="px-2 pt-1 pb-2 text-base leading-relaxed whitespace-pre-wrap text-muted-foreground">{part.texto}</p>
         </details>
@@ -424,7 +424,7 @@ function Activity({ row }: { row: Extract<Row, { kind: "activity" }> }) {
       >
         <span className="inline-block min-w-0 truncate first-letter:uppercase">{row.summary}</span>
         <IconChevron
-          className={`shrink-0 transition-transform duration-200 group-hover:text-secondary-foreground ${open ? "rotate-90 text-secondary-foreground" : ""}`}
+          className={`chevron shrink-0 group-hover:text-secondary-foreground ${open ? "rotate-90 text-secondary-foreground" : ""}`}
         />
       </button>
       {open && (
@@ -452,7 +452,7 @@ function Worked({ row, onToggle }: { row: WorkedRow; onToggle: (turn: string) =>
     >
       <span className="min-w-0 truncate">{row.label}</span>
       <IconChevron
-        className={`shrink-0 transition-transform duration-200 group-hover:text-secondary-foreground ${row.open ? "rotate-90 text-secondary-foreground" : ""}`}
+        className={`chevron shrink-0 group-hover:text-secondary-foreground ${row.open ? "rotate-90 text-secondary-foreground" : ""}`}
       />
     </button>
   );

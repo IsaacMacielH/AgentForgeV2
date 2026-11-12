@@ -1,11 +1,14 @@
 // Panel flotante pegado a su disparador (interactions.md, «Menús y desplegables»): el vidrio de los menús,
 // radio 12, con contenido libre (listas con acciones, campos). Abre del lado pedido si cabe, mide como mucho
 // la altura disponible menos 16 y se desplaza por dentro. A diferencia del menú, no deja la ventana inerte:
-// un clic fuera lo cierra y sigue su camino. Escape lo cierra y el foco vuelve al disparador.
+// un clic fuera lo cierra y sigue su camino. Escape lo cierra y el foco vuelve al disparador. Entra y sale
+// como los menús (motion.md, `.animate-slideIn`).
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { tabbables } from "./focus";
-import { type Align, place, type Side } from "./position";
+import { useLeave } from "./leave";
+import { floating, floatingStyle } from "./Menu";
+import { type Align, place, type Side, transformOrigin } from "./position";
 
 export function Popover({
   label,
@@ -33,7 +36,8 @@ export function Popover({
   children: ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
-  const [spot, setSpot] = useState<{ x: number; y: number; maxHeight: number } | null>(null);
+  const [spot, setSpot] = useState<{ x: number; y: number; maxHeight: number; side: Side; origin: string } | null>(null);
+  useLeave(panel);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
 
@@ -47,9 +51,9 @@ export function Popover({
       const size = { width: element.offsetWidth, height: element.scrollHeight + 2 };
       const placed = place(anchor, size, { width: window.innerWidth, height: window.innerHeight }, { side, align, offset: 6 });
       setSpot((was) =>
-        was && was.x === placed.x && was.y === placed.y && was.maxHeight === placed.maxHeight
+        was && was.x === placed.x && was.y === placed.y && was.maxHeight === placed.maxHeight && was.side === placed.side
           ? was
-          : { x: placed.x, y: placed.y, maxHeight: placed.maxHeight },
+          : { ...placed, origin: transformOrigin(anchor, placed, size) },
       );
     };
     put();
@@ -92,14 +96,9 @@ export function Popover({
         closeRef.current();
         anchorRef.current?.focus();
       }}
-      style={{
-        left: spot?.x ?? 0,
-        top: spot?.y ?? 0,
-        maxHeight: spot?.maxHeight,
-        width,
-        opacity: spot ? 1 : 0,
-      }}
-      className={`fixed z-(--z-menu) flex flex-col overflow-y-auto overscroll-contain rounded-nux-md border border-glass-border bg-glass text-compact text-foreground shadow-menu ${className}`}
+      {...floating(spot, side)}
+      style={{ ...floatingStyle(spot), width }}
+      className={`floating fixed z-(--z-menu) flex flex-col overflow-y-auto overscroll-contain rounded-nux-md border border-glass-border bg-glass text-compact text-foreground shadow-menu ${className}`}
     >
       {children}
     </div>,

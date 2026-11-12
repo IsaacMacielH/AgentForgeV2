@@ -1,6 +1,6 @@
 # Diseño de la interfaz
 
-Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-5, fase 4 del rediseño).
+Documento vivo del diseño de AgentForge. Última revisión: **2026-11-12** (AG-6, fase 5 del rediseño).
 
 | Fecha | Qué cambió |
 |---|---|
@@ -15,6 +15,7 @@ Documento vivo del diseño de AgentForge. Última revisión: **2026-11-11** (AG-
 | 2026-11-11 | Fase 4.4: cada división del lienzo es su propia tarjeta con su franja de pestañas; terminal, navegador, cambios y archivos con sus barras de 40 px. Cambia D2. |
 | 2026-11-11 | Fase 4.5: Ajustes es un diálogo con navegación por secciones, incluida Apariencia. |
 | 2026-11-11 | Fase 4.6: Inbox, equipo, roles y la tarjeta de aprobación con los componentes base; los botones de la barra lateral dicen su nombre en un tooltip. |
+| 2026-11-12 | Fase 5: entradas y salidas de menús, paneles flotantes, diálogos, tooltips, avisos y paneles del lienzo con las curvas y duraciones de `motion.md`, y el ajuste «Reducir movimiento». |
 
 ## Fuentes de verdad
 
@@ -45,10 +46,13 @@ ui/src/
                      (texto, pesos, radios, familias) con sus valores
   styles/base.css    @font-face, cuerpo, ejes de la fuente, foco, selección, barras de
                      desplazamiento y el texto del agente (markdown y sintaxis)
-  styles/motion.css  Fotogramas y la regla de movimiento reducido
+  styles/motion.css  Fotogramas, entradas, salidas y transiciones de motion.md; al final, el
+                     bloque de movimiento reducido
   fonts/             woff2 variables con su OFL.txt
   theme/theme.ts     applyTheme() escribe data-theme y data-contrast en <html>;
                      themeColor() resuelve una variable para lo que no lee CSS (xterm)
+  theme/motion.ts    «Reducir movimiento»: el ajuste o Windows dejan data-motion="reduce" en <html>
+  ui/leave.ts        Salidas: una copia muda de lo que se cierra hace su animación y se quita
   icons/index.tsx    Material Symbols Rounded, peso 300, tamaño óptico 24 (Apache 2.0, LICENSE
                      al lado). Lo genera ui/scripts/icons.mjs: no se edita a mano
   ui/Sash.tsx        Divisor redimensionable con ratón y teclado
@@ -156,7 +160,7 @@ La salida de una herramienta pierde su sombra pequeña: no hay token para ella.
 
 ### Movimiento y capas
 
-Curvas en `tokens.css`: `--ease-expo-out`, `--ease-cubic-out`, `--ease-onyx` (la curva «onyx» de `motion.md`, que allí no tiene nombre), `--ease-in`, `--ease-out`; duración por defecto 150 ms. Con `prefers-reduced-motion` no hay transiciones ni animaciones (`motion.css`). Las entradas de menús, diálogos y paneles son de la fase 5.
+Curvas en `tokens.css`: `--ease-expo-out`, `--ease-cubic-out`, `--ease-onyx` (la curva «onyx» de `motion.md`, que allí no tiene nombre), `--ease-in`, `--ease-out`; duración por defecto 150 ms. Dónde se usa cada una, en «Movimiento (fase 5)».
 
 Capas en `tokens.css` (`--z-menu` 6000, `--z-toast` 7000, `--z-tooltip` 8000…). La fase 1 no las aplica: los `z-*` actuales mantienen su orden relativo hasta que los componentes base las usen.
 
@@ -195,7 +199,7 @@ El chat se acercó a Antigravity 2.31 midiendo su ventana por CDP. Desde la fase
 - **Actividad:** filas de 32 px en texto tenue que se iluminan al pasar el ratón, con un chevron que gira al desplegar. Cada nivel entra 12 px. Una herramienta desplegada enseña su salida como una terminal: cabecera con el comando o la ruta, y una salida de 300 px como máximo. Un escudo marca lo que permitiste.
 - **Markdown:** bloques de código en tarjeta de radio 12 con cabecera (lenguaje y Copiar), tablas con borde redondeado y cabecera sombreada, citas con una barra de 4 px, y títulos de 20/28 con 24 px encima. Enlaces en `--link`, sin subrayado y con icono de abrir fuera.
 - **Archivos cambiados:** tarjeta con borde, su resumen («3 archivos cambiados +2 ~1»), un chevron y Revisar, que abre el diff. Cada archivo y cada «Tocó» abren el archivo en su panel.
-- **Trabajando:** un brillo recorre el texto. Con «Reducir movimiento», el texto queda quieto.
+- **Trabajando:** un brillo recorre el texto. Con «Reducir movimiento», el texto queda quieto, en `--muted-foreground`.
 - **Ir al final:** un botón redondo aparece sobre el compositor si subes, y el final del transcript se funde con el compositor.
 
 Lo que Antigravity tiene y aquí no: valorar la respuesta, deshacer hasta un mensaje, las menciones de archivo con icono por tipo y el plegado de mensajes largos del usuario. «Trabajó durante…» y los puntos de navegación entre turnos llegaron en la fase 4.2.
@@ -461,6 +465,46 @@ Son de AgentForge: la referencia no tiene Inbox, equipo ni roles, y su tarjeta d
 
 Diferencias, justificadas: no hay referencia que medir. Los 24 px de los botones del Inbox son `~estimado`, para que quepan en la barra lateral, y las áreas de texto del editor de roles usan radio 12 porque la referencia no tiene ninguna.
 
+## Movimiento (fase 5, 2026-11-12)
+
+Cada fila de `docs/antigravity-reference/motion.md` que aplica a AgentForge, con lo que mide el estilo computado en la ventana real (`e2e/tests/movimiento.spec.js`, por CDP). Las duraciones y las curvas son las que declara la referencia; lo que no sale de ella va marcado.
+
+| Elemento (motion.md) | En AgentForge | Estilo computado |
+|---|---|---|
+| Foco de botones, campos, enlaces y `[tabindex]` | Todos (`base.css`) | `box-shadow` 0,15 s, `cubic-bezier(0.4, 0, 0.2, 1)`. El color al pasar el ratón no se anima, como en la referencia |
+| Menús y desplegables (`.animate-slideIn`) | Menús, submenús, desplegables y paneles flotantes (`.floating`) | `floating-in` y `floating-out`, 0,15 s, expo-out; 8 px y escala 0,95 en el eje en que abren (`data-side`), desde el disparador (`--transform-origin`) |
+| Diálogo y su fondo (`modalScaleIn`, `modalFadeIn`) | `Dialog` (`.enter-dialog`, `.enter-scrim`) | `opacity, scale` 0,2 s y `opacity` 0,2 s, expo-out, con `@starting-style`; escala desde 0,95 |
+| Panel de resumen (`.animate-overview-panel`) | Una división nueva del lienzo (`.enter-panel`) `~estimado` | `opacity, transform` 0,4 s, expo-out; 8 px y escala 0,95 |
+| Tarjeta de contenido | `main` | `margin-left, margin-right` 0,5 s, expo-out |
+| Barra asomada | `.sidebar-peek` | De la fase 2: entra en 200 ms y sale en 160, tras 330 ms de espera |
+| Línea del divisor | `ui/Sash.tsx` | De la fase 2: 80 ms; 120 ms tras 60 al pasar el ratón; sin espera al arrastrar |
+| Marco y tarjeta del compositor | `.composer-shadow` | `box-shadow` 0,2 s, onyx |
+| Botón de enviar | `.send-button` | `box-shadow, background-color` 0,15 s, onyx |
+| Fila de la barra lateral | Conversaciones, proyectos, «Ver todas» y Ajustes (`.sidebar-row`) | `background-color, box-shadow` 0,15 s, onyx |
+| Chevron de plegado | `.chevron` en la barra, el transcript y el equipo | `all` 0,2 s, curva por defecto |
+| Interruptor | `ui/Switch.tsx` | `background-color` 0,2 s, ease-in-out |
+| Toast | `ui/Toast.tsx` (`.toast`, `.toast-slot`) | `opacity, transform` 0,3 s y la casilla `grid-template-rows` 0,15 s, expo-out. `~estimado`: entran y salen 16 px por debajo |
+| Barra de desplazamiento de xterm | La de xterm 6 | La trae su propio CSS: 100 ms al aparecer y 800 ms al desvanecerse, lineal |
+| Barra superpuesta | `ui/ScrollArea.tsx` | De la fase 2: `opacity` 150 ms (`~estimado` también en la referencia) |
+| `shimmer-text` | «Trabajando» y los pasos en curso (`.shimmer`) | 1,9 s, lineal, sin fin |
+| `pulse` | El punto de una conversación en curso | 2 s, `cubic-bezier(0.4, 0, 0.6, 1)`, sin fin |
+| `unread-ping` | El punto de una conversación terminada sin ver (`.unread-ping`) | 4 s, onyx, sin fin. `~estimado`: el halo mide el doble que el punto |
+| `fade-in` | Tooltip, que motion.md no cita | 0,2 s, ease-in-out |
+
+**Cómo entran y salen.** Lo que no se mide antes de verse (diálogo, aviso, división del lienzo) entra con `@starting-style`, como fija `plan.md`. Lo que se mide (menú, panel flotante, tooltip) entra al recibir `data-placed`, ya con el lado al que abre: la medida consume su primer estilo, y `@starting-style` solo vale para el primero. Las salidas de menús y paneles flotantes las hace una copia muda de su DOM (`ui/leave.ts`). El componente se desmonta en el acto, así que el foco vuelve al disparador y los tests ven el estado nuevo sin esperar; la copia es inerte, sin rol, id ni testid, y se quita al acabar su animación. Los avisos salen en su propio estado (`leaving` en `toasts.ts`): dejan de anunciarse, se pliegan y se quitan a los 300 ms.
+
+**Sin salida, como la referencia.** El diálogo solo declara su entrada, así que se cierra sin transición. El tooltip tampoco tiene salida.
+
+**Fuera de AgentForge.** El cajón inferior (`--ease-cubic-out`), los esqueletos (`skeleton-shimmer`), `spin`, `pulse-strong`, las descargas, el visor de documentos, el onboarding y la pantalla de carga no tienen equivalente. `agentStateDot` y `agentStateCaret` no se observaron en la referencia y no se usan.
+
+**Navegador.** Una división con el navegador no hace la entrada del lienzo: su vista nativa no sigue a una transformación (`gap-analysis.md`).
+
+**Reducir movimiento.** Ajustes → Apariencia → «Reducir movimiento», guardado en `af.movimiento`. Si Windows ya lo pide (`prefers-reduced-motion`), el interruptor sale marcado y deshabilitado, y sigue a Windows si cambia. Cualquiera de los dos deja `data-motion="reduce"` en `<html>` (`theme/motion.ts`), y un solo bloque al final de `motion.css` quita todas las animaciones y transiciones. La línea del divisor solo cambia de opacidad, en 150 ms y lineal, como dice la referencia. No hay copias de salida y los avisos se quitan al momento. El test abre un menú, pliega la barra, abre la terminal y empieza un turno, y comprueba que no arranca ninguna animación ni transición y que `document.getAnimations()` está vacío.
+
+`~estimado` en esta fase: aplicar la entrada del panel de resumen a las divisiones del lienzo, el desplazamiento de 16 px de los avisos, el tamaño del halo de «sin ver» y el `fade-in` en los tooltips.
+
+**Verificación (2026-11-12):** `npm --prefix ui run typecheck` sin errores, `npm --prefix ui run test` con 214 tests en 22 archivos, `e2e/compilar.ps1` y la suite completa de Playwright, 124 de 124, con los 5 de `movimiento.spec.js`. Seguir en segundo plano cierra la ventana antes de que Playwright confirme el clic: los tests que lo pulsan usan `clickClosing` (`e2e/harness.js`).
+
 ## Diferencias que quedan
 
 De comparar `capturas/ag3/comparar-*.png` con la referencia:
@@ -473,6 +517,7 @@ De comparar `capturas/ag3/comparar-*.png` con la referencia:
 6. **Componentes base:** desde la fase 4 los usan todas las pantallas. Quedan `title` solo en textos truncados que no son botones (rutas, el estado de una conversación de la barra lateral), donde el tooltip nativo enseña el texto entero, y las casillas del equipo y del editor de roles son nativas en `--primary`: no hay casilla entre los componentes base.
 7. **Lo que el núcleo no da** (fase 4): la hora de fin de cada turno, el nombre del usuario, valorar y deshacer, mover una conversación de proyecto, descargas y captura del navegador, y los datos de uso, esfuerzo y subagentes del selector de modelo. Cada pantalla lo cuenta en su apartado.
 8. **Pendiente del dueño:** si se queda el brillo radial del inicio, que la referencia declara pero no enseña (4.1, diferencia 1).
+9. **Movimiento** (fase 5): la ventana aún no lanza avisos, así que su movimiento solo se ve en la galería (`ui/galeria.html`). Los tests miden sus clases y Vitest su ciclo.
 
 ## Provisional
 

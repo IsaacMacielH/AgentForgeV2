@@ -22,6 +22,7 @@ import {
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
 import { RolesSettings } from "./RolesSettings";
+import { saveMotion, useMotion } from "./theme/motion";
 import type { Versions } from "./store";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -284,6 +285,7 @@ export function Settings({
 }) {
   const [section, setSection] = useState<SettingsSection>(initial);
   const steps = useSteps();
+  const motion = useMotion();
   const current = SECTIONS.find((candidate) => candidate.id === section) ?? SECTIONS[0];
 
   return (
@@ -387,6 +389,24 @@ export function Settings({
                   label="Tema"
                   description="Por ahora, solo el oscuro. El claro, el contraste fuerte y los presets llegarán más adelante."
                   control={<span className="text-base text-secondary-foreground">Oscuro</span>}
+                />
+                <Row
+                  id="reduce-motion-label"
+                  label="Reducir movimiento"
+                  description={
+                    motion.system
+                      ? "Windows ya lo pide: no hay animaciones ni transiciones."
+                      : "Quita las animaciones y las transiciones de menús, diálogos, avisos y paneles."
+                  }
+                  control={
+                    <Switch
+                      data-testid="settings-reduce-motion"
+                      aria-labelledby="reduce-motion-label"
+                      disabled={motion.system}
+                      checked={motion.system || motion.choice === "reduce"}
+                      onChange={(checked) => saveMotion(checked ? "reduce" : "system")}
+                    />
+                  }
                 />
               </Group>
             </>

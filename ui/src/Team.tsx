@@ -151,7 +151,7 @@ export function TeamPicker({
                   className="flex h-6 max-w-[55%] cursor-default items-center gap-1 rounded-full px-2 text-sm text-secondary-foreground enabled:hover:bg-secondary enabled:hover:text-foreground aria-expanded:bg-secondary aria-expanded:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="truncate">{modelsSummary(row.provider, row.models)}</span>
-                  <IconChevron className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`} />
+                  <IconChevron className={`chevron shrink-0 ${open ? "rotate-90" : ""}`} />
                 </button>
               </div>
               {row.missing && (

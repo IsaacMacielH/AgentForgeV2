@@ -1,7 +1,161 @@
 /*
- * Fotogramas y clases de entrada. Curvas y duraciones en tokens.css (motion.md).
- * Las entradas de menús, diálogos y paneles llegan en la fase 5; aquí está lo que ya se animaba.
+ * Fotogramas, entradas y salidas (motion.md). Las curvas están en tokens.css.
+ * - Lo que no se mide antes de verse (diálogo, aviso, panel) entra con @starting-style.
+ * - Lo que se mide (menú, panel flotante, tooltip) entra al recibir `data-placed`, ya con su lado: su primer
+ *   estilo lo consume la medida, y @starting-style solo vale para el primero.
+ * - Las salidas las hace una copia muda con `data-leaving` (ui/leave.ts), o el propio aviso.
+ * - Con `data-motion="reduce"` en <html> (theme/motion.ts) no queda nada: el bloque del final.
  */
+
+/* Menús, submenús y paneles flotantes (`.animate-slideIn`): opacidad y transformación en 150 ms con expo-out,
+   8 px y escala 0,95 en el eje en que abren, desde el disparador. */
+.floating {
+  --enter-from: translateY(-8px) scaleY(0.95);
+  transform-origin: var(--transform-origin, top left);
+}
+.floating[data-side="top"] {
+  --enter-from: translateY(8px) scaleY(0.95);
+}
+.floating[data-side="left"] {
+  --enter-from: translateX(8px) scaleX(0.95);
+}
+.floating[data-side="right"] {
+  --enter-from: translateX(-8px) scaleX(0.95);
+}
+@keyframes floating-in {
+  from {
+    opacity: 0;
+    transform: var(--enter-from);
+  }
+}
+@keyframes floating-out {
+  to {
+    opacity: 0;
+    transform: var(--enter-from);
+  }
+}
+.floating[data-placed] {
+  animation: floating-in 150ms var(--ease-expo-out);
+}
+.floating[data-leaving] {
+  animation: floating-out 150ms var(--ease-expo-out) forwards;
+}
+
+/* Diálogo: el fondo (`modalFadeIn`) y el panel (`modalScaleIn`) en 200 ms con expo-out. */
+.enter-scrim {
+  transition: opacity 200ms var(--ease-expo-out);
+  @starting-style {
+    opacity: 0;
+  }
+}
+.enter-dialog {
+  transition:
+    opacity 200ms var(--ease-expo-out),
+    scale 200ms var(--ease-expo-out);
+  @starting-style {
+    opacity: 0;
+    scale: 0.95;
+  }
+}
+
+/* Tooltip: motion.md no lo cita; entra con `fade-in`, la animación de las apariciones (200 ms, ease-in-out). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.tooltip[data-placed] {
+  animation: fade-in 200ms ease-in-out;
+}
+
+/* Avisos: entran y salen con opacidad y transformación en 300 ms, y la pila se recoloca en 150, todo con
+   expo-out. ~estimado: de dónde vienen, 16 px por debajo; la referencia no da el desplazamiento. */
+.toast-slot {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 150ms var(--ease-expo-out);
+  @starting-style {
+    grid-template-rows: 0fr;
+  }
+}
+.toast-slot[data-leaving] {
+  grid-template-rows: 0fr;
+  overflow: clip;
+}
+.toast {
+  transition:
+    opacity 300ms var(--ease-expo-out),
+    transform 300ms var(--ease-expo-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+.toast-slot[data-leaving] .toast {
+  opacity: 0;
+  transform: translateY(16px);
+}
+
+/* Paneles del lienzo: entran como el panel de resumen de la referencia (`.animate-overview-panel`), 400 ms con
+   expo-out, 8 px y escala 0,95. ~estimado: aplicarlo a las divisiones del lienzo, que la referencia no tiene. */
+.enter-panel {
+  transform-origin: top center;
+  transition:
+    opacity 400ms var(--ease-expo-out),
+    transform 400ms var(--ease-expo-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.95);
+  }
+}
+
+/* Filas de la barra lateral: fondo y sombra en 150 ms con la curva onyx. El resto de botones no anima el color
+   (motion.md, «El color al pasar el ratón no se anima»). */
+.sidebar-row {
+  transition:
+    background-color 150ms var(--ease-onyx),
+    box-shadow 150ms var(--ease-onyx);
+}
+
+/* Compositor: el marco y la tarjeta cambian de sombra en 200 ms con onyx al recibir el foco; el botón de
+   enviar, sombra y fondo en 150 ms. */
+.composer-shadow {
+  transition: box-shadow 200ms var(--ease-onyx);
+}
+.send-button {
+  transition:
+    box-shadow 150ms var(--ease-onyx),
+    background-color 150ms var(--ease-onyx);
+}
+
+/* Chevron de plegado: `all` en 200 ms con la curva por defecto. */
+.chevron {
+  transition: all 200ms var(--ease-standard);
+}
+
+/* Punto de «sin ver» (`unread-ping`): un halo crece de 0,375 a 1,25 y se apaga, 4 s con onyx, sin fin.
+   ~estimado: el halo mide el doble que el punto. */
+@keyframes unread-ping {
+  from {
+    transform: scale(0.375);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+}
+.unread-ping {
+  position: relative;
+}
+.unread-ping::after {
+  content: "";
+  position: absolute;
+  inset: -50%;
+  border-radius: inherit;
+  background: inherit;
+  animation: unread-ping 4s var(--ease-onyx) infinite;
+}
 
 /* El buscador (Ctrl + K) entra en 150 ms. */
 @keyframes search-in {
@@ -117,23 +271,20 @@
   transition: transform 200ms ease-in-out;
 }
 
-/* Movimiento reducido: un solo sitio que lo anula todo, al final para ganar a todo lo de arriba. */
-@media (prefers-reduced-motion: reduce) {
-  * {
+/* Movimiento reducido (motion.md): ni animaciones ni transiciones, en un solo sitio y al final para ganar a todo
+   lo de arriba. Lo activa Windows o el ajuste, a través de `data-motion` (theme/motion.ts). La única excepción
+   es la línea del divisor, que solo cambia de opacidad, en 150 ms y lineal. */
+:root[data-motion="reduce"] {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
     transition: none !important;
   }
-  .search-enter {
-    animation: none;
-  }
   .shimmer {
-    animation: none;
     mask-image: none;
     color: var(--muted-foreground);
   }
-}
-
-/* Con movimiento reducido el divisor solo cambia de opacidad, en 150 ms (motion.md). */
-@media (prefers-reduced-motion: reduce) {
   .sash .sash-line {
     transform: none;
     transition: opacity 150ms linear !important;
