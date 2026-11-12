@@ -305,6 +305,8 @@ El anillo mide 1,6 px y no 2: a escala 1,25 Chromium lo redondea a píxeles de p
 
 **Tests de Playwright que cambian** porque la referencia pide otro comportamiento (cada uno lo dice en un comentario): las carpetas se cuentan y se tocan dentro del selector de entorno (`openRoots`, `closeRoots`); el modo de permisos se elige en un menú y su valor está en `data-value` (`chooseMode`, `modeOptions`); la actividad de un turno terminado se despliega desde «Trabajó durante…»; el selector rápido se centra en la ventana a un cuarto del alto; Ajustes se abre en una sección (`openSettings`) y sus desplegables son `Select` (`choose`); y los motivos que iban en `title` salen en un tooltip («Usar un worktree», Archivar con un turno en curso).
 
+**Verificación (2026-11-12):** `npm --prefix ui run typecheck` sin errores, `npm --prefix ui run test` con 210 tests en 21 archivos, `e2e/compilar.ps1` y la suite completa de Playwright, 119 de 119.
+
 Los componentes nuevos de esta fase: `ui/Popover.tsx`, un panel de vidrio anclado a su disparador para contenido libre, que no deja la ventana inerte (un clic fuera lo cierra y sigue su camino); y en `Menu`, filas con descripción en una segunda línea. Los iconos nuevos salen del mismo generador, que ahora admite la variante rellena (favorito y parar).
 
 ### 4.1 Inicio y compositor
