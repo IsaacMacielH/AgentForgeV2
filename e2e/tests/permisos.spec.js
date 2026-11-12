@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  clickClosing,
   Entorno,
   corePid,
   expectNoProcesses,
@@ -232,7 +233,7 @@ test("una tarjeta sobrevive a cerrar la ventana", async () => {
   await say(ventana.page, "edit uno.txt");
   await expect(card(ventana.page)).toBeVisible();
   requestClose(ventana.child.pid);
-  await ventana.page.getByTestId("close-keep").click();
+  await clickClosing(ventana.page.getByTestId("close-keep"));
   await waitDead(ventana.child.pid);
 
   ventana = await entorno.open();

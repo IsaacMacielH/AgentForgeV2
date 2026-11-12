@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  clickClosing,
   agentPids,
   corePid,
   Entorno,
@@ -47,7 +48,7 @@ test("cerrar y reabrir conserva el turno en curso, sin huérfanos", async () => 
 
   requestClose(primera.child.pid);
   await expect(primera.page.getByTestId("close-dialog")).toBeVisible();
-  await primera.page.getByTestId("close-keep").click();
+  await clickClosing(primera.page.getByTestId("close-keep"));
   await waitDead(primera.child.pid);
   expect(isAlive(nucleo), "el núcleo sigue").toBe(true);
   expect(isAlive(agente), "Claude sigue").toBe(true);
@@ -75,7 +76,7 @@ test("un turno termina con la ventana cerrada y se encuentra al volver", async (
   // El turno debe seguir en marcha al pedir el cierre: si acaba antes, la ventana se cierra sin preguntar.
   await expect(transcript(primera.page)).toContainText("Paso 1");
   requestClose(primera.child.pid);
-  await primera.page.getByTestId("close-keep").click();
+  await clickClosing(primera.page.getByTestId("close-keep"));
   await waitDead(primera.child.pid);
   await expect.poll(() => agentPids(entorno), { timeout: 30_000 }).toEqual([]);
 
@@ -109,7 +110,7 @@ test("recordar la elección: la segunda vez no pregunta", async () => {
   const agente = await startSlowTurn(primera.page, entorno);
   requestClose(primera.child.pid);
   await primera.page.getByTestId("remember").check();
-  await primera.page.getByTestId("close-keep").click();
+  await clickClosing(primera.page.getByTestId("close-keep"));
   await waitDead(primera.child.pid);
 
   const segunda = await entorno.open();

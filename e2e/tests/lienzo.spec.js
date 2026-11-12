@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { Entorno, expectNoProcesses, newConversation, openConversation, requestClose, say, waitDead } from "../harness.js";
+import { clickClosing, Entorno, expectNoProcesses, newConversation, openConversation, requestClose, say, waitDead } from "../harness.js";
 
 let entorno;
 
@@ -234,7 +234,7 @@ test("cerrar la ventana con una terminal viva pregunta, y al seguir en segundo p
   await page.waitForTimeout(500);
   requestClose(ventana.child.pid);
   await expect(page.getByTestId("close-dialog")).toBeVisible();
-  await page.getByTestId("close-keep").click();
+  await clickClosing(page.getByTestId("close-keep"));
   await waitDead(ventana.child.pid);
   await ventana.browser.close().catch(() => {});
 

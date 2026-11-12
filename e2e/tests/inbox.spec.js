@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { connect } from "node:net";
 import { createInterface } from "node:readline";
 import { chromium, expect, test } from "@playwright/test";
-import { Entorno, newConversation, openConversation, openSettings, requestClose, say, target, waitDead } from "../harness.js";
+import { clickClosing, Entorno, newConversation, openConversation, openSettings, requestClose, say, target, waitDead } from "../harness.js";
 
 const PROTOCOL = 15;
 let entorno;
@@ -182,7 +182,7 @@ test("con la ventana cerrada, avisa, y el enlace del aviso lleva a la petición"
   await page.waitForTimeout(400);
   requestClose(ventana.child.pid);
   await expect(page.getByTestId("close-dialog")).toBeVisible();
-  await page.getByTestId("close-keep").click();
+  await clickClosing(page.getByTestId("close-keep"));
   await waitDead(ventana.child.pid);
   await ventana.browser.close().catch(() => {});
 

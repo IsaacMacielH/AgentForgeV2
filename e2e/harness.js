@@ -232,3 +232,15 @@ export async function closeRoots(page) {
   if (await page.getByTestId("roots").isVisible()) await page.getByTestId("environment-picker").click();
   await page.getByTestId("roots").waitFor({ state: "detached" });
 }
+
+/**
+ * Pulsa algo que cierra la ventana (Seguir en segundo plano). La ventana puede irse antes de que Playwright
+ * confirme el clic: ese error es el resultado esperado. Quien llama comprueba después que se cerró.
+ */
+export async function clickClosing(locator) {
+  try {
+    await locator.click();
+  } catch (error) {
+    if (!/has been closed/.test(String(error))) throw error;
+  }
+}
