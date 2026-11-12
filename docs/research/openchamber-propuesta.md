@@ -1,6 +1,6 @@
 # Propuesta de funciones tomadas de OpenChamber
 
-**Estado: espera la aprobación del dueño.** Ninguna función tiene plan detallado todavía. Cuando el dueño diga cuáles entran, se escribe una fase por función en `docs/plan/openchamber/` y se dan de alta en `docs/tracker.html`.
+**Estado: aprobada por el dueño el 2026-11-12. Entran las 41 filas.** El plan por fases está en `docs/plan/openchamber/` y sus tareas, en `docs/tracker.html`.
 
 Fecha: 2026-11-12. Base: [agentforge-estado-actual](agentforge-estado-actual.md) y [openchamber-analisis](openchamber-analisis.md), sobre OpenChamber 2.7.1 (commit `f31748c`).
 
@@ -140,4 +140,4 @@ Valor menor, esfuerzo alto o ya previstas en otro sitio.
 3. **Filas 26 y 41: ¿puede AgentForge hacer push, pull y pull requests de los proyectos del usuario?** `CLAUDE.md` reserva el push al dueño al trabajar en este repositorio, y `gap-analysis.md` lo extendió al producto («Push no aplica»). Recomendación: el panel de Git sin push ni pull en su primera versión, y decidir después.
 4. **Filas 18, 24, 37, 38 y 40: ya están en `PROMPTPENDIENTE.md`.** Aprobarlas aquí significa diseñarlas en este plan en lugar de en esa sesión. Recomendación: 18 y 24 aquí, porque OpenChamber aporta un diseño concreto; 37, 38 y 40, en la suya.
 5. **Fila 25: ¿debe AgentForge trabajar sin el dueño delante?** El plan de Antigravity dejó «Automations» fuera. No contradice ninguna decisión Q, pero cambia el producto.
-6. **Ver OpenChamber en vivo.** La app instalada es la 2.1.0 y no expone depuración. Para capturar pantallas habría que cerrarla y relanzarla con un argumento de depuración. No se hizo sin permiso. Solo hace falta si el dueño quiere que alguna pantalla se parezca a la de OpenChamber; el plan, por defecto, usa el aspecto de Antigravity.
+6. **Ver OpenChamber en vivo.** Resuelto el 2026-11-12: el dueño lo autorizó, la app se actualizó a la 2.7.1 y lo observado está en [openchamber-analisis](openchamber-analisis.md), apartado 1.

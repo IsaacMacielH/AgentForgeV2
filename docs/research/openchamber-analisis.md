@@ -10,15 +10,34 @@ Hecho el 2026-11-12 para decidir qué ideas de OpenChamber conviene llevar a Age
 | Commit | `f31748c92aaf1ddb8f177e915c1d92a2a418251f`, «release v2.7.1» |
 | Copia | Clon superficial en una carpeta temporal fuera de AgentForge. No se copió nada al repositorio |
 | Método | Lectura del código y de su documentación (`packages/docs/content/docs/*.mdx` y los `DOCUMENTATION.md` de cada módulo). La skill `/reverse-engineer-anything` remite a las herramientas normales de repositorio cuando hay código fuente completo, y así se hizo |
-| App instalada | `%LOCALAPPDATA%\Programs\@openchamberelectron\OpenChamber.exe`, versión **2.1.0**, abierta durante el análisis |
+| App instalada | `%LOCALAPPDATA%\Programs\@openchamberelectron\OpenChamber.exe`. Era la 2.1.0; con permiso del dueño se actualizó a la **2.7.1** con el instalador oficial del release (SHA-512 igual al de su `latest.yml`) |
 
-**Marcas de este documento:** *código* (leído en el archivo citado), *doc* (lo afirma la documentación del propio OpenChamber) e *inferido* (deducido, sin fuente directa).
+**Marcas de este documento:** *código* (leído en el archivo citado), *doc* (lo afirma la documentación del propio OpenChamber), *vivo* (visto en la app 2.7.1) e *inferido* (deducido, sin fuente directa).
 
-### Lo que no se pudo observar
+### Lo observado en vivo (2026-11-12)
 
-- **El comportamiento en vivo.** La app abierta no expone un puerto de depuración (ni `--remote-debugging-port` en su línea de comandos ni `DevToolsActivePort` en `%APPDATA%\OpenChamber`). Sus fuses de Electron sí admiten depuración (`EnableNodeCliInspectArguments` activo), pero habría que cerrarla y relanzarla con ese argumento, y eso corta las sesiones del dueño. No se hizo. Si el dueño lo autoriza, se puede relanzar y capturar las pantallas que interesen.
-- **Diferencia de versiones.** La app instalada es la 2.1.0 y el código analizado es la 2.7.1. Lo que el dueño ve en su app puede no coincidir con lo descrito aquí.
-- **Nada se ejecutó:** ni tests, ni compilación, ni el servidor de OpenChamber.
+La app se relanzó con `--remote-debugging-port` y se recorrió por CDP con el Playwright de `e2e/`, solo mirando: sin enviar mensajes ni cambiar ajustes. Después se volvió a abrir sin ese puerto. No se guardó ninguna captura en el repositorio, porque muestran los proyectos del dueño.
+
+| Pantalla | Lo que se vio | Confirma |
+|---|---|---|
+| Barra lateral | Bloque **Pages** (Issues and PRs, Scheduled tasks, Archive, Stats, Integrations catalog), bloque **In work** con el botón «Mark done» en cada fila, y **Projects** con «Track as in work» | Filas 25, 33 y 41 |
+| Bajo la última respuesta | Línea «Recap: …» en cursiva, tras el pie con modelo, agente y duración | Fila 31 |
+| Compositor | Texto de ayuda «@ to mention, $ for skills, / for commands». Botones: adjuntar, permisos, objetivo, modelo con su nivel de razonamiento, agente, dictado y enviar. El de objetivo avisa de que hace falta un modelo pequeño | Filas 3, 4, 8, 18 y 38 |
+| Menú de adjuntar | «Attach files» y «Link GitHub Issue or PR» | Fila 41 |
+| Selector de modelo | Primera entrada «Run on several models»; favoritos y recientes con el tamaño de contexto de cada modelo (200K, 1M…); pie con las teclas | Filas 5 y 19 |
+| Panel de estado (Work Status) | Contexto «40.2% · $0.35», acierto de caché, proyecto y rama, uso por proveedor con sus ventanas, fuentes de contexto y estadísticas del turno | Filas 5, 12 y 15 |
+| Panel de contexto | Barra de 401 974 / 1 000 000, mensajes, coste, totales de entrada, salida, razonamiento y caché, último mensaje y reparto (usuario, asistente, herramientas, sistema) | Fila 5 |
+| Panel de Git | Rama con selector, «sync ↑30», «Working tree clean» y botón «Stashes» | Fila 26 |
+| Panel de navegador | Barra con atrás, adelante, recarga, recarga sin caché, dirección, zoom, borrar cookies y datos, dispositivo, anotar, DevTools y abrir fuera. Vacío, lista **Running dev servers** | Filas 7, 17 y 22 |
+| Tareas programadas | Página con los proyectos a la izquierda, «New task» y «No scheduled tasks yet» | Fila 25 |
+| Cabecera | Abrir en el Explorador, detectar servidor de desarrollo, abrir en Mini Chat, panel de estado | Filas 7, 27 y 34 |
+
+**Un dato que cambia el diseño de la fila 7:** en Windows la lista de servidores de desarrollo mostró todos los puertos locales en escucha, también los del sistema (`localhost:135`, `5040`, `5357`, `7680`…). Confirma lo que dice `srv/dev-servers/DOCUMENTATION.md`: con `netstat` no hay carpeta del proceso y no se puede filtrar por proyecto. AgentForge tendrá que filtrar de otra forma.
+
+### Lo que no se observó
+
+- Los desplegables de `/`, `@` y `#` del compositor, el lanzador de multi-run, el diálogo de objetivo, la anotación de una página y los ajustes: habría hecho falta escribir en una sesión real o cambiar la configuración del dueño. Su descripción sale del código y de la documentación.
+- **Nada del código se ejecutó:** ni tests, ni compilación, ni el servidor de OpenChamber por separado.
 
 ## 2. Licencia
 
