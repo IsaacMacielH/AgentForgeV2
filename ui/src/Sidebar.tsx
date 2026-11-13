@@ -6,6 +6,7 @@ import {
   IconArchive,
   IconChevronDown,
   IconCopy,
+  IconDownload,
   IconEdit,
   IconFilter,
   IconFolder,
@@ -325,6 +326,7 @@ export function Sidebar({
   onMarkSeen,
   onDelete,
   onSplit,
+  onExport,
   canGenerateTitle,
 }: {
   /** Ancho en px: el que se arrastró, dentro de lo que cabe. */
@@ -355,6 +357,8 @@ export function Sidebar({
   onDelete: (conversation: string) => void;
   /** Muestra la conversación en una división. Sin esto, el menú no ofrece dividir. */
   onSplit?: (conversation: string, direction: "right" | "down") => void;
+  /** Guarda la conversación como archivo Markdown. */
+  onExport: (conversation: string) => void;
 }) {
   const connected = state.connection.status === "connected";
   const now = useNow();
@@ -614,6 +618,13 @@ export function Sidebar({
       },
       { kind: "separator" },
       copy,
+      {
+        kind: "action",
+        label: "Exportar como Markdown…",
+        testId: "export-conversation",
+        icon: <IconDownload />,
+        onAction: () => onExport(id),
+      },
       ...(onSplit
         ? ([
             {

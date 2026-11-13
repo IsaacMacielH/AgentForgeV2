@@ -16,8 +16,11 @@ import {
   initialLink,
   pickFolder,
   replaceCore,
+  saveTextFile,
   send,
 } from "./core";
+import { conversationToMarkdown, exportFileName } from "./exportMarkdown";
+import type { Mensaje } from "./generated/Mensaje";
 import {
   allPanels,
   closePanel,
@@ -53,6 +56,7 @@ import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { Switch } from "./ui/Switch";
 import { Sash } from "./ui/Sash";
+import { useToast } from "./ui/Toast";
 import {
   closeLeaf,
   leafShowing,
@@ -83,6 +87,8 @@ import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 const SIDEBAR_KEY = "af.sidebar.abierta";
 
 const PAGE = 100;
+/** Exportar pide la conversación entera por páginas, como mucho estas. */
+const EXPORT_MAX_REQUESTS = 200;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
 const BATCH_MS = 16;
 
@@ -221,6 +227,7 @@ export function App() {
   // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
   const latest = useRef(state);
   latest.current = state;
+  const toast = useToast();
 
   const run = useCallback(async (command: Command) => {
     const result = await send(command);
@@ -536,6 +543,39 @@ export function App() {
     }
   }, []);
 
+  /** Guarda la conversación entera como Markdown, donde diga el usuario. */
+  const exportConversation = async (id: string) => {
+    const info = latest.current.conversations.find((candidate) => candidate.conversacion.id === id);
+    if (!info) return;
+    // Las páginas llegan de la más reciente a la más antigua: cada una va delante de las anteriores.
+    let messages: Mensaje[] = [];
+    let before: string | null = null;
+    for (let request = 0; request < EXPORT_MAX_REQUESTS; request++) {
+      const result = await send({ type: "get_messages", conversation: id, before, limit: PAGE });
+      if (result.type !== "messages") {
+        toast({
+          tone: "error",
+          title: "No se pudo exportar la conversación",
+          description: commandProblem(result)?.text,
+        });
+        return;
+      }
+      messages = [...result.messages, ...messages];
+      if (!result.has_more || result.messages.length === 0) break;
+      before = result.messages[0].id;
+    }
+    const providers = latest.current.providers;
+    const agentNameOf = (agent: string) =>
+      providers.find((candidate) => candidate.id === agent)?.nombre ?? agent;
+    const text = conversationToMarkdown(info, messages, agentNameOf);
+    try {
+      const path = await saveTextFile(exportFileName(info.conversacion.titulo, new Date()), text);
+      if (path) toast({ tone: "success", title: `Conversación guardada en ${path}` });
+    } catch (error) {
+      toast({ tone: "error", title: "No se pudo exportar la conversación", description: String(error) });
+    }
+  };
+
   const chooseClose = async (behavior: CloseBehavior) => {
     setClosing(false);
     if (remember) await send({ type: "set_close_behavior", behavior });
@@ -827,6 +867,14 @@ export function App() {
         },
       },
     );
+    if (connected) {
+      const id = current.conversacion.id;
+      paletteCommands.push({
+        id: "export",
+        label: "Exportar la conversación como Markdown",
+        run: () => void exportConversation(id),
+      });
+    }
   }
   if (state.conversations.some((info) => info.conversacion.sin_ver)) {
     paletteCommands.push({ id: "mark-seen", label: "Marcar todo como visto", run: markAllSeen });
@@ -869,6 +917,7 @@ export function App() {
     onMarkSeen={(conversation) => void run({ type: "mark_seen", conversation })}
     onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
     onSplit={divide}
+    onExport={(conversation) => void exportConversation(conversation)}
     />
   );
 
