@@ -166,6 +166,7 @@ pub fn apply(message: &mut Mensaje, root: &RaizId, open: &mut bool, event: Agent
         }
         AgentEvent::SessionStarted { .. }
         | AgentEvent::Limits { .. }
+        | AgentEvent::Plan { .. }
         | AgentEvent::Usage { .. }
         | AgentEvent::TurnCompleted { .. }
         | AgentEvent::Unrecognized { .. } => Change::None,

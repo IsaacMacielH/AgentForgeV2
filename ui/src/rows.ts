@@ -83,6 +83,8 @@ export function buildRows(messages: Mensaje[]): Row[] {
       }
     };
     message.partes.forEach((part, index) => {
+      // El plan del agente no es una fila: se pinta fuera del transcript. No corta la actividad.
+      if (part.tipo === "plan") return;
       if (isActivity(part)) {
         if (activity.length === 0) activityStart = index;
         activity.push(part);

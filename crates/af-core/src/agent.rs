@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::model::LimiteUso;
+use crate::model::{LimiteUso, PasoPlan};
 
 /// Por qué terminó un turno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -127,6 +127,11 @@ pub enum AgentEvent {
     Limits {
         /// Los límites.
         limites: Vec<LimiteUso>,
+    },
+    /// El plan que lleva el agente, entero: sustituye al anterior.
+    Plan {
+        /// Los pasos.
+        pasos: Vec<PasoPlan>,
     },
     /// El turno terminó.
     TurnCompleted {

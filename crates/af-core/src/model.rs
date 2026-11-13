@@ -650,6 +650,34 @@ pub enum Parte {
         /// El texto.
         texto: String,
     },
+    /// El plan que lleva el agente. Como mucho una por mensaje: cada plan nuevo sustituye al anterior.
+    Plan {
+        /// Los pasos.
+        pasos: Vec<PasoPlan>,
+    },
+}
+
+/// En qué punto está un paso del plan de un agente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoPaso {
+    /// Aún no empezó.
+    Pendiente,
+    /// En marcha.
+    EnCurso,
+    /// Terminado.
+    Hecho,
+}
+
+/// Un paso del plan de un agente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PasoPlan {
+    /// Qué hay que hacer.
+    pub texto: String,
+    /// En qué punto está.
+    pub estado: EstadoPaso,
 }
 
 /// Estado de una tarea.
@@ -886,6 +914,12 @@ mod tests {
                     tipo_adjunto: crate::attachments::TipoAdjunto::Imagen,
                 },
                 Parte::Error { texto: "e".into() },
+                Parte::Plan {
+                    pasos: vec![PasoPlan {
+                        texto: "Leer".into(),
+                        estado: EstadoPaso::EnCurso,
+                    }],
+                },
             ],
             creado_ms: 1,
             uso: None,
@@ -893,6 +927,7 @@ mod tests {
         let json = ida_y_vuelta(&mensaje);
         assert_eq!(json["parent_id"], "m1");
         assert_eq!(json["partes"][2]["tipo"], "tool_call");
+        assert_eq!(json["partes"][11]["pasos"][0]["estado"], "en_curso");
     }
 
     #[test]
