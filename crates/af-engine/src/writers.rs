@@ -303,6 +303,7 @@ impl Actor {
         self.set_turn(id, state.clone());
         self.release_writers(id);
         self.after_turn(id, &state, message.as_ref());
+        self.schedule_delivery(id, &state);
     }
 
     /// Sustituye por un worktree las raíces ocupadas de un turno en cola.

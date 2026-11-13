@@ -6,7 +6,7 @@
 use af_core::ipc::{CommandResult, ErrorCode, TurnState};
 use af_core::model::{ConversacionId, MensajeEnCola};
 
-use super::{Actor, internal, now_ms};
+use super::{Actor, Message, internal, now_ms};
 
 /// Cuántos mensajes caben en la cola de una conversación.
 const MAX_QUEUED: usize = 20;
@@ -109,5 +109,78 @@ impl Actor {
         }
         self.announce(id);
         CommandResult::Done
+    }
+
+    /// `Command::DeliverQueued`.
+    pub(crate) async fn deliver_queued_now(&mut self, id: ConversacionId) -> CommandResult {
+        if !self.conversations.contains_key(&id) {
+            return error(ErrorCode::NotFound, "la conversación no existe");
+        }
+        self.deliver_queued(id, true).await;
+        CommandResult::Done
+    }
+
+    /// Tras un turno: si terminó bien y hay cola, pide la entrega con un mensaje al propio actor.
+    pub(crate) fn schedule_delivery(&mut self, id: &ConversacionId, state: &TurnState) {
+        if *state != TurnState::Idle {
+            return;
+        }
+        let Some(has_queued) = self
+            .conversations
+            .get(id)
+            .map(|state| !state.info.en_cola.is_empty())
+        else {
+            return;
+        };
+        if !has_queued {
+            return;
+        }
+        let _ = self.messages.try_send(Message::DeliverQueued {
+            conversation: id.clone(),
+        });
+    }
+
+    /// Atiende `Message::DeliverQueued`: entrega el primero si la conversación está libre.
+    pub(crate) async fn deliver_queued(&mut self, id: ConversacionId, forced: bool) {
+        let Some((turn, first)) = self
+            .conversations
+            .get(&id)
+            .map(|state| (state.info.turn.clone(), state.info.en_cola.first().cloned()))
+        else {
+            return;
+        };
+        let Some(item) = first else {
+            return;
+        };
+        if turn.is_busy() || turn == TurnState::WaitingDecision || self.tui_of(&id).is_some() {
+            return;
+        }
+        if !forced && turn != TurnState::Idle {
+            return;
+        }
+        if let Some(state) = self.conversations.get_mut(&id)
+            && !state.info.en_cola.is_empty()
+        {
+            state.info.en_cola.remove(0);
+        }
+        if let Err(error) = self.storage.remove_queued(&item.id) {
+            tracing::error!(%error, "no se pudo quitar de la cola el mensaje entregado");
+        }
+        self.announce(&id);
+        let conversation = id.clone();
+        let mut failed = item.clone();
+        if let CommandResult::Error { message, .. } = self
+            .send_message(conversation, item.texto, item.adjuntos)
+            .await
+        {
+            failed.error = Some(message);
+            if let Err(error) = self.storage.save_queued(&id, &failed) {
+                tracing::error!(%error, "no se pudo devolver a la cola el mensaje");
+            }
+            if let Some(state) = self.conversations.get_mut(&id) {
+                state.info.en_cola.insert(0, failed);
+            }
+            self.announce(&id);
+        }
     }
 }

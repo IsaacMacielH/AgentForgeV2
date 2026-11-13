@@ -328,6 +328,10 @@ enum Message {
         task: af_core::model::TareaId,
         result: Result<String, String>,
     },
+    /// Toca entregar el primero de la cola de una conversación.
+    DeliverQueued {
+        conversation: ConversacionId,
+    },
 }
 
 struct ConversationState {
@@ -483,6 +487,9 @@ impl Actor {
                         Message::BrowserDecided { job, allow, message } => {
                             self.browser_decided(job, allow, message);
                         }
+                        Message::DeliverQueued { conversation } => {
+                            self.deliver_queued(conversation, false).await;
+                        }
                     }
                 }
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
@@ -573,7 +580,9 @@ impl Actor {
             Command::RemoveQueued { conversation, id } => {
                 self.remove_queued(&conversation, &id)
             }
-            Command::DeliverQueued { .. } => internal("sin implementar"),
+            Command::DeliverQueued { conversation } => {
+                self.deliver_queued_now(conversation).await
+            }
             Command::AddRoot {
                 conversation,
                 folder,
