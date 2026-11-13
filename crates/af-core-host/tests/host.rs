@@ -5148,3 +5148,198 @@ async fn deleting_a_conversation_removes_it_and_its_messages_for_good() {
             .any(|info| info.conversacion.id == keep)
     );
 }
+
+/// Deja `text` en la cola de la conversación.
+async fn queue(client: &mut Client, id: &ConversacionId, text: &str) -> CommandResult {
+    client
+        .call(Command::QueueMessage {
+            conversation: id.clone(),
+            text: text.to_owned(),
+            attachments: Vec::new(),
+        })
+        .await
+}
+
+/// Los textos que esperan en la cola de la conversación, según la instantánea.
+async fn queued(client: &mut Client, id: &ConversacionId) -> Vec<(String, String)> {
+    client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == *id)
+        .unwrap()
+        .en_cola
+        .into_iter()
+        .map(|item| (item.id, item.texto))
+        .collect()
+}
+
+/// Lo que escribió el usuario en la conversación, en orden.
+async fn user_texts(client: &mut Client, id: &ConversacionId) -> Vec<String> {
+    client
+        .messages(id)
+        .await
+        .iter()
+        .filter(|message| message.autor == Autor::Usuario)
+        .map(text_of)
+        .collect()
+}
+
+// `demora` (fake-agent) es un turno de 3 s: da tiempo a encolar sin esperar el minuto de `slow`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queued_messages_are_delivered_in_order_when_the_turn_ends() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "demora").await;
+    assert_eq!(
+        queue(&mut client, &id, "segundo").await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        queue(&mut client, &id, "tercero").await,
+        CommandResult::Done
+    );
+    assert_eq!(queued(&mut client, &id).await.len(), 2);
+    let end = Instant::now() + PATIENCE;
+    loop {
+        assert!(Instant::now() < end, "la cola no se entrega");
+        if client.messages(&id).await.len() == 6 && queued(&mut client, &id).await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(
+        user_texts(&mut client, &id).await,
+        ["demora", "segundo", "tercero"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_message_can_be_removed() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "demora").await;
+    assert_eq!(
+        queue(&mut client, &id, "quitado").await,
+        CommandResult::Done
+    );
+    let waiting = queued(&mut client, &id).await;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(
+        client
+            .call(Command::RemoveQueued {
+                conversation: id.clone(),
+                id: waiting[0].0.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(queued(&mut client, &id).await.is_empty());
+    let again = client
+        .call(Command::RemoveQueued {
+            conversation: id.clone(),
+            id: waiting[0].0.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&again), Some(ErrorCode::NotFound));
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(client.messages(&id).await.len(), 2);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(client.messages(&id).await.len(), 2, "no entrega nada más");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_turn_holds_the_queue_until_asked() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "slow").await;
+    assert_eq!(
+        queue(&mut client, &id, "despues").await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(
+        queued(&mut client, &id).await.len(),
+        1,
+        "cancelar no vacía la cola"
+    );
+    assert!(
+        !user_texts(&mut client, &id)
+            .await
+            .contains(&"despues".to_owned())
+    );
+    assert_eq!(
+        client
+            .call(Command::DeliverQueued {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    let end = Instant::now() + PATIENCE;
+    loop {
+        assert!(Instant::now() < end, "no se entrega al pedirlo");
+        if user_texts(&mut client, &id)
+            .await
+            .contains(&"despues".to_owned())
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(queued(&mut client, &id).await.is_empty());
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_queue_survives_a_restart() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "slow").await;
+    assert_eq!(
+        queue(&mut client, &id, "guardado").await,
+        CommandResult::Done
+    );
+    drop(client);
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Interrupted);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let waiting = queued(&mut client, &id).await;
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].1, "guardado");
+    assert_eq!(
+        user_texts(&mut client, &id).await,
+        ["slow"],
+        "reiniciar no entrega la cola"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn queueing_on_an_idle_conversation_sends_at_once() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    assert_eq!(queue(&mut client, &id, "ahora").await, CommandResult::Done);
+    assert!(queued(&mut client, &id).await.is_empty());
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(user_texts(&mut client, &id).await, ["ahora"]);
+    assert_eq!(client.messages(&id).await.len(), 2);
+}
