@@ -5529,11 +5529,17 @@ async fn usage_survives_a_restart() {
     let mut client = core.client().await;
     let id = client.new_conversation(core.dir.path()).await;
     two_turns_with_usage(&mut client, &id).await;
-    assert_eq!(usage_in_snapshot(&mut client, &id).await, usage_of_two_turns());
+    assert_eq!(
+        usage_in_snapshot(&mut client, &id).await,
+        usage_of_two_turns()
+    );
     drop(client);
     core.child.kill().unwrap();
     core.child.wait().unwrap();
     core.restart();
     let mut client = core.client().await;
-    assert_eq!(usage_in_snapshot(&mut client, &id).await, usage_of_two_turns());
+    assert_eq!(
+        usage_in_snapshot(&mut client, &id).await,
+        usage_of_two_turns()
+    );
 }

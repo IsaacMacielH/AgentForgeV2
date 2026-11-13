@@ -273,15 +273,14 @@ impl Decoder {
                 output_tokens,
                 cost_micro_usd: cost.map(|usd| (usd * 1_000_000.0).round() as u64),
                 context_tokens: self.context_tokens,
-                context_window: value
-                    .get("modelUsage")
-                    .and_then(Value::as_object)
-                    .and_then(|models| {
+                context_window: value.get("modelUsage").and_then(Value::as_object).and_then(
+                    |models| {
                         models
                             .values()
                             .filter_map(|model| model.get("contextWindow").and_then(Value::as_u64))
                             .max()
-                    }),
+                    },
+                ),
             });
         }
         let final_text = string(value, "result");
