@@ -4,6 +4,7 @@
 //! guardan por lotes. Las conversaciones hablan con una CLI, un proceso por turno. Las sesiones de
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
+mod actions;
 mod approvals;
 mod attachments;
 mod attention;
@@ -692,9 +693,10 @@ impl Actor {
             | Command::CloseTerminal { .. }
             | Command::GetTerminalOutput { .. }) => self.terminal_command(command),
             Command::SetLayout { espacio, diseno } => self.set_layout(&espacio, diseno),
-            Command::SetProjectActions { .. } | Command::RunProjectAction { .. } => {
-                internal("sin implementar")
+            Command::SetProjectActions { espacio, acciones } => {
+                self.set_project_actions(&espacio, acciones)
             }
+            Command::RunProjectAction { .. } => internal("sin implementar"),
             Command::GetDiff { conversation, root } => match self.diff_job(&conversation, &root) {
                 Ok(job) => viewer::run_diff(job).await,
                 Err(result) => *result,
