@@ -5870,3 +5870,126 @@ async fn three_auxiliary_turns_at_once_all_answer() {
     assert_eq!(auxiliary_text(b), "dos");
     assert_eq!(auxiliary_text(c), "tres");
 }
+
+/// OC-14: un primer mensaje cuyo título fija `fake-agent`.
+const TITLED: &str = "Arregla el login, que falla\nFAKE-RESPUESTA: Título de prueba";
+
+/// OC-14: espera a que la conversación tenga ese título.
+async fn wait_title(
+    client: &mut Client,
+    id: &ConversacionId,
+    title: &str,
+) -> af_core::model::Conversacion {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let conversation = client.conversation(id).await;
+        if conversation.titulo == title {
+            return conversation;
+        }
+        assert!(
+            Instant::now() < end,
+            "el título sigue siendo «{}»",
+            conversation.titulo
+        );
+        client.events.clear();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// OC-14: la orden que vuelve a pedir el título.
+fn regenerate(id: &ConversacionId) -> Command {
+    Command::RegenerateTitle {
+        conversation: id.clone(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_conversation_gets_a_title_from_the_auxiliary_model() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, TITLED).await;
+    let conversation = wait_title(&mut client, &id, "Título de prueba").await;
+    assert!(!conversation.titulo_manual);
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_set_by_hand_is_kept() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, TITLED).await;
+    assert_eq!(
+        client
+            .call(Command::RenameConversation {
+                conversation: id.clone(),
+                title: "Mío".into(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.titulo, "Mío");
+    assert!(conversation.titulo_manual);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn regenerating_asks_again() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, TITLED).await;
+    wait_title(&mut client, &id, "Título de prueba").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(
+        client
+            .call(Command::RenameConversation {
+                conversation: id.clone(),
+                title: "Mío".into(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.conversation(&id).await.titulo_manual);
+
+    assert_eq!(client.call(regenerate(&id)).await, CommandResult::Done);
+    let conversation = wait_title(&mut client, &id, "Título de prueba").await;
+    assert!(!conversation.titulo_manual);
+
+    let missing = client
+        .call(regenerate(&ConversacionId("no-existe".into())))
+        .await;
+    assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
+    let empty = client.new_conversation(core.dir.path()).await;
+    let empty = client.call(regenerate(&empty)).await;
+    assert_eq!(error_code(&empty), Some(ErrorCode::BadRequest));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_an_auxiliary_model_the_title_is_the_first_words() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "Arregla el login").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.titulo, "Arregla el login");
+    assert!(!conversation.titulo_manual);
+    let result = client.call(regenerate(&id)).await;
+    assert_eq!(error_code(&result), Some(ErrorCode::ProviderMissing));
+}
