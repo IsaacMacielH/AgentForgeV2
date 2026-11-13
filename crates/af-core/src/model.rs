@@ -178,6 +178,44 @@ pub enum FormaTrabajo {
     Orquestar,
 }
 
+/// Lo que consumió un turno, según su CLI.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsoTurno {
+    /// Tokens de entrada.
+    #[ts(type = "number | null")]
+    pub tokens_entrada: Option<u64>,
+    /// Tokens de salida.
+    #[ts(type = "number | null")]
+    pub tokens_salida: Option<u64>,
+    /// Coste en millonésimas de dólar.
+    #[ts(type = "number | null")]
+    pub coste_micro_usd: Option<u64>,
+}
+
+/// El consumo acumulado de una conversación y cuánto ocupa su contexto.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct UsoConversacion {
+    /// Tokens de entrada de todos sus turnos.
+    #[ts(type = "number")]
+    pub tokens_entrada: u64,
+    /// Tokens de salida de todos sus turnos.
+    #[ts(type = "number")]
+    pub tokens_salida: u64,
+    /// Coste de todos sus turnos, en millonésimas de dólar.
+    #[ts(type = "number")]
+    pub coste_micro_usd: u64,
+    /// Turnos que informaron de su consumo.
+    pub turnos: u32,
+    /// Tokens que ocupa ahora la ventana de contexto, si la CLI lo dice.
+    #[ts(type = "number | null")]
+    pub contexto_tokens: Option<u64>,
+    /// Tamaño de la ventana de contexto, si la CLI lo dice.
+    #[ts(type = "number | null")]
+    pub contexto_ventana: Option<u64>,
+}
+
 /// Una conversación.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -222,6 +260,9 @@ pub struct Conversacion {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub trabajadores: Vec<String>,
+    /// Lo que lleva consumido y cuánto ocupa su contexto.
+    #[serde(default)]
+    pub uso: UsoConversacion,
 }
 
 /// Un límite de uso, tal como lo informa la CLI.
@@ -410,6 +451,9 @@ pub struct Mensaje {
     /// Creación, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub creado_ms: u64,
+    /// Lo que consumió su turno, si es de un agente y su CLI lo dijo.
+    #[serde(default)]
+    pub uso: Option<UsoTurno>,
 }
 
 /// Un mensaje del usuario que espera a que termine el turno en curso.
@@ -813,6 +857,7 @@ mod tests {
                 Parte::Error { texto: "e".into() },
             ],
             creado_ms: 1,
+            uso: None,
         };
         let json = ida_y_vuelta(&mensaje);
         assert_eq!(json["parent_id"], "m1");
@@ -847,6 +892,7 @@ mod tests {
             tarea: None,
             equipo: Equipo::default(),
             trabajadores: Vec::new(),
+            uso: UsoConversacion::default(),
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

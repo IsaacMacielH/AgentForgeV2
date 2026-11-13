@@ -114,6 +114,14 @@ pub enum AgentEvent {
         #[serde(default)]
         #[ts(type = "number | null")]
         cost_micro_usd: Option<u64>,
+        /// Tokens que ocupaba la ventana de contexto en la última llamada al modelo.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        context_tokens: Option<u64>,
+        /// Tamaño de la ventana de contexto del modelo.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        context_window: Option<u64>,
     },
     /// Lo que dijo la CLI de sus límites de uso.
     Limits {

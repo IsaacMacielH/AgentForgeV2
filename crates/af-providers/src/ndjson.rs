@@ -135,6 +135,8 @@ impl NdjsonDriver {
                 input_tokens: tokens("input_tokens"),
                 output_tokens: tokens("output_tokens"),
                 cost_micro_usd: None,
+                context_tokens: None,
+                context_window: None,
             }));
         }
         actions

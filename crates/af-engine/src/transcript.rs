@@ -188,6 +188,7 @@ mod tests {
             },
             partes: vec![],
             creado_ms: 1,
+            uso: None,
         }
     }
 

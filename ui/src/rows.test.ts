@@ -20,6 +20,7 @@ const agent = (...partes: Parte[]): Mensaje => ({
   autor: { tipo: "agente", proveedor: "claude", modelo: "" },
   partes,
   creado_ms: 1,
+  uso: null,
 });
 const text = (texto: string): Parte => ({ tipo: "text", texto });
 
@@ -59,6 +60,7 @@ describe("filas", () => {
         autor: { tipo: "usuario" },
         partes: [text("hola")],
         creado_ms: 1,
+        uso: null,
       },
     ]);
     expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [], at: 1 }]);
@@ -76,6 +78,7 @@ describe("filas", () => {
           { tipo: "adjunto", nombre: "notas.txt", tipo_adjunto: "texto" },
         ],
         creado_ms: 1,
+        uso: null,
       },
     ]);
     expect(rows).toEqual([

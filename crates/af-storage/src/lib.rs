@@ -752,6 +752,7 @@ mod tests {
                 tarea: None,
                 equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
+                uso: af_core::model::UsoConversacion::default(),
             },
             turn,
             updated_at_ms: updated,
@@ -766,6 +767,7 @@ mod tests {
             autor: Autor::Usuario,
             partes: vec![Parte::Text { texto: text.into() }],
             creado_ms: 1,
+            uso: None,
         }
     }
 

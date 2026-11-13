@@ -2,6 +2,7 @@
 import type { Autor } from "./Autor";
 import type { MensajeId } from "./MensajeId";
 import type { Parte } from "./Parte";
+import type { UsoTurno } from "./UsoTurno";
 
 /**
  * Un mensaje. Con `parent_id`, la conversación es un árbol (Q19).
@@ -26,4 +27,8 @@ partes: Array<Parte>,
 /**
  * Creación, en milisegundos desde 1970.
  */
-creado_ms: number, };
+creado_ms: number, 
+/**
+ * Lo que consumió su turno, si es de un agente y su CLI lo dijo.
+ */
+uso: UsoTurno | null, };

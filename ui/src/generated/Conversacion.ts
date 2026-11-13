@@ -6,6 +6,7 @@ import type { FormaTrabajo } from "./FormaTrabajo";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { Raiz } from "./Raiz";
 import type { TareaId } from "./TareaId";
+import type { UsoConversacion } from "./UsoConversacion";
 
 /**
  * Una conversación.
@@ -66,4 +67,8 @@ tarea: TareaId | null,
 /**
  * En Orquestar, quién puede trabajar.
  */
-equipo: Equipo, };
+equipo: Equipo, 
+/**
+ * Lo que lleva consumido y cuánto ocupa su contexto.
+ */
+uso: UsoConversacion, };

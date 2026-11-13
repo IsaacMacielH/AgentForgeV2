@@ -579,6 +579,7 @@ impl Actor {
                 tarea: Some(task_id.clone()),
                 equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
+                uso: af_core::model::UsoConversacion::default(),
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -837,6 +838,7 @@ impl Actor {
             autor: Autor::Usuario,
             partes: Vec::new(),
             creado_ms: 0,
+            uso: None,
         };
         let message = message.unwrap_or(&empty);
         let declared = task.entregado.clone().unwrap_or_else(|| {
@@ -1323,6 +1325,7 @@ mod tests {
             },
             partes,
             creado_ms: 0,
+            uso: None,
         }
     }
 

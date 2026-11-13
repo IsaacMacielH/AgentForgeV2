@@ -39,7 +39,7 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
     Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
-    TextoGuardado,
+    TextoGuardado, UsoConversacion,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -1490,6 +1490,7 @@ impl Actor {
             },
             partes: vec![Parte::Notice { texto }],
             creado_ms: now_ms(),
+            uso: None,
         };
         self.save_message(id, &message);
         if let Some(state) = self.conversations.get_mut(id) {
@@ -1794,6 +1795,7 @@ impl Actor {
                 tarea: None,
                 equipo,
                 trabajadores: Vec::new(),
+                uso: UsoConversacion::default(),
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1888,6 +1890,7 @@ impl Actor {
             autor: Autor::Usuario,
             partes,
             creado_ms: now_ms(),
+            uso: None,
         };
         state.last_message = Some(new_id);
         // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
@@ -1946,6 +1949,7 @@ impl Actor {
             },
             partes: parts,
             creado_ms: now_ms(),
+            uso: None,
         };
         self.save_message(&id, &agent);
         self.emit(CoreEvent::MessageChanged {
@@ -2644,6 +2648,7 @@ impl Actor {
                     texto: "Interrumpido al cerrarse el núcleo".to_owned(),
                 }],
                 creado_ms: now_ms(),
+                uso: None,
             };
             self.save_message(id, &notice);
             if let Some(state) = self.conversations.get_mut(id) {

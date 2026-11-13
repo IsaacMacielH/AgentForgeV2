@@ -82,7 +82,15 @@ output_tokens: number | null,
 /**
  * Coste, en milésimas de céntimo de dólar. Se guarda entero para que el evento sea `Eq`.
  */
-cost_micro_usd: number | null, } | { "type": "limits", 
+cost_micro_usd: number | null, 
+/**
+ * Tokens que ocupaba la ventana de contexto en la última llamada al modelo.
+ */
+context_tokens: number | null, 
+/**
+ * Tamaño de la ventana de contexto del modelo.
+ */
+context_window: number | null, } | { "type": "limits", 
 /**
  * Los límites.
  */

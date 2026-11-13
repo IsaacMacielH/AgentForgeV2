@@ -356,6 +356,8 @@ impl AcpDriver {
                 input_tokens: tokens("inputTokens"),
                 output_tokens: tokens("outputTokens"),
                 cost_micro_usd: None,
+                context_tokens: None,
+                context_window: None,
             }));
         }
         let stop = result.get("stopReason").and_then(Value::as_str);

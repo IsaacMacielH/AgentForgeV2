@@ -45,6 +45,7 @@ describe("qué hacer ante cada error", () => {
       autor: { tipo: "usuario" as const },
       partes: [{ tipo: "text" as const, texto }],
       creado_ms: 1,
+      uso: null,
     });
     const agent = {
       id: "a",
@@ -52,6 +53,7 @@ describe("qué hacer ante cada error", () => {
       autor: { tipo: "agente" as const, proveedor: "claude", modelo: "" },
       partes: [{ tipo: "text" as const, texto: "respuesta" }],
       creado_ms: 2,
+      uso: null,
     };
     expect(lastUserText([user("primero", "1"), user("segundo", "2"), agent])).toBe("segundo");
     expect(lastUserText([agent])).toBeNull();

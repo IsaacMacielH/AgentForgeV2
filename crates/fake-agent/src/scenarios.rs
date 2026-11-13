@@ -221,6 +221,8 @@ fn success(out: &mut Out) -> io::Result<u8> {
         input_tokens: Some(12),
         output_tokens: Some(5),
         cost_micro_usd: None,
+        context_tokens: None,
+        context_window: None,
     })?;
     out.finish(Some("Hello from fake-agent."))?;
     Ok(0)

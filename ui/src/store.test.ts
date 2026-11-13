@@ -25,6 +25,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     archivada: false,
     tarea: null,
     equipo: { apagados: [], modelos: [] },
+    uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
   },
   turn,
   updated_at_ms: 1,
@@ -77,6 +78,7 @@ const message = (id: string, texto = ""): Mensaje => ({
   autor: { tipo: "agente", proveedor: "claude", modelo: "" },
   partes: [{ tipo: "text", texto }],
   creado_ms: 1,
+  uso: null,
 });
 const events = (state: State, ...list: [number, CoreEvent][]) =>
   reducer(state, { type: "events", events: list.map(([seq, event]) => ({ seq, event })) });

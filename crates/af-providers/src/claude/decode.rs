@@ -257,6 +257,8 @@ impl Decoder {
                 input_tokens,
                 output_tokens,
                 cost_micro_usd: cost.map(|usd| (usd * 1_000_000.0).round() as u64),
+                context_tokens: None,
+                context_window: None,
             });
         }
         let final_text = string(value, "result");

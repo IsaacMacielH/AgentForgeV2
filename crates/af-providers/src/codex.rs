@@ -548,6 +548,8 @@ impl CodexDriver {
                     input_tokens: tokens("inputTokens"),
                     output_tokens: tokens("outputTokens"),
                     cost_micro_usd: None,
+                    context_tokens: None,
+                    context_window: None,
                 })]
             }
             "error" => {
