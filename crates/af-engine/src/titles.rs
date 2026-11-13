@@ -12,9 +12,7 @@ const TITLE_SOURCE_CHARS: usize = 2000;
 const TITLE_MAX_CHARS: usize = 60;
 
 /// Lo que se quita de los dos extremos del título: comillas, asteriscos y acentos graves.
-const WRAPPERS: &[char] = &[
-    '"', '\'', '«', '»', '“', '”', '‘', '’', '`', '*',
-];
+const WRAPPERS: &[char] = &['"', '\'', '«', '»', '“', '”', '‘', '’', '`', '*'];
 
 /// El encargo para el modelo auxiliar.
 pub(crate) fn title_prompt(first_message: &str) -> String {
