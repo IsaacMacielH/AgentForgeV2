@@ -11,14 +11,14 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
+    AccionProyecto, Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
     DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso,
     Mensaje, MensajeEnCola, MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId,
     RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -342,6 +342,26 @@ pub enum Command {
         espacio: EspacioId,
         /// El diseño, en JSON. Lo interpreta la interfaz.
         diseno: Option<String>,
+    },
+    /// Sustituye las acciones de un proyecto.
+    SetProjectActions {
+        /// El espacio.
+        espacio: EspacioId,
+        /// Las acciones, en orden. Las que llegan con `id` vacío reciben uno nuevo.
+        acciones: Vec<AccionProyecto>,
+    },
+    /// Lanza una acción en una terminal. Si ya está en marcha, devuelve esa terminal.
+    RunProjectAction {
+        /// El espacio.
+        espacio: EspacioId,
+        /// El id de la acción.
+        accion: String,
+        /// La carpeta.
+        cwd: String,
+        /// Columnas.
+        cols: u16,
+        /// Filas.
+        rows: u16,
     },
     /// El diff del último turno de una raíz.
     GetDiff {
@@ -743,6 +763,9 @@ pub struct TerminalInfo {
     pub state: TerminalState,
     /// Lo que hay que saber al abrirla.
     pub aviso: Option<String>,
+    /// El id de la acción del proyecto que corre en ella, si es una.
+    #[serde(default)]
+    pub accion: Option<String>,
 }
 
 /// Una entrada de una carpeta.
@@ -1443,6 +1466,22 @@ mod tests {
             Command::Shutdown,
             Command::SetCloseBehavior {
                 behavior: Some(CloseBehavior::KeepRunning),
+            },
+            Command::SetProjectActions {
+                espacio: EspacioId("e".into()),
+                acciones: vec![AccionProyecto {
+                    id: String::new(),
+                    nombre: "Servidor".into(),
+                    comando: "npm run dev".into(),
+                    abrir_url: true,
+                }],
+            },
+            Command::RunProjectAction {
+                espacio: EspacioId("e".into()),
+                accion: "a-1".into(),
+                cwd: "D:\\Apps".into(),
+                cols: 80,
+                rows: 24,
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

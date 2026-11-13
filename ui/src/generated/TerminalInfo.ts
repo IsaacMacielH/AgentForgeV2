@@ -31,4 +31,8 @@ state: TerminalState,
 /**
  * Lo que hay que saber al abrirla.
  */
-aviso: string | null, };
+aviso: string | null, 
+/**
+ * El id de la acción del proyecto que corre en ella, si es una.
+ */
+accion: string | null, };

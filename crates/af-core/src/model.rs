@@ -52,6 +52,24 @@ pub struct Espacio {
     /// valor, todos los roles con sus modelos por defecto.
     #[serde(default)]
     pub equipo: Option<Equipo>,
+    /// Los comandos guardados del proyecto, que se lanzan con un clic.
+    #[serde(default)]
+    pub acciones: Vec<AccionProyecto>,
+}
+
+/// Un comando guardado de un proyecto, que se lanza con un clic.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AccionProyecto {
+    /// Vacío al crearla: lo pone el núcleo.
+    pub id: String,
+    /// Cómo se llama: «Servidor», «Tests»…
+    pub nombre: String,
+    /// Lo que se escribe en la terminal.
+    pub comando: String,
+    /// Si la interfaz debe abrir en el navegador la primera dirección local que imprima.
+    #[serde(default)]
+    pub abrir_url: bool,
 }
 
 /// Un rol de worker: cuándo llamarlo, con qué CLI y modelos, y qué se le dice (H10-19). Son globales.

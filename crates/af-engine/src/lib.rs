@@ -692,6 +692,9 @@ impl Actor {
             | Command::CloseTerminal { .. }
             | Command::GetTerminalOutput { .. }) => self.terminal_command(command),
             Command::SetLayout { espacio, diseno } => self.set_layout(&espacio, diseno),
+            Command::SetProjectActions { .. } | Command::RunProjectAction { .. } => {
+                internal("sin implementar")
+            }
             Command::GetDiff { conversation, root } => match self.diff_job(&conversation, &root) {
                 Ok(job) => viewer::run_diff(job).await,
                 Err(result) => *result,
@@ -1746,6 +1749,7 @@ impl Actor {
                     carpeta_identidad: Some(ruta.clone()),
                     diseno_paneles: None,
                     equipo: None,
+                    acciones: Vec::new(),
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());

@@ -42,6 +42,8 @@ pub(crate) struct OpenRequest {
     pub titulo: String,
     pub kind: TerminalKind,
     pub aviso: Option<String>,
+    /// El id de la acción del proyecto que corre en ella, si es una.
+    pub accion: Option<String>,
     pub executable: Executable,
     pub args: Vec<std::ffi::OsString>,
     pub env: EnvAdditions,
@@ -162,6 +164,7 @@ impl Actor {
             kind: request.kind,
             state: TerminalState::Running,
             aviso: request.aviso,
+            accion: request.accion,
         };
         self.terminals.insert(
             id,
@@ -201,6 +204,7 @@ impl Actor {
             titulo: "Terminal".to_owned(),
             kind: TerminalKind::Shell,
             aviso: None,
+            accion: None,
             executable,
             args: args.iter().map(Into::into).collect(),
             env: EnvAdditions::new(),
@@ -376,6 +380,7 @@ impl Actor {
                 resumed: plan.resumed,
             },
             aviso,
+            accion: None,
             executable,
             args: plan.args,
             env: plan.env,

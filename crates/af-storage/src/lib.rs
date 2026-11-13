@@ -723,6 +723,7 @@ mod tests {
             carpeta_identidad: Some("D:\\Apps".into()),
             diseno_paneles: None,
             equipo: None,
+            acciones: Vec::new(),
         }
     }
 
