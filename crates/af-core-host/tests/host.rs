@@ -5707,3 +5707,33 @@ async fn usage_survives_a_restart() {
         usage_of_two_turns()
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_listening_port_is_listed_with_its_process() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    // Vivo hasta el final: si se suelta, el puerto deja de escuchar.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let result = client
+        .call(Command::ListDevServers {
+            conversation: id.clone(),
+        })
+        .await;
+    let CommandResult::DevServers { servidores } = result else {
+        panic!("se esperaba la lista de servidores: {result:?}");
+    };
+    let mine = servidores
+        .iter()
+        .find(|servidor| servidor.puerto == port)
+        .unwrap_or_else(|| panic!("el puerto {port} no está en {servidores:?}"));
+    assert_eq!(mine.pid, std::process::id());
+    let missing = client
+        .call(Command::ListDevServers {
+            conversation: ConversacionId("no-existe".into()),
+        })
+        .await;
+    assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
+    drop(listener);
+}
