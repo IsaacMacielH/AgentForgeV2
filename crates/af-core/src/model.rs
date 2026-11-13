@@ -32,6 +32,8 @@ id!(
     AprobacionId,
     /// Identificador de un rol de worker.
     RolId,
+    /// Identificador de un texto guardado.
+    TextoGuardadoId,
 );
 
 /// Lugar de trabajo. Sin confianza ni autorización.
@@ -74,6 +76,36 @@ pub struct Rol {
     /// Lo más que puede hacer. Sin valor, lo que permita la conversación; nunca más que ella.
     #[serde(default)]
     pub permisos: Option<ModoPermisos>,
+}
+
+/// Qué es un texto guardado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TipoTexto {
+    /// Se invoca con `/nombre` al principio del mensaje y se expande en el núcleo.
+    Comando,
+    /// Se inserta con `#nombre` y se expande en la interfaz.
+    Snippet,
+}
+
+/// Un comando o un snippet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TextoGuardado {
+    /// Vacío al crearlo: lo pone el núcleo.
+    pub id: TextoGuardadoId,
+    /// Comando o snippet.
+    pub tipo: TipoTexto,
+    /// Lo que se escribe tras `/` o `#`. Minúsculas, cifras y guiones; de 1 a 32 caracteres.
+    pub nombre: String,
+    /// Para qué sirve. Se ve en el selector.
+    pub descripcion: String,
+    /// El texto. En un comando, `$ARGUMENTS` se sustituye por lo escrito detrás del nombre.
+    pub texto: String,
+    /// El proyecto al que pertenece. Sin valor, vale en todos.
+    #[serde(default)]
+    pub espacio: Option<EspacioId>,
 }
 
 /// Los modelos que puede usar un rol en un equipo.

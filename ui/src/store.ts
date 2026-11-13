@@ -158,6 +158,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, providers: event.providers, distrosWsl: event.distros_wsl };
     case "choices_changed":
       return { ...state, seq, presets: event.presets, favorites: event.favorites };
+    // Los comandos y los snippets aún no se pintan: los guarda la interfaz en OC-06.
+    case "saved_texts_changed":
+      return { ...state, seq };
     case "roles_changed":
       return { ...state, seq, roles: event.roles, orchestratorInstructions: event.instrucciones_orquestador };
     case "approval_changed": {

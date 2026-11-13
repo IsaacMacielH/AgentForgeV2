@@ -38,6 +38,7 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
     Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
+    TextoGuardado,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -193,6 +194,7 @@ impl Engine {
             located: HashMap::new(),
             providers: providers::Providers::default(),
             roles: roles::Roles::default(),
+            saved_texts: Vec::new(),
             terminals: terminals::Terminals::new(),
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
@@ -404,6 +406,8 @@ struct Actor {
     providers: providers::Providers,
     /// Los roles de worker.
     roles: roles::Roles,
+    /// Los comandos y los snippets.
+    saved_texts: Vec<TextoGuardado>,
     terminals: terminals::Terminals,
     attention: attention::Attention,
     /// Las tareas delegadas.
@@ -600,6 +604,9 @@ impl Actor {
             Command::SetOrchestratorInstructions { instrucciones } => {
                 self.set_orchestrator_instructions(instrucciones)
             }
+            Command::SaveSavedText { .. } | Command::RemoveSavedText { .. } => {
+                internal("sin implementar")
+            }
             Command::CancelTask { task } => self.cancel_task(&task),
             Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {
@@ -751,6 +758,7 @@ impl Actor {
                 presets: self.providers.presets.clone(),
                 roles: self.roles.list.clone(),
                 instrucciones_orquestador: self.roles.orchestrator.clone(),
+                textos: self.saved_texts.clone(),
                 favorites: self.providers.favorites.clone(),
                 terminals: self.terminal_infos(),
                 avisos: self.attention.avisos,

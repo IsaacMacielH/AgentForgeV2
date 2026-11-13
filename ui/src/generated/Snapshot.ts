@@ -11,6 +11,7 @@ import type { Rol } from "./Rol";
 import type { SessionSnapshot } from "./SessionSnapshot";
 import type { Tarea } from "./Tarea";
 import type { TerminalInfo } from "./TerminalInfo";
+import type { TextoGuardado } from "./TextoGuardado";
 
 /**
  * El estado completo que necesita un cliente.
@@ -60,6 +61,10 @@ roles: Array<Rol>,
  * Lo que se le dice a todo orquestador.
  */
 instrucciones_orquestador: string, 
+/**
+ * Los comandos y los snippets.
+ */
+textos: Array<TextoGuardado>, 
 /**
  * Los modelos favoritos, como `proveedor/modelo`.
  */

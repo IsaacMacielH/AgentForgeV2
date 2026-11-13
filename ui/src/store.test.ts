@@ -41,6 +41,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   presets: [],
   roles: [],
   instrucciones_orquestador: "",
+  textos: [],
   favorites: [],
   terminals: [],
   avisos: { escritorio: true, sonido: false },

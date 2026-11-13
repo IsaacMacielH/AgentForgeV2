@@ -19,6 +19,7 @@ import type { SessionInfo } from "./SessionInfo";
 import type { Tarea } from "./Tarea";
 import type { TerminalId } from "./TerminalId";
 import type { TerminalInfo } from "./TerminalInfo";
+import type { TextoGuardado } from "./TextoGuardado";
 
 /**
  * Un cambio de estado.
@@ -71,7 +72,11 @@ roles: Array<Rol>,
 /**
  * Lo que se le dice a todo orquestador.
  */
-instrucciones_orquestador: string, } | { "type": "session_changed", 
+instrucciones_orquestador: string, } | { "type": "saved_texts_changed", 
+/**
+ * Todos, globales y de proyecto.
+ */
+textos: Array<TextoGuardado>, } | { "type": "session_changed", 
 /**
  * La sesión.
  */

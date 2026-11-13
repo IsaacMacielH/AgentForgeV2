@@ -22,6 +22,8 @@ import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
 import type { TareaId } from "./TareaId";
 import type { TerminalId } from "./TerminalId";
+import type { TextoGuardado } from "./TextoGuardado";
+import type { TextoGuardadoId } from "./TextoGuardadoId";
 
 /**
  * Una orden al núcleo.
@@ -190,7 +192,15 @@ rol: RolId, } | { "type": "set_orchestrator_instructions",
 /**
  * El texto.
  */
-instrucciones: string, } | { "type": "cancel_task", 
+instrucciones: string, } | { "type": "save_saved_text", 
+/**
+ * El comando o el snippet.
+ */
+texto: TextoGuardado, } | { "type": "remove_saved_text", 
+/**
+ * El texto guardado.
+ */
+id: TextoGuardadoId, } | { "type": "cancel_task", 
 /**
  * La tarea.
  */

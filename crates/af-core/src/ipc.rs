@@ -14,11 +14,11 @@ use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
     DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso,
     Mensaje, MensajeEnCola, MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId,
-    RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId,
+    RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 17;
+pub const PROTOCOL_VERSION: u32 = 18;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -206,6 +206,16 @@ pub enum Command {
     SetOrchestratorInstructions {
         /// El texto.
         instrucciones: String,
+    },
+    /// Crea un comando o un snippet, con el id vacío, o cambia uno que existe.
+    SaveSavedText {
+        /// El comando o el snippet.
+        texto: TextoGuardado,
+    },
+    /// Borra un comando o un snippet.
+    RemoveSavedText {
+        /// El texto guardado.
+        id: TextoGuardadoId,
     },
     /// Cancela una tarea delegada: si corre, se detiene, y si espera, no empieza.
     CancelTask {
@@ -634,6 +644,8 @@ pub struct Snapshot {
     pub roles: Vec<Rol>,
     /// Lo que se le dice a todo orquestador.
     pub instrucciones_orquestador: String,
+    /// Los comandos y los snippets.
+    pub textos: Vec<TextoGuardado>,
     /// Los modelos favoritos, como `proveedor/modelo`.
     pub favorites: Vec<String>,
     /// Las terminales abiertas.
@@ -1069,6 +1081,11 @@ pub enum CoreEvent {
         /// Lo que se le dice a todo orquestador.
         instrucciones_orquestador: String,
     },
+    /// Cambiaron los comandos o los snippets.
+    SavedTextsChanged {
+        /// Todos, globales y de proyecto.
+        textos: Vec<TextoGuardado>,
+    },
     /// Una sesión nueva, o una que cambió de estado.
     SessionChanged {
         /// La sesión.
@@ -1366,6 +1383,19 @@ mod tests {
             Command::SetOrchestratorInstructions {
                 instrucciones: "Reparte".into(),
             },
+            Command::SaveSavedText {
+                texto: TextoGuardado {
+                    id: TextoGuardadoId(String::new()),
+                    tipo: crate::model::TipoTexto::Comando,
+                    nombre: "revisar".into(),
+                    descripcion: "Revisa el cambio".into(),
+                    texto: "Revisa $ARGUMENTS".into(),
+                    espacio: Some(EspacioId("e".into())),
+                },
+            },
+            Command::RemoveSavedText {
+                id: TextoGuardadoId("x".into()),
+            },
             Command::CancelTask {
                 task: TareaId("t".into()),
             },
@@ -1438,6 +1468,7 @@ mod tests {
                         presets: vec![],
                         roles: vec![],
                         instrucciones_orquestador: String::new(),
+                        textos: vec![],
                         favorites: vec![],
                         terminals: vec![],
                         avisos: Avisos::default(),
