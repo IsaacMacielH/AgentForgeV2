@@ -212,6 +212,7 @@ impl Engine {
         };
         actor.load_providers();
         actor.load_roles();
+        actor.load_auxiliary();
         actor.load_saved_texts();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
@@ -580,6 +581,7 @@ impl Actor {
                 CommandResult::Done
             }
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
+            Command::SetAuxiliaryModel { auxiliar } => self.set_auxiliary_model(auxiliar),
             Command::CreateConversation { folder } => self.create_conversation(&folder).await,
             Command::SendMessage {
                 conversation,
@@ -733,7 +735,6 @@ impl Actor {
             | Command::Hello { .. }
             | Command::Approve { .. }
             | Command::Orchestrate { .. }
-            | Command::SetAuxiliaryModel { .. }
             | Command::AskAuxiliary { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
