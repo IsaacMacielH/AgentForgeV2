@@ -548,8 +548,10 @@ impl CodexDriver {
                     input_tokens: tokens("inputTokens"),
                     output_tokens: tokens("outputTokens"),
                     cost_micro_usd: None,
-                    context_tokens: None,
-                    context_window: None,
+                    context_tokens: tokens("inputTokens"),
+                    context_window: params
+                        .pointer("/tokenUsage/modelContextWindow")
+                        .and_then(Value::as_u64),
                 })]
             }
             "error" => {
@@ -757,6 +759,26 @@ mod tests {
             .filter(|event| matches!(event, AgentEvent::ToolOutput { .. }))
             .collect();
         assert_eq!(output.len(), 1);
+    }
+
+    #[test]
+    fn the_usage_brings_the_context_and_its_window() {
+        let (_, actions) = replay(COMMAND);
+        let usage = events(&actions)
+            .into_iter()
+            .find(|event| matches!(event, AgentEvent::Usage { .. }))
+            .unwrap();
+        let AgentEvent::Usage {
+            context_tokens,
+            context_window,
+            ..
+        } = usage
+        else {
+            unreachable!()
+        };
+        // El primer `thread/tokenUsage/updated` de command.jsonl.
+        assert_eq!(*context_tokens, Some(14_363));
+        assert_eq!(*context_window, Some(258_400));
     }
 
     #[test]

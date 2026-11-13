@@ -81,6 +81,10 @@ pub struct AcpDriver {
     denied: bool,
     outcome: Option<Outcome>,
     session_gone: bool,
+    /// `used` del último `usage_update`: los tokens que ocupa el contexto.
+    context_used: Option<u64>,
+    /// `size` del último `usage_update`: el tamaño de la ventana de contexto.
+    context_size: Option<u64>,
 }
 
 fn string(value: &Value, key: &str) -> Option<String> {
@@ -172,6 +176,8 @@ impl AcpDriver {
             denied: false,
             outcome: None,
             session_gone: false,
+            context_used: None,
+            context_size: None,
         }
     }
 
@@ -350,14 +356,24 @@ impl AcpDriver {
         if std::mem::take(&mut self.text_open) {
             actions.push(event(AgentEvent::TextEnd));
         }
+        let context_tokens = self.context_used.take();
+        let context_window = self.context_size.take();
         if let Some(usage) = result.get("usage") {
             let tokens = |key: &str| usage.get(key).and_then(Value::as_u64);
             actions.push(event(AgentEvent::Usage {
                 input_tokens: tokens("inputTokens"),
                 output_tokens: tokens("outputTokens"),
                 cost_micro_usd: None,
-                context_tokens: None,
-                context_window: None,
+                context_tokens,
+                context_window,
+            }));
+        } else if context_tokens.is_some() || context_window.is_some() {
+            actions.push(event(AgentEvent::Usage {
+                input_tokens: None,
+                output_tokens: None,
+                cost_micro_usd: None,
+                context_tokens,
+                context_window,
             }));
         }
         let stop = result.get("stopReason").and_then(Value::as_str);
@@ -621,10 +637,19 @@ impl AcpDriver {
                 actions.extend(self.on_tool(update));
                 actions
             }
-            // Lo que no aporta nada al transcript. `usage_update` es acumulado.
+            // Lo que ocupa el contexto: se informa con el `Usage` del final del prompt.
+            Some("usage_update") => {
+                if let Some(used) = update.get("used").and_then(Value::as_u64) {
+                    self.context_used = Some(used);
+                }
+                if let Some(size) = update.get("size").and_then(Value::as_u64) {
+                    self.context_size = Some(size);
+                }
+                Vec::new()
+            }
+            // Lo que no aporta nada al transcript.
             Some(
                 "user_message_chunk"
-                | "usage_update"
                 | "plan"
                 | "available_commands_update"
                 | "current_mode_update"
@@ -746,6 +771,44 @@ mod tests {
                 .collect();
             assert!(unknown.is_empty(), "{unknown:?}");
         }
+    }
+
+    #[test]
+    fn the_usage_brings_the_context_of_the_last_usage_update() {
+        let (_, actions) = replay(SIMPLE, true);
+        let usages: Vec<_> = events(&actions)
+            .into_iter()
+            .filter_map(|event| match event {
+                AgentEvent::Usage {
+                    context_tokens,
+                    context_window,
+                    ..
+                } => Some((*context_tokens, *context_window)),
+                _ => None,
+            })
+            .collect();
+        assert!(!usages.is_empty());
+        for (tokens, window) in usages {
+            assert!(tokens.is_some());
+            assert_eq!(window, Some(200_000));
+        }
+    }
+
+    #[test]
+    fn a_usage_update_without_usage_in_the_result_still_reports_the_context() {
+        let mut driver = AcpDriver::new(turn());
+        driver.on_update(
+            &json!({"sessionUpdate": "usage_update", "used": 9000, "size": 200_000}),
+            b"",
+        );
+        let actions = driver.on_prompt_done(&json!({"stopReason": "end_turn"}));
+        assert!(events(&actions).contains(&&AgentEvent::Usage {
+            input_tokens: None,
+            output_tokens: None,
+            cost_micro_usd: None,
+            context_tokens: Some(9000),
+            context_window: Some(200_000),
+        }));
     }
 
     #[test]

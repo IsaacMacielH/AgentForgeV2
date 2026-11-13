@@ -18,6 +18,8 @@ pub struct Decoder {
     denied: HashSet<String>,
     outcome: Option<Outcome>,
     assistant_error: Option<String>,
+    /// Tokens que ocupaba el contexto en el último `assistant`: su entrada y las dos de caché.
+    context_tokens: Option<u64>,
 }
 
 fn string(value: &Value, key: &str) -> Option<String> {
@@ -141,6 +143,19 @@ impl Decoder {
         if let Some(error) = string(value, "error") {
             self.assistant_error = Some(error);
         }
+        if let Some(usage) = value.pointer("/message/usage") {
+            let tokens: Vec<u64> = [
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            ]
+            .iter()
+            .filter_map(|key| usage.get(key).and_then(Value::as_u64))
+            .collect();
+            if !tokens.is_empty() {
+                self.context_tokens = Some(tokens.iter().sum());
+            }
+        }
         let blocks = value
             .pointer("/message/content")
             .and_then(Value::as_array)
@@ -257,8 +272,16 @@ impl Decoder {
                 input_tokens,
                 output_tokens,
                 cost_micro_usd: cost.map(|usd| (usd * 1_000_000.0).round() as u64),
-                context_tokens: None,
-                context_window: None,
+                context_tokens: self.context_tokens,
+                context_window: value
+                    .get("modelUsage")
+                    .and_then(Value::as_object)
+                    .and_then(|models| {
+                        models
+                            .values()
+                            .filter_map(|model| model.get("contextWindow").and_then(Value::as_u64))
+                            .max()
+                    }),
             });
         }
         let final_text = string(value, "result");
@@ -375,6 +398,26 @@ mod tests {
         assert!(kinds.contains(&"message".to_owned()));
         assert!(kinds.contains(&"usage".to_owned()));
         assert_eq!(kinds.last().map(String::as_str), Some("turn_completed"));
+    }
+
+    #[test]
+    fn the_usage_brings_the_context_of_the_last_assistant_and_the_largest_window() {
+        let (_, events) = decode(SIMPLE);
+        let usage = events
+            .iter()
+            .find(|event| matches!(event, AgentEvent::Usage { .. }))
+            .unwrap();
+        let AgentEvent::Usage {
+            context_tokens,
+            context_window,
+            ..
+        } = usage
+        else {
+            unreachable!()
+        };
+        // El último `assistant` de simple.jsonl: 2 de entrada, 12745 de caché creada y 0 leída.
+        assert_eq!(*context_tokens, Some(2 + 12_745));
+        assert_eq!(*context_window, Some(1_000_000));
     }
 
     #[test]
