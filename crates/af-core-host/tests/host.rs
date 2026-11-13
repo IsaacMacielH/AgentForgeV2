@@ -16,7 +16,8 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
     Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModelosRol, ModoPermisos,
-    OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea,
+    OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
+    TextoGuardadoId, TipoTexto,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -5342,4 +5343,120 @@ async fn queueing_on_an_idle_conversation_sends_at_once() {
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
     assert_eq!(user_texts(&mut client, &id).await, ["ahora"]);
     assert_eq!(client.messages(&id).await.len(), 2);
+}
+
+fn saved_text(tipo: TipoTexto, nombre: &str, texto: &str) -> TextoGuardado {
+    TextoGuardado {
+        id: TextoGuardadoId(String::new()),
+        tipo,
+        nombre: nombre.to_owned(),
+        descripcion: String::new(),
+        texto: texto.to_owned(),
+        espacio: None,
+    }
+}
+
+async fn save_text(client: &mut Client, texto: TextoGuardado) -> CommandResult {
+    client.call(Command::SaveSavedText { texto }).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saved_texts_are_kept_and_validated() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let espacio = client.espacio_of(&id).await;
+    let mut comando = saved_text(TipoTexto::Comando, "revisar", "Revisa $ARGUMENTS");
+    comando.espacio = Some(espacio.clone());
+    assert_eq!(save_text(&mut client, comando).await, CommandResult::Done);
+    let snippet = saved_text(TipoTexto::Snippet, "firma", "Un saludo");
+    assert_eq!(save_text(&mut client, snippet).await, CommandResult::Done);
+    let textos = client.snapshot().await.textos;
+    assert_eq!(textos.len(), 2);
+    assert!(textos.iter().all(|texto| !texto.id.0.is_empty()));
+    assert_eq!(textos[0].espacio.as_ref(), Some(&espacio));
+    assert_eq!(textos[1].tipo, TipoTexto::Snippet);
+
+    let invalid = saved_text(TipoTexto::Comando, "Con Espacio", "x");
+    assert_eq!(
+        error_code(&save_text(&mut client, invalid).await),
+        Some(ErrorCode::BadRequest)
+    );
+    let mut duplicate = saved_text(TipoTexto::Comando, "revisar", "Otra vez");
+    duplicate.espacio = Some(espacio.clone());
+    assert_eq!(
+        error_code(&save_text(&mut client, duplicate).await),
+        Some(ErrorCode::BadRequest)
+    );
+    // El mismo nombre, global o de otro tipo, no choca.
+    let global = saved_text(TipoTexto::Comando, "revisar", "Revisa todo");
+    assert_eq!(save_text(&mut client, global).await, CommandResult::Done);
+    let mut changed = textos[1].clone();
+    changed.texto = "Un saludo cordial".to_owned();
+    assert_eq!(save_text(&mut client, changed).await, CommandResult::Done);
+    let mut unknown = textos[1].clone();
+    unknown.id = TextoGuardadoId("x-no-existe".to_owned());
+    unknown.nombre = "otra".to_owned();
+    assert_eq!(
+        error_code(&save_text(&mut client, unknown).await),
+        Some(ErrorCode::NotFound)
+    );
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let textos = client.snapshot().await.textos;
+    assert_eq!(textos.len(), 3);
+    assert_eq!(textos[1].texto, "Un saludo cordial");
+    for texto in &textos {
+        assert_eq!(
+            client
+                .call(Command::RemoveSavedText {
+                    id: texto.id.clone()
+                })
+                .await,
+            CommandResult::Done
+        );
+    }
+    assert!(client.snapshot().await.textos.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slash_command_reaches_the_cli_expanded_and_the_transcript_keeps_what_was_typed() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let comando = saved_text(TipoTexto::Comando, "usa", "tool $ARGUMENTS");
+    assert_eq!(save_text(&mut client, comando).await, CommandResult::Done);
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "/usa ya").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(messages[0].autor, Autor::Usuario);
+    assert_eq!(text_of(&messages[0]), "/usa ya");
+    assert!(
+        messages[1]
+            .partes
+            .iter()
+            .any(|part| matches!(part, Parte::ToolCall { .. }))
+    );
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.conversations[0].conversacion.titulo, "/usa ya");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unknown_slash_is_sent_as_typed() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "/nada").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(text_of(&messages[0]), "/nada");
+    assert!(
+        !messages[1]
+            .partes
+            .iter()
+            .any(|part| matches!(part, Parte::ToolCall { .. }))
+    );
 }
