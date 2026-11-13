@@ -112,7 +112,9 @@ async fn save_text_file(
         return Err("la conversación es demasiado grande para exportarla".to_owned());
     }
     #[cfg(feature = "e2e")]
-    let chosen = std::env::var("AF_E2E_EXPORT").ok().map(std::path::PathBuf::from);
+    let chosen = std::env::var("AF_E2E_EXPORT")
+        .ok()
+        .map(std::path::PathBuf::from);
     #[cfg(not(feature = "e2e"))]
     let chosen: Option<std::path::PathBuf> = None;
     let path = match chosen {
