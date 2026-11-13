@@ -17,13 +17,16 @@ import {
   IconPin,
   IconPinOff,
   IconPlus,
+  IconRefresh,
   IconRestore,
   IconSettings,
   IconSplit,
   IconTrash,
 } from "./icons";
+import { send } from "./core";
 import { Inbox } from "./Inbox";
 import { Menu, type MenuItem } from "./ui/Menu";
+import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 import {
   applyFilters,
@@ -322,10 +325,13 @@ export function Sidebar({
   onMarkSeen,
   onDelete,
   onSplit,
+  canGenerateTitle,
 }: {
   /** Ancho en px: el que se arrastró, dentro de lo que cabe. */
   width: number;
   state: State;
+  /** Hay modelo auxiliar: el menú de la conversación ofrece «Generar título». */
+  canGenerateTitle: boolean;
   inbox: InboxItem[];
   onAllow: (approval: string) => void;
   onDeny: (approval: string) => void;
@@ -352,6 +358,7 @@ export function Sidebar({
 }) {
   const connected = state.connection.status === "connected";
   const now = useNow();
+  const toast = useToast();
 
   // Proyectos plegados uno a uno (se recuerda) y los que enseñan todas sus conversaciones (no se recuerda).
   const [closedProjects, setClosedProjects] = useState<Set<string>>(loadClosed);
@@ -513,6 +520,12 @@ export function Sidebar({
   );
 
   /** Las opciones de una conversación: lo que ofrece depende de si está archivada o es un worker. */
+  /** Pide otra vez el título al modelo auxiliar. Llega con el cambio de la conversación. */
+  const generateTitle = async (id: string) => {
+    const result = await send({ type: "regenerate_title", conversation: id });
+    if (result.type === "error") toast({ tone: "error", title: "No se pudo generar el título", description: result.message });
+  };
+
   const conversationMenu = (info: ConversationInfo): MenuItem[] => {
     const conversation = info.conversacion;
     const id = conversation.id;
@@ -568,6 +581,17 @@ export function Sidebar({
         icon: <IconEdit />,
         onAction: () => setRenaming(id),
       },
+      ...(canGenerateTitle && !isWorker
+        ? ([
+            {
+              kind: "action",
+              label: "Generar título",
+              testId: "generate-title",
+              icon: <IconRefresh />,
+              onAction: () => void generateTitle(id),
+            },
+          ] satisfies MenuItem[])
+        : []),
       ...(isWorker
         ? []
         : ([

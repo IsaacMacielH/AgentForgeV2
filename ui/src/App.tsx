@@ -836,6 +836,7 @@ export function App() {
     <Sidebar
       width={width}
     state={state}
+    canGenerateTitle={state.auxiliar !== null}
     inbox={inbox}
     onAllow={(approval) =>
       void run({
