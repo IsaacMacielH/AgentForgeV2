@@ -84,7 +84,7 @@ impl Actor {
         })
     }
 
-    fn announce(&mut self, id: &ConversacionId) {
+    pub(crate) fn announce(&mut self, id: &ConversacionId) {
         self.save_conversation(id);
         if let Some(state) = self.conversations.get(id) {
             let info = state.info.clone();

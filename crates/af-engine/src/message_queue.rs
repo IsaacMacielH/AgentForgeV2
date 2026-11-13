@@ -1,0 +1,113 @@
+//! La cola de mensajes de cada conversación.
+//!
+//! Un mensaje que llega con un turno en curso se guarda aquí, sobrevive a reiniciar el núcleo y se
+//! entrega en orden cuando el turno termina bien.
+
+use af_core::ipc::{CommandResult, ErrorCode, TurnState};
+use af_core::model::{ConversacionId, MensajeEnCola};
+
+use super::{Actor, internal, now_ms};
+
+/// Cuántos mensajes caben en la cola de una conversación.
+const MAX_QUEUED: usize = 20;
+
+fn error(code: ErrorCode, message: &str) -> CommandResult {
+    CommandResult::Error {
+        code,
+        message: message.to_owned(),
+    }
+}
+
+impl Actor {
+    /// Al arrancar: lee las colas guardadas y las pone en cada `ConversationInfo`.
+    pub(crate) fn load_queue(&mut self) {
+        let queued = match self.storage.queued() {
+            Ok(queued) => queued,
+            Err(error) => {
+                tracing::error!(%error, "no se pudieron leer las colas de mensajes");
+                return;
+            }
+        };
+        for (id, item) in queued {
+            if let Some(state) = self.conversations.get_mut(&id) {
+                state.info.en_cola.push(item);
+            }
+        }
+    }
+
+    /// `Command::QueueMessage`.
+    pub(crate) async fn queue_message(
+        &mut self,
+        id: ConversacionId,
+        text: String,
+        attachments: Vec<String>,
+    ) -> CommandResult {
+        if text.trim().is_empty() && attachments.is_empty() {
+            return error(ErrorCode::BadRequest, "el mensaje está vacío");
+        }
+        let Some((turn, is_worker, queued_len)) = self.conversations.get(&id).map(|state| {
+            (
+                state.info.turn.clone(),
+                state.info.conversacion.tarea.is_some(),
+                state.info.en_cola.len(),
+            )
+        }) else {
+            return error(ErrorCode::NotFound, "la conversación no existe");
+        };
+        if is_worker {
+            return error(
+                ErrorCode::BadRequest,
+                "el hilo de un worker es de solo lectura",
+            );
+        }
+        if self.tui_of(&id).is_some() {
+            return error(
+                ErrorCode::TurnInProgress,
+                "su terminal está abierta: ciérrala para seguir aquí",
+            );
+        }
+        // Libre: no hay carrera entre la interfaz y el final del turno.
+        if !turn.is_busy() && turn != TurnState::WaitingDecision {
+            return self.send_message(id, text, attachments).await;
+        }
+        if queued_len >= MAX_QUEUED {
+            return error(ErrorCode::BadRequest, "la cola está llena");
+        }
+        let item = MensajeEnCola {
+            id: self.next_id("q"),
+            texto: text,
+            adjuntos: attachments,
+            creado_ms: now_ms(),
+            error: None,
+        };
+        if let Err(error) = self.storage.save_queued(&id, &item) {
+            return internal(&error.to_string());
+        }
+        if let Some(state) = self.conversations.get_mut(&id) {
+            state.info.en_cola.push(item);
+        }
+        self.announce(&id);
+        CommandResult::Done
+    }
+
+    /// `Command::RemoveQueued`.
+    pub(crate) fn remove_queued(&mut self, id: &ConversacionId, item: &str) -> CommandResult {
+        let Some(state) = self.conversations.get_mut(id) else {
+            return error(ErrorCode::NotFound, "la conversación no existe");
+        };
+        let Some(position) = state
+            .info
+            .en_cola
+            .iter()
+            .position(|queued| queued.id == item)
+        else {
+            return error(ErrorCode::NotFound, "ese mensaje no está en la cola");
+        };
+        state.info.en_cola.remove(position);
+        if let Err(error) = self.storage.remove_queued(item) {
+            return internal(&error.to_string());
+        }
+        self.announce(id);
+        CommandResult::Done
+    }
+}

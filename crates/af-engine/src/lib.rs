@@ -9,6 +9,7 @@ mod attachments;
 mod attention;
 mod browser;
 mod context;
+mod message_queue;
 mod orchestration;
 mod organize;
 mod providers;
@@ -208,6 +209,7 @@ impl Engine {
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
         actor.load_tasks();
+        actor.load_queue();
         let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
         for id in ids {
             actor.refresh_config(&id);
@@ -563,8 +565,14 @@ impl Actor {
                 text,
                 attachments,
             } => self.send_message(conversation, text, attachments).await,
-            Command::QueueMessage { .. } => internal("sin implementar"),
-            Command::RemoveQueued { .. } => internal("sin implementar"),
+            Command::QueueMessage {
+                conversation,
+                text,
+                attachments,
+            } => self.queue_message(conversation, text, attachments).await,
+            Command::RemoveQueued { conversation, id } => {
+                self.remove_queued(&conversation, &id)
+            }
             Command::DeliverQueued { .. } => internal("sin implementar"),
             Command::AddRoot {
                 conversation,
