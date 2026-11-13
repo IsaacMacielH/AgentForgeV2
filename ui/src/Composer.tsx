@@ -39,6 +39,7 @@ import {
   IconClose,
   IconComputer,
   IconEditNote,
+  IconFile,
   IconFolder,
   IconFolderPlus,
   IconHub,
@@ -50,17 +51,27 @@ import {
   IconStop,
   IconVisibility,
 } from "./icons";
+import { InlinePicker, type PickerItem } from "./InlinePicker";
+import { fileIndexFor, mentionText, rankMentions } from "./mentions";
 import { MODES, modeLabel } from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workModeLabel } from "./roles";
+import type { FileEntry } from "./search";
 import { isBusy } from "./store";
 import { TeamPicker } from "./Team";
+import { applyTrigger, findTrigger, type Trigger, type TriggerChar } from "./triggers";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { Popover } from "./ui/Popover";
 import { Segmented } from "./ui/Segmented";
 import { Tooltip } from "./ui/Tooltip";
+
+/** Los disparadores que abren un selector en el campo. Las fases de comandos, snippets y skills añaden el suyo. */
+const TRIGGERS: TriggerChar[] = ["@"];
+
+/** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
+type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
 
 /** Un selector en píldora de 28 px, como los del compositor de la referencia. */
 export const pickerPill =
@@ -624,6 +635,73 @@ export function Composer({
     [id],
   );
 
+  // El selector en línea: «@» al principio de una palabra ofrece los archivos de las carpetas de la conversación.
+  const frame = useRef<HTMLFormElement>(null);
+  const pickerId = `${inputId}-picker`;
+  const [picker, setPicker] = useState<PickerState | null>(null);
+  /** El disparador que se está atendiendo, para no volver a pedir lo mismo. */
+  const pickerTrigger = useRef<Trigger | null>(null);
+  /** El archivo de cada fila, por su id. */
+  const pickerFiles = useRef(new Map<string, FileEntry>());
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
+
+  const closePicker = () => {
+    pickerTrigger.current = null;
+    setPicker(null);
+  };
+
+  // Otra conversación, otro índice.
+  // biome-ignore lint: se cierra justo al cambiar de conversación.
+  useEffect(closePicker, [id]);
+
+  const fileItems = (files: FileEntry[]): PickerItem[] => {
+    const several = conversationRef.current.conversacion.raices.length > 1;
+    pickerFiles.current = new Map(files.map((file) => [`${file.root}:${file.path}`, file]));
+    return files.map((file) => ({
+      id: `${file.root}:${file.path}`,
+      label: file.name,
+      detail: several ? [folderName(file.rootPath), file.dir].filter(Boolean).join("/") : file.dir || undefined,
+      icon: <IconFile />,
+    }));
+  };
+
+  /** Tras cada cambio del texto o del cursor: abre, filtra o cierra el selector. */
+  const updatePicker = (value: string, start: number, end: number) => {
+    const trigger = start === end ? findTrigger(value, start, TRIGGERS) : null;
+    if (!trigger || trigger.char !== "@") {
+      if (pickerTrigger.current) closePicker();
+      return;
+    }
+    const previous = pickerTrigger.current;
+    if (previous && previous.start === trigger.start && previous.query === trigger.query) return;
+    pickerTrigger.current = trigger;
+    setPicker((old) => ({ trigger, items: old?.items ?? [], active: 0, loading: true }));
+    void fileIndexFor(conversationRef.current).then(
+      (index) => {
+        if (pickerTrigger.current !== trigger) return;
+        setPicker({ trigger, items: fileItems(rankMentions(index, trigger.query)), active: 0, loading: false });
+      },
+      () => {
+        if (pickerTrigger.current === trigger) setPicker({ trigger, items: [], active: 0, loading: false });
+      },
+    );
+  };
+
+  /** Elegir un archivo: su ruta sustituye lo escrito tras la arroba, y el cursor queda detrás. */
+  const pickItem = (item: PickerItem) => {
+    const file = pickerFiles.current.get(item.id);
+    if (!picker || !file) return;
+    const { trigger } = picker;
+    const caret = trigger.start + 1 + trigger.query.length;
+    const mention = mentionText(conversationRef.current.conversacion.raices, file.root, file.path);
+    const result = applyTrigger(text, trigger, caret, mention.slice(1));
+    setText(result.text);
+    recall.current = noRecall;
+    closePicker();
+    requestAnimationFrame(() => input.current?.setSelectionRange(result.caret, result.caret));
+  };
+
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
   const blocked = disabled || locked;
@@ -657,6 +735,7 @@ export function Composer({
   return (
     <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-6">
       <form
+        ref={frame}
         data-testid="composer"
         data-dropping={dropping || undefined}
         className={`composer-shadow rounded-composer-frame bg-onyx-frame p-px shadow-composer-frame ${dropping ? "ring-2 ring-primary/60" : ""}`}
@@ -744,6 +823,9 @@ export function Composer({
             value={text}
             disabled={disabled}
             data-testid="composer-input"
+            aria-controls={picker ? pickerId : undefined}
+            aria-expanded={picker ? true : undefined}
+            aria-activedescendant={picker && picker.items.length > 0 ? `${pickerId}-${picker.active}` : undefined}
             placeholder={
               locked
                 ? "Esta conversación sigue en su terminal"
@@ -756,8 +838,39 @@ export function Composer({
             onChange={(event) => {
               setText(event.target.value);
               recall.current = noRecall;
+              const area = event.target;
+              updatePicker(area.value, area.selectionStart, area.selectionEnd);
+            }}
+            onSelect={(event) => {
+              const area = event.currentTarget;
+              updatePicker(area.value, area.selectionStart, area.selectionEnd);
+            }}
+            onBlur={() => {
+              if (pickerTrigger.current) closePicker();
             }}
             onKeyDown={(event) => {
+              // Con el selector abierto, sus teclas van antes que todo lo demás; el foco no sale del campo.
+              if (picker && !event.nativeEvent.isComposing) {
+                const count = picker.items.length;
+                const move = (step: number) => {
+                  event.preventDefault();
+                  if (count > 0) setPicker({ ...picker, active: (picker.active + step + count) % count });
+                };
+                if (event.key === "ArrowDown") return move(1);
+                if (event.key === "ArrowUp") return move(-1);
+                if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
+                  event.preventDefault();
+                  const item = picker.items[picker.active];
+                  if (item) pickItem(item);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  closePicker();
+                  return;
+                }
+              }
               // Con el método de entrada componiendo (acentos, chino…), las flechas son suyas.
               if (!event.nativeEvent.isComposing) {
                 const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
@@ -874,6 +987,19 @@ export function Composer({
             </p>
           )}
         </div>
+        {picker && (
+          <InlinePicker
+            anchorRef={frame}
+            id={pickerId}
+            label="Archivos"
+            items={picker.items}
+            active={picker.active}
+            onActive={(index) => setPicker((old) => (old ? { ...old, active: index } : old))}
+            onPick={pickItem}
+            emptyText="Ningún archivo coincide"
+            loading={picker.loading}
+          />
+        )}
       </form>
     </div>
   );

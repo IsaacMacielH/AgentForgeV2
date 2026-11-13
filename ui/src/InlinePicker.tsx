@@ -81,6 +81,8 @@ export function InlinePicker(props: {
     <div
       ref={root}
       data-testid="inline-picker"
+      // El foco no sale del campo: pulsar en la lista (una fila, su barra) no se lo quita.
+      onMouseDown={(event) => event.preventDefault()}
       {...floating(spot, "top")}
       style={{ ...floatingStyle(spot), width: spot?.width }}
       className={SURFACE}
@@ -104,8 +106,6 @@ export function InlinePicker(props: {
               role="option"
               aria-selected={selected}
               data-testid="inline-option"
-              // El foco no sale del campo: pulsar una fila no se lo quita.
-              onMouseDown={(event) => event.preventDefault()}
               onMouseMove={() => {
                 if (!selected) onActive(index);
               }}
