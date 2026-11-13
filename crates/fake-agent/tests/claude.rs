@@ -67,6 +67,29 @@ fn turns_stream_and_resuming_keeps_the_session_and_its_memory() {
 }
 
 #[test]
+fn a_fixed_reply_on_any_line_is_all_it_says() {
+    let (decoder, events, code) = turn(
+        "Responde solo con el texto.\n\nFAKE-RESPUESTA:  listo  \nedit nada.txt",
+        &[],
+    );
+    assert_eq!(code, Some(0));
+    assert_eq!(decoder.outcome(), Some(&Outcome::Success));
+    assert_eq!(text_of(&events), "listo");
+    assert!(
+        events.iter().any(|e| matches!(
+            e,
+            AgentEvent::TurnCompleted { final_text: Some(text), .. } if text == "listo"
+        )),
+        "{events:?}"
+    );
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ToolStarted { .. }))
+    );
+}
+
+#[test]
 fn a_tool_is_visible() {
     let (_, events, _) = turn("usa una tool", &[]);
     assert!(

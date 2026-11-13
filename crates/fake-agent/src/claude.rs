@@ -5,6 +5,7 @@
 //!
 //! | Palabra | Qué hace | Sale con |
 //! |---|---|---|
+//! | `FAKE-RESPUESTA: <texto>` | una línea que empiece así, en cualquier sitio del prompt: responde `<texto>` recortado y nada más. Va antes que las demás | 0 |
 //! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
 //! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
@@ -533,7 +534,16 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         .enumerate()
         .map(|(index, pair)| write_tool(&format!("toolu_edit{index}"), pair[1]))
         .collect();
-    if let Some(path) = quoted_path(prompt) {
+    // Los turnos auxiliares llevan un preámbulo delante: se busca en todas las líneas.
+    let fixed = prompt
+        .lines()
+        .find_map(|line| line.strip_prefix("FAKE-RESPUESTA:"))
+        .map(str::trim);
+    if let Some(reply) = fixed {
+        stream.text(reply, 64)?;
+        stream.result(reply, &json!([]))?;
+        Ok(0)
+    } else if let Some(path) = quoted_path(prompt) {
         run_tools(&mut stream, args, &[write_tool("toolu_retry", &path)])
     } else if !edits.is_empty() {
         run_tools(&mut stream, args, &edits)
