@@ -6,6 +6,7 @@ import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Tarea } from "./generated/Tarea";
+import type { TextoGuardado } from "./generated/TextoGuardado";
 import { approvalsOf, hasActiveWork, initialState, reducer, type State } from "./store";
 
 const conversation = (id: string, turn: TurnState = { state: "idle" }): ConversationInfo => ({
@@ -316,5 +317,28 @@ describe("tareas", () => {
       ["a", "en_curso"],
       ["b", "terminada"],
     ]);
+  });
+});
+
+describe("textos guardados", () => {
+  const texto = (id: string, nombre: string): TextoGuardado => ({
+    id,
+    tipo: "comando",
+    nombre,
+    descripcion: "",
+    texto: "hola",
+    espacio: null,
+  });
+
+  it("llegan en la instantánea y cada cambio los sustituye enteros", () => {
+    expect(initialState.savedTexts).toEqual([]);
+    let state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1), textos: [texto("a", "revisar")] },
+    });
+    expect(state.savedTexts.map((t) => t.nombre)).toEqual(["revisar"]);
+    state = events(state, [2, { type: "saved_texts_changed", textos: [texto("b", "probar"), texto("c", "subir")] }]);
+    expect(state.savedTexts.map((t) => t.nombre)).toEqual(["probar", "subir"]);
+    expect(state.seq).toBe(2);
   });
 });

@@ -14,6 +14,7 @@ import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Tarea } from "./generated/Tarea";
 import type { TerminalInfo } from "./generated/TerminalInfo";
+import type { TextoGuardado } from "./generated/TextoGuardado";
 import type { TurnState } from "./generated/TurnState";
 
 /** Las versiones de la app (la ventana) y del núcleo, para Ajustes. */
@@ -46,6 +47,8 @@ export type State = {
   roles: Rol[];
   /** Lo que se le dice a todo orquestador. */
   orchestratorInstructions: string;
+  /** Los comandos y los snippets, globales y de proyecto. */
+  savedTexts: TextoGuardado[];
   terminals: TerminalInfo[];
   avisos: Avisos;
   /** Las tareas delegadas, de la más antigua a la más reciente. */
@@ -85,6 +88,7 @@ export const initialState: State = {
   favorites: [],
   roles: [],
   orchestratorInstructions: "",
+  savedTexts: [],
   terminals: [],
   avisos: { escritorio: true, sonido: false },
   tareas: [],
@@ -158,9 +162,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, providers: event.providers, distrosWsl: event.distros_wsl };
     case "choices_changed":
       return { ...state, seq, presets: event.presets, favorites: event.favorites };
-    // Los comandos y los snippets aún no se pintan: los guarda la interfaz en OC-06.
     case "saved_texts_changed":
-      return { ...state, seq };
+      return { ...state, seq, savedTexts: event.textos };
     case "roles_changed":
       return { ...state, seq, roles: event.roles, orchestratorInstructions: event.instrucciones_orquestador };
     case "approval_changed": {
@@ -255,6 +258,7 @@ export function reducer(state: State, action: Action): State {
         favorites: action.snapshot.favorites,
         roles: action.snapshot.roles,
         orchestratorInstructions: action.snapshot.instrucciones_orquestador,
+        savedTexts: action.snapshot.textos,
         terminals: action.snapshot.terminals,
         avisos: action.snapshot.avisos,
         tareas: action.snapshot.tareas,
