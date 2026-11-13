@@ -10,7 +10,19 @@ import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
 import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
-import { loadDraft, loadHistory, pushSent, saveDraft, saveHistory } from "./drafts";
+import {
+  caretOnFirstLine,
+  caretOnLastLine,
+  loadDraft,
+  loadHistory,
+  noRecall,
+  pushSent,
+  type Recall,
+  recallNewer,
+  recallOlder,
+  saveDraft,
+  saveHistory,
+} from "./drafts";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Equipo } from "./generated/Equipo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
@@ -482,8 +494,10 @@ export function Composer({
   // El texto es de la conversación en la que se escribió, aunque se cambie de conversación.
   const textFor = useRef(id);
   const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Por dónde va el recorrido de los mensajes enviados con ↑ y ↓.
+  const recall = useRef<Recall>(noRecall);
 
-  // Al cambiar de conversación (no en el primer render), se carga su borrador.
+  // Al cambiar de conversación (no en el primer render), se carga su borrador y se deja de recorrer.
   const firstRender = useRef(true);
   useEffect(() => {
     if (firstRender.current) {
@@ -492,6 +506,7 @@ export function Composer({
     }
     textFor.current = id;
     setText(loadDraft(id));
+    recall.current = noRecall;
   }, [id]);
 
   // Lo escrito se guarda con un respiro de 300 ms, siempre con el id de la conversación en que se escribió.
@@ -715,8 +730,45 @@ export function Composer({
             placeholder={
               locked ? "Esta conversación sigue en su terminal" : queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
             }
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => {
+              setText(event.target.value);
+              recall.current = noRecall;
+            }}
             onKeyDown={(event) => {
+              // Con el método de entrada componiendo (acentos, chino…), las flechas son suyas.
+              if (!event.nativeEvent.isComposing) {
+                const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+                const area = event.currentTarget;
+                // ↑ recorre lo enviado solo si el cursor está en la primera línea y no hay nada escrito
+                // o ya se está recorriendo: así sigue moviendo el cursor dentro de un texto largo.
+                if (
+                  plain &&
+                  event.key === "ArrowUp" &&
+                  (text === "" || recall.current.index !== null) &&
+                  caretOnFirstLine(text, area.selectionStart, area.selectionEnd)
+                ) {
+                  const step = recallOlder(loadHistory(), recall.current, text);
+                  if (step) {
+                    event.preventDefault();
+                    recall.current = step.recall;
+                    setText(step.text);
+                  }
+                }
+                // ↓ vuelve hacia lo más reciente y, al pasar del último, a lo que se había escrito.
+                if (
+                  plain &&
+                  event.key === "ArrowDown" &&
+                  recall.current.index !== null &&
+                  caretOnLastLine(text, area.selectionStart, area.selectionEnd)
+                ) {
+                  const step = recallNewer(loadHistory(), recall.current);
+                  if (step) {
+                    event.preventDefault();
+                    recall.current = step.recall;
+                    setText(step.text);
+                  }
+                }
+              }
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 submit();
