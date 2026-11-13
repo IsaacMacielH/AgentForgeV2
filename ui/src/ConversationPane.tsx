@@ -367,6 +367,7 @@ export function ConversationPane({
             onWorkMode={(forma, equipo) => void run({ type: "set_work_mode", conversation: id, forma, equipo })}
             roles={state.roles}
             onEditRoles={onEditRoles}
+            savedTexts={state.savedTexts}
           />
         </>
       )}

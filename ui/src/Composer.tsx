@@ -32,6 +32,7 @@ import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
 import type { Rol } from "./generated/Rol";
+import type { TextoGuardado } from "./generated/TextoGuardado";
 import {
   IconArrowForward,
   IconChevronDown,
@@ -53,6 +54,7 @@ import {
 } from "./icons";
 import { InlinePicker, type PickerItem } from "./InlinePicker";
 import { fileIndexFor, mentionText, rankMentions } from "./mentions";
+import { filterTexts, textsFor, toPickerItems } from "./savedTexts";
 import { MODES, modeLabel } from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workModeLabel } from "./roles";
@@ -68,7 +70,7 @@ import { Segmented } from "./ui/Segmented";
 import { Tooltip } from "./ui/Tooltip";
 
 /** Los disparadores que abren un selector en el campo. Las fases de comandos, snippets y skills añaden el suyo. */
-const TRIGGERS: TriggerChar[] = ["@"];
+const TRIGGERS: TriggerChar[] = ["@", "/"];
 
 /** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
 type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
@@ -458,6 +460,7 @@ export function Composer({
   onOpenFolder,
   roles,
   onEditRoles,
+  savedTexts,
   autoFocus = true,
 }: {
   conversation: ConversationInfo;
@@ -496,6 +499,8 @@ export function Composer({
   roles: Rol[];
   /** Abre Ajustes en sus roles. */
   onEditRoles: () => void;
+  /** Los comandos y los snippets guardados, para el selector de «/». */
+  savedTexts: TextoGuardado[];
   /** Toma el foco al aparecer. Con varios chats a la vez, solo el activo. */
   autoFocus?: boolean;
 }) {
@@ -635,7 +640,8 @@ export function Composer({
     [id],
   );
 
-  // El selector en línea: «@» al principio de una palabra ofrece los archivos de las carpetas de la conversación.
+  // El selector en línea: «@» al principio de una palabra ofrece los archivos de las carpetas de la conversación,
+  // y «/» al principio del mensaje, los comandos guardados que valen en su proyecto.
   const frame = useRef<HTMLFormElement>(null);
   const pickerId = `${inputId}-picker`;
   const [picker, setPicker] = useState<PickerState | null>(null);
@@ -643,6 +649,8 @@ export function Composer({
   const pickerTrigger = useRef<Trigger | null>(null);
   /** El archivo de cada fila, por su id. */
   const pickerFiles = useRef(new Map<string, FileEntry>());
+  /** El comando de cada fila, por su id. */
+  const pickerTexts = useRef(new Map<string, TextoGuardado>());
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
 
@@ -669,13 +677,21 @@ export function Composer({
   /** Tras cada cambio del texto o del cursor: abre, filtra o cierra el selector. */
   const updatePicker = (value: string, start: number, end: number) => {
     const trigger = start === end ? findTrigger(value, start, TRIGGERS) : null;
-    if (!trigger || trigger.char !== "@") {
+    // Sin comandos que valgan en este proyecto, «/» es texto normal.
+    const commands = trigger?.char === "/" ? textsFor(savedTexts, "comando", conversation.conversacion.espacio) : [];
+    if (!trigger || (trigger.char === "/" && commands.length === 0)) {
       if (pickerTrigger.current) closePicker();
       return;
     }
     const previous = pickerTrigger.current;
     if (previous && previous.start === trigger.start && previous.query === trigger.query) return;
     pickerTrigger.current = trigger;
+    if (trigger.char === "/") {
+      const found = filterTexts(commands, trigger.query);
+      pickerTexts.current = new Map(found.map((texto) => [texto.id, texto]));
+      setPicker({ trigger, items: toPickerItems(found, "/"), active: 0, loading: false });
+      return;
+    }
     setPicker((old) => ({ trigger, items: old?.items ?? [], active: 0, loading: true }));
     void fileIndexFor(conversationRef.current).then(
       (index) => {
@@ -688,14 +704,26 @@ export function Composer({
     );
   };
 
-  /** Elegir un archivo: su ruta sustituye lo escrito tras la arroba, y el cursor queda detrás. */
+  /**
+   * Elegir una fila. Un archivo: su ruta sustituye lo escrito tras la arroba. Un comando: el campo queda con
+   * `/nombre ` y el cursor detrás, listo para los argumentos.
+   */
   const pickItem = (item: PickerItem) => {
-    const file = pickerFiles.current.get(item.id);
-    if (!picker || !file) return;
+    if (!picker) return;
     const { trigger } = picker;
     const caret = trigger.start + 1 + trigger.query.length;
-    const mention = mentionText(conversationRef.current.conversacion.raices, file.root, file.path);
-    const result = applyTrigger(text, trigger, caret, mention.slice(1));
+    let replacement: string;
+    if (trigger.char === "/") {
+      const texto = pickerTexts.current.get(item.id);
+      if (!texto) return;
+      // `applyTrigger` conserva la barra: se pone solo el nombre.
+      replacement = texto.nombre;
+    } else {
+      const file = pickerFiles.current.get(item.id);
+      if (!file) return;
+      replacement = mentionText(conversationRef.current.conversacion.raices, file.root, file.path).slice(1);
+    }
+    const result = applyTrigger(text, trigger, caret, replacement);
     setText(result.text);
     recall.current = noRecall;
     closePicker();
@@ -991,12 +1019,16 @@ export function Composer({
           <InlinePicker
             anchorRef={frame}
             id={pickerId}
-            label="Archivos"
+            label={picker.trigger.char === "/" ? "Comandos" : "Archivos"}
             items={picker.items}
             active={picker.active}
             onActive={(index) => setPicker((old) => (old ? { ...old, active: index } : old))}
             onPick={pickItem}
-            emptyText="Ningún archivo coincide"
+            emptyText={
+              picker.trigger.char === "/"
+                ? "Ningún comando con ese nombre. Créalos en Ajustes → Comandos."
+                : "Ningún archivo coincide"
+            }
             loading={picker.loading}
           />
         )}
