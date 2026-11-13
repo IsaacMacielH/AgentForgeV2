@@ -563,6 +563,9 @@ impl Actor {
                 text,
                 attachments,
             } => self.send_message(conversation, text, attachments).await,
+            Command::QueueMessage { .. } => internal("sin implementar"),
+            Command::RemoveQueued { .. } => internal("sin implementar"),
+            Command::DeliverQueued { .. } => internal("sin implementar"),
             Command::AddRoot {
                 conversation,
                 folder,
@@ -1772,6 +1775,7 @@ impl Actor {
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
+            en_cola: Vec::new(),
         };
         let id = info.conversacion.id.clone();
         self.conversations.insert(

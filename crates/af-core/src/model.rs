@@ -380,6 +380,24 @@ pub struct Mensaje {
     pub creado_ms: u64,
 }
 
+/// Un mensaje del usuario que espera a que termine el turno en curso.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MensajeEnCola {
+    /// Su identificador dentro de la cola.
+    pub id: String,
+    /// El texto, tal como se escribió.
+    pub texto: String,
+    /// Rutas de los adjuntos. Se leen al entregar, no al encolar.
+    pub adjuntos: Vec<String>,
+    /// Cuándo se encoló.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
+    /// Por qué no se pudo entregar la última vez, si falló.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
 /// Qué le pasó a un archivo en un turno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

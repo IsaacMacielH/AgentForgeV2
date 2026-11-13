@@ -58,6 +58,7 @@ function info(
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },
     updated_at_ms: opts.ms ?? 1000,
+    en_cola: [],
   } as ConversationInfo;
 }
 

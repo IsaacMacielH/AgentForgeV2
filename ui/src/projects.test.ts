@@ -30,6 +30,7 @@ function conversation(
     } as ConversationInfo["conversacion"],
     turn: extra.turn ?? { state: "idle" },
     updated_at_ms: extra.updated ?? 0,
+    en_cola: [],
   };
 }
 

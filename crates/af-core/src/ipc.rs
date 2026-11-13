@@ -13,12 +13,12 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId,
     DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor, FormaTrabajo, LimiteUso,
-    Mensaje, MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, Rol,
-    RolId, SessionId, Sujeto, Tarea, TareaId,
+    Mensaje, MensajeEnCola, MensajeId, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId,
+    RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 16;
+pub const PROTOCOL_VERSION: u32 = 17;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -95,6 +95,28 @@ pub enum Command {
         /// Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
         #[serde(default)]
         attachments: Vec<String>,
+    },
+    /// Deja un mensaje en la cola de una conversación. Si no hay turno en curso, lo envía ya.
+    QueueMessage {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El texto.
+        text: String,
+        /// Rutas de los archivos adjuntos. Se leen al entregar, no al encolar.
+        #[serde(default)]
+        attachments: Vec<String>,
+    },
+    /// Quita un mensaje de la cola.
+    RemoveQueued {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El mensaje de la cola.
+        id: String,
+    },
+    /// Entrega ya el primero de la cola. Sirve cuando el turno anterior falló o se canceló.
+    DeliverQueued {
+        /// La conversación.
+        conversation: ConversacionId,
     },
     /// Cambia el título de una conversación.
     RenameConversation {
@@ -794,6 +816,9 @@ pub struct ConversationInfo {
     /// Última actividad, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub updated_at_ms: u64,
+    /// La cola de esta conversación, en orden de entrega.
+    #[serde(default)]
+    pub en_cola: Vec<MensajeEnCola>,
 }
 
 /// La decisión sobre una petición de permiso.
@@ -1281,6 +1306,18 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 text: "hola".into(),
                 attachments: Vec::new(),
+            },
+            Command::QueueMessage {
+                conversation: ConversacionId("c".into()),
+                text: "hola".into(),
+                attachments: Vec::new(),
+            },
+            Command::RemoveQueued {
+                conversation: ConversacionId("c".into()),
+                id: "q-1".into(),
+            },
+            Command::DeliverQueued {
+                conversation: ConversacionId("c".into()),
             },
             Command::CancelTurn {
                 conversation: ConversacionId("c".into()),

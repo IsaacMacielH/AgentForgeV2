@@ -23,6 +23,7 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
   },
   turn,
   updated_at_ms: updated,
+  en_cola: [],
 });
 
 const approval = (id: string, conversation: string, created: number): PendingApproval => ({

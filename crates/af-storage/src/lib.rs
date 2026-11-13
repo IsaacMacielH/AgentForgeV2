@@ -359,6 +359,7 @@ impl Storage {
                     conversacion: serde_json::from_str::<Conversacion>(&data)?,
                     turn: serde_json::from_str(&turn)?,
                     updated_at_ms: to_u64(updated),
+                    en_cola: Vec::new(),
                 },
                 session,
             ));
@@ -695,6 +696,7 @@ mod tests {
             },
             turn,
             updated_at_ms: updated,
+            en_cola: Vec::new(),
         }
     }
 

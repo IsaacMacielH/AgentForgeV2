@@ -66,7 +66,31 @@ text: string,
 /**
  * Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
  */
-attachments: Array<string>, } | { "type": "rename_conversation", 
+attachments: Array<string>, } | { "type": "queue_message", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El texto.
+ */
+text: string, 
+/**
+ * Rutas de los archivos adjuntos. Se leen al entregar, no al encolar.
+ */
+attachments: Array<string>, } | { "type": "remove_queued", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El mensaje de la cola.
+ */
+id: string, } | { "type": "deliver_queued", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "rename_conversation", 
 /**
  * La conversación.
  */

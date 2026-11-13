@@ -27,6 +27,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
   },
   turn,
   updated_at_ms: 1,
+  en_cola: [],
 });
 const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot => ({
   seq,
