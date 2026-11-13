@@ -9,6 +9,7 @@ import { canAct, useShortcut } from "./shortcuts";
 import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
+import { mergeText, onComposerInsert } from "./composerBus";
 import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
 import {
   caretOnFirstLine,
@@ -434,6 +435,7 @@ export function Composer({
   onRefresh,
   disabled,
   onSend,
+  onQueue,
   onStop,
   onMode,
   onAddRoot,
@@ -466,6 +468,8 @@ export function Composer({
   disabled: boolean;
   /** Envía el mensaje. Resuelve `false` si el núcleo lo rechazó: entonces se recupera lo escrito. */
   onSend: (text: string, attachments: string[]) => Promise<boolean>;
+  /** Pone el mensaje en la cola del turno en curso. Resuelve `false` si el núcleo lo rechazó. */
+  onQueue: (text: string, attachments: string[]) => Promise<boolean>;
   onStop: () => void;
   onMode: (mode: ModoPermisos) => void;
   onAddRoot: () => void;
@@ -551,7 +555,8 @@ export function Composer({
     element.style.height = `${Math.min(element.scrollHeight, 300)}px`;
   });
 
-  const canAttach = !disabled && !running && !locked;
+  // Con un turno en curso también se adjunta: el mensaje irá a la cola.
+  const canAttach = !disabled && !locked;
 
   const addSettled = (results: PromiseSettledResult<Attachment>[]) => {
     const accepted = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
@@ -608,11 +613,22 @@ export function Composer({
     };
   }, []);
 
+  // Otras partes de la ventana (la franja de la cola al editar) ponen texto y adjuntos en este campo.
+  useEffect(
+    () =>
+      onComposerInsert(id, (insert) => {
+        setText((current) => mergeText(current, insert.text));
+        if (insert.attachments && insert.attachments.length > 0) void attachRef.current(insert.attachments);
+        input.current?.focus();
+      }),
+    [id],
+  );
+
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
   const blocked = disabled || locked;
   const submit = () => {
-    if (blocked || running || !hasContent) return;
+    if (blocked || !hasContent) return;
     const sentText = text;
     const sent = attachments;
     // El guardado con retardo del texto enviado no debe llegar después de borrarlo.
@@ -623,7 +639,8 @@ export function Composer({
     setText("");
     setAttachments([]);
     setAttachError(null);
-    void onSend(
+    // Con un turno en curso, el mensaje va a la cola; si no, se envía.
+    void (running ? onQueue : onSend)(
       sentText,
       sent.map((attachment) => attachment.ruta),
     ).then((ok) => {
@@ -728,7 +745,13 @@ export function Composer({
             disabled={disabled}
             data-testid="composer-input"
             placeholder={
-              locked ? "Esta conversación sigue en su terminal" : queued ? "Este turno está en cola" : running ? `${agent} está trabajando` : `Escribe a ${agent}`
+              locked
+                ? "Esta conversación sigue en su terminal"
+                : queued
+                  ? "Este turno está en cola"
+                  : running
+                    ? `${agent} está trabajando: lo que escribas queda en cola`
+                    : `Escribe a ${agent}`
             }
             onChange={(event) => {
               setText(event.target.value);
@@ -805,15 +828,31 @@ export function Composer({
             />
             <ModePicker mode={mode} provider={provider} disabled={disabled} onMode={onMode} />
             {running ? (
-              <IconButton
-                data-testid="stop"
-                label="Detener"
-                disabled={disabled}
-                onClick={onStop}
-                className="bg-secondary"
-              >
-                <IconStop className="text-error" />
-              </IconButton>
+              <>
+                <IconButton
+                  data-testid="stop"
+                  label="Detener"
+                  disabled={disabled}
+                  onClick={onStop}
+                  className="bg-secondary"
+                >
+                  <IconStop className="text-error" />
+                </IconButton>
+                {/* Con algo escrito, a la derecha de detener, el botón que lo pone en cola. */}
+                {hasContent && (
+                  <button
+                    type="submit"
+                    aria-label="Poner en cola"
+                    data-testid="queue"
+                    disabled={blocked}
+                    className={`send-button flex size-7 shrink-0 cursor-default items-center justify-center rounded-full bg-primary text-primary-foreground shadow-send enabled:hover:bg-primary-hover ${
+                      blocked ? "disabled:opacity-50" : ""
+                    }`}
+                  >
+                    <IconArrowForward />
+                  </button>
+                )}
+              </>
             ) : (
               <button
                 type="submit"
