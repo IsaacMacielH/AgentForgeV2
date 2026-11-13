@@ -449,8 +449,7 @@ impl Actor {
                     },
                 });
             }
-            // Provisional: la tarea 2 de OC-14 pone aquí el título.
-            AuxPurpose::Title { .. } => {}
+            AuxPurpose::Title { conversation } => self.apply_title(&conversation, result),
         }
     }
 }

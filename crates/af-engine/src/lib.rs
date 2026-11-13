@@ -22,6 +22,7 @@ mod roots;
 mod saved_texts;
 mod session_files;
 mod terminals;
+mod titles;
 mod transcript;
 mod viewer;
 mod writers;
@@ -709,6 +710,7 @@ impl Actor {
                 conversation,
                 title,
             } => self.rename_conversation(&conversation, &title),
+            Command::RegenerateTitle { conversation } => self.regenerate_title(&conversation),
             Command::SetPinned {
                 conversation,
                 pinned,
@@ -771,8 +773,6 @@ impl Actor {
             | Command::Approve { .. }
             | Command::Orchestrate { .. }
             | Command::AskAuxiliary { .. }
-            // Provisional: la tarea 2 de OC-14 la atiende.
-            | Command::RegenerateTitle { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -1942,11 +1942,14 @@ impl Actor {
                 };
             }
         };
+        let mut ask_title = false;
         if state.last_message.is_none() {
             state.info.conversacion.titulo = match read.first() {
                 Some(first) if text.trim().is_empty() => title_from(&first.nombre),
                 _ => title_from(&text),
             };
+            // El modelo auxiliar lo sustituye cuando responda, tras lanzar el turno.
+            ask_title = !text.trim().is_empty();
         }
         let mut partes = Vec::new();
         if !text.trim().is_empty() {
@@ -1985,7 +1988,11 @@ impl Actor {
             .into_iter()
             .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)
             .collect();
-        self.request_turn_with(id, parts, prompt, binaries)
+        let result = self.request_turn_with(id.clone(), parts, prompt, binaries);
+        if ask_title {
+            self.request_title(&id, &text);
+        }
+        result
     }
 
     /// Con sus carpetas reservadas: crea el mensaje del agente y prepara el proceso del turno.
