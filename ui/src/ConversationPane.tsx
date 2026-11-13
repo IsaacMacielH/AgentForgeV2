@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
+import { insertIntoComposer } from "./composerBus";
 import { Home } from "./Home";
 import { ACTION_LABEL, type ErrorAction, lastUserText, turnProblem } from "./errors";
 import type { Command } from "./generated/Command";
@@ -11,6 +12,8 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import { providerNotice } from "./picker";
 import type { Project } from "./projects";
+import { queueHeld } from "./queue";
+import { QueuedStrip } from "./QueuedStrip";
 import { espacioName } from "./sidebarView";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
 import { isFinished, taskOfConversation } from "./tasks";
@@ -303,48 +306,69 @@ export function ConversationPane({
           </div>
         </div>
       ) : (
-        <Composer
-          key={id}
-          autoFocus={state.selected === id}
-          locked={tui !== undefined}
-          conversation={current}
-          provider={provider}
-          providers={state.providers}
-          presets={state.presets}
-          favorites={state.favorites}
-          projectName={espacioName(current, state.espacios)}
-          projects={projects}
-          onNewIn={onNewIn}
-          onOpenFolder={onOpenFolder}
-          onPick={(agent, model, effort) => void run({ type: "set_agent", conversation: id, agent, model, effort })}
-          onFavorite={(proveedor, modelo, favorito) =>
-            void run({ type: "set_favorite", proveedor, modelo, favorito })
-          }
-          onSavePreset={(nombre) =>
-            void run({
-              type: "save_preset",
-              nombre,
-              proveedor: current.conversacion.agente,
-              modelo: current.conversacion.modelo,
-            })
-          }
-          onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
-          onRefresh={() => void run({ type: "refresh_providers" })}
-          disabled={!connected}
-          onSend={async (text, attachments) => {
-            const result = await run({ type: "send_message", conversation: id, text, attachments });
-            return result.type !== "error";
-          }}
-          onStop={() => void run({ type: "cancel_turn", conversation: id })}
-          onMode={onMode}
-          onAddRoot={onAddRoot}
-          onRemoveRoot={removeRoot}
-          onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
-          onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
-          onWorkMode={(forma, equipo) => void run({ type: "set_work_mode", conversation: id, forma, equipo })}
-          roles={state.roles}
-          onEditRoles={onEditRoles}
-        />
+        <>
+          <QueuedStrip
+            items={current.en_cola}
+            held={queueHeld(current.turn, current.en_cola.length)}
+            disabled={!connected}
+            onEdit={(item) => {
+              // Primero se quita: si se pusiera antes en el campo, el evento volvería a pintar la fila.
+              void run({ type: "remove_queued", conversation: id, id: item.id }).then((result) => {
+                if (result.type !== "error") {
+                  insertIntoComposer({ conversation: id, text: item.texto, attachments: item.adjuntos });
+                }
+              });
+            }}
+            onRemove={(item) => void run({ type: "remove_queued", conversation: id, id: item.id })}
+            onDeliver={() => void run({ type: "deliver_queued", conversation: id })}
+          />
+          <Composer
+            key={id}
+            autoFocus={state.selected === id}
+            locked={tui !== undefined}
+            conversation={current}
+            provider={provider}
+            providers={state.providers}
+            presets={state.presets}
+            favorites={state.favorites}
+            projectName={espacioName(current, state.espacios)}
+            projects={projects}
+            onNewIn={onNewIn}
+            onOpenFolder={onOpenFolder}
+            onPick={(agent, model, effort) => void run({ type: "set_agent", conversation: id, agent, model, effort })}
+            onFavorite={(proveedor, modelo, favorito) =>
+              void run({ type: "set_favorite", proveedor, modelo, favorito })
+            }
+            onSavePreset={(nombre) =>
+              void run({
+                type: "save_preset",
+                nombre,
+                proveedor: current.conversacion.agente,
+                modelo: current.conversacion.modelo,
+              })
+            }
+            onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
+            onRefresh={() => void run({ type: "refresh_providers" })}
+            disabled={!connected}
+            onSend={async (text, attachments) => {
+              const result = await run({ type: "send_message", conversation: id, text, attachments });
+              return result.type !== "error";
+            }}
+            onQueue={async (text, attachments) => {
+              const result = await run({ type: "queue_message", conversation: id, text, attachments });
+              return result.type !== "error";
+            }}
+            onStop={() => void run({ type: "cancel_turn", conversation: id })}
+            onMode={onMode}
+            onAddRoot={onAddRoot}
+            onRemoveRoot={removeRoot}
+            onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
+            onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
+            onWorkMode={(forma, equipo) => void run({ type: "set_work_mode", conversation: id, forma, equipo })}
+            roles={state.roles}
+            onEditRoles={onEditRoles}
+          />
+        </>
       )}
     </div>
   );
