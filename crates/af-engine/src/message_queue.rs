@@ -163,24 +163,30 @@ impl Actor {
         {
             state.info.en_cola.remove(0);
         }
-        if let Err(error) = self.storage.remove_queued(&item.id) {
-            tracing::error!(%error, "no se pudo quitar de la cola el mensaje entregado");
-        }
         self.announce(&id);
         let conversation = id.clone();
         let mut failed = item.clone();
-        if let CommandResult::Error { message, .. } = self
+        // La fila se borra de la base cuando el envío sale bien. Si falla, `save_queued` sobre el
+        // mismo id solo cambia `data`: el mensaje sigue el primero, también tras reiniciar.
+        match self
             .send_message(conversation, item.texto, item.adjuntos)
             .await
         {
-            failed.error = Some(message);
-            if let Err(error) = self.storage.save_queued(&id, &failed) {
-                tracing::error!(%error, "no se pudo devolver a la cola el mensaje");
+            CommandResult::Error { message, .. } => {
+                failed.error = Some(message);
+                if let Err(error) = self.storage.save_queued(&id, &failed) {
+                    tracing::error!(%error, "no se pudo devolver a la cola el mensaje");
+                }
+                if let Some(state) = self.conversations.get_mut(&id) {
+                    state.info.en_cola.insert(0, failed);
+                }
+                self.announce(&id);
             }
-            if let Some(state) = self.conversations.get_mut(&id) {
-                state.info.en_cola.insert(0, failed);
+            _ => {
+                if let Err(error) = self.storage.remove_queued(&failed.id) {
+                    tracing::error!(%error, "no se pudo quitar de la cola el mensaje entregado");
+                }
             }
-            self.announce(&id);
         }
     }
 }
