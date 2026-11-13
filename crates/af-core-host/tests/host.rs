@@ -3223,6 +3223,170 @@ async fn closing_a_terminal_kills_it_and_an_exit_is_told() {
     assert!(client.snapshot().await.terminals.is_empty());
 }
 
+/// Una acción de proyecto sin id, como las manda la interfaz al crearla.
+fn new_action(nombre: &str, comando: &str) -> af_core::model::AccionProyecto {
+    af_core::model::AccionProyecto {
+        id: String::new(),
+        nombre: nombre.to_owned(),
+        comando: comando.to_owned(),
+        abrir_url: false,
+    }
+}
+
+impl Client {
+    /// Las acciones guardadas de un espacio, según la instantánea.
+    async fn actions_of(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+    ) -> Vec<af_core::model::AccionProyecto> {
+        self.snapshot()
+            .await
+            .espacios
+            .into_iter()
+            .find(|known| known.id == *espacio)
+            .unwrap()
+            .acciones
+    }
+
+    async fn run_action(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+        accion: &str,
+        folder: &Path,
+    ) -> af_core::ipc::TerminalInfo {
+        match self
+            .call(Command::RunProjectAction {
+                espacio: espacio.clone(),
+                accion: accion.to_owned(),
+                cwd: folder.to_string_lossy().into_owned(),
+                cols: 90,
+                rows: 30,
+            })
+            .await
+        {
+            CommandResult::Terminal { info } => info,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_actions_are_saved_with_ids_and_validated() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+    assert_eq!(
+        client
+            .call(Command::SetProjectActions {
+                espacio: espacio.clone(),
+                acciones: vec![
+                    new_action("Servidor", "npm run dev"),
+                    new_action("Tests", "cargo test"),
+                ],
+            })
+            .await,
+        CommandResult::Done
+    );
+    let saved = client.actions_of(&espacio).await;
+    assert_eq!(saved.len(), 2);
+    assert!(saved.iter().all(|accion| !accion.id.is_empty()));
+    assert_ne!(saved[0].id, saved[1].id);
+    assert_eq!(saved[0].nombre, "Servidor");
+    assert_eq!(saved[1].comando, "cargo test");
+
+    // Un comando de dos líneas no se guarda, y lo guardado sigue igual.
+    let broken = client
+        .call(Command::SetProjectActions {
+            espacio: espacio.clone(),
+            acciones: vec![new_action("Dos", "npm install\nnpm run dev")],
+        })
+        .await;
+    assert_eq!(error_code(&broken), Some(ErrorCode::BadRequest));
+    assert_eq!(client.actions_of(&espacio).await, saved);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.actions_of(&espacio).await, saved);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn running_an_action_types_its_command_in_a_terminal() {
+    use af_core::ipc::TerminalKind;
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+    assert_eq!(
+        client
+            .call(Command::SetProjectActions {
+                espacio: espacio.clone(),
+                acciones: vec![new_action("Saludo", "echo hola-accion")],
+            })
+            .await,
+        CommandResult::Done
+    );
+    let accion = client.actions_of(&espacio).await.remove(0);
+    let info = client.run_action(&espacio, &accion.id, &folder).await;
+    assert_eq!(info.accion.as_deref(), Some(accion.id.as_str()));
+    assert_eq!(info.titulo, "Saludo");
+    assert_eq!(info.kind, TerminalKind::Shell);
+    client.wait_terminal(&info.id, "hola-accion").await;
+
+    // Una acción que no existe no abre nada.
+    let missing = client
+        .call(Command::RunProjectAction {
+            espacio,
+            accion: "a-no-existe".to_owned(),
+            cwd: folder.to_string_lossy().into_owned(),
+            cols: 90,
+            rows: 30,
+        })
+        .await;
+    assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
+    assert_eq!(client.snapshot().await.terminals.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn running_it_again_returns_the_same_terminal() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+    assert_eq!(
+        client
+            .call(Command::SetProjectActions {
+                espacio: espacio.clone(),
+                acciones: vec![new_action("Servidor", "echo sirviendo")],
+            })
+            .await,
+        CommandResult::Done
+    );
+    let accion = client.actions_of(&espacio).await.remove(0);
+    let first = client.run_action(&espacio, &accion.id, &folder).await;
+    client.wait_terminal(&first.id, "sirviendo").await;
+    let second = client.run_action(&espacio, &accion.id, &folder).await;
+    assert_eq!(second.id, first.id);
+    assert_eq!(client.snapshot().await.terminals.len(), 1);
+
+    assert_eq!(
+        client
+            .call(Command::CloseTerminal {
+                terminal: first.id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let third = client.run_action(&espacio, &accion.id, &folder).await;
+    assert_ne!(third.id, first.id);
+    client.wait_terminal(&third.id, "sirviendo").await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tui_resumes_blocks_its_conversation_and_not_the_others() {
     use af_core::ipc::TerminalKind;
