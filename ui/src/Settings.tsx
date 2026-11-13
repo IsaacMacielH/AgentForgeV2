@@ -6,9 +6,11 @@ import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
+import type { Espacio } from "./generated/Espacio";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
 import type { Sujeto } from "./generated/Sujeto";
+import type { TextoGuardado } from "./generated/TextoGuardado";
 import { IconClose } from "./icons";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
@@ -22,6 +24,7 @@ import {
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
 import { RolesSettings } from "./RolesSettings";
+import { SavedTextsSettings } from "./SavedTextsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { saveMotion, useMotion } from "./theme/motion";
 import { type Mode, type Preset, presetsFor } from "./theme/presets";
@@ -39,7 +42,15 @@ const cell = "border-b border-border px-3 py-2 text-left align-top text-base";
 
 type Kind = "comando" | "herramienta" | "ruta_lectura" | "ruta_escritura";
 
-export type SettingsSection = "permisos" | "avisos" | "apariencia" | "atajos" | "roles" | "proveedores" | "version";
+export type SettingsSection =
+  | "permisos"
+  | "avisos"
+  | "apariencia"
+  | "atajos"
+  | "roles"
+  | "comandos"
+  | "proveedores"
+  | "version";
 
 const SECTIONS: { id: SettingsSection; label: string; description: string }[] = [
   {
@@ -51,6 +62,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
   { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
+  { id: "comandos", label: "Comandos", description: "Mensajes guardados que se usan con / al empezar a escribir." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
 ];
@@ -283,6 +295,8 @@ export function Settings({
   avisos,
   roles,
   orchestratorInstructions,
+  savedTexts,
+  espacios,
   disabled,
   run,
   save,
@@ -296,6 +310,10 @@ export function Settings({
   avisos: Avisos;
   roles: Rol[];
   orchestratorInstructions: string;
+  /** Los comandos y los snippets, para Ajustes → Comandos. */
+  savedTexts: TextoGuardado[];
+  /** Los proyectos, para el ámbito de un comando. */
+  espacios: Espacio[];
   disabled: boolean;
   run: (command: Command) => void;
   /** Como `run`, pero dice cómo fue: el editor de roles sigue abierto si falla. */
@@ -471,6 +489,8 @@ export function Settings({
               save={save}
             />
           )}
+
+          {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando"]} />}
 
           {section === "proveedores" && (
             <Group title="Proveedores y límites de uso" testId="providers">

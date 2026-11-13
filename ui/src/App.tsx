@@ -721,6 +721,7 @@ export function App() {
     },
     { id: "settings", label: "Ajustes", shortcut: shortcutLabel("settings"), run: () => setSettings(true) },
     { id: "shortcuts", label: "Atajos de teclado", shortcut: shortcutLabel("shortcuts"), run: () => setSettings("atajos") },
+    { id: "commands-settings", label: "Gestionar comandos", run: () => setSettings("comandos") },
   );
   if (inbox.length > 0) {
     paletteCommands.push({
@@ -1187,6 +1188,8 @@ export function App() {
           avisos={state.avisos}
           roles={state.roles}
           orchestratorInstructions={state.orchestratorInstructions}
+          savedTexts={state.savedTexts}
+          espacios={state.espacios}
           disabled={!connected}
           run={(command) => void run(command)}
           save={run}
