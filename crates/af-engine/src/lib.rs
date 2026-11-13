@@ -577,12 +577,8 @@ impl Actor {
                 text,
                 attachments,
             } => self.queue_message(conversation, text, attachments).await,
-            Command::RemoveQueued { conversation, id } => {
-                self.remove_queued(&conversation, &id)
-            }
-            Command::DeliverQueued { conversation } => {
-                self.deliver_queued_now(conversation).await
-            }
+            Command::RemoveQueued { conversation, id } => self.remove_queued(&conversation, &id),
+            Command::DeliverQueued { conversation } => self.deliver_queued_now(conversation).await,
             Command::AddRoot {
                 conversation,
                 folder,

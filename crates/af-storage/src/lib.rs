@@ -398,11 +398,7 @@ impl Storage {
         self.connection.execute(
             "INSERT INTO mensajes_en_cola (id, conversacion, data) VALUES (?1, ?2, ?3)
              ON CONFLICT (id) DO UPDATE SET data = excluded.data",
-            params![
-                item.id,
-                conversation.0,
-                serde_json::to_string(item)?,
-            ],
+            params![item.id, conversation.0, serde_json::to_string(item)?,],
         )?;
         Ok(())
     }
