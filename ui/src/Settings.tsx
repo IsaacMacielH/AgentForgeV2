@@ -23,6 +23,7 @@ import {
   stateLabel,
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
+import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
 import { SavedTextsSettings } from "./SavedTextsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
@@ -48,6 +49,7 @@ export type SettingsSection =
   | "apariencia"
   | "atajos"
   | "roles"
+  | "proyectos"
   | "comandos"
   | "proveedores"
   | "version";
@@ -62,6 +64,11 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
   { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
+  {
+    id: "proyectos",
+    label: "Proyectos",
+    description: "Las acciones de cada proyecto: comandos que lanzas con un clic.",
+  },
   { id: "comandos", label: "Comandos y snippets", description: "Mensajes guardados con / y textos que se insertan con #." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
@@ -81,7 +88,7 @@ function buildSubject(kind: Kind, value: string): Sujeto {
 }
 
 /** Un grupo de una sección: su título y sus filas en una tarjeta con separadores. */
-function Group({ title, children, testId }: { title?: string; children: ReactNode; testId?: string }) {
+export function Group({ title, children, testId }: { title?: string; children: ReactNode; testId?: string }) {
   return (
     <section className="mt-8 first:mt-6" data-testid={testId}>
       {title && <h4 className="axes-ui mb-3 text-base font-semibold text-foreground">{title}</h4>}
@@ -108,7 +115,7 @@ function Swatch({ preset }: { preset: Preset }) {
 }
 
 /** Una fila: rótulo y descripción a la izquierda, el control a la derecha. */
-function Row({ label, description, control, id }: { label: string; description?: ReactNode; control?: ReactNode; id?: string }) {
+export function Row({ label, description, control, id }: { label: string; description?: ReactNode; control?: ReactNode; id?: string }) {
   return (
     <div className="flex min-h-14 items-center gap-4 px-4 py-3">
       <div className="min-w-0 flex-1">
@@ -297,6 +304,7 @@ export function Settings({
   orchestratorInstructions,
   savedTexts,
   espacios,
+  currentProject = null,
   disabled,
   run,
   save,
@@ -314,6 +322,8 @@ export function Settings({
   savedTexts: TextoGuardado[];
   /** Los proyectos, para el ámbito de un comando. */
   espacios: Espacio[];
+  /** El proyecto de la conversación abierta, para Ajustes → Proyectos. */
+  currentProject?: string | null;
   disabled: boolean;
   run: (command: Command) => void;
   /** Como `run`, pero dice cómo fue: el editor de roles sigue abierto si falla. */
@@ -489,6 +499,8 @@ export function Settings({
               save={save}
             />
           )}
+
+          {section === "proyectos" && <ProjectSettings espacios={espacios} current={currentProject} />}
 
           {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando", "snippet"]} />}
 
