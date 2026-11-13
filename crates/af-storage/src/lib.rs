@@ -8,7 +8,7 @@ use af_core::ipc::{
 };
 use af_core::model::{
     AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
-    MensajeId, SessionId, Tarea, TareaId,
+    MensajeEnCola, MensajeId, SessionId, Tarea, TareaId,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -75,6 +75,15 @@ const MIGRATIONS: &[M<'_>] = &[
         id TEXT PRIMARY KEY,
         data TEXT NOT NULL
     ) STRICT;",
+    ),
+    M::up(
+        "CREATE TABLE mensajes_en_cola (
+        n INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        conversacion TEXT NOT NULL REFERENCES conversaciones(id) ON DELETE CASCADE,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX mensajes_en_cola_por_conversacion ON mensajes_en_cola(conversacion, n);",
     ),
 ];
 
@@ -377,6 +386,60 @@ impl Storage {
             .connection
             .execute("DELETE FROM conversaciones WHERE id = ?1", [&id.0])?;
         Ok(removed > 0)
+    }
+
+    /// Guarda un mensaje de la cola de una conversación, nuevo o ya existente, sin cambiar su
+    /// posición.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla; por ejemplo, si la conversación no existe.
+    pub fn save_queued(&self, conversation: &ConversacionId, item: &MensajeEnCola) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO mensajes_en_cola (id, conversacion, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![
+                item.id,
+                conversation.0,
+                serde_json::to_string(item)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Quita un mensaje de la cola. Devuelve si estaba.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_queued(&self, id: &str) -> Result<bool> {
+        let removed = self
+            .connection
+            .execute("DELETE FROM mensajes_en_cola WHERE id = ?1", [id])?;
+        Ok(removed > 0)
+    }
+
+    /// Los mensajes en cola de todas las conversaciones, en orden de llegada.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn queued(&self) -> Result<Vec<(ConversacionId, MensajeEnCola)>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT conversacion, data FROM mensajes_en_cola ORDER BY n")?;
+        let rows = statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut queued = Vec::new();
+        for row in rows {
+            let (conversation, data) = row?;
+            queued.push((
+                ConversacionId(conversation),
+                serde_json::from_str::<MensajeEnCola>(&data)?,
+            ));
+        }
+        Ok(queued)
     }
 
     /// Guarda un mensaje, nuevo o ya existente, sin cambiar su posición.
@@ -1083,5 +1146,84 @@ mod tests {
         assert_eq!(storage.setting("k").unwrap().as_deref(), Some("2"));
         storage.set_setting("k", None).unwrap();
         assert_eq!(storage.setting("k").unwrap(), None);
+    }
+
+    fn en_cola(id: &str, texto: &str) -> MensajeEnCola {
+        MensajeEnCola {
+            id: id.into(),
+            texto: texto.into(),
+            adjuntos: Vec::new(),
+            creado_ms: 1,
+            error: None,
+        }
+    }
+
+    fn conversacion_con_cola(storage: &Storage) -> ConversacionId {
+        storage.save_espacio(&espacio()).unwrap();
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+            .unwrap();
+        ConversacionId("a".into())
+    }
+
+    #[test]
+    fn queued_messages_come_back_in_order() {
+        let (_dir, storage) = open();
+        let id = conversacion_con_cola(&storage);
+        storage.save_queued(&id, &en_cola("q1", "uno")).unwrap();
+        storage.save_queued(&id, &en_cola("q2", "dos")).unwrap();
+        let queued = storage.queued().unwrap();
+        let textos: Vec<_> = queued.iter().map(|(_, item)| item.texto.as_str()).collect();
+        assert_eq!(textos, ["uno", "dos"]);
+        assert_eq!(queued[0].0, id);
+    }
+
+    #[test]
+    fn saving_a_queued_message_again_keeps_its_place() {
+        let (_dir, storage) = open();
+        let id = conversacion_con_cola(&storage);
+        storage.save_queued(&id, &en_cola("q1", "uno")).unwrap();
+        storage.save_queued(&id, &en_cola("q2", "dos")).unwrap();
+        let mut editado = en_cola("q1", "uno");
+        editado.error = Some("falló".into());
+        storage.save_queued(&id, &editado).unwrap();
+        let queued = storage.queued().unwrap();
+        let textos: Vec<_> = queued.iter().map(|(_, item)| item.texto.as_str()).collect();
+        assert_eq!(textos, ["uno", "dos"]);
+        assert_eq!(queued[0].1.error.as_deref(), Some("falló"));
+    }
+
+    #[test]
+    fn removing_a_queued_message_that_is_not_there_is_false() {
+        let (_dir, storage) = open();
+        assert!(!storage.remove_queued("no-existe").unwrap());
+        let id = conversacion_con_cola(&storage);
+        storage.save_queued(&id, &en_cola("q1", "uno")).unwrap();
+        assert!(storage.remove_queued("q1").unwrap());
+        assert!(storage.queued().unwrap().is_empty());
+    }
+
+    #[test]
+    fn deleting_a_conversation_deletes_its_queue() {
+        let (_dir, storage) = open();
+        let id = conversacion_con_cola(&storage);
+        storage.save_queued(&id, &en_cola("q1", "uno")).unwrap();
+        assert!(storage.delete_conversation(&id).unwrap());
+        assert!(storage.queued().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_queue_survives_reopening_the_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        {
+            let storage = Storage::open(&path).unwrap();
+            let id = conversacion_con_cola(&storage);
+            storage.save_queued(&id, &en_cola("q1", "uno")).unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        let queued = storage.queued().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].1.texto, "uno");
     }
 }
