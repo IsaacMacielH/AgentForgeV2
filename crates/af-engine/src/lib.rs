@@ -1850,6 +1850,7 @@ impl Actor {
                 message: "ya hay un turno en curso en esta conversación".to_owned(),
             };
         }
+        let espacio = state.info.conversacion.espacio.clone();
         let read = match self.registry.get(&state.info.conversacion.agente) {
             Some(manifest) if !attachments.is_empty() => {
                 attachments::read(&attachments, manifest.familia, &manifest.nombre)
@@ -1898,8 +1899,11 @@ impl Actor {
             conversation: id.clone(),
             message: user,
         });
-        let parts = self.add_mentioned_roots(&id, &text, &attachments).await;
-        let prompt = text + &af_core::attachments::texto_para_prompt(&read);
+        // Un comando `/nombre` llega a la CLI expandido; el transcript y el título guardan lo escrito.
+        let expanded = saved_texts::expand_command(&self.saved_texts, &espacio, &text);
+        let sent = expanded.unwrap_or_else(|| text.clone());
+        let parts = self.add_mentioned_roots(&id, &sent, &attachments).await;
+        let prompt = sent + &af_core::attachments::texto_para_prompt(&read);
         let binaries = read
             .into_iter()
             .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)

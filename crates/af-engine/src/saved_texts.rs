@@ -2,7 +2,7 @@
 //! Se guardan como un ajuste global. Un comando se expande aquí, al enviar; un snippet, en la interfaz.
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{TextoGuardado, TextoGuardadoId};
+use af_core::model::{EspacioId, TextoGuardado, TextoGuardadoId, TipoTexto};
 
 use crate::{Actor, internal};
 
@@ -17,6 +17,33 @@ pub(crate) fn valid_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// El comando que corresponde a `text` en ese proyecto, ya expandido. `None` si `text` no empieza por
+/// `/nombre` de un comando conocido.
+pub(crate) fn expand_command(
+    list: &[TextoGuardado],
+    espacio: &EspacioId,
+    text: &str,
+) -> Option<String> {
+    let rest = text.strip_prefix('/')?;
+    let end = rest.find([' ', '\t', '\n', '\r']).unwrap_or(rest.len());
+    let (name, args) = rest.split_at(end);
+    let commands = || {
+        list.iter()
+            .filter(move |texto| texto.tipo == TipoTexto::Comando && texto.nombre == name)
+    };
+    let command = commands()
+        .find(|texto| texto.espacio.as_ref() == Some(espacio))
+        .or_else(|| commands().find(|texto| texto.espacio.is_none()))?;
+    let args = args.trim();
+    Some(if command.texto.contains("$ARGUMENTS") {
+        command.texto.replace("$ARGUMENTS", args)
+    } else if args.is_empty() {
+        command.texto.clone()
+    } else {
+        format!("{}\n\n{args}", command.texto)
+    })
 }
 
 fn bad_request(message: &str) -> CommandResult {
@@ -118,5 +145,95 @@ mod tests {
         assert!(!valid_name("con espacio"));
         assert!(!valid_name(&"a".repeat(33)));
         assert!(valid_name(&"a".repeat(32)));
+    }
+
+    fn texto(tipo: TipoTexto, nombre: &str, texto: &str, espacio: Option<&str>) -> TextoGuardado {
+        TextoGuardado {
+            id: TextoGuardadoId(format!("x-{nombre}")),
+            tipo,
+            nombre: nombre.to_owned(),
+            descripcion: String::new(),
+            texto: texto.to_owned(),
+            espacio: espacio.map(|id| EspacioId(id.to_owned())),
+        }
+    }
+
+    fn here() -> EspacioId {
+        EspacioId("e1".to_owned())
+    }
+
+    #[test]
+    fn without_a_slash_or_with_an_unknown_name_nothing_is_expanded() {
+        let list = [texto(TipoTexto::Comando, "revisar", "Revisa", None)];
+        assert_eq!(expand_command(&list, &here(), "revisar esto"), None);
+        assert_eq!(expand_command(&list, &here(), "/otro esto"), None);
+        assert_eq!(expand_command(&list, &here(), "/"), None);
+    }
+
+    #[test]
+    fn every_arguments_mark_is_replaced() {
+        let list = [texto(
+            TipoTexto::Comando,
+            "revisar",
+            "Revisa $ARGUMENTS y luego $ARGUMENTS otra vez",
+            None,
+        )];
+        assert_eq!(
+            expand_command(&list, &here(), "/revisar  src/lib.rs \n").as_deref(),
+            Some("Revisa src/lib.rs y luego src/lib.rs otra vez")
+        );
+    }
+
+    #[test]
+    fn arguments_without_a_mark_go_at_the_end() {
+        let list = [texto(
+            TipoTexto::Comando,
+            "revisar",
+            "Revisa el cambio",
+            None,
+        )];
+        assert_eq!(
+            expand_command(&list, &here(), "/revisar\tcon calma").as_deref(),
+            Some("Revisa el cambio\n\ncon calma")
+        );
+    }
+
+    #[test]
+    fn without_arguments_the_text_is_sent_as_is() {
+        let list = [
+            texto(TipoTexto::Comando, "revisar", "Revisa el cambio", None),
+            texto(TipoTexto::Comando, "buscar", "Busca $ARGUMENTS", None),
+        ];
+        assert_eq!(
+            expand_command(&list, &here(), "/revisar").as_deref(),
+            Some("Revisa el cambio")
+        );
+        assert_eq!(
+            expand_command(&list, &here(), "/buscar   ").as_deref(),
+            Some("Busca ")
+        );
+    }
+
+    #[test]
+    fn a_project_command_wins_over_a_global_one() {
+        let list = [
+            texto(TipoTexto::Comando, "revisar", "Global", None),
+            texto(TipoTexto::Comando, "revisar", "De otro", Some("e2")),
+            texto(TipoTexto::Comando, "revisar", "De este", Some("e1")),
+        ];
+        assert_eq!(
+            expand_command(&list, &here(), "/revisar").as_deref(),
+            Some("De este")
+        );
+        assert_eq!(
+            expand_command(&list, &EspacioId("e3".to_owned()), "/revisar").as_deref(),
+            Some("Global")
+        );
+    }
+
+    #[test]
+    fn a_snippet_is_not_a_command() {
+        let list = [texto(TipoTexto::Snippet, "revisar", "Revisa", None)];
+        assert_eq!(expand_command(&list, &here(), "/revisar"), None);
     }
 }
