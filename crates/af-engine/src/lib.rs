@@ -79,6 +79,8 @@ const RECENT_MESSAGES: usize = 50;
 const BRIDGE_CHECK_EVERY: Duration = Duration::from_secs(1);
 /// Cada cuánto se miran las esperas de las herramientas de orquestación.
 const WAIT_CHECK_EVERY: Duration = Duration::from_millis(250);
+/// Cada cuánto se mira el plazo de los turnos auxiliares.
+const AUX_CHECK_EVERY: Duration = Duration::from_secs(1);
 
 /// Dónde vive lo que necesita el motor.
 #[derive(Debug, Clone)]
@@ -341,6 +343,15 @@ enum Message {
     DeliverQueued {
         conversation: ConversacionId,
     },
+    /// Se localizó, o no, la CLI de un turno auxiliar.
+    AuxReady {
+        job: u64,
+        executable: Result<Executable, String>,
+    },
+    /// Una línea de la salida de un turno auxiliar.
+    AuxLine { job: u64, line: Vec<u8> },
+    /// Terminó el proceso de un turno auxiliar.
+    AuxExited { job: u64 },
 }
 
 struct ConversationState {
@@ -439,6 +450,7 @@ impl Actor {
         let mut flush = tokio::time::interval(FLUSH_EVERY);
         let mut bridges = tokio::time::interval(BRIDGE_CHECK_EVERY);
         let mut waits = tokio::time::interval(WAIT_CHECK_EVERY);
+        let mut aux_deadlines = tokio::time::interval(AUX_CHECK_EVERY);
         loop {
             tokio::select! {
                 message = inbox.recv() => {
@@ -457,6 +469,18 @@ impl Actor {
                             Command::Orchestrate { token, tool, arguments },
                             reply,
                         ) => self.on_orchestrate(&token, &tool, &arguments, reply).await,
+                        Message::Command(Command::AskAuxiliary { prompt }, reply) => {
+                            // `reply` se mueve dentro del encargo: hay que saber antes si se lanzará.
+                            if self.aux_available() {
+                                self.request_aux(auxiliary::AuxPurpose::Ask { reply }, prompt);
+                            } else {
+                                let _ = reply.send(CommandResult::Error {
+                                    code: ErrorCode::ProviderMissing,
+                                    message: "No hay modelo auxiliar: elígelo en Ajustes → Proveedores."
+                                        .to_owned(),
+                                });
+                            }
+                        }
                         Message::Command(
                             Command::OpenTui { conversation, cols, rows },
                             reply,
@@ -505,6 +529,11 @@ impl Actor {
                         Message::DeliverQueued { conversation } => {
                             self.deliver_queued(conversation, false).await;
                         }
+                        Message::AuxReady { job, executable } => {
+                            self.on_aux_ready(job, executable).await;
+                        }
+                        Message::AuxLine { job, line } => self.on_aux_line(job, &line),
+                        Message::AuxExited { job } => self.on_aux_exited(job),
                     }
                 }
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
@@ -514,6 +543,7 @@ impl Actor {
                     self.check_waiters();
                     self.check_browser_jobs();
                 }
+                _ = aux_deadlines.tick(), if self.has_aux_jobs() => self.check_aux_deadlines(),
             }
         }
         let _ = stopped.send(true);
@@ -925,6 +955,9 @@ impl Actor {
 
     async fn shutdown(&mut self) {
         self.supervisor.shutdown_all(STOP_GRACE).await;
+        // Los turnos auxiliares se sueltan: sus procesos ya murieron y nadie recibe respuesta.
+        let modelo = std::mem::take(&mut self.auxiliary).modelo;
+        self.auxiliary.modelo = modelo;
         for queued in std::mem::take(&mut self.queue) {
             self.set_turn(&queued.id, TurnState::Cancelled);
         }
