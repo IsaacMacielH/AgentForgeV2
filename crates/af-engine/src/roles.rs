@@ -72,12 +72,12 @@ fn team_from_workers(roles: &[Rol], workers: &[String]) -> Equipo {
 }
 
 impl Actor {
-    fn read_json<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+    pub(crate) fn read_json<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         let text = self.storage.setting(key).ok()??;
         serde_json::from_str(&text).ok()
     }
 
-    fn write_json<T: Serialize>(&self, key: &str, value: &T) -> Result<(), String> {
+    pub(crate) fn write_json<T: Serialize>(&self, key: &str, value: &T) -> Result<(), String> {
         let text = serde_json::to_string(value).map_err(|error| error.to_string())?;
         self.storage
             .set_setting(key, Some(&text))

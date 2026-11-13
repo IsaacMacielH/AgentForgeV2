@@ -16,6 +16,7 @@ mod providers;
 mod results;
 mod roles;
 mod roots;
+mod saved_texts;
 mod session_files;
 mod terminals;
 mod transcript;
@@ -207,6 +208,7 @@ impl Engine {
         };
         actor.load_providers();
         actor.load_roles();
+        actor.load_saved_texts();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
@@ -604,9 +606,8 @@ impl Actor {
             Command::SetOrchestratorInstructions { instrucciones } => {
                 self.set_orchestrator_instructions(instrucciones)
             }
-            Command::SaveSavedText { .. } | Command::RemoveSavedText { .. } => {
-                internal("sin implementar")
-            }
+            Command::SaveSavedText { texto } => self.save_saved_text(texto),
+            Command::RemoveSavedText { id } => self.remove_saved_text(&id),
             Command::CancelTask { task } => self.cancel_task(&task),
             Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {
