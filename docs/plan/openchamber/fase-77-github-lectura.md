@@ -37,8 +37,8 @@ Para entender la idea, no para copiar (receta R14). Rutas del repositorio de Ope
 
 | Ruta | Idea |
 |---|---|
-| `packages/web/server/lib/github/` | Listar issues y pull requests de un repositorio |
-| `packages/web/server/lib/github/issues.js` | Leer uno con su cuerpo y sus comentarios |
+| `packages/web/server/lib/github/resources.js` | Listar y leer issues y pull requests |
+| `packages/web/server/lib/github/mappers.js` | La forma de cada item y de su detalle |
 | `packages/ui/src/components/sourceBoard/` | Lo que se enseña después |
 
 ## Diseño

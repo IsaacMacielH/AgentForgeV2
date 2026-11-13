@@ -36,8 +36,8 @@ Para entender la idea, no para copiar (receta R14). Rutas del repositorio de Ope
 
 | Ruta | Idea |
 |---|---|
-| `packages/web/server/lib/github/routes.js` | Listar y leer por orden de la interfaz |
-| `packages/web/server/lib/github/service.js` | Los errores de sesión y de repositorio |
+| `packages/web/server/lib/github/resources.js` | Listar y leer por orden de la interfaz |
+| `packages/web/server/lib/github/provider.js` | Los errores de sesión y de repositorio |
 
 ## Diseño
 

@@ -41,7 +41,7 @@ Para entender la idea, no para copiar (receta R14). Rutas del repositorio de Ope
 | Ruta | Idea |
 |---|---|
 | `packages/web/server/lib/git/` | Publicar y traer desde el panel |
-| `packages/web/server/lib/github/pull-requests.js` | Abrir una pull request desde la rama |
+| `packages/web/server/lib/github/mutations.js` | Abrir una pull request desde la rama |
 | `packages/ui/src/components/views/git/` | Los botones y sus confirmaciones |
 
 ## Diseño
