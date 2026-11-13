@@ -17,7 +17,7 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
     Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModelosRol, ModoPermisos,
     OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
-    TextoGuardadoId, TipoTexto,
+    TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -5459,4 +5459,81 @@ async fn an_unknown_slash_is_sent_as_typed() {
             .iter()
             .any(|part| matches!(part, Parte::ToolCall { .. }))
     );
+}
+
+/// Dos turnos con `fake-agent`, que informa de 12 tokens de entrada, 5 de salida y 0,0001 dólares.
+async fn two_turns_with_usage(client: &mut Client, id: &ConversacionId) {
+    for text in ["uno", "dos"] {
+        client.say(id, text).await;
+        assert_eq!(client.wait_turn(id).await, TurnState::Idle);
+    }
+}
+
+/// El total que espera una conversación tras `two_turns_with_usage`.
+fn usage_of_two_turns() -> UsoConversacion {
+    UsoConversacion {
+        tokens_entrada: 24,
+        tokens_salida: 10,
+        coste_micro_usd: 200,
+        turnos: 2,
+        contexto_tokens: None,
+        contexto_ventana: None,
+    }
+}
+
+async fn usage_in_snapshot(client: &mut Client, id: &ConversacionId) -> UsoConversacion {
+    client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == *id)
+        .unwrap()
+        .conversacion
+        .uso
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_turn_keeps_its_usage_and_the_conversation_adds_them_up() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    two_turns_with_usage(&mut client, &id).await;
+    let agent: Vec<_> = client
+        .messages(&id)
+        .await
+        .into_iter()
+        .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent.len(), 2);
+    for message in &agent {
+        assert_eq!(
+            message.uso,
+            Some(UsoTurno {
+                tokens_entrada: Some(12),
+                tokens_salida: Some(5),
+                coste_micro_usd: Some(100),
+            })
+        );
+    }
+    let total = usage_in_snapshot(&mut client, &id).await;
+    assert_eq!(total.tokens_entrada, 24);
+    assert_eq!(total.tokens_salida, 10);
+    assert_eq!(total.coste_micro_usd, 200);
+    assert_eq!(total.turnos, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn usage_survives_a_restart() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    two_turns_with_usage(&mut client, &id).await;
+    assert_eq!(usage_in_snapshot(&mut client, &id).await, usage_of_two_turns());
+    drop(client);
+    core.child.kill().unwrap();
+    core.child.wait().unwrap();
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(usage_in_snapshot(&mut client, &id).await, usage_of_two_turns());
 }
