@@ -1,4 +1,5 @@
-// Ajustes → Comandos: los mensajes guardados que se usan con «/» al empezar a escribir. Los guarda el núcleo
+// Ajustes → Comandos y snippets: los mensajes guardados que se usan con «/» al empezar a escribir y los textos que
+// se insertan con «#». Los guarda el núcleo
 // (`save_saved_text`, `remove_saved_text`); esta pantalla solo los lista, los edita en un diálogo y pide borrar.
 import { type JSX, useState } from "react";
 import { send } from "./core";
@@ -15,7 +16,10 @@ import { Segmented } from "./ui/Segmented";
 import { Select } from "./ui/Select";
 
 /** Cómo se nombra y se escribe cada tipo. */
-const KINDS: Record<TipoTexto, { prefix: "/" | "#"; tab: string; one: string; empty: JSX.Element }> = {
+const KINDS: Record<
+  TipoTexto,
+  { prefix: "/" | "#"; tab: string; one: string; empty: JSX.Element; bodyPlaceholder: string }
+> = {
   comando: {
     prefix: "/",
     tab: "Comandos",
@@ -26,12 +30,19 @@ const KINDS: Record<TipoTexto, { prefix: "/" | "#"; tab: string; one: string; em
         empezar un mensaje para usarlo.
       </>
     ),
+    bodyPlaceholder: "Revisa $ARGUMENTS y dime qué cambiarías",
   },
   snippet: {
     prefix: "#",
     tab: "Snippets",
     one: "snippet",
-    empty: <>Todavía no hay snippets.</>,
+    empty: (
+      <>
+        Todavía no hay snippets. Un snippet es un texto que se inserta al escribir{" "}
+        <code className="font-mono">#</code> y su nombre.
+      </>
+    ),
+    bodyPlaceholder: "El texto que se inserta en el mensaje",
   },
 };
 
@@ -132,7 +143,7 @@ function SavedTextEditor({
             data-testid="saved-text-body"
             rows={8}
             value={texto.texto}
-            placeholder="Revisa $ARGUMENTS y dime qué cambiarías"
+            placeholder={kind.bodyPlaceholder}
             onChange={(event) => setTexto({ ...texto, texto: event.target.value })}
             className={area}
           />
@@ -192,12 +203,12 @@ function RemoveDialog({ texto, onClose }: { texto: TextoGuardado; onClose: () =>
   );
 }
 
-/** Ajustes → Comandos (y, con OC-07, Snippets): la lista y sus diálogos. */
+/** Ajustes → Comandos y snippets: la lista del tipo elegido y sus diálogos. */
 export function SavedTextsSettings(props: {
   textos: TextoGuardado[];
   /** Los proyectos, para elegir el ámbito. */
   espacios: Espacio[];
-  /** Qué tipos gestiona esta pantalla. Esta fase pasa ["comando"]; OC-07 añadirá "snippet". */
+  /** Qué tipos gestiona esta pantalla. Con más de uno, un `Segmented` elige cuál se lista y cuál se crea. */
   tipos: TipoTexto[];
 }): JSX.Element {
   const { textos, espacios, tipos } = props;
@@ -214,7 +225,7 @@ export function SavedTextsSettings(props: {
       : (espacios.find((espacio) => espacio.id === texto.espacio)?.nombre ?? "Un proyecto que ya no está");
 
   return (
-    // Va dentro de Ajustes → Comandos, que pone el título de la sección.
+    // Va dentro de Ajustes → Comandos y snippets, que pone el título de la sección.
     <section data-testid="saved-texts-settings" aria-label={kind.tab}>
       {tipos.length > 1 && (
         <div className="mt-6">

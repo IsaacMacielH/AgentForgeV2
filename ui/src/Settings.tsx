@@ -62,7 +62,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
   { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
-  { id: "comandos", label: "Comandos", description: "Mensajes guardados que se usan con / al empezar a escribir." },
+  { id: "comandos", label: "Comandos y snippets", description: "Mensajes guardados con / y textos que se insertan con #." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
 ];
@@ -310,7 +310,7 @@ export function Settings({
   avisos: Avisos;
   roles: Rol[];
   orchestratorInstructions: string;
-  /** Los comandos y los snippets, para Ajustes → Comandos. */
+  /** Los comandos y los snippets, para Ajustes → Comandos y snippets. */
   savedTexts: TextoGuardado[];
   /** Los proyectos, para el ámbito de un comando. */
   espacios: Espacio[];
@@ -490,7 +490,7 @@ export function Settings({
             />
           )}
 
-          {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando"]} />}
+          {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando", "snippet"]} />}
 
           {section === "proveedores" && (
             <Group title="Proveedores y límites de uso" testId="providers">
