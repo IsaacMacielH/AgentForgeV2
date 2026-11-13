@@ -15,7 +15,8 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
-    Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModelosRol, ModoPermisos,
+    Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModeloAuxiliar, ModelosRol,
+    ModoPermisos,
     OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
     TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
@@ -5736,4 +5737,139 @@ async fn a_listening_port_is_listed_with_its_process() {
         .await;
     assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
     drop(listener);
+}
+
+/// OC-13: elige el modelo auxiliar.
+fn set_auxiliary(agente: &str, modelo: Option<&str>) -> Command {
+    Command::SetAuxiliaryModel {
+        auxiliar: Some(ModeloAuxiliar {
+            agente: agente.to_owned(),
+            modelo: modelo.map(str::to_owned),
+        }),
+    }
+}
+
+/// OC-13: pide un turno auxiliar.
+fn ask_auxiliary(prompt: &str) -> Command {
+    Command::AskAuxiliary {
+        prompt: prompt.to_owned(),
+    }
+}
+
+/// OC-13: el texto de un turno auxiliar.
+fn auxiliary_text(result: CommandResult) -> String {
+    match result {
+        CommandResult::AuxiliaryReply { texto } => texto,
+        other => panic!("se esperaba la respuesta del turno auxiliar: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_an_auxiliary_model_nothing_runs() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(client.snapshot().await.auxiliar, None);
+    let result = client.call(ask_auxiliary("FAKE-RESPUESTA: listo")).await;
+    assert_eq!(error_code(&result), Some(ErrorCode::ProviderMissing));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_auxiliary_model_is_validated_and_kept() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let agy = client.call(set_auxiliary("agy", None)).await;
+    assert_eq!(error_code(&agy), Some(ErrorCode::BadRequest));
+    let nobody = client.call(set_auxiliary("nadie", None)).await;
+    assert_eq!(error_code(&nobody), Some(ErrorCode::BadRequest));
+    assert_eq!(client.snapshot().await.auxiliar, None);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", Some("haiku"))).await,
+        CommandResult::Done
+    );
+    let chosen = Some(ModeloAuxiliar {
+        agente: "claude".into(),
+        modelo: Some("haiku".into()),
+    });
+    // El evento puede llegar después de la respuesta.
+    let changed = |event: &CoreEvent| {
+        matches!(event, CoreEvent::AuxiliaryChanged { auxiliar } if *auxiliar == chosen)
+    };
+    if !client.events.iter().any(|(_, event)| changed(event)) {
+        loop {
+            match client.next().await.expect("el núcleo sigue conectado") {
+                ServerMessage::Event { event, .. } if changed(&event) => break,
+                _ => {}
+            }
+        }
+    }
+    assert_eq!(client.snapshot().await.auxiliar, chosen);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.snapshot().await.auxiliar, chosen);
+
+    assert_eq!(
+        client
+            .call(Command::SetAuxiliaryModel { auxiliar: None })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.snapshot().await.auxiliar, None);
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.snapshot().await.auxiliar, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_auxiliary_turn_returns_only_the_text() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    let texto = auxiliary_text(client.call(ask_auxiliary("FAKE-RESPUESTA: listo")).await);
+    assert_eq!(texto, "listo");
+    assert!(client.snapshot().await.conversations.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn auxiliary_turns_run_read_only_and_without_tools() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", Some("haiku"))).await,
+        CommandResult::Done
+    );
+    let args = auxiliary_text(client.call(ask_auxiliary("args")).await);
+    assert!(args.contains("plan"), "{args}");
+    assert!(args.contains("haiku"), "{args}");
+    assert!(!args.contains("--mcp-config"), "{args}");
+    assert!(!args.contains("--resume"), "{args}");
+    assert!(client.snapshot().await.conversations.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn three_auxiliary_turns_at_once_all_answer() {
+    let core = Core::start();
+    let mut first = core.client().await;
+    let mut second = core.client().await;
+    let mut third = core.client().await;
+    assert_eq!(
+        first.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    let (a, b, c) = tokio::join!(
+        first.call(ask_auxiliary("FAKE-RESPUESTA: uno")),
+        second.call(ask_auxiliary("FAKE-RESPUESTA: dos")),
+        third.call(ask_auxiliary("FAKE-RESPUESTA: tres")),
+    );
+    assert_eq!(auxiliary_text(a), "uno");
+    assert_eq!(auxiliary_text(b), "dos");
+    assert_eq!(auxiliary_text(c), "tres");
 }
