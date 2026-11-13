@@ -287,7 +287,9 @@ impl Actor {
             self.push_part(id, part);
         }
         self.flush_turn(id);
-        let message = self.turns.remove(id).map(|turn| turn.message);
+        let turn = self.turns.remove(id);
+        let context = turn.as_ref().map_or((None, None), |turn| turn.context);
+        let message = turn.map(|turn| turn.message);
         self.release_bridge(id);
         // Lo que sigue sin responder ya no tiene quién espere.
         let pending = self.pending_of(id);
@@ -300,6 +302,22 @@ impl Actor {
             TurnState::WaitingDecision
         };
         self.note_turn_end(id, &state);
+        if let Some(uso) = message.as_ref().and_then(|message| message.uso.as_ref())
+            && let Some(conversation) = self.conversations.get_mut(id)
+        {
+            let total = &mut conversation.info.conversacion.uso;
+            total.tokens_entrada += uso.tokens_entrada.unwrap_or(0);
+            total.tokens_salida += uso.tokens_salida.unwrap_or(0);
+            total.coste_micro_usd += uso.coste_micro_usd.unwrap_or(0);
+            total.turnos += 1;
+            if context.0.is_some() {
+                total.contexto_tokens = context.0;
+            }
+            if context.1.is_some() {
+                total.contexto_ventana = context.1;
+            }
+            self.save_conversation(id);
+        }
         self.set_turn(id, state.clone());
         self.release_writers(id);
         self.after_turn(id, &state, message.as_ref());

@@ -39,7 +39,7 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
     Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
-    TextoGuardado, UsoConversacion,
+    TextoGuardado, UsoConversacion, UsoTurno,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -366,6 +366,8 @@ struct LiveTurn {
     declared: Vec<String>,
     /// El proceso terminó y falta el último snapshot.
     closing: bool,
+    /// Lo que ocupa el contexto según el último `Usage` que lo dijo: tokens y ventana.
+    context: (Option<u64>, Option<u64>),
 }
 
 pub(crate) enum StdinOp {
@@ -1422,6 +1424,9 @@ impl Actor {
         if changed {
             let started = state.last_message.is_some();
             state.provider_session = None;
+            // El contexto era de la otra CLI. Los totales se quedan.
+            conversation.uso.contexto_tokens = None;
+            conversation.uso.contexto_ventana = None;
             if started {
                 notes.push(format!(
                     "Ahora con {}. Empieza sin el historial de esta conversación.",
@@ -1974,6 +1979,7 @@ impl Actor {
                 watches: Vec::new(),
                 declared: Vec::new(),
                 closing: false,
+                context: (None, None),
             },
         );
         self.task_started(&id);
@@ -2420,8 +2426,30 @@ impl Actor {
         for event in events {
             match &event {
                 AgentEvent::SessionStarted { session_id } => session = Some(session_id.clone()),
-                AgentEvent::Usage { cost_micro_usd, .. } => {
+                AgentEvent::Usage {
+                    input_tokens,
+                    output_tokens,
+                    cost_micro_usd,
+                    context_tokens,
+                    context_window,
+                } => {
                     tracing::info!(cost_micro_usd, "consumo del turno");
+                    // Codex informa una vez por llamada al modelo: el turno suma todas.
+                    let uso = turn.message.uso.get_or_insert_with(UsoTurno::default);
+                    let add = |total: &mut Option<u64>, value: &Option<u64>| {
+                        if let Some(value) = value {
+                            *total = Some(total.unwrap_or(0) + value);
+                        }
+                    };
+                    add(&mut uso.tokens_entrada, input_tokens);
+                    add(&mut uso.tokens_salida, output_tokens);
+                    add(&mut uso.coste_micro_usd, cost_micro_usd);
+                    if context_tokens.is_some() {
+                        turn.context.0 = *context_tokens;
+                    }
+                    if context_window.is_some() {
+                        turn.context.1 = *context_window;
+                    }
                 }
                 AgentEvent::Limits { limites } => limits = Some(limites.clone()),
                 AgentEvent::Unrecognized { raw } => {
@@ -2518,6 +2546,9 @@ impl Actor {
             .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
         if session_gone && let Some(state) = self.conversations.get_mut(id) {
             state.provider_session = None;
+            // Sin la sesión, su contexto ya no existe. Los totales se quedan.
+            state.info.conversacion.uso.contexto_tokens = None;
+            state.info.conversacion.uso.contexto_ventana = None;
         }
         match outcome {
             Some(Outcome::Success) if !cancelling => {
@@ -2551,6 +2582,8 @@ impl Actor {
                 {
                     // Sin esa sesión, el siguiente turno empieza una nueva en vez de fallar siempre.
                     state.provider_session = None;
+                    state.info.conversacion.uso.contexto_tokens = None;
+                    state.info.conversacion.uso.contexto_ventana = None;
                 }
                 let detail = if stderr.is_empty() {
                     format!("{name} terminó sin responder (código {code:?}).")
