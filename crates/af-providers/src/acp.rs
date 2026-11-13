@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::classify::classify_error;
 use crate::driver::{Action, Outcome};
+use crate::plan_steps::steps_from;
 
 const PROTOCOL_VERSION: u64 = 1;
 const AUTH_REQUIRED: i64 = -32000;
@@ -647,10 +648,21 @@ impl AcpDriver {
                 }
                 Vec::new()
             }
+            // El plan del agente, entero cada vez.
+            Some("plan") => {
+                let pasos = update
+                    .get("entries")
+                    .map(|entries| steps_from(entries, &["content"]))
+                    .unwrap_or_default();
+                if pasos.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![event(AgentEvent::Plan { pasos })]
+                }
+            }
             // Lo que no aporta nada al transcript.
             Some(
                 "user_message_chunk"
-                | "plan"
                 | "available_commands_update"
                 | "current_mode_update"
                 | "config_option_update"
@@ -991,5 +1003,30 @@ mod tests {
         let mut driver = AcpDriver::new(turn());
         let actions = driver.on_line(br#"{"id":4,"method":"fs/read_text_file","params":{}}"#);
         assert_eq!(written(&actions)[0]["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn a_plan_update_is_the_plan_of_the_agent() {
+        // Forma según la documentación de la CLI: sin fixture real.
+        let raw = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"ses","update":{"sessionUpdate":"plan","entries":[{"content":"Leer el código","priority":"high","status":"completed"},{"content":"Escribir el cambio","priority":"medium","status":"in_progress"},{"content":"Probar","priority":"low","status":"pending"}]}}}"#;
+        let actions = AcpDriver::new(turn()).on_line(raw.as_bytes());
+        let AgentEvent::Plan { pasos } = events(&actions)[0] else {
+            panic!("{actions:?}");
+        };
+        assert_eq!(
+            pasos
+                .iter()
+                .map(|paso| (paso.texto.as_str(), paso.estado))
+                .collect::<Vec<_>>(),
+            [
+                ("Leer el código", af_core::model::EstadoPaso::Hecho),
+                ("Escribir el cambio", af_core::model::EstadoPaso::EnCurso),
+                ("Probar", af_core::model::EstadoPaso::Pendiente),
+            ]
+        );
+        let empty = AcpDriver::new(turn()).on_line(
+            br#"{"method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[]}}}"#,
+        );
+        assert!(empty.is_empty());
     }
 }

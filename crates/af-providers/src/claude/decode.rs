@@ -7,6 +7,7 @@ use serde_json::Value;
 
 use crate::classify::classify_error;
 use crate::driver::Outcome;
+use crate::plan_steps::steps_from;
 
 /// El estado de un turno.
 #[derive(Debug, Default)]
@@ -189,6 +190,15 @@ impl Decoder {
                             .map(ToString::to_string)
                             .unwrap_or_default(),
                     });
+                    // La lista de todos es el plan del agente. La llamada se sigue viendo.
+                    if name == "TodoWrite"
+                        && let Some(todos) = block.pointer("/input/todos")
+                    {
+                        let pasos = steps_from(todos, &["content"]);
+                        if !pasos.is_empty() {
+                            events.push(AgentEvent::Plan { pasos });
+                        }
+                    }
                 }
                 _ => {}
             }
@@ -558,5 +568,37 @@ mod tests {
         let result = line(serde_json::json!({"type": "result", "is_error": false, "result": "x"}));
         assert!(!decoder.on_line(&result).is_empty());
         assert!(decoder.on_line(&result).is_empty());
+    }
+
+    #[test]
+    fn a_todo_write_is_a_tool_and_the_plan_of_the_agent() {
+        // Forma según la documentación de la CLI: sin fixture real.
+        let raw = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"TodoWrite","input":{"todos":[{"content":"Leer el código","status":"completed","activeForm":"Leyendo el código"},{"content":"Escribir el cambio","status":"in_progress","activeForm":"Escribiendo el cambio"},{"content":"Probar","status":"pending","activeForm":"Probando"}]}}]}}"#;
+        let events = Decoder::new().on_line(raw.as_bytes());
+        assert!(matches!(
+            &events[0],
+            AgentEvent::ToolStarted { call_id, .. } if call_id == "toolu_1"
+        ));
+        let AgentEvent::Plan { pasos } = &events[1] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(
+            pasos
+                .iter()
+                .map(|paso| (paso.texto.as_str(), paso.estado))
+                .collect::<Vec<_>>(),
+            [
+                ("Leer el código", af_core::model::EstadoPaso::Hecho),
+                ("Escribir el cambio", af_core::model::EstadoPaso::EnCurso),
+                ("Probar", af_core::model::EstadoPaso::Pendiente),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_todo_write_without_steps_is_only_a_tool() {
+        let raw = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"TodoWrite","input":{"todos":"nada"}}]}}"#;
+        let events = Decoder::new().on_line(raw.as_bytes());
+        assert!(matches!(events[..], [AgentEvent::ToolStarted { .. }]));
     }
 }

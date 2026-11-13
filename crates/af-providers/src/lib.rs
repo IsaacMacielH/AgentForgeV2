@@ -11,6 +11,7 @@ pub mod limits;
 pub mod locate;
 pub mod manifest;
 pub mod ndjson;
+mod plan_steps;
 pub mod tui;
 pub mod wsl;
 

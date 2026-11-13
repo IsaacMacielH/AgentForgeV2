@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::classify::classify_error;
 use crate::driver::{Action, Outcome};
+use crate::plan_steps::steps_from;
 
 /// Una concesión de ruta solo puede responder sin tarjeta si sabe qué archivo se toca, y un comando no lo dice.
 const EDIT_TOOL_HINT: &str = "Para crear o editar archivos usa tu herramienta de edición (apply_patch), también fuera del directorio de trabajo. No escribas archivos con comandos de shell: cada comando pide permiso al usuario.";
@@ -554,6 +555,18 @@ impl CodexDriver {
                         .and_then(Value::as_u64),
                 })]
             }
+            // El plan del agente, entero cada vez.
+            "turn/plan/updated" => {
+                let pasos = params
+                    .get("plan")
+                    .map(|plan| steps_from(plan, &["step"]))
+                    .unwrap_or_default();
+                if pasos.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![event(AgentEvent::Plan { pasos })]
+                }
+            }
             "error" => {
                 let retrying = params.get("willRetry").and_then(Value::as_bool) == Some(true);
                 if !retrying
@@ -899,5 +912,29 @@ mod tests {
         };
         assert_eq!(turn_start(Some("xhigh"))["params"]["effort"], "xhigh");
         assert!(turn_start(None)["params"].get("effort").is_none());
+    }
+
+    #[test]
+    fn the_plan_of_the_turn_is_the_plan_of_the_agent() {
+        // Forma según la documentación de la CLI: sin fixture real.
+        let raw = r#"{"method":"turn/plan/updated","params":{"threadId":"t","turnId":"u","explanation":null,"plan":[{"step":"Leer el código","status":"completed"},{"step":"Escribir el cambio","status":"inProgress"},{"step":"Probar","status":"pending"}]}}"#;
+        let actions = CodexDriver::new(turn()).on_line(raw.as_bytes());
+        let AgentEvent::Plan { pasos } = events(&actions)[0] else {
+            panic!("{actions:?}");
+        };
+        assert_eq!(
+            pasos
+                .iter()
+                .map(|paso| (paso.texto.as_str(), paso.estado))
+                .collect::<Vec<_>>(),
+            [
+                ("Leer el código", af_core::model::EstadoPaso::Hecho),
+                ("Escribir el cambio", af_core::model::EstadoPaso::EnCurso),
+                ("Probar", af_core::model::EstadoPaso::Pendiente),
+            ]
+        );
+        let empty = CodexDriver::new(turn())
+            .on_line(br#"{"method":"turn/plan/updated","params":{"plan":{}}}"#);
+        assert!(empty.is_empty());
     }
 }
