@@ -1,9 +1,10 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
-import { Terminal } from "@xterm/xterm";
+import { type ILink, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { send } from "./core";
+import { localUrls } from "./devServers";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import { onThemeChange, themeColor } from "./theme/theme";
 import { Button } from "./ui/Button";
@@ -14,6 +15,12 @@ type Live = {
   element: HTMLDivElement;
   /** Hasta traer lo guardado, lo que llega ya está incluido en ello. */
   loaded: boolean;
+  /** Abre una dirección local en el navegador: la pone el panel que la muestra. */
+  openUrl?: (url: string) => void;
+  /** Si la primera dirección local de la salida se abre sola. */
+  autoOpen: boolean;
+  /** Si ya se abrió: una sola vez por terminal. */
+  autoOpened: boolean;
 };
 
 // Las terminales sobreviven a mover paneles y a cambiar de conversación: React solo las coloca.
@@ -39,10 +46,27 @@ function decode(data: string): Uint8Array {
   return Uint8Array.from(atob(data), (char) => char.charCodeAt(0));
 }
 
+/** Con `autoOpen`, abre la primera dirección local de las líneas ya terminadas, una sola vez. */
+function checkAutoOpen(entry: Live) {
+  if (!entry.autoOpen || entry.autoOpened || !entry.openUrl) return;
+  const buffer = entry.term.buffer.active;
+  // La línea del cursor puede estar a medias: una dirección partida entre dos escrituras no cuenta.
+  const end = buffer.baseY + buffer.cursorY;
+  for (let index = 0; index < end; index++) {
+    const text = buffer.getLine(index)?.translateToString(true) ?? "";
+    const [url] = localUrls(text);
+    if (url) {
+      entry.autoOpened = true;
+      entry.openUrl(url);
+      return;
+    }
+  }
+}
+
 /** Lo que el núcleo dice que salió por una terminal. */
 export function writeTerminal(id: string, data: string) {
   const entry = live.get(id);
-  if (entry?.loaded) entry.term.write(decode(data));
+  if (entry?.loaded) entry.term.write(decode(data), () => checkAutoOpen(entry));
 }
 
 export function disposeTerminal(id: string) {
@@ -76,10 +100,29 @@ function ensure(id: string): Live {
   term.onData((data) => {
     void send({ type: "terminal_input", terminal: id, data });
   });
-  const entry: Live = { term, fit, element, loaded: false };
+  const entry: Live = { term, fit, element, loaded: false, autoOpen: false, autoOpened: false };
   live.set(id, entry);
+  // Las direcciones locales de cada línea son enlaces que abren el navegador.
+  term.registerLinkProvider({
+    provideLinks(y, callback) {
+      const text = term.buffer.active.getLine(y - 1)?.translateToString(true) ?? "";
+      const links: ILink[] = [];
+      let from = 0;
+      for (const url of localUrls(text)) {
+        const start = text.indexOf(url, from);
+        if (start < 0) continue;
+        from = start + url.length;
+        links.push({
+          range: { start: { x: start + 1, y }, end: { x: start + url.length, y } },
+          text: url,
+          activate: () => entry.openUrl?.(url),
+        });
+      }
+      callback(links.length > 0 ? links : undefined);
+    },
+  });
   void send({ type: "get_terminal_output", terminal: id }).then((result) => {
-    if (result.type === "terminal_output") term.write(decode(result.data));
+    if (result.type === "terminal_output") term.write(decode(result.data), () => checkAutoOpen(entry));
     entry.loaded = true;
   });
   return entry;
@@ -107,19 +150,28 @@ export function TerminalPanel({
   id,
   info,
   onReopen,
+  onOpenUrl,
+  autoOpen,
 }: {
   id: string | undefined;
   info: TerminalInfo | undefined;
   onReopen: () => void;
+  /** Abre una dirección local de la salida en el navegador. */
+  onOpenUrl: (url: string) => void;
+  /** Si la primera dirección local de la salida se abre sola, una vez por terminal. */
+  autoOpen: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const exists = id !== undefined && info !== undefined;
+  const openUrl = useRef(onOpenUrl);
+  openUrl.current = onOpenUrl;
 
   useEffect(() => {
     if (!exists || !id) return;
     const target = host.current;
     if (!target) return;
     const entry = ensure(id);
+    entry.openUrl = (url) => openUrl.current(url);
     target.appendChild(entry.element);
     let timer: ReturnType<typeof setTimeout> | null = null;
     let last = "";
@@ -147,8 +199,17 @@ export function TerminalPanel({
       observer.disconnect();
       if (timer) clearTimeout(timer);
       entry.element.remove();
+      entry.openUrl = undefined;
     };
   }, [exists, id]);
+
+  useEffect(() => {
+    if (!exists || !id) return;
+    const entry = live.get(id);
+    if (!entry) return;
+    entry.autoOpen = autoOpen;
+    checkAutoOpen(entry);
+  }, [exists, id, autoOpen]);
 
   if (!exists) {
     return (

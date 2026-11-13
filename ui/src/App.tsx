@@ -664,6 +664,21 @@ export function App() {
     else void run({ type: "close_terminal", terminal });
   };
 
+  /** Abre un panel de navegador nuevo en esa dirección. */
+  const openBrowserAt = (url: string) => {
+    showCanvas();
+    changeLayout(openBeside(latestLayout.current, { id: newId("web"), kind: "browser", url }));
+  };
+
+  /** Si la terminal es de una acción que, en su proyecto, abre la dirección que escriba. */
+  const opensUrl = (terminal: TerminalInfo | undefined) =>
+    Boolean(
+      terminal?.accion &&
+        state.espacios
+          .find((candidate) => candidate.id === terminal.espacio)
+          ?.acciones.find((accion) => accion.id === terminal.accion)?.abrir_url,
+    );
+
   /** Lanza una acción del proyecto en una terminal de la carpeta de la conversación y abre su panel. */
   const runAction = async (accion: AccionProyecto) => {
     if (!espacioId || !current) return;
@@ -1082,14 +1097,17 @@ export function App() {
             title={(panel) => panelTitle(panel, state.terminals, current.conversacion.titulo)}
             render={(panel) => {
               if (panel.kind === "terminal") {
+                const info = state.terminals.find((terminal) => terminal.id === panel.terminal);
                 return (
                   <TerminalPanel
                     id={panel.terminal}
-                    info={state.terminals.find((terminal) => terminal.id === panel.terminal)}
+                    info={info}
                     onReopen={() => {
                       changeLayout(closePanel(layout, panel.id));
                       void openTerminal();
                     }}
+                    onOpenUrl={openBrowserAt}
+                    autoOpen={opensUrl(info)}
                   />
                 );
               }
