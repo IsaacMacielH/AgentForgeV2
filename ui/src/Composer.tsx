@@ -10,6 +10,7 @@ import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
 import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
+import { loadDraft, loadHistory, pushSent, saveDraft, saveHistory } from "./drafts";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Equipo } from "./generated/Equipo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
@@ -472,11 +473,47 @@ export function Composer({
   autoFocus?: boolean;
 }) {
   const inputId = useId();
-  const [text, setText] = useState("");
+  const id = conversation.conversacion.id;
+  const [text, setText] = useState(() => loadDraft(id));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  // El texto es de la conversación en la que se escribió, aunque se cambie de conversación.
+  const textFor = useRef(id);
+  const draftTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Al cambiar de conversación (no en el primer render), se carga su borrador.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    textFor.current = id;
+    setText(loadDraft(id));
+  }, [id]);
+
+  // Lo escrito se guarda con un respiro de 300 ms, siempre con el id de la conversación en que se escribió.
+  useEffect(() => {
+    const owner = textFor.current;
+    draftTimer.current = setTimeout(() => {
+      draftTimer.current = null;
+      saveDraft(owner, text);
+    }, 300);
+    return () => {
+      if (draftTimer.current !== null) {
+        clearTimeout(draftTimer.current);
+        draftTimer.current = null;
+      }
+    };
+  }, [text, id]);
+
+  // Al desmontar, se guarda de inmediato lo último que había.
+  const latest = useRef({ owner: id, text });
+  latest.current = { owner: textFor.current, text };
+  useEffect(() => () => saveDraft(latest.current.owner, latest.current.text), []);
+
   // Ctrl+L o Ctrl+I: al campo de escribir (con el chat dividido, el del panel enfocado).
   useShortcut("focus-composer", () => {
     if (!canAct(input.current)) return false;
@@ -563,6 +600,11 @@ export function Composer({
     if (blocked || running || !hasContent) return;
     const sentText = text;
     const sent = attachments;
+    // El guardado con retardo del texto enviado no debe llegar después de borrarlo.
+    if (draftTimer.current !== null) {
+      clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
     setText("");
     setAttachments([]);
     setAttachError(null);
@@ -570,9 +612,13 @@ export function Composer({
       sentText,
       sent.map((attachment) => attachment.ruta),
     ).then((ok) => {
-      if (ok) return;
-      setText((current) => current || sentText);
-      setAttachments((current) => (current.length > 0 ? current : sent));
+      if (!ok) {
+        setText((current) => current || sentText);
+        setAttachments((current) => (current.length > 0 ? current : sent));
+        return;
+      }
+      saveDraft(id, "");
+      saveHistory(pushSent(loadHistory(), sentText));
     });
   };
 
