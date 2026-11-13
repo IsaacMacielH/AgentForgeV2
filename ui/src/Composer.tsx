@@ -54,7 +54,7 @@ import {
 } from "./icons";
 import { InlinePicker, type PickerItem } from "./InlinePicker";
 import { fileIndexFor, mentionText, rankMentions } from "./mentions";
-import { filterTexts, textsFor, toPickerItems } from "./savedTexts";
+import { filterTexts, findText, textsFor, toPickerItems } from "./savedTexts";
 import { MODES, modeLabel } from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workModeLabel } from "./roles";
@@ -70,7 +70,7 @@ import { Segmented } from "./ui/Segmented";
 import { Tooltip } from "./ui/Tooltip";
 
 /** Los disparadores que abren un selector en el campo. Las fases de comandos, snippets y skills añaden el suyo. */
-const TRIGGERS: TriggerChar[] = ["@", "/"];
+const TRIGGERS: TriggerChar[] = ["@", "/", "#"];
 
 /** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
 type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
@@ -677,9 +677,11 @@ export function Composer({
   /** Tras cada cambio del texto o del cursor: abre, filtra o cierra el selector. */
   const updatePicker = (value: string, start: number, end: number) => {
     const trigger = start === end ? findTrigger(value, start, TRIGGERS) : null;
-    // Sin comandos que valgan en este proyecto, «/» es texto normal.
-    const commands = trigger?.char === "/" ? textsFor(savedTexts, "comando", conversation.conversacion.espacio) : [];
-    if (!trigger || (trigger.char === "/" && commands.length === 0)) {
+    // Sin comandos (o snippets) que valgan en este proyecto, «/» (o «#») es texto normal.
+    const espacio = conversation.conversacion.espacio;
+    const commands = trigger?.char === "/" ? textsFor(savedTexts, "comando", espacio) : [];
+    const snippets = trigger?.char === "#" ? textsFor(savedTexts, "snippet", espacio) : [];
+    if (!trigger || (trigger.char === "/" && commands.length === 0) || (trigger.char === "#" && snippets.length === 0)) {
       if (pickerTrigger.current) closePicker();
       return;
     }
@@ -690,6 +692,10 @@ export function Composer({
       const found = filterTexts(commands, trigger.query);
       pickerTexts.current = new Map(found.map((texto) => [texto.id, texto]));
       setPicker({ trigger, items: toPickerItems(found, "/"), active: 0, loading: false });
+      return;
+    }
+    if (trigger.char === "#") {
+      setPicker({ trigger, items: toPickerItems(filterTexts(snippets, trigger.query), "#"), active: 0, loading: false });
       return;
     }
     setPicker((old) => ({ trigger, items: old?.items ?? [], active: 0, loading: true }));
@@ -706,14 +712,23 @@ export function Composer({
 
   /**
    * Elegir una fila. Un archivo: su ruta sustituye lo escrito tras la arroba. Un comando: el campo queda con
-   * `/nombre ` y el cursor detrás, listo para los argumentos.
+   * `/nombre ` y el cursor detrás, listo para los argumentos. Un snippet: su texto sustituye a `#nombre`, almohadilla
+   * incluida, y se puede retocar antes de enviar.
    */
   const pickItem = (item: PickerItem) => {
     if (!picker) return;
     const { trigger } = picker;
     const caret = trigger.start + 1 + trigger.query.length;
     let replacement: string;
-    if (trigger.char === "/") {
+    // `applyTrigger` conserva el carácter del disparador; para un snippet se le pasa una posición antes, y así la
+    // almohadilla también desaparece.
+    let replaced = trigger;
+    if (trigger.char === "#") {
+      const snippet = findText(savedTexts, item.id);
+      if (!snippet) return;
+      replacement = snippet.texto;
+      replaced = { ...trigger, start: trigger.start - 1 };
+    } else if (trigger.char === "/") {
       const texto = pickerTexts.current.get(item.id);
       if (!texto) return;
       // `applyTrigger` conserva la barra: se pone solo el nombre.
@@ -723,7 +738,7 @@ export function Composer({
       if (!file) return;
       replacement = mentionText(conversationRef.current.conversacion.raices, file.root, file.path).slice(1);
     }
-    const result = applyTrigger(text, trigger, caret, replacement);
+    const result = applyTrigger(text, replaced, caret, replacement);
     setText(result.text);
     recall.current = noRecall;
     closePicker();
@@ -1019,7 +1034,7 @@ export function Composer({
           <InlinePicker
             anchorRef={frame}
             id={pickerId}
-            label={picker.trigger.char === "/" ? "Comandos" : "Archivos"}
+            label={picker.trigger.char === "/" ? "Comandos" : picker.trigger.char === "#" ? "Snippets" : "Archivos"}
             items={picker.items}
             active={picker.active}
             onActive={(index) => setPicker((old) => (old ? { ...old, active: index } : old))}
@@ -1027,7 +1042,9 @@ export function Composer({
             emptyText={
               picker.trigger.char === "/"
                 ? "Ningún comando con ese nombre. Créalos en Ajustes → Comandos."
-                : "Ningún archivo coincide"
+                : picker.trigger.char === "#"
+                  ? "Ningún snippet con ese nombre."
+                  : "Ningún archivo coincide"
             }
             loading={picker.loading}
           />

@@ -38,6 +38,11 @@ export function filterTexts(list: readonly TextoGuardado[], query: string): Text
   return [...starts, ...contains];
 }
 
+/** El texto con ese id, para recuperar el elegido a partir de su fila del selector (`PickerItem.id` es el id). */
+export function findText(list: readonly TextoGuardado[], id: string): TextoGuardado | undefined {
+  return list.find((texto) => texto.id === id);
+}
+
 /** Filas para el selector: `label` es el prefijo más el nombre, `detail` la descripción. */
 export function toPickerItems(list: readonly TextoGuardado[], prefix: "/" | "#"): PickerItem[] {
   return list.map((texto) => ({

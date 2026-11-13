@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TextoGuardado } from "./generated/TextoGuardado";
-import { filterTexts, textsFor, toPickerItems, validName } from "./savedTexts";
+import { filterTexts, findText, textsFor, toPickerItems, validName } from "./savedTexts";
+import { applyTrigger, findTrigger } from "./triggers";
 
 const texto = (nombre: string, extra: Partial<TextoGuardado> = {}): TextoGuardado => ({
   id: `id-${nombre}-${extra.espacio ?? "global"}`,
@@ -78,5 +79,25 @@ describe("toPickerItems", () => {
       { id: "id-pausa-global", label: "/pausa" },
     ]);
     expect(toPickerItems([texto("firma")], "#")[0].label).toBe("#firma");
+  });
+});
+
+describe("findText", () => {
+  const list = [texto("usa"), texto("firma", { tipo: "snippet", texto: "Un saludo, Ana" })];
+
+  it("devuelve el texto de la fila elegida, o nada si el id no está", () => {
+    expect(findText(list, "id-firma-global")?.texto).toBe("Un saludo, Ana");
+    expect(findText(list, "id-otro-global")).toBeUndefined();
+  });
+
+  it("como lo usa el compositor, el texto del snippet sustituye a #nombre, almohadilla incluida", () => {
+    const text = "Gracias. #fir";
+    const trigger = findTrigger(text, text.length, ["#"]);
+    expect(trigger).not.toBeNull();
+    const snippet = findText(list, "id-firma-global")!;
+    const result = applyTrigger(text, { ...trigger!, start: trigger!.start - 1 }, text.length, snippet.texto);
+    expect(result).toEqual({ text: "Gracias. Un saludo, Ana ", caret: "Gracias. Un saludo, Ana ".length });
+    const first = findTrigger("#f", 2, ["#"])!;
+    expect(applyTrigger("#f", { ...first, start: first.start - 1 }, 2, "uno\ndos").text).toBe("uno\ndos ");
   });
 });
