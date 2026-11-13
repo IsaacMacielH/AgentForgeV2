@@ -99,7 +99,11 @@ allow: boolean,
 /**
  * Por qué no, para la CLI.
  */
-message: string | null, } | { "type": "done" } | { "type": "error", 
+message: string | null, } | { "type": "auxiliary_reply", 
+/**
+ * Lo que respondió el modelo.
+ */
+texto: string, } | { "type": "done" } | { "type": "error", 
 /**
  * Tipo de error.
  */

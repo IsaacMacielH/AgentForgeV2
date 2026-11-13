@@ -8,6 +8,7 @@ mod actions;
 mod approvals;
 mod attachments;
 mod attention;
+mod auxiliary;
 mod browser;
 mod context;
 mod dev_servers;
@@ -204,6 +205,7 @@ impl Engine {
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
+            auxiliary: auxiliary::Auxiliary::default(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -424,6 +426,8 @@ struct Actor {
     waking: HashMap<ConversacionId, Vec<af_core::model::TareaId>>,
     /// Lo que los agentes piden al navegador, hasta que responde la ventana.
     browser: browser::Jobs,
+    /// Los turnos auxiliares y con qué se hacen.
+    auxiliary: auxiliary::Auxiliary,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -729,6 +733,8 @@ impl Actor {
             | Command::Hello { .. }
             | Command::Approve { .. }
             | Command::Orchestrate { .. }
+            | Command::SetAuxiliaryModel { .. }
+            | Command::AskAuxiliary { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -786,6 +792,7 @@ impl Actor {
                 avisos: self.attention.avisos,
                 tareas: self.task_list(),
                 distros_wsl: self.providers.distros.clone(),
+                auxiliar: self.auxiliary.modelo.clone(),
             })
         };
         match read() {

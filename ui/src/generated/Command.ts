@@ -14,6 +14,7 @@ import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { MensajeId } from "./MensajeId";
+import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
@@ -497,4 +498,12 @@ conversation: ConversacionId, } | { "type": "stop_all" } | { "type": "shutdown" 
 /**
  * La elección. Sin valor, se vuelve a preguntar.
  */
-behavior: CloseBehavior | null, };
+behavior: CloseBehavior | null, } | { "type": "set_auxiliary_model", 
+/**
+ * La elección. Sin valor, no se lanza ningún turno auxiliar.
+ */
+auxiliar: ModeloAuxiliar | null, } | { "type": "ask_auxiliary", 
+/**
+ * El encargo.
+ */
+prompt: string, };

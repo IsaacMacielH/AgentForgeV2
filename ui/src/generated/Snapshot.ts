@@ -4,6 +4,7 @@ import type { CloseBehavior } from "./CloseBehavior";
 import type { Concesion } from "./Concesion";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
+import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
@@ -84,4 +85,8 @@ tareas: Array<Tarea>,
 /**
  * Las distros de WSL que hay, para elegir dónde se ejecuta una CLI.
  */
-distros_wsl: Array<string>, };
+distros_wsl: Array<string>, 
+/**
+ * Con qué se hacen los turnos auxiliares. Sin valor, no se lanza ninguno.
+ */
+auxiliar: ModeloAuxiliar | null, };

@@ -13,13 +13,13 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion,
     ConversacionId, DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor,
-    FormaTrabajo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloInfo, ModoPermisos,
-    OrigenModelos, Preset, PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId,
-    TextoGuardado, TextoGuardadoId,
+    FormaTrabajo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo,
+    ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea,
+    TareaId, TextoGuardado, TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 21;
+pub const PROTOCOL_VERSION: u32 = 22;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -482,6 +482,16 @@ pub enum Command {
         /// La elección. Sin valor, se vuelve a preguntar.
         behavior: Option<CloseBehavior>,
     },
+    /// Elige con qué CLI y qué modelo se hacen los turnos auxiliares.
+    SetAuxiliaryModel {
+        /// La elección. Sin valor, no se lanza ningún turno auxiliar.
+        auxiliar: Option<ModeloAuxiliar>,
+    },
+    /// Pide un turno auxiliar y devuelve solo su texto.
+    AskAuxiliary {
+        /// El encargo.
+        prompt: String,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -599,6 +609,11 @@ pub enum CommandResult {
         /// Por qué no, para la CLI.
         message: Option<String>,
     },
+    /// El texto de un turno auxiliar.
+    AuxiliaryReply {
+        /// Lo que respondió el modelo.
+        texto: String,
+    },
     /// Hecho.
     Done,
     /// Falló.
@@ -687,6 +702,8 @@ pub struct Snapshot {
     pub tareas: Vec<Tarea>,
     /// Las distros de WSL que hay, para elegir dónde se ejecuta una CLI.
     pub distros_wsl: Vec<String>,
+    /// Con qué se hacen los turnos auxiliares. Sin valor, no se lanza ninguno.
+    pub auxiliar: Option<ModeloAuxiliar>,
 }
 
 /// Cómo se quieren los avisos.
@@ -1214,6 +1231,11 @@ pub enum CoreEvent {
         /// La elección.
         behavior: Option<CloseBehavior>,
     },
+    /// Cambió el modelo auxiliar.
+    AuxiliaryChanged {
+        /// La elección.
+        auxiliar: Option<ModeloAuxiliar>,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1513,6 +1535,16 @@ mod tests {
             Command::ListDevServers {
                 conversation: ConversacionId("c".into()),
             },
+            Command::SetAuxiliaryModel {
+                auxiliar: Some(ModeloAuxiliar {
+                    agente: "claude".into(),
+                    modelo: Some("haiku".into()),
+                }),
+            },
+            Command::SetAuxiliaryModel { auxiliar: None },
+            Command::AskAuxiliary {
+                prompt: "Pon un título".into(),
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -1543,6 +1575,7 @@ mod tests {
                         avisos: Avisos::default(),
                         tareas: vec![],
                         distros_wsl: vec![],
+                        auxiliar: None,
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

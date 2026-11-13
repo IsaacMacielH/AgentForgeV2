@@ -378,6 +378,16 @@ pub struct Preset {
     pub modelo: Option<String>,
 }
 
+/// Con qué CLI y qué modelo se hacen los turnos auxiliares.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModeloAuxiliar {
+    /// El identificador de la CLI.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+}
+
 /// Acceso a una ruta.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]

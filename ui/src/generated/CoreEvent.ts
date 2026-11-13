@@ -9,6 +9,7 @@ import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
 import type { Mensaje } from "./Mensaje";
 import type { MensajeId } from "./MensajeId";
+import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { OutputLine } from "./OutputLine";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
@@ -152,4 +153,8 @@ grants: Array<Concesion>, } | { "type": "close_behavior_changed",
 /**
  * La elección.
  */
-behavior: CloseBehavior | null, } | { "type": "resync" } | { "type": "shutting_down" };
+behavior: CloseBehavior | null, } | { "type": "auxiliary_changed", 
+/**
+ * La elección.
+ */
+auxiliar: ModeloAuxiliar | null, } | { "type": "resync" } | { "type": "shutting_down" };
