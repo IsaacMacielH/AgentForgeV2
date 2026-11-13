@@ -16,6 +16,7 @@
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
+//! | `demora` | un trozo de texto cada 200 ms durante 3 s: un turno corto en curso (la cola de mensajes) | 0 |
 //! | `auth-error` | «Not logged in», con `result` de error | 1 |
 //! | `usage-limit` | «You've hit your usage limit», con `result` de error | 1 |
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
@@ -420,6 +421,17 @@ fn slow(stream: &mut Stream) -> io::Result<u8> {
     Ok(0)
 }
 
+/// Como `slow`, pero el turno dura 3 s: da tiempo a encolar sin esperar un minuto.
+fn demora(stream: &mut Stream) -> io::Result<u8> {
+    for n in 1..=15 {
+        stream.delta(&format!("trozo {n} "))?;
+        thread::sleep(Duration::from_millis(200));
+    }
+    stream.assistant(&json!([{"type": "text", "text": "fin"}]))?;
+    stream.result("fin", &json!([]))?;
+    Ok(0)
+}
+
 fn auth_error(stream: &mut Stream) -> io::Result<u8> {
     failed(
         stream,
@@ -583,6 +595,8 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         tool(&mut stream)
     } else if has("slow") {
         slow(&mut stream)
+    } else if has("demora") {
+        demora(&mut stream)
     } else if let Some(count) = words
         .windows(2)
         .find(|pair| pair[0] == "stream")
