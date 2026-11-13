@@ -696,7 +696,16 @@ impl Actor {
             Command::SetProjectActions { espacio, acciones } => {
                 self.set_project_actions(&espacio, acciones)
             }
-            Command::RunProjectAction { .. } => internal("sin implementar"),
+            Command::RunProjectAction {
+                espacio,
+                accion,
+                cwd,
+                cols,
+                rows,
+            } => {
+                self.run_project_action(espacio, &accion, cwd, cols, rows)
+                    .await
+            }
             Command::GetDiff { conversation, root } => match self.diff_job(&conversation, &root) {
                 Ok(job) => viewer::run_diff(job).await,
                 Err(result) => *result,

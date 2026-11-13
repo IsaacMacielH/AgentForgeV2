@@ -2,10 +2,13 @@
 //! espacio. Se guardan en el propio `Espacio`.
 
 use std::collections::HashSet;
+use std::path::Path;
 
-use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{AccionProyecto, EspacioId};
+use af_core::ipc::{Command, CommandResult, CoreEvent, ErrorCode, TerminalKind, TerminalState};
+use af_core::model::{AccionProyecto, Espacio, EspacioId};
+use af_process::EnvAdditions;
 
+use crate::terminals::{OpenRequest, find_shell};
 use crate::{Actor, internal};
 
 const MAX_ACTIONS: usize = 20;
@@ -57,18 +60,25 @@ fn not_found(message: &str) -> CommandResult {
 }
 
 impl Actor {
+    fn espacio_by_id(&self, espacio: &EspacioId) -> Result<Espacio, Box<CommandResult>> {
+        match self.storage.espacios() {
+            Ok(list) => list
+                .into_iter()
+                .find(|known| known.id == *espacio)
+                .ok_or_else(|| Box::new(not_found("ese espacio no existe"))),
+            Err(error) => Err(Box::new(internal(&error.to_string()))),
+        }
+    }
+
     /// Sustituye las acciones de un proyecto. Las que llegan sin id reciben uno.
     pub(crate) fn set_project_actions(
         &mut self,
         espacio: &EspacioId,
         mut acciones: Vec<AccionProyecto>,
     ) -> CommandResult {
-        let mut known = match self.storage.espacios() {
-            Ok(list) => match list.into_iter().find(|known| known.id == *espacio) {
-                Some(known) => known,
-                None => return not_found("ese espacio no existe"),
-            },
-            Err(error) => return internal(&error.to_string()),
+        let mut known = match self.espacio_by_id(espacio) {
+            Ok(known) => known,
+            Err(result) => return *result,
         };
         if let Err(message) = validate(&acciones) {
             return CommandResult::Error {
@@ -87,6 +97,68 @@ impl Actor {
         }
         self.emit(CoreEvent::EspacioChanged { espacio: known });
         CommandResult::Done
+    }
+
+    /// Lanza una acción en una terminal nueva y escribe su comando. Si ya corre, devuelve su terminal.
+    pub(crate) async fn run_project_action(
+        &mut self,
+        espacio: EspacioId,
+        accion: &str,
+        cwd: String,
+        cols: u16,
+        rows: u16,
+    ) -> CommandResult {
+        let known = match self.espacio_by_id(&espacio) {
+            Ok(known) => known,
+            Err(result) => return *result,
+        };
+        let Some(found) = known.acciones.into_iter().find(|known| known.id == accion) else {
+            return not_found("esa acción no existe");
+        };
+        if let Some(running) = self.terminals.values().map(|live| &live.info).find(|info| {
+            info.espacio == espacio
+                && info.accion.as_deref() == Some(accion)
+                && info.state == TerminalState::Running
+        }) {
+            return CommandResult::Terminal {
+                info: running.clone(),
+            };
+        }
+        let Some((executable, args)) = find_shell(&self.config.shell) else {
+            return CommandResult::Error {
+                code: ErrorCode::SpawnFailed,
+                message: "no se encontró PowerShell".to_owned(),
+            };
+        };
+        if !Path::new(&cwd).is_dir() {
+            return CommandResult::Error {
+                code: ErrorCode::InvalidFolder,
+                message: format!("{cwd} no es una carpeta"),
+            };
+        }
+        let result = self
+            .spawn_terminal(OpenRequest {
+                espacio,
+                titulo: found.nombre,
+                kind: TerminalKind::Shell,
+                aviso: None,
+                accion: Some(found.id),
+                executable,
+                args: args.iter().map(Into::into).collect(),
+                env: EnvAdditions::new(),
+                cwd,
+                cols,
+                rows,
+            })
+            .await;
+        // Con la terminal ya guardada, su `stdin` existe: se escribe igual que `TerminalInput`.
+        if let CommandResult::Terminal { info } = &result {
+            let _ = self.terminal_command(Command::TerminalInput {
+                terminal: info.id.clone(),
+                data: format!("{}\r", found.comando),
+            });
+        }
+        result
     }
 }
 

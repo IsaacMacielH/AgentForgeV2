@@ -53,7 +53,7 @@ pub(crate) struct OpenRequest {
 }
 
 /// El intérprete de comandos: `AF_SHELL` si está, y si no PowerShell.
-fn find_shell(config: &Option<(PathBuf, Vec<String>)>) -> Option<(Executable, Vec<String>)> {
+pub(crate) fn find_shell(config: &Option<(PathBuf, Vec<String>)>) -> Option<(Executable, Vec<String>)> {
     if let Some((path, args)) = config {
         return Executable::resolve(path)
             .ok()
@@ -123,7 +123,7 @@ impl Actor {
         })
     }
 
-    async fn spawn_terminal(&mut self, request: OpenRequest) -> CommandResult {
+    pub(crate) async fn spawn_terminal(&mut self, request: OpenRequest) -> CommandResult {
         if self.terminals.len() >= MAX_TERMINALS {
             return CommandResult::Error {
                 code: ErrorCode::SpawnFailed,
