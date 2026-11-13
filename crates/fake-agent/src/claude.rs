@@ -15,6 +15,7 @@
 //! | `context` | repite el bloque de contexto y el `CLAUDE.md` que carga por su cuenta | 0 |
 //! | `args` | repite su argv | 0 |
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
+//! | `plan` | dos `TodoWrite` seguidos: el plan con el primer paso en curso, y después hecho y el segundo en curso. Y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
 //! | `demora` | un trozo de texto cada 200 ms durante 3 s: un turno corto en curso (la cola de mensajes) | 0 |
@@ -331,6 +332,28 @@ fn write_tool(id: &str, path: &str) -> (String, &'static str, Value) {
     )
 }
 
+/// El plan que lleva el agente: dos `TodoWrite`, el segundo con un paso más avanzado.
+fn plan() -> [(String, &'static str, Value); 2] {
+    let todos = |first: &str, second: &str| {
+        json!({"todos": [
+            {"content": "Leer el código", "status": first},
+            {"content": "Escribir el cambio", "status": second},
+        ]})
+    };
+    [
+        (
+            "toolu_todo1".to_owned(),
+            "TodoWrite",
+            todos("in_progress", "pending"),
+        ),
+        (
+            "toolu_todo2".to_owned(),
+            "TodoWrite",
+            todos("completed", "in_progress"),
+        ),
+    ]
+}
+
 /// Pide permiso y corta, como una CLI que deja de esperar.
 fn cut(stream: &mut Stream, args: &[String]) -> io::Result<u8> {
     let (id, name, input) = write_tool("toolu_cut", "cortado.txt");
@@ -603,6 +626,8 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         denied(&mut stream)
     } else if has("tool") {
         tool(&mut stream)
+    } else if has("plan") {
+        run_tools(&mut stream, args, &plan())
     } else if has("slow") {
         slow(&mut stream)
     } else if has("demora") {

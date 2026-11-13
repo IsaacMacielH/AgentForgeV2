@@ -15,7 +15,7 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
-    Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModeloAuxiliar, ModelosRol,
+    Efecto, Equipo, EstadoConfig, EstadoPaso, EstadoTarea, FormaTrabajo, Mensaje, ModeloAuxiliar, ModelosRol,
     ModoPermisos, OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea,
     TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
@@ -1137,6 +1137,44 @@ async fn a_batch_is_resolved_at_once() {
     client.resolve(&pending, ALLOW).await;
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
     assert!(folder.join("a1.txt").exists() && folder.join("a2.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_agent_plan_is_one_part_that_keeps_the_latest_steps() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    client.say(&id, "plan").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    let answer = messages.last().unwrap();
+    let plans: Vec<_> = answer
+        .partes
+        .iter()
+        .filter_map(|part| match part {
+            Parte::Plan { pasos } => Some(pasos),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(plans.len(), 1, "{:?}", answer.partes);
+    assert_eq!(
+        plans[0]
+            .iter()
+            .map(|paso| (paso.texto.as_str(), paso.estado))
+            .collect::<Vec<_>>(),
+        [
+            ("Leer el código", EstadoPaso::Hecho),
+            ("Escribir el cambio", EstadoPaso::EnCurso),
+        ]
+    );
+    let todos = answer
+        .partes
+        .iter()
+        .filter(|part| matches!(part, Parte::ToolCall { herramienta, .. } if herramienta == "TodoWrite"))
+        .count();
+    assert_eq!(todos, 2, "{:?}", answer.partes);
+    assert_eq!(text_of(answer), "Listo.");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
