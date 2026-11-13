@@ -244,6 +244,9 @@ pub struct Conversacion {
     pub espacio: EspacioId,
     /// Título.
     pub titulo: String,
+    /// El usuario puso el título a mano: el modelo auxiliar no lo sustituye.
+    #[serde(default)]
+    pub titulo_manual: bool,
     /// Raíces. La primera es el directorio de trabajo.
     pub raices: Vec<Raiz>,
     /// Forma de trabajo.
@@ -900,6 +903,7 @@ mod tests {
             id: ConversacionId("c".into()),
             espacio: EspacioId("e".into()),
             titulo: "t".into(),
+            titulo_manual: false,
             raices: vec![Raiz {
                 id: RaizId("r".into()),
                 ruta: "D:\\Apps".into(),

@@ -7,8 +7,8 @@ use af_core::ipc::{
     TurnState,
 };
 use af_core::model::{
-    AprobacionId, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
-    MensajeEnCola, MensajeId, SessionId, Tarea, TareaId,
+    AprobacionId, Autor, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
+    MensajeEnCola, MensajeId, Parte, SessionId, Tarea, TareaId,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -500,6 +500,31 @@ impl Storage {
         Ok((page, has_more))
     }
 
+    /// El texto (su primera parte de texto) del mensaje más antiguo del usuario en una conversación.
+    /// `None` si el usuario no escribió nada o ese mensaje no lleva texto.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn first_user_text(&self, conversation: &ConversacionId) -> Result<Option<String>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM mensajes WHERE conversacion = ?1 ORDER BY n ASC")?;
+        let mut rows = statement.query([&conversation.0])?;
+        while let Some(row) = rows.next()? {
+            let data: String = row.get(0)?;
+            let message = serde_json::from_str::<Mensaje>(&data)?;
+            if message.autor != Autor::Usuario {
+                continue;
+            }
+            return Ok(message.partes.into_iter().find_map(|parte| match parte {
+                Parte::Text { texto } => Some(texto),
+                _ => None,
+            }));
+        }
+        Ok(None)
+    }
+
     /// Marca como `Interrupted` las conversaciones con un turno en curso o en cola, y las devuelve.
     ///
     /// # Errors
@@ -710,8 +735,7 @@ const fn to_u64(value: i64) -> u64 {
 #[cfg(test)]
 mod tests {
     use af_core::model::{
-        Acceso, Autor, EspacioId, EstadoConfig, FormaTrabajo, ModoPermisos, OrigenRaiz, Parte,
-        Raiz, RaizId,
+        Acceso, EspacioId, EstadoConfig, FormaTrabajo, ModoPermisos, OrigenRaiz, Raiz, RaizId,
     };
 
     use super::*;
@@ -733,6 +757,7 @@ mod tests {
                 id: ConversacionId(id.into()),
                 espacio: EspacioId("e1".into()),
                 titulo: "Título".into(),
+                titulo_manual: false,
                 raices: vec![Raiz {
                     id: RaizId("r".into()),
                     ruta: "D:\\Apps".into(),
@@ -999,6 +1024,45 @@ mod tests {
             [Parte::Text {
                 texto: "cambiado".into()
             }]
+        );
+    }
+
+    #[test]
+    fn the_first_user_text_is_the_oldest_message_of_the_user() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let id = ConversacionId("a".into());
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_espacio(&espacio()).unwrap();
+            storage
+                .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+                .unwrap();
+            assert_eq!(storage.first_user_text(&id).unwrap(), None);
+            let mut agent = message("m1", "respuesta");
+            agent.autor = Autor::Agente {
+                proveedor: "claude".into(),
+                modelo: "m".into(),
+            };
+            storage.save_message(&id, &agent).unwrap();
+            assert_eq!(storage.first_user_text(&id).unwrap(), None);
+            let mut first = message("m2", "primero");
+            first.partes.insert(
+                0,
+                Parte::Adjunto {
+                    nombre: "a.png".into(),
+                    tipo_adjunto: af_core::attachments::TipoAdjunto::Imagen,
+                },
+            );
+            storage.save_message(&id, &first).unwrap();
+            storage
+                .save_message(&id, &message("m3", "segundo"))
+                .unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(
+            storage.first_user_text(&id).unwrap().as_deref(),
+            Some("primero")
         );
     }
 

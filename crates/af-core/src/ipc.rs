@@ -19,7 +19,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 22;
+pub const PROTOCOL_VERSION: u32 = 23;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -125,6 +125,11 @@ pub enum Command {
         conversation: ConversacionId,
         /// El título nuevo. Sin espacios sobrantes y sin quedar vacío.
         title: String,
+    },
+    /// Pide otra vez al modelo auxiliar el título de una conversación, aunque se hubiera puesto a mano.
+    RegenerateTitle {
+        /// La conversación.
+        conversation: ConversacionId,
     },
     /// Fija una conversación arriba de su grupo, o la suelta.
     SetPinned {
@@ -1544,6 +1549,9 @@ mod tests {
             Command::SetAuxiliaryModel { auxiliar: None },
             Command::AskAuxiliary {
                 prompt: "Pon un título".into(),
+            },
+            Command::RegenerateTitle {
+                conversation: ConversacionId("c".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

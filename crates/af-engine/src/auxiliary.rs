@@ -33,6 +33,8 @@ pub(crate) enum AuxPurpose {
     Ask {
         reply: oneshot::Sender<CommandResult>,
     },
+    /// El título de una conversación.
+    Title { conversation: ConversacionId },
 }
 
 /// Un turno auxiliar en marcha o esperando sitio.
@@ -447,6 +449,8 @@ impl Actor {
                     },
                 });
             }
+            // Provisional: la tarea 2 de OC-14 pone aquí el título.
+            AuxPurpose::Title { .. } => {}
         }
     }
 }

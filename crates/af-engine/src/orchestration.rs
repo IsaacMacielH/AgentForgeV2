@@ -566,6 +566,7 @@ impl Actor {
                 id: worker_id.clone(),
                 espacio: parent.conversacion.espacio.clone(),
                 titulo: title,
+                titulo_manual: false,
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
                 // Nunca más que el modo de quien delega, ni que su rol.

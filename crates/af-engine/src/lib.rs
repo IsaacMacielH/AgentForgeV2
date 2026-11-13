@@ -771,6 +771,8 @@ impl Actor {
             | Command::Approve { .. }
             | Command::Orchestrate { .. }
             | Command::AskAuxiliary { .. }
+            // Provisional: la tarea 2 de OC-14 la atiende.
+            | Command::RegenerateTitle { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
@@ -1846,6 +1848,7 @@ impl Actor {
                 id: ConversacionId(self.next_id("c")),
                 espacio: espacio.id,
                 titulo: "Nueva conversación".to_owned(),
+                titulo_manual: false,
                 raices: vec![Raiz {
                     id: RaizId(self.next_id("r")),
                     es_git,

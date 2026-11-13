@@ -102,7 +102,11 @@ conversation: ConversacionId,
 /**
  * El título nuevo. Sin espacios sobrantes y sin quedar vacío.
  */
-title: string, } | { "type": "set_pinned", 
+title: string, } | { "type": "regenerate_title", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "set_pinned", 
 /**
  * La conversación.
  */

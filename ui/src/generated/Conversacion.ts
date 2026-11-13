@@ -25,6 +25,10 @@ espacio: EspacioId,
  */
 titulo: string, 
 /**
+ * El usuario puso el título a mano: el modelo auxiliar no lo sustituye.
+ */
+titulo_manual: boolean, 
+/**
  * Raíces. La primera es el directorio de trabajo.
  */
 raices: Array<Raiz>, 

@@ -110,10 +110,11 @@ impl Actor {
         let Some(state) = self.conversations.get_mut(id) else {
             return not_found();
         };
-        if state.info.conversacion.titulo == title {
+        if state.info.conversacion.titulo == title && state.info.conversacion.titulo_manual {
             return CommandResult::Done;
         }
         title.clone_into(&mut state.info.conversacion.titulo);
+        state.info.conversacion.titulo_manual = true;
         self.announce(id);
         CommandResult::Done
     }
