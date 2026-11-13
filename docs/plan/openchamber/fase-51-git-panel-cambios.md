@@ -26,7 +26,7 @@ Lee estos archivos antes de escribir nada. La columna dice qué buscar en cada u
 |---|---|
 | `ui/src/layout.ts` | `PanelKind` |
 | `ui/src/App.tsx` | `panelTitle`, `openPanel`, dónde se pinta cada tipo de panel y los botones de la cabecera |
-| `ui/src/ViewerPanels.tsx` | `DiffPanel` tras OC-18: cómo pinta un `DiffFile` con sus filas, y `RootSelect` |
+| `ui/src/ViewerPanels.tsx`, `ui/src/DiffFileView.tsx` | `RootSelect`, y `DiffFileView` (fase OC-18): pinta un archivo de un diff |
 | `ui/src/diff.ts` | `parseUnifiedDiff`, `DiffFile` (fase OC-18) |
 | `ui/src/store.ts` | `isBusy` |
 | `ui/src/generated/GitOp.ts`, `GitAnswer.ts`, `EstadoGit.ts`, `ArchivoGit.ts` | Lo que dejaron OC-49 y OC-50 |
@@ -49,18 +49,7 @@ Recetas: R10, R11, R12.
 
 **`ui/src/layout.ts`:** `PanelKind` gana `"git"`. `panelTitle` devuelve «Git».
 
-**Refactor mínimo en `ui/src/ViewerPanels.tsx`:** la parte de `DiffPanel` que pinta **un** archivo (cabecera plegable y filas con números) se extrae a un componente exportado en un archivo nuevo, `ui/src/DiffFileView.tsx`:
-
-```ts
-export function DiffFileView(props: {
-  file: DiffFile;
-  /** Si los números de línea se pueden pulsar para comentar. */
-  commentable: boolean;
-  conversation: string;
-}): JSX.Element;
-```
-
-`DiffPanel` pasa a usarlo con `commentable`. **Su comportamiento no cambia:** `comentarios.spec.js` debe seguir pasando sin tocarlo.
+**`ui/src/DiffFileView.tsx`** ya existe desde OC-18: pinta un archivo de un diff y acepta `commentable`. Aquí se usa con `commentable={false}`. No lo cambies.
 
 **Archivo nuevo `ui/src/git.ts`**, lógica pura:
 
@@ -119,35 +108,28 @@ Hazlas en orden. Tras cada una, ejecuta su verificación y no sigas si falla.
   3. Confirma solo ese archivo: `git commit -am "OC-51: tracker en_curso"`.
 - **Aceptación:** `git log --oneline -1` muestra ese commit y `git status` está limpio.
 
-### Tarea 1. Extraer la vista de un archivo
-
-- **Archivos:** crea `ui/src/DiffFileView.tsx`; modifica `ui/src/ViewerPanels.tsx`.
-- **Pasos:** mueve el pintado de un archivo a `DiffFileView` y úsalo desde `DiffPanel`.
-- **Aceptación:** `typecheck` y Vitest pasan. Si la ventana ya está compilada, `comentarios.spec.js` sigue pasando; si no, se comprueba en la tarea 5.
-- **Verificación:** `npm --prefix ui run typecheck` y `npm --prefix ui run test`
-
-### Tarea 2. Lógica pura
+### Tarea 1. Lógica pura
 
 - **Archivos:** `ui/src/layout.ts`, crea `ui/src/git.ts` y `ui/src/git.test.ts`.
 - **Pasos:** el tipo de panel y las cinco funciones con tests: `splitChanges` con un archivo en los dos grupos; `commitProblem` para cada causa y para un caso válido; `branchLine` en sus cuatro formas; `changeLetter` y `changeLabel` de cada variante.
 - **Aceptación:** tests en verde.
 - **Verificación:** `npm --prefix ui run test -- git layout`
 
-### Tarea 3. El panel
+### Tarea 2. El panel
 
 - **Archivos:** crea `ui/src/GitPanel.tsx`; y los de iconos si añades `IconRemove`.
 - **Pasos:** el componente del diseño.
 - **Aceptación:** `typecheck` pasa; ningún color literal.
 - **Verificación:** `npm --prefix ui run typecheck`
 
-### Tarea 4. Abrirlo
+### Tarea 3. Abrirlo
 
 - **Archivos:** `ui/src/App.tsx`, y los de iconos si añades `IconCommit`.
 - **Pasos:** montaje, botón de la cabecera y comando.
 - **Aceptación:** `typecheck` y Vitest pasan; `lienzo.spec.js` sigue pasando.
 - **Verificación:** `npm --prefix ui run typecheck` y `npm --prefix ui run test`
 
-### Tarea 5. Prueba de la ventana
+### Tarea 4. Prueba de la ventana
 
 - **Archivos:** crea `e2e/tests/git.spec.js`.
 - **Pasos:** prepara `entorno.carpeta` como repositorio con identidad y un commit, y un archivo `nuevo.txt` sin seguir.
@@ -186,7 +168,6 @@ No lo hagas en esta fase, aunque parezca fácil o relacionado:
 
 | Síntoma | Causa y arreglo |
 |---|---|
-| `comentarios.spec.js` se rompe | La extracción cambió algún `data-testid` o la estructura que esa prueba busca: `DiffFileView` debe producir exactamente el mismo marcado |
 | El panel no se actualiza al terminar un turno | Falta el efecto sobre «el turno ha dejado de estar en curso» |
 | Un archivo `MM` aparece una sola vez | `splitChanges` lo pone en los dos grupos, y cada fila pide su propio diff |
 | El `textarea` del commit envía con Enter | Solo `Ctrl+Enter` confirma |

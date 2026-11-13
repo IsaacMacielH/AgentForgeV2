@@ -108,7 +108,21 @@ export function LineComment(props: {
 
 - Un `textarea` de 2 líneas con `aria-label="Comentario"` y `data-testid="line-comment-input"`, que toma el foco al aparecer; `Button variant="primary"` «Añadir al mensaje» (`data-testid="line-comment-add"`, deshabilitado con el campo vacío) y `Button variant="ghost"` «Cancelar». `Ctrl+Enter` envía; `Escape` cancela.
 
-**`DiffPanel` en `ui/src/ViewerPanels.tsx`:**
+**Componente nuevo `ui/src/DiffFileView.tsx`**, que pinta **un** archivo del diff (los puntos 2 a 6 de abajo). Lo reutilizan después el panel de Git y el recorrido de cambios, así que va en su propio archivo desde ahora:
+
+```ts
+export function DiffFileView(props: {
+  file: DiffFile;
+  /** Si los números de línea se pueden pulsar para comentar. */
+  commentable: boolean;
+  /** La conversación a cuyo compositor van los comentarios. */
+  conversation: string;
+}): JSX.Element;
+```
+
+Con `commentable` en `false`, los números de línea son texto y no botones, y no hay campo de comentario.
+
+**`DiffPanel` en `ui/src/ViewerPanels.tsx`** usa un `DiffFileView` por archivo, con `commentable`:
 
 1. Conserva la petición a `get_diff`, el selector de raíz, el aviso de «recortado» y los estados de carga, vacío y error.
 2. Pinta `parseUnifiedDiff(texto)`: una sección por archivo (`data-testid="diff-file"`) con cabecera fija: flecha de plegar, ruta en `font-mono`, estado si no es `modified` («nuevo», «borrado», «renombrado desde …») y `+N −M`.
@@ -160,8 +174,8 @@ Hazlas en orden. Tras cada una, ejecuta su verificación y no sigas si falla.
 
 ### Tarea 4. El panel de cambios
 
-- **Archivos:** `ui/src/ViewerPanels.tsx`.
-- **Pasos:** aplica los puntos 1 a 7 sobre `DiffPanel`. No toques `FilesPanel`.
+- **Archivos:** crea `ui/src/DiffFileView.tsx`; modifica `ui/src/ViewerPanels.tsx`.
+- **Pasos:** escribe `DiffFileView` (puntos 2 a 6) y haz que `DiffPanel` lo use (puntos 1 y 7). No toques `FilesPanel`.
 - **Aceptación:** `typecheck` y Vitest pasan; `e2e/tests/lienzo.spec.js` sigue pasando (usa el panel de cambios).
 - **Verificación:** `npm --prefix ui run typecheck` y `npm --prefix ui run test`
 
