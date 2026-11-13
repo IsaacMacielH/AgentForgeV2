@@ -97,6 +97,48 @@ async fn pick_folder(window: tauri::Window, added: bool) -> Option<String> {
     Some(picked.path().to_string_lossy().into_owned())
 }
 
+/// Lo más que se exporta de una vez.
+const MAX_EXPORT_BYTES: usize = 20 * 1024 * 1024;
+
+/// Pregunta dónde guardar y escribe el texto. Devuelve la ruta, o `None` si se canceló. Con la feature
+/// `e2e`, `AF_E2E_EXPORT` sustituye al diálogo.
+#[tauri::command]
+async fn save_text_file(
+    window: tauri::Window,
+    name: String,
+    text: String,
+) -> Result<Option<String>, String> {
+    if text.len() > MAX_EXPORT_BYTES {
+        return Err("la conversación es demasiado grande para exportarla".to_owned());
+    }
+    #[cfg(feature = "e2e")]
+    let chosen = std::env::var("AF_E2E_EXPORT").ok().map(std::path::PathBuf::from);
+    #[cfg(not(feature = "e2e"))]
+    let chosen: Option<std::path::PathBuf> = None;
+    let path = match chosen {
+        Some(path) => path,
+        None => {
+            let Some(picked) = rfd::AsyncFileDialog::new()
+                .set_title("Guardar la conversación")
+                .set_file_name(&name)
+                .add_filter("Markdown", &["md"])
+                .set_parent(&window)
+                .save_file()
+                .await
+            else {
+                return Ok(None);
+            };
+            picked.path().to_path_buf()
+        }
+    };
+    let shown = path.to_string_lossy().into_owned();
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&path, text))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    Ok(Some(shown))
+}
+
 /// Pasa la petición de cierre a la interfaz, que decide (Q9). Sin interfaz conectada, cierra.
 fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
     let state = window.state::<WindowState>();
@@ -161,6 +203,7 @@ fn main() {
             window_focus,
             initial_link,
             pick_folder,
+            save_text_file,
             attachments::pick_files,
             attachments::attachment_inspect,
             attachments::attachment_image,

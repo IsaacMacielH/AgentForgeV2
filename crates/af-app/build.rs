@@ -10,6 +10,7 @@ fn main() {
             "window_focus",
             "initial_link",
             "pick_folder",
+            "save_text_file",
             "pick_files",
             "attachment_inspect",
             "attachment_image",

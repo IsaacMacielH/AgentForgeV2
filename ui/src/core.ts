@@ -76,6 +76,11 @@ export function pickFolder(added = false): Promise<string | null> {
   return invoke<string | null>("pick_folder", { added });
 }
 
+/** Pregunta dónde guardar `text` con el nombre propuesto `name`. La ruta, o `null` si se cancela. */
+export function saveTextFile(name: string, text: string): Promise<string | null> {
+  return invoke<string | null>("save_text_file", { name, text });
+}
+
 /** Archivos elegidos en el diálogo para adjuntar. */
 export function pickFiles(): Promise<string[]> {
   return invoke<string[]>("pick_files");
