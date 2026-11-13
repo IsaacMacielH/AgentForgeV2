@@ -53,7 +53,9 @@ pub(crate) struct OpenRequest {
 }
 
 /// El intérprete de comandos: `AF_SHELL` si está, y si no PowerShell.
-pub(crate) fn find_shell(config: &Option<(PathBuf, Vec<String>)>) -> Option<(Executable, Vec<String>)> {
+pub(crate) fn find_shell(
+    config: &Option<(PathBuf, Vec<String>)>,
+) -> Option<(Executable, Vec<String>)> {
     if let Some((path, args)) = config {
         return Executable::resolve(path)
             .ok()

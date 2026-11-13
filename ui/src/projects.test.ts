@@ -9,6 +9,7 @@ const espacio = (id: string, nombre: string, carpeta: string | null): Espacio =>
   carpeta_identidad: carpeta,
   diseno_paneles: null,
   equipo: null,
+  acciones: [],
 });
 
 function conversation(
