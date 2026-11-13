@@ -6,6 +6,7 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
 import type { Espacio } from "./generated/Espacio";
 import type { Mensaje } from "./generated/Mensaje";
+import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
@@ -59,6 +60,8 @@ export type State = {
   threads: Record<string, Thread>;
   selected: string | null;
   closeBehavior: CloseBehavior | null;
+  /** Con qué CLI y modelo se hacen los turnos auxiliares. Sin valor, no hay ninguno. */
+  auxiliar: ModeloAuxiliar | null;
   needsSnapshot: boolean;
 };
 
@@ -96,6 +99,7 @@ export const initialState: State = {
   threads: {},
   selected: null,
   closeBehavior: null,
+  auxiliar: null,
   needsSnapshot: false,
 };
 
@@ -130,9 +134,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, closeBehavior: event.behavior };
     case "session_output":
       return { ...state, seq };
-    // La interfaz aún no muestra el modelo auxiliar (OC-14).
     case "auxiliary_changed":
-      return { ...state, seq };
+      return { ...state, seq, auxiliar: event.auxiliar };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -266,6 +269,7 @@ export function reducer(state: State, action: Action): State {
         avisos: action.snapshot.avisos,
         tareas: action.snapshot.tareas,
         closeBehavior: action.snapshot.close_behavior,
+        auxiliar: action.snapshot.auxiliar,
         needsSnapshot: false,
       };
     case "events": {

@@ -53,6 +53,7 @@ function mkInfo(
       id,
       espacio: espacioId,
       titulo: opts.titulo ?? id,
+      titulo_manual: false,
       raices: [],
       forma_trabajo: "directo",
       modo_permisos: "preguntar",

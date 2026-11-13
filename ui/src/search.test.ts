@@ -45,6 +45,7 @@ function info(
       id,
       espacio: espacioId,
       titulo,
+      titulo_manual: false,
       raices: [],
       forma_trabajo: "directo",
       modo_permisos: "preguntar",

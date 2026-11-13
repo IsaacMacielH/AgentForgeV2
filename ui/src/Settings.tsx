@@ -7,10 +7,12 @@ import type { CommandResult } from "./generated/CommandResult";
 import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
 import type { Espacio } from "./generated/Espacio";
+import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
 import type { Sujeto } from "./generated/Sujeto";
 import type { TextoGuardado } from "./generated/TextoGuardado";
+import { send } from "./core";
 import { IconClose } from "./icons";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
@@ -126,6 +128,113 @@ export function Row({ label, description, control, id }: { label: string; descri
       </div>
       {control && <div className="flex shrink-0 items-center gap-2">{control}</div>}
     </div>
+  );
+}
+
+/** El prompt de «Probar»: barato y con una respuesta reconocible. */
+const AUX_TEST_PROMPT = "Responde solo con la palabra: listo";
+
+type AuxTest = { status: "idle" } | { status: "testing" } | { status: "done"; text: string } | { status: "error"; message: string };
+
+/** Ajustes → Proveedores: con qué CLI y modelo se hacen los turnos auxiliares, y probarlo. */
+function AuxiliaryModel({
+  auxiliar,
+  providers,
+  disabled,
+  run,
+}: {
+  auxiliar: ModeloAuxiliar | null;
+  providers: ProviderInfo[];
+  disabled: boolean;
+  run: (command: Command) => void;
+}) {
+  const [test, setTest] = useState<AuxTest>({ status: "idle" });
+  // Agy no puede hacer turnos auxiliares: el núcleo lo rechaza.
+  const candidates = providers.filter((provider) => provider.id !== "agy");
+  const provider = auxiliar ? providers.find((candidate) => candidate.id === auxiliar.agente) : undefined;
+  const models = provider?.modelos ?? [];
+  const chosenModel = auxiliar?.modelo ?? "";
+  const modelOptions = [
+    { value: "", label: "El predeterminado de la CLI" },
+    ...models.map((model) => ({ value: model.id, label: model.nombre })),
+  ];
+  if (chosenModel && !models.some((model) => model.id === chosenModel)) {
+    modelOptions.push({ value: chosenModel, label: chosenModel });
+  }
+
+  const choose = (agente: string, modelo: string | null) => {
+    setTest({ status: "idle" });
+    run({ type: "set_auxiliary_model", auxiliar: agente ? { agente, modelo } : null });
+  };
+
+  const probe = async () => {
+    setTest({ status: "testing" });
+    const result = await send({ type: "ask_auxiliary", prompt: AUX_TEST_PROMPT });
+    if (result.type === "auxiliary_reply") setTest({ status: "done", text: result.texto });
+    else if (result.type === "error") setTest({ status: "error", message: result.message });
+    else setTest({ status: "error", message: "El núcleo respondió algo inesperado." });
+  };
+
+  return (
+    <Group title="Modelo auxiliar" testId="aux-model">
+      <p className="px-4 py-3 text-compact text-muted-foreground">
+        Lo usa AgentForge para tareas pequeñas, como poner título a una conversación. Gasta de tu cuota. Sin elegir
+        ninguno, esas funciones no aparecen.
+      </p>
+      <Row
+        label="CLI"
+        control={
+          <Select
+            label="CLI del modelo auxiliar"
+            testId="aux-agent"
+            disabled={disabled}
+            value={auxiliar?.agente ?? ""}
+            onChange={(agente) => choose(agente, null)}
+            options={[
+              { value: "", label: "Ninguno" },
+              ...candidates.map((candidate) => ({ value: candidate.id, label: candidate.nombre })),
+            ]}
+          />
+        }
+      />
+      <Row
+        label="Modelo"
+        control={
+          <Select
+            label="Modelo auxiliar"
+            testId="aux-model-select"
+            disabled={disabled || !auxiliar}
+            value={chosenModel}
+            onChange={(modelo) => auxiliar && choose(auxiliar.agente, modelo || null)}
+            options={modelOptions}
+          />
+        }
+      />
+      <Row
+        label="Probar"
+        description={
+          test.status === "done" ? (
+            <span data-testid="aux-test-result">Respondió: {test.text}</span>
+          ) : test.status === "error" ? (
+            <span role="alert" data-testid="aux-test-result" className="text-error">
+              {test.message}
+            </span>
+          ) : (
+            "Le pide que responda una palabra."
+          )
+        }
+        control={
+          <Button
+            variant="secondary"
+            data-testid="aux-test"
+            disabled={disabled || !auxiliar || test.status === "testing"}
+            onClick={() => void probe()}
+          >
+            {test.status === "testing" ? "Probando…" : "Probar"}
+          </Button>
+        }
+      />
+    </Group>
   );
 }
 
@@ -299,6 +408,7 @@ export function Settings({
   grants,
   providers,
   distros,
+  auxiliar,
   avisos,
   roles,
   orchestratorInstructions,
@@ -315,6 +425,8 @@ export function Settings({
   grants: Concesion[];
   providers: ProviderInfo[];
   distros: string[];
+  /** El modelo auxiliar elegido, para Ajustes → Proveedores. */
+  auxiliar: ModeloAuxiliar | null;
   avisos: Avisos;
   roles: Rol[];
   orchestratorInstructions: string;
@@ -505,43 +617,46 @@ export function Settings({
           {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando", "snippet"]} />}
 
           {section === "proveedores" && (
-            <Group title="Proveedores y límites de uso" testId="providers">
-              {providers.map((provider) => (
-                <div key={provider.id} data-testid="provider-detail" data-provider={provider.id} className="px-4 py-3">
-                  <div className="flex items-start gap-4">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-base text-foreground">
-                        {provider.nombre}{" "}
-                        <span className="text-secondary-foreground">
-                          {stateLabel(provider)} · {originLabel(provider.origen_modelos)}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-compact text-muted-foreground" data-testid="provider-limits">
-                        {limitsLine(provider)}
-                      </p>
-                      <p className="mt-0.5 text-compact text-muted-foreground">
-                        <span data-testid="provider-runs-in">
-                          {provider.ejecuta_en ? `Ahora en ${provider.ejecuta_en}.` : "Aún sin localizar."}
-                        </span>
-                        {!provider.admite_wsl && " Solo en Windows."}
-                      </p>
+            <>
+              <AuxiliaryModel auxiliar={auxiliar} providers={providers} disabled={disabled} run={run} />
+              <Group title="Proveedores y límites de uso" testId="providers">
+                {providers.map((provider) => (
+                  <div key={provider.id} data-testid="provider-detail" data-provider={provider.id} className="px-4 py-3">
+                    <div className="flex items-start gap-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-base text-foreground">
+                          {provider.nombre}{" "}
+                          <span className="text-secondary-foreground">
+                            {stateLabel(provider)} · {originLabel(provider.origen_modelos)}
+                          </span>
+                        </p>
+                        <p className="mt-0.5 text-compact text-muted-foreground" data-testid="provider-limits">
+                          {limitsLine(provider)}
+                        </p>
+                        <p className="mt-0.5 text-compact text-muted-foreground">
+                          <span data-testid="provider-runs-in">
+                            {provider.ejecuta_en ? `Ahora en ${provider.ejecuta_en}.` : "Aún sin localizar."}
+                          </span>
+                          {!provider.admite_wsl && " Solo en Windows."}
+                        </p>
+                      </div>
+                      <Select
+                        label={`Dónde se ejecuta ${provider.nombre}`}
+                        testId={`provider-place-${provider.id}`}
+                        disabled={disabled}
+                        value={placeValue(provider.donde)}
+                        onChange={(value) => run({ type: "set_provider_place", provider: provider.id, donde: placeOf(value) })}
+                        options={placeOptions(provider, distros)}
+                      />
                     </div>
-                    <Select
-                      label={`Dónde se ejecuta ${provider.nombre}`}
-                      testId={`provider-place-${provider.id}`}
-                      disabled={disabled}
-                      value={placeValue(provider.donde)}
-                      onChange={(value) => run({ type: "set_provider_place", provider: provider.id, donde: placeOf(value) })}
-                      options={placeOptions(provider, distros)}
-                    />
+                    {providerNotice(provider) && (
+                      <p className="mt-1 text-compact text-secondary-foreground">{providerNotice(provider)}</p>
+                    )}
+                    {provider.aviso && <p className="mt-1 text-compact text-warning">{provider.aviso}</p>}
                   </div>
-                  {providerNotice(provider) && (
-                    <p className="mt-1 text-compact text-secondary-foreground">{providerNotice(provider)}</p>
-                  )}
-                  {provider.aviso && <p className="mt-1 text-compact text-warning">{provider.aviso}</p>}
-                </div>
-              ))}
-            </Group>
+                ))}
+              </Group>
+            </>
           )}
 
           {section === "atajos" && <ShortcutsSettings />}

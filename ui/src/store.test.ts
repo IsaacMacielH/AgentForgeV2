@@ -14,6 +14,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     id,
     espacio: "e",
     titulo: id,
+    titulo_manual: false,
     raices: [],
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
@@ -343,5 +344,19 @@ describe("textos guardados", () => {
     state = events(state, [2, { type: "saved_texts_changed", textos: [texto("b", "probar"), texto("c", "subir")] }]);
     expect(state.savedTexts.map((t) => t.nombre)).toEqual(["probar", "subir"]);
     expect(state.seq).toBe(2);
+  });
+});
+
+describe("modelo auxiliar", () => {
+  it("llega en la instantánea y cada cambio lo sustituye", () => {
+    expect(initialState.auxiliar).toBeNull();
+    const elegido = { agente: "claude", modelo: "haiku" };
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), auxiliar: elegido } });
+    expect(state.auxiliar).toEqual(elegido);
+    state = events(state, [2, { type: "auxiliary_changed", auxiliar: { agente: "codex", modelo: null } }]);
+    expect(state.auxiliar).toEqual({ agente: "codex", modelo: null });
+    state = events(state, [3, { type: "auxiliary_changed", auxiliar: null }]);
+    expect(state.auxiliar).toBeNull();
+    expect(state.seq).toBe(3);
   });
 });

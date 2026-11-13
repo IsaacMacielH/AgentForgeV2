@@ -1294,6 +1294,7 @@ export function App() {
           grants={state.grants}
           providers={state.providers}
           distros={state.distrosWsl}
+          auxiliar={state.auxiliar}
           avisos={state.avisos}
           roles={state.roles}
           orchestratorInstructions={state.orchestratorInstructions}

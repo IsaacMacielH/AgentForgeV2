@@ -9,6 +9,7 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     id,
     espacio: "e",
     titulo: `Título ${id}`,
+    titulo_manual: false,
     raices: [],
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
