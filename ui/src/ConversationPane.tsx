@@ -12,6 +12,8 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { UsoTurno } from "./generated/UsoTurno";
 import { providerNotice } from "./picker";
+import { currentPlan } from "./plan";
+import { PlanStrip } from "./PlanStrip";
 import type { Project } from "./projects";
 import { queueHeld } from "./queue";
 import { QueuedStrip } from "./QueuedStrip";
@@ -100,6 +102,8 @@ export function ConversationPane({
     }
     return null;
   }, [thread?.messages]);
+  // El plan del último turno del agente, si lo trae: se pinta sobre el compositor.
+  const plan = useMemo(() => currentPlan(thread?.messages ?? []), [thread?.messages]);
   const onAction = (action: ErrorAction) => {
     if (action === "settings") onSettings();
     else if (action === "terminal") onOpenTerminal();
@@ -332,6 +336,7 @@ export function ConversationPane({
             onRemove={(item) => void run({ type: "remove_queued", conversation: id, id: item.id })}
             onDeliver={() => void run({ type: "deliver_queued", conversation: id })}
           />
+          {plan && <PlanStrip pasos={plan} running={isBusy(current.turn)} />}
           <Composer
             key={id}
             autoFocus={state.selected === id}
