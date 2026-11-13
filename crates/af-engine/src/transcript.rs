@@ -164,9 +164,22 @@ pub fn apply(message: &mut Mensaje, root: &RaizId, open: &mut bool, event: Agent
             message.partes.push(Parte::Error { texto });
             Change::Message
         }
+        AgentEvent::Plan { pasos } => {
+            // Como mucho un plan por mensaje: el nuevo sustituye al anterior en su sitio. El texto
+            // abierto sigue abierto.
+            if let Some(Parte::Plan { pasos: actuales }) = message
+                .partes
+                .iter_mut()
+                .find(|part| matches!(part, Parte::Plan { .. }))
+            {
+                *actuales = pasos;
+            } else {
+                message.partes.push(Parte::Plan { pasos });
+            }
+            Change::Message
+        }
         AgentEvent::SessionStarted { .. }
         | AgentEvent::Limits { .. }
-        | AgentEvent::Plan { .. }
         | AgentEvent::Usage { .. }
         | AgentEvent::TurnCompleted { .. }
         | AgentEvent::Unrecognized { .. } => Change::None,
@@ -175,7 +188,7 @@ pub fn apply(message: &mut Mensaje, root: &RaizId, open: &mut bool, event: Agent
 
 #[cfg(test)]
 mod tests {
-    use af_core::model::{Autor, MensajeId};
+    use af_core::model::{Autor, EstadoPaso, MensajeId, PasoPlan};
 
     use super::*;
 
@@ -374,5 +387,76 @@ mod tests {
         );
         assert_eq!(change, Change::None);
         assert!(m.partes.is_empty());
+    }
+
+    fn plan(estados: &[EstadoPaso]) -> AgentEvent {
+        AgentEvent::Plan {
+            pasos: estados
+                .iter()
+                .enumerate()
+                .map(|(i, estado)| PasoPlan {
+                    texto: format!("paso {i}"),
+                    estado: *estado,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_plan_is_added_as_a_part_and_keeps_the_text_open() {
+        let mut m = message();
+        let mut open = false;
+        apply(&mut m, &root(), &mut open, delta("Voy"));
+        assert_eq!(
+            apply(&mut m, &root(), &mut open, plan(&[EstadoPaso::EnCurso])),
+            Change::Message
+        );
+        assert!(open);
+        assert_eq!(
+            m.partes[1],
+            Parte::Plan {
+                pasos: vec![PasoPlan {
+                    texto: "paso 0".into(),
+                    estado: EstadoPaso::EnCurso,
+                }]
+            }
+        );
+    }
+
+    #[test]
+    fn a_second_plan_replaces_the_first_in_its_place() {
+        let mut m = message();
+        apply(&mut m, &root(), &mut true, tool("t1"));
+        apply(
+            &mut m,
+            &root(),
+            &mut true,
+            plan(&[EstadoPaso::EnCurso, EstadoPaso::Pendiente]),
+        );
+        apply(&mut m, &root(), &mut true, tool("t2"));
+        assert_eq!(
+            apply(
+                &mut m,
+                &root(),
+                &mut true,
+                plan(&[EstadoPaso::Hecho, EstadoPaso::EnCurso]),
+            ),
+            Change::Message
+        );
+        assert_eq!(m.partes.len(), 3);
+        assert_eq!(
+            m.partes
+                .iter()
+                .filter(|part| matches!(part, Parte::Plan { .. }))
+                .count(),
+            1
+        );
+        let Parte::Plan { pasos } = &m.partes[1] else {
+            panic!("{:?}", m.partes);
+        };
+        assert_eq!(
+            pasos.iter().map(|paso| paso.estado).collect::<Vec<_>>(),
+            [EstadoPaso::Hecho, EstadoPaso::EnCurso]
+        );
     }
 }
