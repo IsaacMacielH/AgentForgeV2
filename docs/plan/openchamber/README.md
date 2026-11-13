@@ -1,10 +1,21 @@
 # Plan de funciones tomadas de OpenChamber
 
-**Estado a 2026-11-13: en redacción.** Escritas las fases 01 a 67 de 80. Faltan las fases 68 a 80, el alta en `docs/tracker.html` y el resumen final. La tarea de planificación es `OC-00` (rama `task/OC-00-plan-openchamber`).
+**Completo a 2026-11-13: 80 fases escritas.** Ninguna está ejecutada todavía: este documento es el plan. La tarea de planificación es `OC-00` (rama `task/OC-00-plan-openchamber`).
 
-Las 41 funciones aprobadas están en [`docs/research/openchamber-propuesta.md`](../../research/openchamber-propuesta.md) («fila 1», «fila 2»…). Cada fase es una tarea `OC-NN` para un ejecutor: **lee antes [`00-guia-comun.md`](00-guia-comun.md)**.
+Las 41 funciones aprobadas están en [`docs/research/openchamber-propuesta.md`](../../research/openchamber-propuesta.md) («fila 1», «fila 2»…). Cada fase es una tarea `OC-NN` para un ejecutor: **lee antes [`00-guia-comun.md`](00-guia-comun.md)**, que tiene las reglas, las recetas (R1 a R14) y la verificación estándar.
 
-## Fases escritas
+## Cómo se ejecuta una fase
+
+1. Lee `00-guia-comun.md` entera y la fase que te toca.
+2. Crea el worktree de la tarea 0 y pon `CARGO_TARGET_DIR` en cada terminal.
+3. Primer commit: el tracker con tu tarea en `en_curso`.
+4. Haz las tareas en orden, con su verificación después de cada una. No cambies el diseño ni salgas del alcance.
+5. Último commit: el tracker en `hecha`, con la fecha y una nota de lo que ejecutaste y lo que no pudiste comprobar.
+6. `git rebase main`, repite la verificación y cierra con `merge --ff-only`, quitando el worktree y la rama.
+
+Si algo del plan no coincide con el código, no improvises: detente, dilo y deja la tarea en `bloqueada`.
+
+## Las 80 fases
 
 El orden es el de dependencias: una fase solo depende de fases con número menor.
 
@@ -77,38 +88,30 @@ El orden es el de dependencias: una fase solo depende de fases con número menor
 | `OC-65` | [Revisión automática: interfaz](fase-65-revision-interfaz.md) | 36 | Opcional | OC-64 | interfaz, ventana |
 | `OC-66` | [Bifurcar una conversación: núcleo](fase-66-bifurcar-nucleo.md) | 37 | Opcional | — | nucleo |
 | `OC-67` | [Bifurcar una conversación: interfaz](fase-67-bifurcar-interfaz.md) | 37 | Opcional | OC-66 | interfaz, ventana |
-
-## Fases por escribir
-
-Su diseño ya está decidido en lo esencial. Quien las escriba debe seguir **exactamente** la estructura de una fase ya escrita (por ejemplo [`fase-66-bifurcar-nucleo.md`](fase-66-bifurcar-nucleo.md)): tabla de cabecera, Objetivo, Prerrequisitos, Contexto mínimo, Referencia en OpenChamber, Diseño, Tareas (de la 0 a la final), Fuera de alcance, Errores probables, Definición de hecho, mensaje de commit y Prompt para el ejecutor.
-
-| Tarea | Fase | Fila | Depende de | Diseño decidido |
-|---|---|---|---|---|
-| `OC-68` | Lectura en voz alta | 38 | — | Solo interfaz, con `speechSynthesis` de WebView2 (voces de Windows, sin red). `ui/src/speech.ts`: texto hablable (sin bloques de código ni marcas de Markdown) partido en frases de hasta 200 caracteres. Botón «Leer en voz alta» y «Detener» en cada respuesta. Sección «Voz» en Ajustes: voz y velocidad, en `localStorage`. Sin voces instaladas, lo dice |
-| `OC-69` | Dictado | 38 | — | **Portar de V1**, que ya lo tiene probado (solo lectura): `D:\Documentos\Proyectos\AgentForge\crates\agentforge-app\src\widgets\dictation.rs`, `dictation\capture.rs`, `dictation\whisper.rs`, `scripts\install-dictation.ps1` y `docs\plan\dictado.md`. Captura con `cpal` `=0.18.2` (dependencia nueva de `af-app`) y transcripción con `whisper-cli.exe` y `ggml-base.bin`, instalados por un script con SHA-256 en `<datos>\dictado`. Comandos de Tauri `dictation_status`, `dictation_start`, `dictation_stop` (devuelve el texto) y `dictation_cancel`. El botón del micrófono del compositor: Escuchando, Transcribiendo; añade el texto al borrador y **nunca envía**. Máximo 60 s. Sustituto para pruebas: `AF_E2E_DICTATION_TEXT` |
-| `OC-70` | Recorrido de cambios: núcleo | 39 | OC-13, OC-18 | Tipos `Recorrido`, `Parada` (título, explicación, etiqueta `clave` o `contexto`, fragmentos) y `FragmentoParada` (ruta y rango de líneas). Orden `GenerateWalkthrough { conversation, root }`: turno auxiliar que devuelve JSON sobre el diff del último turno. Un diff de más de 60 000 caracteres se **rechaza**, no se corta. Se validan las rutas contra el diff; lo que ningún paso cubre va en `sin_cubrir` |
-| `OC-71` | Recorrido de cambios: caché y vigencia | 39 | OC-70 | Tabla `recorridos` con clave = huella del diff más agente y modelo. Orden `GetWalkthrough`: devuelve el guardado si el diff no cambió; si cambió, lo marca desactualizado. Como mucho 50 guardados |
-| `OC-72` | Recorrido de cambios: panel | 39 | OC-71 | Panel `walkthrough` del lienzo: pasos en orden, con su etiqueta y sus fragmentos pintados con `DiffFileView`; «Generar», «Regenerar», aviso de desactualizado y lista «Sin cubrir». Nada se genera solo |
-| `OC-73` | Skills: biblioteca | 40 | — | Leer antes, en V1 (solo lectura): `docs\plan\14-skills-unificadas.md` y `docs\adr\0018-marketplace-de-skills.md`. Biblioteca **propia de AgentForge**: `<datos>\skills\<nombre>\SKILL.md` con cabecera `name` y `description`, global o de un proyecto. Órdenes para listar, guardar y borrar. No se escribe en las carpetas de skills de cada CLI |
-| `OC-74` | Skills: `$` en el compositor | 40 | OC-04, OC-73 | `$` en `TRIGGERS`; el núcleo, al enviar, sustituye cada `$nombre` conocido añadiendo al prompt el contenido de su `SKILL.md` como bloque de instrucciones del usuario. Vale igual para las cuatro CLIs |
-| `OC-75` | Skills: Ajustes | 40 | OC-74 | Sección «Skills»: lista, editor (nombre, descripción, instrucciones) y ámbito |
-| `OC-76` | Skills: catálogo desde Git | 40 | OC-75 | Instalar desde un repositorio: clon superficial por `af-workspace` (neutralizado) en una carpeta temporal, se listan las carpetas con `SKILL.md`, el usuario elige y se copian. Aviso de confianza: es texto ajeno que el agente obedecerá. Si ya existe una con ese nombre, se pregunta |
-| `OC-77` | GitHub: lectura con `gh` | 41 | OC-35 | GitHub se integra como una CLI más: `gh`. En `af-workspace`, `github.rs`: localizar `gh`, estado de la sesión, repositorio de la carpeta y listas de issues y pull requests en JSON. Para las pruebas, `AF_GH` apunta a un `gh` simulado de `fake-agent`. **El ejecutor nunca lanza el `gh` real** (regla de `CLAUDE.md`); si `gh` pide iniciar sesión, la app lo dice y el login lo hace el dueño |
-| `OC-78` | GitHub: núcleo | 41 | OC-77 | Órdenes para listar issues y pull requests de una carpeta y leer uno, con sus errores (sin `gh`, sin sesión, sin remoto de GitHub) |
-| `OC-79` | GitHub: tablero y empezar desde un issue | 41 | OC-03, OC-78 | Página con las dos listas, filtro y vista previa; «Nueva conversación con este issue» lo pone en el compositor como dato |
-| `OC-80` | Git: push, pull y pull requests | 26, 41 | OC-52, OC-79 | **Va como `bloqueada` en el tracker.** Depende de una decisión del dueño: si AgentForge puede publicar en los repositorios del usuario. `docs/antigravity-reference/gap-analysis.md` decía que no aplica |
-
-## Lo que falta además de las fases
-
-1. **Tracker.** Copiar `docs/tracker.html` a `docs/tracker.backup-<fecha>.html` antes de tocarlo. Añadir, solo en el bloque JSON, un hito `{ "id": "OC", "titulo": "Funciones tomadas de OpenChamber", "ficha": "plan/openchamber/README.md", "nota": "…", "tareas": [...] }` con `OC-00` (este plan) y `OC-01` a `OC-80` en `pendiente` (`OC-80` en `bloqueada`). En la `nota` de cada tarea: la fila, el grupo y el nombre de su archivo. Actualizar `actualizado` y `estado_actual`. Abrirlo en un navegador y comprobar que no hay errores de consola y que los recuentos cuadran.
-2. **Este índice**, con las 80 fases y sin el apartado «por escribir».
-3. **Resumen final** para el dueño: número de fases, orden, dependencias y riesgos.
+| `OC-68` | [Lectura en voz alta](fase-68-leer-en-voz-alta.md) | 38 | Opcional | — | interfaz |
+| `OC-69` | [Dictado](fase-69-dictado.md) | 38 | Opcional | — | app, interfaz, ventana |
+| `OC-70` | [Recorrido de cambios: núcleo](fase-70-recorrido-nucleo.md) | 39 | Opcional | OC-13, OC-18 | nucleo |
+| `OC-71` | [Recorrido de cambios: caché y vigencia](fase-71-recorrido-cache.md) | 39 | Opcional | OC-70 | nucleo |
+| `OC-72` | [Recorrido de cambios: panel](fase-72-recorrido-panel.md) | 39 | Opcional | OC-71 | interfaz, ventana |
+| `OC-73` | [Skills: biblioteca](fase-73-skills-biblioteca.md) | 40 | Opcional | — | nucleo |
+| `OC-74` | [Skills: `$` en el compositor](fase-74-skills-compositor.md) | 40 | Opcional | OC-04, OC-73 | nucleo, interfaz, ventana |
+| `OC-75` | [Skills: Ajustes](fase-75-skills-ajustes.md) | 40 | Opcional | OC-74 | interfaz, ventana |
+| `OC-76` | [Skills: catálogo desde Git](fase-76-skills-catalogo.md) | 40 | Opcional | OC-75 | nucleo, interfaz, ventana |
+| `OC-77` | [GitHub: lectura con `gh`](fase-77-github-lectura.md) | 41 | Opcional | OC-35 | nucleo |
+| `OC-78` | [GitHub: núcleo](fase-78-github-nucleo.md) | 41 | Opcional | OC-77 | nucleo |
+| `OC-79` | [GitHub: tablero y empezar desde un issue](fase-79-github-tablero.md) | 41 | Opcional | OC-03, OC-78 | interfaz, ventana |
+| `OC-80` | [Git: push, pull y pull requests](fase-80-git-publicar.md) | 26, 41 | Opcional | OC-52, OC-79 | nucleo, interfaz, ventana |
 
 ## Riesgos que ya se conocen
 
 - **Formatos sin medir con las CLIs reales** (gastan tokens; los comprueba el dueño): el plan de tareas de cada CLI (OC-16), los servidores MCP adicionales (OC-42) y las herramientas de notas (OC-33).
 - **Turno auxiliar (OC-13):** gasta de la cuota del usuario. Nace apagado, y de él dependen títulos, objetivos, mensaje de commit, resumen y recorrido.
 - **Memoria (Q21):** el mini chat (OC-62) es una segunda WebView, y Mermaid (OC-57) una biblioteca pesada; los dos se cargan solo al usarse.
-- **Dependencias nuevas:** `mermaid` 12.3.0 (OC-57), `tauri-plugin-global-shortcut` 2.x (OC-62) y `cpal` 0.18.2 (OC-69). Ninguna otra fase añade dependencias.
+- **Dependencias nuevas:** `mermaid` 12.3.0 (OC-57), `tauri-plugin-global-shortcut` 2.x (OC-62), `cpal` 0.18.2 (OC-69) y `af-core` en `af-workspace` (OC-77, sin crate nuevo). Ninguna otra fase añade dependencias.
 - **Protocolo:** casi todas las fases de núcleo suben `PROTOCOL_VERSION` en 1. Si dos se hacen en paralelo, la segunda en fusionarse debe volver a subirlo tras el rebase.
-- **Decisión pendiente del dueño:** push, pull y pull requests (OC-80).
+- **Publicar en los repositorios del usuario:** OC-80 está `bloqueada` hasta que el dueño decida si AgentForge puede hacer `push`, `pull` y pull requests. `CLAUDE.md` hoy lo prohíbe a los agentes.
+- **Skills y GitHub escriben y leen fuera de la app:** OC-73 crea `<proyecto>/.agentforge/skills`, OC-76 clona repositorios ajenos y OC-77 usa la sesión de `gh` del dueño. Cada una lo dice y ninguna guarda credenciales.
+
+## Qué no cubre este plan
+
+Lo que la propuesta descartó sigue fuera: acceso remoto, app móvil, editor de archivos propio, marketplace de extensiones y todo lo que choca con Q1 o con los no-objetivos de V2. `docs/research/openchamber-propuesta.md` tiene el motivo de cada descarte.
