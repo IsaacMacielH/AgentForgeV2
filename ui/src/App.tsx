@@ -1098,6 +1098,7 @@ export function App() {
                   <BrowserPanel
                     key={panel.id}
                     panel={panel}
+                    conversation={current.conversacion.id}
                     onUrl={(url) => changeLayout(updatePanel(layout, panel.id, { url }))}
                   />
                 );
