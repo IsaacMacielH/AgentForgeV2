@@ -3,7 +3,9 @@ import { Canvas } from "./Canvas";
 import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
 import { inboxItems, nextConversation } from "./attention";
+import { runningAction } from "./actions";
 import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText } from "./errors";
+import type { AccionProyecto } from "./generated/AccionProyecto";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import {
   type ConnectError,
@@ -43,11 +45,12 @@ import { Sidebar } from "./Sidebar";
 import { espacioName } from "./sidebarView";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
-import { IconDiff, IconFile, IconLanguage, IconOpenInNew, IconTerminal } from "./icons";
+import { IconBolt, IconDiff, IconFile, IconLanguage, IconOpenInNew, IconStop, IconTerminal } from "./icons";
 import { Toolbar } from "./Toolbar";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { IconButton } from "./ui/IconButton";
+import { Menu, type MenuItem } from "./ui/Menu";
 import { Switch } from "./ui/Switch";
 import { Sash } from "./ui/Sash";
 import {
@@ -151,6 +154,9 @@ export function App() {
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** Se abre la terminal en cuanto el turno que se detuvo termine. */
   const openTuiWhenIdle = useRef<string | null>(null);
+  /** El botón de las acciones del proyecto y si su menú está abierto. */
+  const actionsTrigger = useRef<HTMLButtonElement>(null);
+  const [actionsOpen, setActionsOpen] = useState(false);
 
   /** Barra lateral desplegada (se recuerda). La franja de herramientas no depende de ella. */
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
@@ -658,6 +664,28 @@ export function App() {
     else void run({ type: "close_terminal", terminal });
   };
 
+  /** Lanza una acción del proyecto en una terminal de la carpeta de la conversación y abre su panel. */
+  const runAction = async (accion: AccionProyecto) => {
+    if (!espacioId || !current) return;
+    const result = await run({
+      type: "run_project_action",
+      espacio: espacioId,
+      accion: accion.id,
+      cwd: current.conversacion.raices[0].ruta,
+      ...guessTerminalSize(),
+    });
+    if (result.type === "terminal") openPanel("terminal", result.info.id);
+  };
+
+  /** Detiene una acción en marcha: lo mismo que cerrar su terminal. */
+  const stopAction = (terminal: TerminalInfo) => closeTui(terminal.id);
+
+  /** Las acciones del proyecto abierto, cada una con su terminal si está en marcha. */
+  const projectActions = (espacio?.acciones ?? []).map((accion) => ({
+    accion,
+    running: espacioId ? runningAction(state.terminals, espacioId, accion.id) : undefined,
+  }));
+
   /** «Dividir» desde la barra lateral: la conversación elegida se ve junto a la que estás mirando. */
   const divide = (conversation: string, direction: SplitDirection) => {
     const selected = latest.current.selected;
@@ -722,6 +750,7 @@ export function App() {
     { id: "settings", label: "Ajustes", shortcut: shortcutLabel("settings"), run: () => setSettings(true) },
     { id: "shortcuts", label: "Atajos de teclado", shortcut: shortcutLabel("shortcuts"), run: () => setSettings("atajos") },
     { id: "commands-settings", label: "Gestionar comandos", run: () => setSettings("comandos") },
+    { id: "actions-settings", label: "Configurar acciones del proyecto", run: () => setSettings("proyectos") },
   );
   if (inbox.length > 0) {
     paletteCommands.push({
@@ -745,6 +774,17 @@ export function App() {
         },
         { id: "tui", label: "Abrir en la terminal de la CLI", run: requestTui },
       );
+      for (const { accion, running } of projectActions) {
+        paletteCommands.push({
+          id: `action-${accion.id}`,
+          label: running ? `Detener: ${accion.nombre}` : `Ejecutar: ${accion.nombre}`,
+          run: () => {
+            showCanvas();
+            if (running) stopAction(running);
+            else void runAction(accion);
+          },
+        });
+      }
     }
     paletteCommands.push(
       {
@@ -824,8 +864,58 @@ export function App() {
     viewing && current
       ? { project: espacioName(current, state.espacios), title: current.conversacion.titulo }
       : null;
+  const actionItems: MenuItem[] = [
+    ...projectActions.map(({ accion, running }): MenuItem =>
+      running
+        ? {
+            kind: "action",
+            label: `Detener ${accion.nombre}`,
+            testId: "action-stop",
+            icon: <IconStop />,
+            onAction: () => stopAction(running),
+          }
+        : {
+            kind: "action",
+            label: accion.nombre,
+            testId: "action-run",
+            icon: <IconBolt />,
+            onAction: () => void runAction(accion),
+          },
+    ),
+    { kind: "separator" },
+    {
+      kind: "action",
+      label: "Configurar acciones…",
+      testId: "actions-configure",
+      onAction: () => setSettings("proyectos"),
+    },
+  ];
   const toolbarActions = viewing ? (
     <>
+      {projectActions.length > 0 && (
+        <>
+          <IconButton
+            ref={actionsTrigger}
+            data-testid="actions-button"
+            disabled={!connected}
+            label="Acciones del proyecto"
+            aria-haspopup="menu"
+            aria-expanded={actionsOpen}
+            onClick={() => setActionsOpen((open) => !open)}
+          >
+            <IconBolt />
+          </IconButton>
+          {actionsOpen && (
+            <Menu
+              label="Acciones del proyecto"
+              anchorRef={actionsTrigger}
+              align="end"
+              onClose={() => setActionsOpen(false)}
+              items={actionItems}
+            />
+          )}
+        </>
+      )}
       <IconButton
         data-testid="open-tui"
         disabled={!connected}
@@ -1190,6 +1280,7 @@ export function App() {
           orchestratorInstructions={state.orchestratorInstructions}
           savedTexts={state.savedTexts}
           espacios={state.espacios}
+          currentProject={espacioId ?? null}
           disabled={!connected}
           run={(command) => void run(command)}
           save={run}
