@@ -16,9 +16,8 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
     Efecto, Equipo, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, ModeloAuxiliar, ModelosRol,
-    ModoPermisos,
-    OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
-    TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    ModoPermisos, OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea,
+    TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -5792,9 +5791,7 @@ async fn the_auxiliary_model_is_validated_and_kept() {
         modelo: Some("haiku".into()),
     });
     // El evento puede llegar después de la respuesta.
-    let changed = |event: &CoreEvent| {
-        matches!(event, CoreEvent::AuxiliaryChanged { auxiliar } if *auxiliar == chosen)
-    };
+    let changed = |event: &CoreEvent| matches!(event, CoreEvent::AuxiliaryChanged { auxiliar } if *auxiliar == chosen);
     if !client.events.iter().any(|(_, event)| changed(event)) {
         loop {
             match client.next().await.expect("el núcleo sigue conectado") {

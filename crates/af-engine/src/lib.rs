@@ -349,9 +349,14 @@ enum Message {
         executable: Result<Executable, String>,
     },
     /// Una línea de la salida de un turno auxiliar.
-    AuxLine { job: u64, line: Vec<u8> },
+    AuxLine {
+        job: u64,
+        line: Vec<u8>,
+    },
     /// Terminó el proceso de un turno auxiliar.
-    AuxExited { job: u64 },
+    AuxExited {
+        job: u64,
+    },
 }
 
 struct ConversationState {

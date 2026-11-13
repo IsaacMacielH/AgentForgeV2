@@ -30,7 +30,9 @@ const AUX_PREAMBLE: &str = "Responde solo con el texto que se te pide. No uses h
 /// Para qué se pidió un turno auxiliar. Cada fase que lo use añade aquí su variante.
 pub(crate) enum AuxPurpose {
     /// `Command::AskAuxiliary`: la respuesta vuelve a quien preguntó.
-    Ask { reply: oneshot::Sender<CommandResult> },
+    Ask {
+        reply: oneshot::Sender<CommandResult>,
+    },
 }
 
 /// Un turno auxiliar en marcha o esperando sitio.
@@ -70,7 +72,10 @@ impl Actor {
     }
 
     /// Elige con qué se hacen los turnos auxiliares. Sin valor, se borra la elección.
-    pub(crate) fn set_auxiliary_model(&mut self, auxiliar: Option<ModeloAuxiliar>) -> CommandResult {
+    pub(crate) fn set_auxiliary_model(
+        &mut self,
+        auxiliar: Option<ModeloAuxiliar>,
+    ) -> CommandResult {
         let auxiliar = match auxiliar {
             Some(mut modelo) => {
                 let Some(manifest) = self.registry.get(&modelo.agente) else {
@@ -166,7 +171,10 @@ impl Actor {
                 None => Err(format!("El proveedor {agent} ya no está disponible.")),
             };
             let _ = messages
-                .send(Message::AuxReady { job: id, executable })
+                .send(Message::AuxReady {
+                    job: id,
+                    executable,
+                })
                 .await;
         });
     }
@@ -190,7 +198,10 @@ impl Actor {
         let Some(manifest) = self.registry.get(&modelo.agente).cloned() else {
             self.finish_aux(
                 job,
-                Err(format!("El proveedor {} ya no está disponible.", modelo.agente)),
+                Err(format!(
+                    "El proveedor {} ya no está disponible.",
+                    modelo.agente
+                )),
             );
             return;
         };
@@ -441,7 +452,11 @@ impl Actor {
 }
 
 /// Reenvía el proceso de un turno auxiliar al actor. Si el canal se llena, frena al proceso.
-async fn aux_pump(job: u64, mut events: mpsc::Receiver<ProcessEvent>, messages: mpsc::Sender<Message>) {
+async fn aux_pump(
+    job: u64,
+    mut events: mpsc::Receiver<ProcessEvent>,
+    messages: mpsc::Sender<Message>,
+) {
     while let Some(event) = events.recv().await {
         let message = match event {
             ProcessEvent::Stdout(line) => Message::AuxLine {

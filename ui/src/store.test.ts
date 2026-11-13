@@ -49,6 +49,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   avisos: { escritorio: true, sonido: false },
   tareas: [],
   distros_wsl: [],
+  auxiliar: null,
 });
 const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,

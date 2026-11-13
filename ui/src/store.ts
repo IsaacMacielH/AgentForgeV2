@@ -130,6 +130,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, closeBehavior: event.behavior };
     case "session_output":
       return { ...state, seq };
+    // La interfaz aún no muestra el modelo auxiliar (OC-14).
+    case "auxiliary_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
