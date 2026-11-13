@@ -33,6 +33,7 @@ import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
 import type { Rol } from "./generated/Rol";
 import type { TextoGuardado } from "./generated/TextoGuardado";
+import type { UsoTurno } from "./generated/UsoTurno";
 import {
   IconArrowForward,
   IconChevronDown,
@@ -68,6 +69,7 @@ import { Menu, type MenuItem } from "./ui/Menu";
 import { Popover } from "./ui/Popover";
 import { Segmented } from "./ui/Segmented";
 import { Tooltip } from "./ui/Tooltip";
+import { UsageMeter } from "./UsageMeter";
 
 /** Los disparadores que abren un selector en el campo. Las fases de comandos, snippets y skills añaden el suyo. */
 const TRIGGERS: TriggerChar[] = ["@", "/", "#"];
@@ -461,6 +463,7 @@ export function Composer({
   roles,
   onEditRoles,
   savedTexts,
+  lastUsage,
   autoFocus = true,
 }: {
   conversation: ConversationInfo;
@@ -501,6 +504,8 @@ export function Composer({
   onEditRoles: () => void;
   /** Los comandos y los snippets guardados, para el selector de «/». */
   savedTexts: TextoGuardado[];
+  /** El consumo del último turno que lo informó, para el detalle del consumo. */
+  lastUsage: UsoTurno | null;
   /** Toma el foco al aparecer. Con varios chats a la vez, solo el activo. */
   autoFocus?: boolean;
 }) {
@@ -981,6 +986,12 @@ export function Composer({
               onSavePreset={onSavePreset}
               onRemovePreset={onRemovePreset}
               onRefresh={onRefresh}
+            />
+            <UsageMeter
+              uso={conversation.conversacion.uso}
+              ultimo={lastUsage}
+              agente={agent}
+              sinDatos={provider?.id === "agy"}
             />
             <ModePicker mode={mode} provider={provider} disabled={disabled} onMode={onMode} />
             {running ? (

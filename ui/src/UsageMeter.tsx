@@ -69,7 +69,7 @@ export function UsageMeter({
             setOpen(false);
           }
         }}
-        className={`${pickerPill} text-sm ${level === "ok" ? "" : "text-warning"}`}
+        className={`${pickerPill} shrink! text-sm ${level === "ok" ? "" : "text-warning"}`}
       >
         <span className="truncate tabular-nums">{label}</span>
       </button>

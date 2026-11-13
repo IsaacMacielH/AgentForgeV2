@@ -10,6 +10,7 @@ import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { UsoTurno } from "./generated/UsoTurno";
 import { providerNotice } from "./picker";
 import type { Project } from "./projects";
 import { queueHeld } from "./queue";
@@ -90,6 +91,15 @@ export function ConversationPane({
   const agentName = provider?.nombre ?? "La CLI";
   const problem = turnProblem(current.turn, agentName);
   const retryText = lastUserText(thread?.messages);
+  // El consumo del último turno que lo informó: el primer `uso` desde el final.
+  const lastUsage = useMemo(() => {
+    const messages = thread?.messages ?? [];
+    for (let index = messages.length - 1; index >= 0; index--) {
+      const uso: UsoTurno | null = messages[index].uso;
+      if (uso !== null) return uso;
+    }
+    return null;
+  }, [thread?.messages]);
   const onAction = (action: ErrorAction) => {
     if (action === "settings") onSettings();
     else if (action === "terminal") onOpenTerminal();
@@ -368,6 +378,7 @@ export function ConversationPane({
             roles={state.roles}
             onEditRoles={onEditRoles}
             savedTexts={state.savedTexts}
+            lastUsage={lastUsage}
           />
         </>
       )}
