@@ -377,7 +377,11 @@ cols: number,
 /**
  * Filas.
  */
-rows: number, } | { "type": "get_diff", 
+rows: number, } | { "type": "list_dev_servers", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "get_diff", 
 /**
  * La conversación.
  */

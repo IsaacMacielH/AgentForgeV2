@@ -19,7 +19,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 20;
+pub const PROTOCOL_VERSION: u32 = 21;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -364,6 +364,11 @@ pub enum Command {
         /// Filas.
         rows: u16,
     },
+    /// Los puertos locales en escucha, marcando los de las carpetas de la conversación.
+    ListDevServers {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
     /// El diff del último turno de una raíz.
     GetDiff {
         /// La conversación.
@@ -559,6 +564,11 @@ pub enum CommandResult {
         origen: String,
         /// Si se recortó.
         recortado: bool,
+    },
+    /// Los puertos locales en escucha: primero los del proyecto, cada grupo por puerto.
+    DevServers {
+        /// Los servidores.
+        servidores: Vec<ServidorLocal>,
     },
     /// El contenido de una carpeta.
     Entries {
@@ -780,6 +790,22 @@ pub struct DirEntry {
     /// Su tamaño.
     #[ts(type = "number")]
     pub bytes: u64,
+}
+
+/// Un puerto local en escucha.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ServidorLocal {
+    /// El puerto.
+    pub puerto: u16,
+    /// El proceso que escucha.
+    pub pid: u32,
+    /// El nombre de su ejecutable.
+    pub proceso: String,
+    /// Su carpeta de trabajo, si se pudo leer.
+    pub carpeta: Option<String>,
+    /// Si esa carpeta está dentro de una carpeta de la conversación.
+    pub del_proyecto: bool,
 }
 
 /// Un modo de permisos en una CLI: lo que hace de verdad.
@@ -1483,6 +1509,9 @@ mod tests {
                 cwd: "D:\\Apps".into(),
                 cols: 80,
                 rows: 24,
+            },
+            Command::ListDevServers {
+                conversation: ConversacionId("c".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

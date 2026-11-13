@@ -3,6 +3,7 @@ import type { ConversationInfo } from "./ConversationInfo";
 import type { DirEntry } from "./DirEntry";
 import type { ErrorCode } from "./ErrorCode";
 import type { Mensaje } from "./Mensaje";
+import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Snapshot } from "./Snapshot";
 import type { TerminalInfo } from "./TerminalInfo";
@@ -62,7 +63,11 @@ origen: string,
 /**
  * Si se recortó.
  */
-recortado: boolean, } | { "type": "entries", 
+recortado: boolean, } | { "type": "dev_servers", 
+/**
+ * Los servidores.
+ */
+servidores: Array<ServidorLocal>, } | { "type": "entries", 
 /**
  * Las entradas: carpetas primero.
  */
