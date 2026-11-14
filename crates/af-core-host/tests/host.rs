@@ -14,7 +14,8 @@ use af_core::ipc::{
     SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
+    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
+    DondeEjecutar, GrupoParalelo,
     Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea, FormaTrabajo, Mensaje,
     ModeloAuxiliar, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, Raiz, ResultadoRaiz,
     Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado, TextoGuardadoId, TipoTexto,
@@ -6605,4 +6606,257 @@ async fn a_failed_turn_pauses_the_goal() {
         client.wait_turn(&id).await,
         TurnState::Failed { .. }
     ));
+}
+
+// OC-29: multi-run.
+
+fn lanes_of(agents: &[&str]) -> Vec<CarrilPedido> {
+    agents
+        .iter()
+        .map(|agent| CarrilPedido {
+            agente: (*agent).to_owned(),
+            modelo: None,
+            esfuerzo: None,
+        })
+        .collect()
+}
+
+impl Client {
+    async fn start_multirun(
+        &mut self,
+        origin: &ConversacionId,
+        text: &str,
+        agents: &[&str],
+        isolate: bool,
+    ) -> CommandResult {
+        self.call(Command::StartMultiRun {
+            conversation: origin.clone(),
+            text: text.to_owned(),
+            carriles: lanes_of(agents),
+            aislar: isolate,
+        })
+        .await
+    }
+
+    async fn multirun(
+        &mut self,
+        origin: &ConversacionId,
+        text: &str,
+        agents: &[&str],
+        isolate: bool,
+    ) -> GrupoParalelo {
+        match self.start_multirun(origin, text, agents, isolate).await {
+            CommandResult::MultiRun { grupo } => grupo,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Espera a que el carril haya recibido el encargo, respondido y terminado. Un carril aislado está en
+    /// reposo hasta que tiene su worktree.
+    async fn wait_lane(&mut self, id: &ConversacionId) -> TurnState {
+        let end = Instant::now() + ORCHESTRATION_PATIENCE;
+        loop {
+            let turn = self.turn_of(id).await;
+            if !turn.is_busy() && self.messages(id).await.len() >= 2 {
+                return turn;
+            }
+            assert!(Instant::now() < end, "el carril no termina: {turn:?}");
+            self.events.clear();
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_multirun_gives_each_agent_its_own_conversation() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "Arregla el test", &["claude", "codex"], false)
+        .await;
+    assert_eq!(group.carriles.len(), 2);
+    assert!(!group.aislado);
+    assert_eq!(group.encargo, "Arregla el test");
+    assert_eq!(group.carriles[0].agente, "claude");
+    assert_eq!(group.carriles[1].agente, "codex");
+    assert_ne!(
+        group.carriles[0].conversacion,
+        group.carriles[1].conversacion
+    );
+    for lane in &group.carriles {
+        assert_eq!(lane.error, None);
+        assert_ne!(lane.conversacion, origin);
+        let conversation = client.conversation(&lane.conversacion).await;
+        assert_eq!(conversation.grupo.as_ref(), Some(&group.id));
+        assert_eq!(conversation.agente, lane.agente);
+        assert_eq!(conversation.tarea, None);
+        assert_eq!(
+            client.wait_lane(&lane.conversacion).await,
+            TurnState::Idle
+        );
+        let messages = client.messages(&lane.conversacion).await;
+        assert_eq!(messages[0].autor, Autor::Usuario);
+        assert_eq!(text_of(&messages[0]), "Arregla el test");
+        assert!(matches!(
+            &messages[1].autor,
+            Autor::Agente { proveedor, .. } if *proveedor == lane.agente
+        ));
+    }
+    assert!(
+        client.messages(&origin).await.is_empty(),
+        "la de origen no recibe el encargo"
+    );
+    assert_eq!(client.snapshot().await.grupos, vec![group.clone()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn isolated_lanes_work_in_their_own_worktrees() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "Arregla el test", &["claude", "codex"], true)
+        .await;
+    assert!(group.aislado);
+    let mut trees = Vec::new();
+    for lane in &group.carriles {
+        assert_eq!(
+            client.wait_lane(&lane.conversacion).await,
+            TurnState::Idle
+        );
+        let root = client.roots(&lane.conversacion).await[0].clone();
+        assert!(root.ruta.contains(".worktrees"), "{}", root.ruta);
+        assert!(root.es_git);
+        assert!(PathBuf::from(&root.ruta).join("base.txt").exists());
+        let messages = client.messages(&lane.conversacion).await;
+        assert_eq!(text_of(&messages[0]), "Arregla el test");
+        assert!(messages[1].partes.iter().any(
+            |part| matches!(part, Parte::Notice { texto } if texto.contains("No incluye los cambios sin confirmar"))
+        ));
+        trees.push(root.ruta);
+    }
+    assert_ne!(trees[0], trees[1]);
+    assert_eq!(
+        client.roots(&origin).await[0].ruta,
+        folder.to_string_lossy(),
+        "la de origen sigue en su carpeta"
+    );
+    let snapshot = client.snapshot().await;
+    assert!(
+        snapshot.grupos[0]
+            .carriles
+            .iter()
+            .all(|lane| lane.error.is_none())
+    );
+    for tree in &trees {
+        git(&folder, &["worktree", "remove", "--force", tree]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn isolation_needs_git_and_lanes_are_bounded() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let before = client.snapshot().await.conversations.len();
+    let no_git = client
+        .start_multirun(&origin, "Arregla el test", &["claude", "codex"], true)
+        .await;
+    assert_eq!(error_code(&no_git), Some(ErrorCode::BadRequest));
+    let one = client
+        .start_multirun(&origin, "Arregla el test", &["claude"], false)
+        .await;
+    assert_eq!(error_code(&one), Some(ErrorCode::BadRequest));
+    let six = client
+        .start_multirun(&origin, "Arregla el test", &["claude"; 6], false)
+        .await;
+    assert_eq!(error_code(&six), Some(ErrorCode::BadRequest));
+    let unknown = ConversacionId("no-existe".to_owned());
+    let missing = client
+        .start_multirun(&unknown, "Arregla el test", &["claude", "codex"], false)
+        .await;
+    assert_eq!(error_code(&missing), Some(ErrorCode::NotFound));
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.conversations.len(), before, "no crea carriles");
+    assert!(snapshot.grupos.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn keeping_one_lane_archives_the_others_and_dissolves_the_group() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "Arregla el test", &["claude", "codex"], false)
+        .await;
+    let kept = group.carriles[0].conversacion.clone();
+    let other = group.carriles[1].conversacion.clone();
+    for lane in [&kept, &other] {
+        assert_eq!(client.wait_lane(lane).await, TurnState::Idle);
+    }
+    let stranger = client
+        .call(Command::KeepLane {
+            grupo: group.id.clone(),
+            conversation: origin.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&stranger), Some(ErrorCode::NotFound));
+    assert_eq!(
+        client
+            .call(Command::KeepLane {
+                grupo: group.id.clone(),
+                conversation: kept.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let kept_now = client.conversation(&kept).await;
+    assert!(!kept_now.archivada);
+    assert_eq!(kept_now.grupo, None);
+    let other_now = client.conversation(&other).await;
+    assert!(other_now.archivada);
+    assert_eq!(other_now.grupo, None);
+    assert!(!client.conversation(&origin).await.archivada);
+    assert!(client.snapshot().await.grupos.is_empty());
+    let gone = client
+        .call(Command::DiscardMultiRun {
+            grupo: group.id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&gone), Some(ErrorCode::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_multirun_survives_a_restart() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "Arregla el test", &["claude", "codex"], false)
+        .await;
+    for lane in &group.carriles {
+        assert_eq!(
+            client.wait_lane(&lane.conversacion).await,
+            TurnState::Idle
+        );
+    }
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.grupos, vec![group.clone()]);
+    for lane in &group.carriles {
+        assert_eq!(
+            client.conversation(&lane.conversacion).await.grupo,
+            Some(group.id.clone())
+        );
+    }
 }
