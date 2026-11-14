@@ -1,6 +1,22 @@
 import { describe, expect, it } from "vitest";
+import type { Carril } from "./generated/Carril";
+import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
+import type { Mensaje } from "./generated/Mensaje";
+import type { Parte } from "./generated/Parte";
+import type { PendingApproval } from "./generated/PendingApproval";
 import type { ProviderInfo } from "./generated/ProviderInfo";
-import { initialLanes, launchProblem, MAX_LANES, toRequest, type LaneDraft } from "./multirun";
+import {
+  groupOf,
+  groupSettled,
+  initialLanes,
+  laneIds,
+  laneSummary,
+  launchProblem,
+  MAX_LANES,
+  toRequest,
+  type LaneDraft,
+} from "./multirun";
 
 const provider = (id: string, over: Partial<ProviderInfo> = {}): ProviderInfo => ({
   id,
@@ -108,5 +124,167 @@ describe("toRequest", () => {
       { agente: "claude", modelo: null, esfuerzo: null },
       { agente: "codex", modelo: "a", esfuerzo: null },
     ]);
+  });
+});
+
+const carril = (conversacion: string, over: Partial<Carril> = {}): Carril => ({
+  conversacion,
+  agente: "claude",
+  modelo: null,
+  error: null,
+  ...over,
+});
+
+const grupo = (id: string, carriles: Carril[]): GrupoParalelo => ({
+  id,
+  espacio: "e1",
+  titulo: "Arregla el test",
+  encargo: "Arregla el test",
+  carriles,
+  aislado: false,
+  creado_ms: 0,
+});
+
+const info = (id: string, turn: ConversationInfo["turn"] = { state: "idle" }, sinVer = false): ConversationInfo => ({
+  conversacion: {
+    id,
+    espacio: "e1",
+    titulo: "Arregla el test",
+    titulo_manual: false,
+    raices: [],
+    forma_trabajo: "directo",
+    modo_permisos: "preguntar",
+    agente: "claude",
+    modelo: null,
+    esfuerzo: null,
+    sin_ver: sinVer,
+    fijada: false,
+    archivada: false,
+    tarea: null,
+    equipo: { apagados: [], modelos: [] },
+    uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
+    objetivo: null,
+    grupo: "g1",
+  },
+  turn,
+  updated_at_ms: 0,
+  en_cola: [],
+});
+
+const mensaje = (id: string, partes: Parte[], agente = true): Mensaje => ({
+  id,
+  parent_id: null,
+  autor: agente ? { tipo: "agente", proveedor: "claude", modelo: "m" } : { tipo: "usuario" },
+  partes,
+  creado_ms: 0,
+  uso: null,
+});
+
+const resultado = (archivos: number): Parte => ({
+  tipo: "turn_result",
+  raices: [
+    {
+      raiz: "r1",
+      ruta: "C:\proyecto",
+      verificado: true,
+      archivos: Array.from({ length: archivos }, (_, i) => ({ ruta: `a${i}.txt`, cambio: "modificado" as const })),
+      nota: null,
+    },
+  ],
+  fuera: [],
+});
+
+const approval = (conversation: string): PendingApproval => ({
+  id: "a1",
+  conversation,
+  created_at_ms: 0,
+  tool: "write_file",
+  summary: "quiere escribir",
+  reason: "prueba",
+  preview: { type: "file", path: "a.txt", content: null },
+  remember_subject: null,
+  remember_blocked: null,
+  durable: false,
+});
+
+describe("groupOf y laneIds", () => {
+  const groups = [grupo("g1", [carril("c1"), carril("c2")]), grupo("g2", [carril("c3"), carril("c4")])];
+
+  it("el grupo de un carril, y ninguno para lo demás", () => {
+    expect(groupOf(groups, "c3")?.id).toBe("g2");
+    expect(groupOf(groups, "c9")).toBeUndefined();
+  });
+
+  it("los carriles de todos los grupos, y ninguno sin grupos", () => {
+    expect([...laneIds(groups)].sort()).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(laneIds([]).size).toBe(0);
+  });
+});
+
+describe("laneSummary", () => {
+  it("sin mensajes: sin texto ni archivos", () => {
+    const summary = laneSummary(carril("c1", { agente: "codex", modelo: "o3" }), info("c1", { state: "running" }), undefined, []);
+    expect(summary).toEqual({
+      conversation: "c1",
+      agent: "codex",
+      model: "o3",
+      attention: "working",
+      lastText: "",
+      filesChanged: null,
+      error: null,
+    });
+  });
+
+  it("una respuesta larga sale en una línea y cortada a 280", () => {
+    const long = `Primera línea\n\n${"palabra ".repeat(80)}`;
+    const messages = [
+      mensaje("m1", [{ tipo: "text", texto: "Arregla el test" }], false),
+      mensaje("m2", [{ tipo: "text", texto: long }]),
+    ];
+    const { lastText } = laneSummary(carril("c1"), info("c1", { state: "idle" }, true), messages, []);
+    expect(lastText.length).toBeLessThanOrEqual(280);
+    expect(lastText).not.toContain("\n");
+    expect(lastText.startsWith("Primera línea palabra")).toBe(true);
+    expect(lastText.endsWith("…")).toBe(true);
+  });
+
+  it("lo último que dijo el agente, aunque luego haya una respuesta sin texto", () => {
+    const messages = [mensaje("m1", [{ tipo: "text", texto: "Hecho." }]), mensaje("m2", [{ tipo: "notice", texto: "aviso" }])];
+    expect(laneSummary(carril("c1"), info("c1"), messages, []).lastText).toBe("Hecho.");
+  });
+
+  it("un resultado de turno de 3 archivos", () => {
+    const messages = [mensaje("m1", [{ tipo: "text", texto: "Cambié tres." }, resultado(3)])];
+    const summary = laneSummary(carril("c1"), info("c1", { state: "idle" }, true), messages, []);
+    expect(summary.filesChanged).toBe(3);
+    expect(summary.attention).toBe("done");
+    // Sin resultado de turno no hay dato.
+    expect(laneSummary(carril("c1"), info("c1"), [mensaje("m1", [{ tipo: "text", texto: "x" }])], []).filesChanged).toBeNull();
+  });
+
+  it("un carril con error falló", () => {
+    const summary = laneSummary(carril("c1", { error: "No se pudo crear su worktree" }), info("c1"), [], []);
+    expect(summary.attention).toBe("failed");
+    expect(summary.error).toBe("No se pudo crear su worktree");
+  });
+
+  it("con una petición de permiso, te necesita", () => {
+    expect(laneSummary(carril("c1"), info("c1", { state: "running" }), [], [approval("c1")]).attention).toBe("blocked");
+    expect(laneSummary(carril("c1"), info("c1", { state: "running" }), [], [approval("c2")]).attention).toBe("working");
+  });
+});
+
+describe("groupSettled", () => {
+  const summary = (conversation: string, turn: ConversationInfo["turn"]) =>
+    laneSummary(carril(conversation), info(conversation, turn, true), [], []);
+
+  it("con uno trabajando, no", () => {
+    expect(groupSettled([summary("c1", { state: "idle" }), summary("c2", { state: "running" })])).toBe(false);
+  });
+
+  it("con todos parados, sí", () => {
+    expect(
+      groupSettled([summary("c1", { state: "idle" }), summary("c2", { state: "failed", kind: "other", message: "x" })]),
+    ).toBe(true);
   });
 });
