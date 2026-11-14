@@ -251,6 +251,7 @@ impl Actor {
             cwd: &visible_cwd,
             add_dirs: &[],
             bridge: None,
+            extra_mcp: &[],
             disallowed: &[],
             denials: &Denials::default(),
             max_budget_usd: None,

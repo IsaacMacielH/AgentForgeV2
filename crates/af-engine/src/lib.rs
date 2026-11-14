@@ -2435,6 +2435,7 @@ impl Actor {
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
             bridge: bridge.as_ref(),
+            extra_mcp: &[],
             disallowed: &disallowed,
             denials: &denials,
             max_budget_usd: budget.as_deref(),

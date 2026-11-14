@@ -42,6 +42,8 @@ pub struct CodexTurn {
     pub add_dirs: Vec<String>,
     /// El servidor de AgentForge, al orquestar o trabajar.
     pub mcp: Option<crate::driver::McpBridge>,
+    /// Los servidores MCP del usuario. Codex solo recibe los locales.
+    pub extra_mcp: Vec<crate::driver::ExtraMcp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +122,13 @@ fn plain_command(params: &Value) -> String {
     string(params, "command").unwrap_or_default()
 }
 
+/// Un entorno como tabla de `config`.
+fn env_map(env: &[(String, String)]) -> serde_json::Map<String, Value> {
+    env.iter()
+        .map(|(name, value)| (name.clone(), json!(value)))
+        .collect()
+}
+
 impl CodexDriver {
     /// Un turno nuevo.
     #[must_use]
@@ -196,21 +205,36 @@ impl CodexDriver {
         }
         // Va por stdin, así que el token no queda en el argv. Sus herramientas no piden permiso: son de
         // AgentForge, y lo que hacen se ve en el transcript.
+        let mut servers = serde_json::Map::new();
         if let Some(bridge) = &self.turn.mcp {
-            let env: serde_json::Map<String, Value> = bridge
-                .env
-                .iter()
-                .map(|(name, value)| (name.clone(), json!(value)))
-                .collect();
-            config["mcp_servers"] = json!({
-                "agentforge": {
+            servers.insert(
+                "agentforge".to_owned(),
+                json!({
                     "command": bridge.command,
                     "args": bridge.args,
-                    "env": env,
+                    "env": env_map(&bridge.env),
                     "tool_timeout_sec": crate::driver::BRIDGE_TOOL_TIMEOUT_SECS,
                     "default_tools_approval_mode": "approve",
-                },
-            });
+                }),
+            );
+        }
+        // Los del usuario siguen la política de aprobación de Codex: sin `default_tools_approval_mode`.
+        for extra in &self.turn.extra_mcp {
+            if let crate::driver::ExtraMcp::Local {
+                nombre,
+                comando,
+                args,
+                env,
+            } = extra
+            {
+                servers.insert(
+                    nombre.clone(),
+                    json!({"command": comando, "args": args, "env": env_map(env)}),
+                );
+            }
+        }
+        if !servers.is_empty() {
+            config["mcp_servers"] = Value::Object(servers);
         }
         let mut params = json!({
             "cwd": self.turn.cwd,

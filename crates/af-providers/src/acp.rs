@@ -34,6 +34,8 @@ pub struct AcpTurn {
     pub session_mode: Option<String>,
     /// El servidor de AgentForge, al orquestar o trabajar.
     pub mcp: Option<crate::driver::McpBridge>,
+    /// Los servidores MCP del usuario. Por ACP solo llegan los locales.
+    pub extra_mcp: Vec<crate::driver::ExtraMcp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,15 +234,37 @@ impl AcpDriver {
 
     /// Los `mcpServers` de la sesión. Viajan por stdin: el token no queda en el argv.
     fn mcp_servers(&self) -> Value {
-        let Some(bridge) = &self.turn.mcp else {
-            return json!([]);
+        let env_list = |env: &[(String, String)]| -> Vec<Value> {
+            env.iter()
+                .map(|(name, value)| json!({"name": name, "value": value}))
+                .collect()
         };
-        let env: Vec<Value> = bridge
-            .env
-            .iter()
-            .map(|(name, value)| json!({"name": name, "value": value}))
-            .collect();
-        json!([{"name": "agentforge", "command": bridge.command, "args": bridge.args, "env": env}])
+        let mut servers = Vec::new();
+        if let Some(bridge) = &self.turn.mcp {
+            servers.push(json!({
+                "name": "agentforge",
+                "command": bridge.command,
+                "args": bridge.args,
+                "env": env_list(&bridge.env),
+            }));
+        }
+        for extra in &self.turn.extra_mcp {
+            if let crate::driver::ExtraMcp::Local {
+                nombre,
+                comando,
+                args,
+                env,
+            } = extra
+            {
+                servers.push(json!({
+                    "name": nombre,
+                    "command": comando,
+                    "args": args,
+                    "env": env_list(env),
+                }));
+            }
+        }
+        Value::Array(servers)
     }
 
     fn on_initialized(&mut self, result: &Value) -> Vec<Action> {

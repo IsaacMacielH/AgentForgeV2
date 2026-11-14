@@ -67,6 +67,31 @@ pub struct McpBridge {
     pub tools: bool,
 }
 
+/// Un servidor MCP del usuario, tal como hay que pasárselo a una CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExtraMcp {
+    /// Un proceso local.
+    Local {
+        /// El nombre con que lo ve la CLI.
+        nombre: String,
+        /// El ejecutable.
+        comando: String,
+        /// Sus argumentos.
+        args: Vec<String>,
+        /// Sus variables de entorno. Sus valores nunca van en el argv.
+        env: Vec<(String, String)>,
+    },
+    /// Un servidor remoto.
+    Remoto {
+        /// El nombre con que lo ve la CLI.
+        nombre: String,
+        /// Su dirección.
+        url: String,
+        /// Las cabeceras de cada petición.
+        cabeceras: Vec<(String, String)>,
+    },
+}
+
 /// El plazo de una llamada a AgentForge: una espera dura 120 s como mucho, y crear un worktree es rápido.
 pub const BRIDGE_TOOL_TIMEOUT_SECS: u64 = 600;
 
@@ -93,6 +118,8 @@ pub struct TurnSpec<'a> {
     pub add_dirs: &'a [String],
     /// El servidor MCP de AgentForge. Sin él, la CLI no lo recibe.
     pub bridge: Option<&'a McpBridge>,
+    /// Los servidores MCP del usuario que esta CLI puede recibir.
+    pub extra_mcp: &'a [ExtraMcp],
     /// Reglas `deny` en el formato de esta CLI.
     pub disallowed: &'a [String],
     /// Reglas `deny` para las CLIs que las aceptan en su configuración.
@@ -427,6 +454,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     add_dirs: spec.add_dirs.to_vec(),
                     // Codex pregunta por su protocolo: el servidor solo hace falta para orquestar.
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
+                    extra_mcp: spec.extra_mcp.to_vec(),
                 })),
             })
         }
@@ -470,6 +498,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     resume: spec.resume.map(str::to_owned),
                     session_mode,
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
+                    extra_mcp: spec.extra_mcp.to_vec(),
                 })),
             })
         }
@@ -580,6 +609,15 @@ mod bridge_tests {
     }
 
     fn plan(id: &str, bridge: &McpBridge, state_dir: &Path) -> TurnPlan {
+        plan_with(id, Some(bridge), &[], state_dir)
+    }
+
+    fn plan_with(
+        id: &str,
+        bridge: Option<&McpBridge>,
+        extra_mcp: &[ExtraMcp],
+        state_dir: &Path,
+    ) -> TurnPlan {
         let registry = Registry::load(None);
         plan_turn(TurnSpec {
             manifest: registry.get(id).unwrap(),
@@ -591,7 +629,8 @@ mod bridge_tests {
             attachments: Vec::new(),
             cwd: r"D:\p",
             add_dirs: &[],
-            bridge: Some(bridge),
+            bridge,
+            extra_mcp,
             disallowed: &[],
             denials: &Denials::default(),
             max_budget_usd: None,
@@ -694,6 +733,111 @@ mod bridge_tests {
         assert!(sent.contains(r#""mcpServers":[]"#));
     }
 
+    const SECRET: &str = "valor-secreto-de-notas";
+
+    fn notas() -> Vec<ExtraMcp> {
+        vec![ExtraMcp::Local {
+            nombre: "notas".to_owned(),
+            comando: r"C:\herramientas\notas.exe".to_owned(),
+            args: vec!["--serve".to_owned()],
+            env: vec![("NOTAS_TOKEN".to_owned(), SECRET.to_owned())],
+        }]
+    }
+
+    /// Los `mcp_servers` que Codex recibe en `thread/start`.
+    fn codex_servers(bridge: Option<&McpBridge>) -> Value {
+        let dir = std::env::temp_dir();
+        let mut codex = plan_with("codex", bridge, &notas(), &dir);
+        let sent = stdin_of(&mut codex.driver, &[br#"{"id":1,"result":{}}"#]);
+        assert!(!argv(&codex).contains(SECRET));
+        let thread: Value = serde_json::from_str(sent.lines().nth(2).unwrap()).unwrap();
+        assert_eq!(thread["method"], "thread/start");
+        thread["params"]["config"]["mcp_servers"].clone()
+    }
+
+    /// Los `mcpServers` que OpenCode recibe en `session/new`.
+    fn acp_servers(bridge: Option<&McpBridge>) -> Value {
+        let dir = std::env::temp_dir();
+        let mut opencode = plan_with("opencode", bridge, &notas(), &dir);
+        let sent = stdin_of(
+            &mut opencode.driver,
+            &[br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#],
+        );
+        assert!(!argv(&opencode).contains(SECRET));
+        let session: Value = serde_json::from_str(sent.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(session["method"], "session/new");
+        session["params"]["mcpServers"].clone()
+    }
+
+    #[test]
+    fn codex_gets_a_user_server_without_auto_approval_with_and_without_bridge() {
+        let with_bridge = codex_servers(Some(&bridge()));
+        assert_eq!(with_bridge["agentforge"]["command"], r"C:\app\af-mcp.exe");
+        assert_eq!(
+            with_bridge["agentforge"]["default_tools_approval_mode"],
+            "approve"
+        );
+        let direct = McpBridge {
+            tools: false,
+            ..bridge()
+        };
+        for servers in [with_bridge, codex_servers(Some(&direct)), codex_servers(None)] {
+            let notas = &servers["notas"];
+            assert_eq!(notas["command"], r"C:\herramientas\notas.exe");
+            assert_eq!(notas["args"], json!(["--serve"]));
+            assert_eq!(notas["env"]["NOTAS_TOKEN"], SECRET);
+            assert!(notas.get("default_tools_approval_mode").is_none());
+        }
+        let direct = codex_servers(Some(&direct));
+        assert!(direct.get("agentforge").is_none());
+    }
+
+    #[test]
+    fn acp_gets_a_user_server_in_session_new_with_and_without_bridge() {
+        let with_bridge = acp_servers(Some(&bridge()));
+        assert_eq!(with_bridge.as_array().unwrap().len(), 2);
+        assert_eq!(with_bridge[0]["name"], "agentforge");
+        let direct = McpBridge {
+            tools: false,
+            ..bridge()
+        };
+        let without = acp_servers(Some(&direct));
+        assert_eq!(without.as_array().unwrap().len(), 1);
+        assert_eq!(acp_servers(None), without);
+        for servers in [with_bridge, without] {
+            let notas = servers
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|server| server["name"] == "notas")
+                .unwrap()
+                .clone();
+            assert_eq!(notas["command"], r"C:\herramientas\notas.exe");
+            assert_eq!(notas["args"], json!(["--serve"]));
+            assert_eq!(
+                notas["env"],
+                json!([{"name": "NOTAS_TOKEN", "value": SECRET}])
+            );
+        }
+    }
+
+    #[test]
+    fn a_user_server_secret_never_goes_in_the_argv() {
+        let dir = std::env::temp_dir();
+        let remoto = ExtraMcp::Remoto {
+            nombre: "web".to_owned(),
+            url: "https://mcp.example.com".to_owned(),
+            cabeceras: vec![("Authorization".to_owned(), SECRET.to_owned())],
+        };
+        let mut extra = notas();
+        extra.push(remoto);
+        for id in ["claude", "codex", "opencode", "agy"] {
+            let plan = plan_with(id, Some(&bridge()), &extra, &dir);
+            assert!(!argv(&plan).contains(SECRET), "{id}");
+            assert!(!format!("{:?}", plan.env).contains(SECRET), "{id}");
+        }
+    }
+
     #[test]
     fn the_profile_keeps_other_servers_and_never_the_token() {
         let profile = std::env::temp_dir().join(format!("af-perfil-mcp-{}", std::process::id()));
@@ -760,6 +904,7 @@ mod coverage_tests {
                     cwd: r"D:\p",
                     add_dirs: &[],
                     bridge: None,
+                    extra_mcp: &[],
                     disallowed: &[],
                     denials: &Denials::default(),
                     max_budget_usd: None,
