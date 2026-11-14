@@ -36,4 +36,20 @@ acciones: Array<AccionProyecto>,
  * Si es el espacio de los chats: conversaciones sin proyecto, cada una en su carpeta propia dentro
  * de los datos del núcleo. Solo hay uno.
  */
-chats: boolean, };
+chats: boolean, 
+/**
+ * Si es un worktree: el proyecto principal del que cuelga.
+ */
+worktree_de: EspacioId | null, 
+/**
+ * Si es un worktree: su rama al crearlo.
+ */
+rama: string | null, 
+/**
+ * Si es un worktree: ya se quitó su carpeta.
+ */
+retirado: boolean, 
+/**
+ * En un proyecto principal: comandos que se ejecutan en cada worktree nuevo.
+ */
+preparacion: Array<string>, };

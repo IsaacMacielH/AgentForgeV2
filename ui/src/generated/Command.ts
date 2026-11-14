@@ -594,4 +594,48 @@ id: ConocimientoId, } | { "type": "set_knowledge_tool",
 /**
  * Si los agentes las reciben.
  */
-activa: boolean, };
+activa: boolean, } | { "type": "list_branches", 
+/**
+ * El proyecto.
+ */
+espacio: EspacioId, } | { "type": "create_worktree", 
+/**
+ * El proyecto principal.
+ */
+espacio: EspacioId, 
+/**
+ * La rama del worktree.
+ */
+rama: string, 
+/**
+ * Si la rama se crea ahora; si no, ya existe.
+ */
+nueva: boolean, 
+/**
+ * Desde dónde sale la rama nueva. Sin valor, desde `HEAD`.
+ */
+base: string | null, 
+/**
+ * Columnas de la terminal de preparación.
+ */
+cols: number, 
+/**
+ * Filas de la terminal de preparación.
+ */
+rows: number, } | { "type": "remove_worktree", 
+/**
+ * El espacio del worktree.
+ */
+espacio: EspacioId, 
+/**
+ * Si se quita aunque tenga cambios sin confirmar.
+ */
+forzar: boolean, } | { "type": "set_worktree_setup", 
+/**
+ * El proyecto principal.
+ */
+espacio: EspacioId, 
+/**
+ * Los comandos, en orden.
+ */
+comandos: Array<string>, };

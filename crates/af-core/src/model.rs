@@ -59,6 +59,18 @@ pub struct Espacio {
     /// de los datos del núcleo. Solo hay uno.
     #[serde(default)]
     pub chats: bool,
+    /// Si es un worktree: el proyecto principal del que cuelga.
+    #[serde(default)]
+    pub worktree_de: Option<EspacioId>,
+    /// Si es un worktree: su rama al crearlo.
+    #[serde(default)]
+    pub rama: Option<String>,
+    /// Si es un worktree: ya se quitó su carpeta.
+    #[serde(default)]
+    pub retirado: bool,
+    /// En un proyecto principal: comandos que se ejecutan en cada worktree nuevo.
+    #[serde(default)]
+    pub preparacion: Vec<String>,
 }
 
 /// Un comando guardado de un proyecto, que se lanza con un clic.

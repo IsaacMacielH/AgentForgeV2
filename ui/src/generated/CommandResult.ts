@@ -6,10 +6,12 @@ import type { ErrorCode } from "./ErrorCode";
 import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
+import type { RamaGit } from "./RamaGit";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Snapshot } from "./Snapshot";
 import type { TerminalInfo } from "./TerminalInfo";
+import type { WorktreeGit } from "./WorktreeGit";
 
 /**
  * Resultado de una orden.
@@ -122,7 +124,15 @@ entradas: Array<Conocimiento>, } | { "type": "knowledge_saved",
 /**
  * Como quedó guardada.
  */
-entrada: Conocimiento, } | { "type": "done" } | { "type": "error", 
+entrada: Conocimiento, } | { "type": "branches", 
+/**
+ * Las ramas: locales primero y por nombre.
+ */
+ramas: Array<RamaGit>, 
+/**
+ * Los worktrees: el primero es el principal.
+ */
+worktrees: Array<WorktreeGit>, } | { "type": "done" } | { "type": "error", 
 /**
  * Tipo de error.
  */

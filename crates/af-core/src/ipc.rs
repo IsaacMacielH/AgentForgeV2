@@ -15,12 +15,12 @@ use crate::model::{
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
     MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset,
-    PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado,
-    TextoGuardadoId,
+    PresetId, RaizId, RamaGit, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado,
+    TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 31;
+pub const PROTOCOL_VERSION: u32 = 32;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -580,6 +580,40 @@ pub enum Command {
         /// Si los agentes las reciben.
         activa: bool,
     },
+    /// Las ramas y los worktrees del repositorio de un proyecto.
+    ListBranches {
+        /// El proyecto.
+        espacio: EspacioId,
+    },
+    /// Crea un worktree del proyecto y una conversación en él.
+    CreateWorktree {
+        /// El proyecto principal.
+        espacio: EspacioId,
+        /// La rama del worktree.
+        rama: String,
+        /// Si la rama se crea ahora; si no, ya existe.
+        nueva: bool,
+        /// Desde dónde sale la rama nueva. Sin valor, desde `HEAD`.
+        base: Option<String>,
+        /// Columnas de la terminal de preparación.
+        cols: u16,
+        /// Filas de la terminal de preparación.
+        rows: u16,
+    },
+    /// Quita un worktree. Sin `forzar`, falla si tiene cambios sin confirmar.
+    RemoveWorktree {
+        /// El espacio del worktree.
+        espacio: EspacioId,
+        /// Si se quita aunque tenga cambios sin confirmar.
+        forzar: bool,
+    },
+    /// Los comandos de preparación de un proyecto.
+    SetWorktreeSetup {
+        /// El proyecto principal.
+        espacio: EspacioId,
+        /// Los comandos, en orden.
+        comandos: Vec<String>,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -721,6 +755,13 @@ pub enum CommandResult {
     KnowledgeSaved {
         /// Como quedó guardada.
         entrada: Conocimiento,
+    },
+    /// Las ramas y los worktrees de un repositorio.
+    Branches {
+        /// Las ramas: locales primero y por nombre.
+        ramas: Vec<RamaGit>,
+        /// Los worktrees: el primero es el principal.
+        worktrees: Vec<WorktreeGit>,
     },
     /// Hecho.
     Done,
@@ -1760,6 +1801,25 @@ mod tests {
                 id: ConocimientoId("k".into()),
             },
             Command::SetKnowledgeTool { activa: false },
+            Command::ListBranches {
+                espacio: EspacioId("e".into()),
+            },
+            Command::CreateWorktree {
+                espacio: EspacioId("e".into()),
+                rama: "tarea/uno".into(),
+                nueva: true,
+                base: Some("main".into()),
+                cols: 80,
+                rows: 24,
+            },
+            Command::RemoveWorktree {
+                espacio: EspacioId("e".into()),
+                forzar: false,
+            },
+            Command::SetWorktreeSetup {
+                espacio: EspacioId("e".into()),
+                comandos: vec!["npm ci".into()],
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {

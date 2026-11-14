@@ -827,6 +827,10 @@ impl Actor {
                 Err((code, message)) => CommandResult::Error { code, message },
             },
             Command::SetKnowledgeTool { activa } => self.set_knowledge_tool(activa),
+            Command::ListBranches { .. }
+            | Command::CreateWorktree { .. }
+            | Command::RemoveWorktree { .. }
+            | Command::SetWorktreeSetup { .. } => internal("aún no implementado"),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -1882,6 +1886,10 @@ impl Actor {
                     equipo: None,
                     acciones: Vec::new(),
                     chats: false,
+                    worktree_de: None,
+                    rama: None,
+                    retirado: false,
+                    preparacion: Vec::new(),
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());
@@ -1914,6 +1922,10 @@ impl Actor {
                 equipo: None,
                 acciones: Vec::new(),
                 chats: true,
+                worktree_de: None,
+                rama: None,
+                retirado: false,
+                preparacion: Vec::new(),
             };
             if let Err(error) = self.storage.save_espacio(&espacio) {
                 return internal(&error.to_string());

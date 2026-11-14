@@ -1061,6 +1061,10 @@ mod tests {
             equipo: None,
             acciones: Vec::new(),
             chats: false,
+            worktree_de: None,
+            rama: None,
+            retirado: false,
+            preparacion: Vec::new(),
         }
     }
 
