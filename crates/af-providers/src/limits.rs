@@ -26,6 +26,15 @@ fn claude_label(key: &str) -> Option<&'static str> {
     }
 }
 
+/// Cuánto dura cada ventana de Claude, según la misma clave que distingue `claude_label`.
+fn claude_window_ms(key: &str) -> Option<u64> {
+    match key {
+        "five_hour" => Some(5 * 3_600_000),
+        "seven_day" | "seven_day_opus" | "seven_day_sonnet" => Some(7 * 86_400_000),
+        _ => None,
+    }
+}
+
 /// El `rate_limit_info` de Claude. Lo alcanzado es la ventana de `rateLimitType` si está `rejected`.
 #[must_use]
 pub fn claude(info: &Value) -> Vec<LimiteUso> {
@@ -48,6 +57,7 @@ pub fn claude(info: &Value) -> Vec<LimiteUso> {
                 .and_then(|fraction| percent(fraction * 100.0)),
             reinicia_ms: reset_ms(entry.get("resetsAt")),
             alcanzado: rejected && is_current,
+            ventana_ms: claude_window_ms(key),
         });
     }
     if let (Some(key), false) = (current, seen_current)
@@ -61,6 +71,7 @@ pub fn claude(info: &Value) -> Vec<LimiteUso> {
                 .and_then(|fraction| percent(fraction * 100.0)),
             reinicia_ms: reset_ms(info.get("resetsAt")),
             alcanzado: rejected,
+            ventana_ms: claude_window_ms(key),
         });
     }
     limits
@@ -92,11 +103,13 @@ pub fn codex(limits: &Value) -> Vec<LimiteUso> {
                 .get("usedPercent")
                 .and_then(Value::as_f64)
                 .and_then(percent);
+            let minutes = bar.get("windowDurationMins").and_then(Value::as_u64);
             LimiteUso {
-                etiqueta: window_label(bar.get("windowDurationMins").and_then(Value::as_u64)),
+                etiqueta: window_label(minutes),
                 usado_pct: used,
                 reinicia_ms: reset_ms(bar.get("resetsAt")),
                 alcanzado: reached || used.is_some_and(|used| used >= 100),
+                ventana_ms: minutes.and_then(|minutes| minutes.checked_mul(60_000)),
             }
         })
         .collect()
@@ -127,12 +140,14 @@ mod tests {
                     usado_pct: Some(18),
                     reinicia_ms: Some(1_791_106_800_000),
                     alcanzado: false,
+                    ventana_ms: Some(18_000_000),
                 },
                 LimiteUso {
                     etiqueta: "7 días".into(),
                     usado_pct: Some(82),
                     reinicia_ms: Some(1_791_338_400_000),
                     alcanzado: false,
+                    ventana_ms: Some(604_800_000),
                 },
             ]
         );
@@ -159,6 +174,7 @@ mod tests {
         assert_eq!(limits.len(), 1);
         assert_eq!(limits[0].etiqueta, "30 días");
         assert_eq!(limits[0].usado_pct, Some(1));
+        assert_eq!(limits[0].ventana_ms, Some(2_592_000_000));
         assert!(!limits[0].alcanzado);
     }
 

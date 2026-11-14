@@ -299,6 +299,10 @@ pub struct LimiteUso {
     pub reinicia_ms: Option<u64>,
     /// Si ya se alcanzó.
     pub alcanzado: bool,
+    /// Cuánto dura la ventana, en milisegundos, si se sabe.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub ventana_ms: Option<u64>,
 }
 
 /// Dónde se ejecuta una CLI, según lo que eligió el usuario (H10-10).

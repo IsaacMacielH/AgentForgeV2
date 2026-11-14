@@ -645,6 +645,7 @@ mod tests {
             usado_pct: Some(100),
             reinicia_ms,
             alcanzado,
+            ventana_ms: None,
         }
     }
 

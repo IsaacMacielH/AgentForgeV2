@@ -19,4 +19,8 @@ reinicia_ms: number | null,
 /**
  * Si ya se alcanzó.
  */
-alcanzado: boolean, };
+alcanzado: boolean, 
+/**
+ * Cuánto dura la ventana, en milisegundos, si se sabe.
+ */
+ventana_ms: number | null, };
