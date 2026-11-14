@@ -1,20 +1,26 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { addVisit, loadVisits, saveVisits, stepZoom } from "./browserHistory";
 import {
   type Bounds,
+  browserClear,
+  browserHardReload,
   browserHistory,
   browserMemory,
   browserNavigate,
   browserOpen,
   browserPlace,
+  browserZoom,
   send,
 } from "./core";
 import { serverUrl, splitServers } from "./devServers";
 import type { ServidorLocal } from "./generated/ServidorLocal";
-import { IconArrowBack, IconArrowForward, IconRefresh } from "./icons";
+import { IconArrowBack, IconArrowForward, IconMore, IconPlus, IconRefresh, IconRemove, IconSync } from "./icons";
 import type { Panel } from "./layout";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
+import { Menu } from "./ui/Menu";
+import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 
 const START = "about:blank";
@@ -73,11 +79,14 @@ function ServerRow({ server, onOpen }: { server: ServidorLocal; onOpen: (url: st
 export function BrowserPanel({
   panel,
   conversation,
+  espacio,
   onUrl,
 }: {
   panel: Panel;
   /** La conversación actual: sus carpetas separan los servidores del proyecto. */
   conversation: string;
+  /** El proyecto de la conversación: las direcciones visitadas se recuerdan por proyecto. */
+  espacio: string;
   onUrl: (url: string) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -90,6 +99,12 @@ export function BrowserPanel({
   const [address, setAddress] = useState(panel.url ?? "");
   const [error, setError] = useState<string | null>(null);
   const [memory, setMemory] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(100);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreTrigger = useRef<HTMLButtonElement>(null);
+  const toast = useToast();
+  const espacioRef = useRef(espacio);
+  espacioRef.current = espacio;
 
   // Lo que gasta el navegador entero: todas sus pestañas comparten procesos.
   useEffect(() => {
@@ -183,6 +198,14 @@ export function BrowserPanel({
       if (event.payload.tab !== panel.id) return;
       setState(event.payload);
       if (!editing.current) setAddress(event.payload.url === START ? "" : event.payload.url);
+      // Cada página que termina de cargar se recuerda, con su título o, sin él, su dirección.
+      if (!event.payload.loading && event.payload.url !== START) {
+        const { url, title } = event.payload;
+        saveVisits(
+          espacioRef.current,
+          addVisit(loadVisits(espacioRef.current), { url, title: title || url, at: Date.now() }),
+        );
+      }
       if (!event.payload.loading && event.payload.url !== lastUrl.current) {
         lastUrl.current = event.payload.url;
         reportUrl.current(event.payload.url);
@@ -198,6 +221,31 @@ export function BrowserPanel({
     void ready.current
       .then(() => browserNavigate(panel.id, addressOf(target)))
       .catch((reason) => setError(String(reason)));
+  };
+
+  const changeZoom = (percent: number) => {
+    setZoom(percent);
+    setError(null);
+    void ready.current
+      .then(() => browserZoom(panel.id, percent / 100))
+      .catch((reason) => setError(String(reason)));
+  };
+
+  const hardReload = () => {
+    setError(null);
+    void browserHardReload(panel.id).catch((reason) => setError(String(reason)));
+  };
+
+  const clear = (what: "cookies" | "cache") => {
+    void browserClear(panel.id, what).then(
+      () => toast({ title: what === "cookies" ? "Cookies borradas" : "Caché borrada", tone: "success" }),
+      (reason) =>
+        toast({
+          title: what === "cookies" ? "No se pudieron borrar las cookies" : "No se pudo borrar la caché",
+          description: String(reason),
+          tone: "error",
+        }),
+    );
   };
 
   return (
@@ -220,6 +268,9 @@ export function BrowserPanel({
         <IconButton label="Recargar" data-testid="browser-reload" onClick={() => void browserHistory(panel.id, 0)}>
           <IconRefresh />
         </IconButton>
+        <IconButton label="Recargar sin caché" data-testid="browser-hard-reload" onClick={hardReload}>
+          <IconSync />
+        </IconButton>
         <label className="sr-only" htmlFor={`address-${panel.id}`}>
           Dirección
         </label>
@@ -238,6 +289,33 @@ export function BrowserPanel({
           onChange={(event) => setAddress(event.target.value)}
           className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-muted px-3 text-base text-foreground outline-none placeholder:text-placeholder focus-visible:bg-secondary"
         />
+        <IconButton
+          label="Reducir"
+          data-testid="browser-zoom-out"
+          disabled={zoom <= 50}
+          onClick={() => changeZoom(stepZoom(zoom, -1))}
+        >
+          <IconRemove />
+        </IconButton>
+        <Tooltip content="Volver al 100 %">
+          <button
+            type="button"
+            data-testid="browser-zoom"
+            aria-label={`Zoom al ${zoom} %: pulsa para volver al 100 %`}
+            onClick={() => changeZoom(100)}
+            className="h-7 shrink-0 cursor-default rounded-full px-1.5 text-sm text-secondary-foreground tabular-nums hover:bg-secondary hover:text-foreground"
+          >
+            {zoom} %
+          </button>
+        </Tooltip>
+        <IconButton
+          label="Ampliar"
+          data-testid="browser-zoom-in"
+          disabled={zoom >= 200}
+          onClick={() => changeZoom(stepZoom(zoom, 1))}
+        >
+          <IconPlus />
+        </IconButton>
         <Tooltip content={state.title ?? "Sin título"}>
           <span
             data-testid="browser-state"
@@ -253,6 +331,40 @@ export function BrowserPanel({
               {memory} MB
             </span>
           </Tooltip>
+        )}
+        <IconButton
+          ref={moreTrigger}
+          label="Más"
+          data-testid="browser-more"
+          aria-haspopup="menu"
+          aria-expanded={moreOpen}
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <IconMore />
+        </IconButton>
+        {moreOpen && (
+          <Menu
+            label="Más opciones del navegador"
+            anchorRef={moreTrigger}
+            align="end"
+            onClose={() => setMoreOpen(false)}
+            items={[
+              {
+                kind: "action",
+                label: "Borrar cookies del navegador",
+                testId: "browser-clear-cookies",
+                description: "De todas las pestañas del navegador de AgentForge, no de Edge",
+                onAction: () => clear("cookies"),
+              },
+              {
+                kind: "action",
+                label: "Borrar caché del navegador",
+                testId: "browser-clear-cache",
+                description: "De todas las pestañas del navegador de AgentForge, no de Edge",
+                onAction: () => clear("cache"),
+              },
+            ]}
+          />
         )}
       </form>
       {error && (

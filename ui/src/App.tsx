@@ -1176,6 +1176,7 @@ export function App() {
                     key={panel.id}
                     panel={panel}
                     conversation={current.conversacion.id}
+                    espacio={current.conversacion.espacio}
                     onUrl={(url) => changeLayout(updatePanel(layout, panel.id, { url }))}
                   />
                 );

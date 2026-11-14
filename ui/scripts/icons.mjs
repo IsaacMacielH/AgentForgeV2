@@ -63,6 +63,8 @@ const ICONS = {
   Star: "star",
   StarFilled: ["star", 16, true],
   Refresh: "refresh",
+  Sync: "sync",
+  Remove: "remove",
   Undo: "undo",
   Group: "group",
   Hub: "hub",
