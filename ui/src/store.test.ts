@@ -55,6 +55,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   distros_wsl: [],
   auxiliar: null,
   grupos: [],
+  herramienta_conocimiento: true,
 });
 const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,

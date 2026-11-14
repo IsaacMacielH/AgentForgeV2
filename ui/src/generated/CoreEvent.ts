@@ -167,4 +167,8 @@ grupos: Array<GrupoParalelo>, } | { "type": "knowledge_changed",
 /**
  * El proyecto.
  */
-espacio: EspacioId, } | { "type": "resync" } | { "type": "shutting_down" };
+espacio: EspacioId, } | { "type": "knowledge_tool_changed", 
+/**
+ * Si los agentes las reciben.
+ */
+activa: boolean, } | { "type": "resync" } | { "type": "shutting_down" };

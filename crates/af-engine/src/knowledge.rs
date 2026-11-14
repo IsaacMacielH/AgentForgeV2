@@ -6,6 +6,17 @@ use af_core::model::{Conocimiento, ConocimientoId, EspacioId, TipoConocimiento};
 
 use crate::{Actor, now_ms};
 
+/// Las herramientas que reciben los agentes (OC-33), en el grupo `conocimiento` de `af-mcp`.
+pub(crate) const TOOLS: [&str; 4] = [
+    "knowledge_list",
+    "knowledge_read",
+    "knowledge_write",
+    "knowledge_set_done",
+];
+
+/// Si los agentes reciben las herramientas. Sin guardar, sí.
+const TOOL_KEY: &str = "herramienta_conocimiento";
+
 const MAX_ENTRIES: usize = 500;
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_TEXT_CHARS: usize = 200_000;
@@ -63,6 +74,20 @@ fn check_fields(entrada: &Conocimiento) -> Result<(), (ErrorCode, String)> {
 }
 
 impl Actor {
+    /// Si los agentes reciben las herramientas de las notas. Encendido mientras no se apague.
+    pub(crate) fn knowledge_tool_on(&self) -> bool {
+        self.read_json(TOOL_KEY).unwrap_or(true)
+    }
+
+    /// Enciende o apaga las herramientas de las notas para los turnos que empiecen después.
+    pub(crate) fn set_knowledge_tool(&mut self, activa: bool) -> CommandResult {
+        if let Err(error) = self.write_json(TOOL_KEY, &activa) {
+            return crate::internal(&error);
+        }
+        self.emit(CoreEvent::KnowledgeToolChanged { activa });
+        CommandResult::Done
+    }
+
     fn espacio_exists(&self, espacio: &EspacioId) -> Result<bool, (ErrorCode, String)> {
         self.storage
             .espacios()

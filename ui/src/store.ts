@@ -145,6 +145,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     // Solo avisa: el panel de conocimiento (OC-34) vuelve a pedir la lista.
     case "knowledge_changed":
       return { ...state, seq };
+    // El interruptor de Ajustes llega en OC-34.
+    case "knowledge_tool_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };

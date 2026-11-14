@@ -94,4 +94,8 @@ auxiliar: ModeloAuxiliar | null,
 /**
  * Los multi-runs vivos.
  */
-grupos: Array<GrupoParalelo>, };
+grupos: Array<GrupoParalelo>, 
+/**
+ * Si los agentes reciben las herramientas de las notas, todos y planes del proyecto.
+ */
+herramienta_conocimiento: boolean, };

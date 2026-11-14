@@ -826,6 +826,7 @@ impl Actor {
                 Ok(_) => CommandResult::Done,
                 Err((code, message)) => CommandResult::Error { code, message },
             },
+            Command::SetKnowledgeTool { activa } => self.set_knowledge_tool(activa),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -890,6 +891,7 @@ impl Actor {
                 distros_wsl: self.providers.distros.clone(),
                 auxiliar: self.auxiliary.modelo.clone(),
                 grupos: self.multiruns.clone(),
+                herramienta_conocimiento: self.knowledge_tool_on(),
             })
         };
         match read() {

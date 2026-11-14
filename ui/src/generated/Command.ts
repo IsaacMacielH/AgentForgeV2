@@ -590,4 +590,8 @@ esperado_ms: number | null, } | { "type": "remove_knowledge",
 /**
  * La entrada.
  */
-id: ConocimientoId, };
+id: ConocimientoId, } | { "type": "set_knowledge_tool", 
+/**
+ * Si los agentes las reciben.
+ */
+activa: boolean, };

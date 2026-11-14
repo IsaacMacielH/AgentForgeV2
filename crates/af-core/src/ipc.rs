@@ -20,7 +20,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 30;
+pub const PROTOCOL_VERSION: u32 = 31;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -575,6 +575,11 @@ pub enum Command {
         /// La entrada.
         id: ConocimientoId,
     },
+    /// Enciende o apaga las herramientas de las notas, todos y planes para los agentes.
+    SetKnowledgeTool {
+        /// Si los agentes las reciben.
+        activa: bool,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -809,6 +814,8 @@ pub struct Snapshot {
     pub auxiliar: Option<ModeloAuxiliar>,
     /// Los multi-runs vivos.
     pub grupos: Vec<GrupoParalelo>,
+    /// Si los agentes reciben las herramientas de las notas, todos y planes del proyecto.
+    pub herramienta_conocimiento: bool,
 }
 
 /// Cómo se quieren los avisos.
@@ -1365,6 +1372,11 @@ pub enum CoreEvent {
         /// El proyecto.
         espacio: EspacioId,
     },
+    /// Se encendieron o apagaron las herramientas de las notas para los agentes.
+    KnowledgeToolChanged {
+        /// Si los agentes las reciben.
+        activa: bool,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1747,6 +1759,7 @@ mod tests {
             Command::RemoveKnowledge {
                 id: ConocimientoId("k".into()),
             },
+            Command::SetKnowledgeTool { activa: false },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -1779,6 +1792,7 @@ mod tests {
                         distros_wsl: vec![],
                         auxiliar: None,
                         grupos: vec![],
+                        herramienta_conocimiento: true,
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),
