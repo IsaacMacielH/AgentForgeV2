@@ -105,6 +105,81 @@ const AUTOR_USUARIO: &str = "usuario";
 /// Lo que se guarda en la columna `autor` del índice para una respuesta de un agente.
 const AUTOR_AGENTE: &str = "agente";
 
+/// Marca donde empieza una coincidencia en el texto que devuelve `highlight` (uso privado de Unicode).
+const MARCA_INICIO: char = '\u{E000}';
+
+/// Marca donde acaba una coincidencia en el texto que devuelve `highlight`.
+const MARCA_FIN: char = '\u{E001}';
+
+/// Caracteres de contexto antes de la coincidencia en un fragmento.
+const FRAGMENTO_ANTES: usize = 30;
+
+/// Caracteres que mide un fragmento como mucho, salvo que la coincidencia sola mida más.
+const FRAGMENTO_MAX: usize = 120;
+
+/// El fragmento de un resultado: el texto marcado por `highlight`, en una línea, recortado alrededor
+/// de la primera coincidencia sin partir palabras si se puede y con «…» donde se corta. La
+/// coincidencia sale siempre entera.
+fn fragment_around(marked: &str) -> String {
+    // Sin las marcas y con los espacios seguidos (saltos de línea incluidos) en uno solo.
+    let mut chars: Vec<char> = Vec::with_capacity(marked.len());
+    let mut start = None;
+    let mut end = None;
+    for c in marked.chars() {
+        match c {
+            MARCA_INICIO => {
+                if start.is_none() {
+                    start = Some(chars.len());
+                }
+            }
+            MARCA_FIN => {
+                if start.is_some() && end.is_none() {
+                    end = Some(chars.len());
+                }
+            }
+            c if c.is_whitespace() => {
+                if chars.last().is_some_and(|last| *last != ' ') {
+                    chars.push(' ');
+                }
+            }
+            c => chars.push(c),
+        }
+    }
+    if chars.last() == Some(&' ') {
+        chars.pop();
+    }
+    let len = chars.len();
+    let start = start.unwrap_or(0).min(len);
+    let end = end.unwrap_or(start).clamp(start, len);
+
+    let mut from = start.saturating_sub(FRAGMENTO_ANTES);
+    let mut to = (from + FRAGMENTO_MAX).max(end).min(len);
+    // Cerca del final, el contexto que sobra pasa a antes de la coincidencia.
+    if to == len {
+        from = from.min(len.saturating_sub(FRAGMENTO_MAX)).min(start);
+    }
+    // Sin partir palabras: se corta en el espacio más cercano que no toque la coincidencia.
+    if from > 0
+        && let Some(space) = chars[from..start].iter().position(|c| *c == ' ')
+    {
+        from += space + 1;
+    }
+    if to < len
+        && let Some(space) = chars[end..to].iter().rposition(|c| *c == ' ')
+    {
+        to = end + space;
+    }
+    let mut fragment = String::new();
+    if from > 0 {
+        fragment.push('…');
+    }
+    fragment.extend(&chars[from..to]);
+    if to < len {
+        fragment.push('…');
+    }
+    fragment
+}
+
 /// El texto de un mensaje que se indexa: sus partes de texto, unidas con un salto de línea. Ni el
 /// razonamiento, ni las herramientas, ni los avisos.
 #[must_use]
@@ -788,16 +863,19 @@ impl Storage {
         // Entre comillas, y duplicando las suyas, se busca como frase literal y no como sintaxis.
         let phrase = format!("\"{}\"", query.replace('"', "\"\""));
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        // `snippet` cuenta trigramas: con su tope de tokens cortaba la coincidencia. Se pide el texto
+        // entero con la coincidencia marcada y se recorta aquí, por caracteres.
         let mut statement = self.connection.prepare(
-            "SELECT conversacion, mensaje, autor, snippet(mensajes_fts, 0, '', '', '…', 12)
+            "SELECT conversacion, mensaje, autor, highlight(mensajes_fts, 0, ?3, ?4)
              FROM mensajes_fts WHERE mensajes_fts MATCH ?1 ORDER BY rank LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![phrase, limit], |row| {
+        let marks = (MARCA_INICIO.to_string(), MARCA_FIN.to_string());
+        let rows = statement.query_map(params![phrase, limit, marks.0, marks.1], |row| {
             Ok(MessageHit {
                 conversation: ConversacionId(row.get(0)?),
                 message: MensajeId(row.get(1)?),
                 del_usuario: row.get::<_, String>(2)? == AUTOR_USUARIO,
-                fragmento: row.get(3)?,
+                fragmento: fragment_around(&row.get::<_, String>(3)?),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1486,6 +1564,72 @@ mod tests {
             "{}",
             hits[0].fragmento
         );
+    }
+
+    #[test]
+    fn the_fragment_keeps_the_whole_match_in_a_long_message() {
+        let (_dir, storage) = open();
+        let antes = "palabra ".repeat(40);
+        let despues = " y luego mucho más texto".repeat(20);
+        indexada(
+            &storage,
+            "m1",
+            &format!("{antes}aqui va\n\nzanahoria{despues}"),
+        );
+        indexada(&storage, "m2", "primera linea");
+        indexada(&storage, "m3", "aqui va zanahoria");
+        let hits = storage.search_messages("zanahoria", 50).unwrap();
+        assert_eq!(hits.len(), 2);
+        for hit in &hits {
+            assert!(hit.fragmento.contains("zanahoria"), "{}", hit.fragmento);
+            assert!(!hit.fragmento.contains('\n'), "{}", hit.fragmento);
+            assert!(
+                !hit.fragmento.contains([MARCA_INICIO, MARCA_FIN]),
+                "{}",
+                hit.fragmento
+            );
+        }
+        let largo = hits.iter().find(|hit| hit.message.0 == "m1").unwrap();
+        assert!(
+            largo.fragmento.starts_with("…palabra"),
+            "{}",
+            largo.fragmento
+        );
+        assert!(largo.fragmento.contains("aqui va zanahoria y luego"));
+        assert!(largo.fragmento.ends_with('…'), "{}", largo.fragmento);
+        assert!(largo.fragmento.chars().count() <= FRAGMENTO_MAX + 2);
+        let corto = hits.iter().find(|hit| hit.message.0 == "m3").unwrap();
+        assert_eq!(corto.fragmento, "aqui va zanahoria");
+    }
+
+    #[test]
+    fn the_fragment_is_cut_around_the_first_match_without_splitting_words() {
+        let marca = |texto: &str| format!("{MARCA_INICIO}{texto}{MARCA_FIN}");
+        // Corto: entero.
+        assert_eq!(
+            fragment_around(&format!("hola {} adiós", marca("mundo"))),
+            "hola mundo adiós"
+        );
+        // Al principio de un texto largo: sin «…» delante, y se corta tras una palabra entera.
+        let largo = format!("{} {}", marca("inicio"), "abcde ".repeat(40));
+        let fragmento = fragment_around(&largo);
+        assert!(fragmento.starts_with("inicio abcde"), "{fragmento}");
+        assert!(fragmento.ends_with("abcde…"), "{fragmento}");
+        // Al final de un texto largo: el contexto sobrante pasa a antes.
+        let final_ = format!("{}{}", "abcde ".repeat(40), marca("final"));
+        let fragmento = fragment_around(&final_);
+        assert!(fragmento.starts_with("…abcde"), "{fragmento}");
+        assert!(fragmento.ends_with("abcde final"), "{fragmento}");
+        assert!(
+            fragmento.chars().count() > FRAGMENTO_ANTES + 10,
+            "{fragmento}"
+        );
+        // Varias coincidencias: manda la primera; una coincidencia más larga que el tope sale entera.
+        let enorme = "x".repeat(FRAGMENTO_MAX + 10);
+        let fragmento = fragment_around(&format!("a {} b {}", marca(&enorme), marca("y")));
+        assert!(fragmento.contains(&enorme), "{fragmento}");
+        // Sin marcas (no debería pasar): el principio del texto.
+        assert_eq!(fragment_around("  sin\tmarcas \n"), "sin marcas");
     }
 
     #[test]
