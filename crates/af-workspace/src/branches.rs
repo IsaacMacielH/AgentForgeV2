@@ -135,6 +135,9 @@ impl Git {
 
     /// Los commits de `HEAD` que no están en `base`, del más antiguo al más reciente. Como mucho 200.
     ///
+    /// No cuenta los que ya tienen en `base` una copia con los mismos cambios: tras `cherry_pick`, las
+    /// copias tienen otro hash, y sin eso los mismos commits seguirían saliendo (OC-38, 2026-11-14).
+    ///
     /// # Errors
     ///
     /// `GitError::Failed` sin llamar a Git si `base` está vacía o empieza por `-`. Si no, si Git falla o
@@ -143,12 +146,14 @@ impl Git {
         if base.is_empty() || base.starts_with('-') {
             return Err(GitError::Failed("base no válida".into()));
         }
-        let range = format!("{base}..HEAD");
+        let range = format!("{base}...HEAD");
         let output = self
             .run(
                 &[
                     "log",
                     "--reverse",
+                    "--cherry-pick",
+                    "--right-only",
                     "--max-count=200",
                     "--format=%H%x00%s%x00%an%x00%at",
                     &range,
@@ -659,6 +664,44 @@ mod tests {
             log.lines().collect::<Vec<_>>(),
             ["segundo", "primero", "inicio"]
         );
+    }
+
+    #[tokio::test]
+    async fn cherry_picked_commits_are_no_longer_ahead() {
+        let repo = Repo::committed();
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        let main = repo.git();
+        main.add_worktree_at(&path, "trabajo", true, None)
+            .await
+            .unwrap();
+        commit_file(&path, "uno.txt", "1", "primero");
+        commit_file(&path, "dos.txt", "2", "segundo");
+        // Con main por delante, las copias tienen a la fuerza otro hash.
+        commit_file(repo.dir.path(), "otro.txt", "x", "en main");
+        let there = repo.git_at(&path);
+        let hashes: Vec<String> = there
+            .commits_ahead("main")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|commit| commit.hash)
+            .collect();
+        assert_eq!(hashes.len(), 2);
+
+        main.cherry_pick(&hashes).await.unwrap();
+        let picked = plain(repo.dir.path(), &["rev-parse", "HEAD"]);
+        assert!(!hashes.contains(&picked.trim().to_owned()));
+        assert!(there.commits_ahead("main").await.unwrap().is_empty());
+
+        // Un commit nuevo en la rama sí sale.
+        commit_file(&path, "tres.txt", "3", "tercero");
+        let commits = there.commits_ahead("main").await.unwrap();
+        let subjects: Vec<&str> = commits
+            .iter()
+            .map(|commit| commit.asunto.as_str())
+            .collect();
+        assert_eq!(subjects, ["tercero"]);
     }
 
     #[tokio::test]
