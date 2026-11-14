@@ -4,6 +4,7 @@
 //! Lo que hacen los agentes pasa por `CallDevToolsProtocolMethod`, sin puerto abierto. La página no puede
 //! invocar ningún comando: la capacidad de la interfaz se limita a su WebView.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc;
@@ -547,6 +548,128 @@ pub async fn browser_memory(app: AppHandle) -> Result<Option<u64>, String> {
     ))
 }
 
+// --- Anotar una página ---
+
+/// Lo más que puede ocupar el resultado de la capa de anotar.
+const MAX_ANNOTATION_BYTES: usize = 20_000;
+const MAX_ANNOTATION_TEXT: usize = 200;
+const MAX_ANNOTATION_SELECTOR: usize = 500;
+/// Los estilos calculados que se devuelven de un elemento.
+const ANNOTATION_STYLES: [&str; 6] = [
+    "color",
+    "background-color",
+    "font-family",
+    "font-size",
+    "font-weight",
+    "border-radius",
+];
+
+/// Lo que el usuario señaló en una página.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Anotacion {
+    /// "element" o "region".
+    pub kind: String,
+    /// Un selector CSS del elemento. Vacío en una región.
+    pub selector: String,
+    /// Su etiqueta en minúsculas. Vacía en una región.
+    pub tag: String,
+    /// Su texto visible, hasta 200 caracteres. Vacío en una región.
+    pub text: String,
+    /// Posición horizontal en píxeles CSS, respecto a la ventana de la página.
+    pub x: i32,
+    /// Posición vertical en píxeles CSS, respecto a la ventana de la página.
+    pub y: i32,
+    /// Ancho en píxeles CSS.
+    pub width: i32,
+    /// Alto en píxeles CSS.
+    pub height: i32,
+    /// Estilos calculados: color, background-color, font-family, font-size, font-weight, border-radius. Vacío en una región.
+    pub styles: BTreeMap<String, String>,
+    /// La dirección de la página.
+    pub url: String,
+    /// El título de la página.
+    pub title: String,
+    /// La ruta de la captura guardada, con la marca dibujada.
+    pub screenshot: String,
+}
+
+/// El resultado tal como lo deja la capa en `__afResult`.
+#[derive(serde::Deserialize)]
+struct RawAnnotation {
+    status: String,
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    selector: String,
+    #[serde(default)]
+    tag: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    x: i32,
+    #[serde(default)]
+    y: i32,
+    #[serde(default)]
+    width: i32,
+    #[serde(default)]
+    height: i32,
+    #[serde(default)]
+    styles: BTreeMap<String, String>,
+}
+
+fn cut(text: &str, chars: usize) -> String {
+    text.chars().take(chars).collect()
+}
+
+/// Valida y recorta lo que devolvió la capa: viene de la página, así que es dato y puede ser cualquier cosa.
+/// `url`, `title` y `screenshot` quedan vacíos: no salen del script.
+fn parse_annotation(json: &str) -> Result<Anotacion, String> {
+    if json.len() > MAX_ANNOTATION_BYTES {
+        return Err("la anotación es demasiado grande".to_owned());
+    }
+    let raw: RawAnnotation =
+        serde_json::from_str(json).map_err(|_| "la anotación no se pudo leer".to_owned())?;
+    if raw.status != "done" {
+        return Err("la anotación no está terminada".to_owned());
+    }
+    let element = match raw.kind.as_str() {
+        "element" => true,
+        "region" => false,
+        _ => return Err("la anotación no es de un elemento ni de una región".to_owned()),
+    };
+    let styles = if element {
+        raw.styles
+            .into_iter()
+            .filter(|(key, _)| ANNOTATION_STYLES.contains(&key.as_str()))
+            .collect()
+    } else {
+        BTreeMap::new()
+    };
+    let (selector, tag, text) = if element {
+        (
+            cut(&raw.selector, MAX_ANNOTATION_SELECTOR),
+            cut(&raw.tag, MAX_ANNOTATION_SELECTOR),
+            cut(&raw.text, MAX_ANNOTATION_TEXT),
+        )
+    } else {
+        (String::new(), String::new(), String::new())
+    };
+    Ok(Anotacion {
+        kind: raw.kind,
+        selector,
+        tag,
+        text,
+        x: raw.x,
+        y: raw.y,
+        width: raw.width,
+        height: raw.height,
+        styles,
+        url: String::new(),
+        title: String::new(),
+        screenshot: String::new(),
+    })
+}
+
 // --- Lo que hacen los agentes ---
 
 /// Espera a que la página termine de cargar.
@@ -811,6 +934,109 @@ mod tests {
             scheme_media(None).map(|params| params["features"][0]["name"].clone()),
             Ok(json!("prefers-color-scheme"))
         );
+    }
+
+    #[test]
+    fn an_element_annotation_is_read_whole() {
+        let json = json!({
+            "status": "done", "kind": "element", "selector": "body > main:nth-of-type(1) > h1:nth-of-type(1)",
+            "tag": "h1", "text": "Hola", "x": 10, "y": -4, "width": 300, "height": 40,
+            "styles": {
+                "color": "rgb(0, 0, 0)", "background-color": "rgba(0, 0, 0, 0)", "font-family": "Inter",
+                "font-size": "32px", "font-weight": "700", "border-radius": "0px"
+            }
+        });
+        let annotation = parse_annotation(&json.to_string()).expect("una anotación válida");
+        assert_eq!(annotation.kind, "element");
+        assert_eq!(
+            annotation.selector,
+            "body > main:nth-of-type(1) > h1:nth-of-type(1)"
+        );
+        assert_eq!(annotation.tag, "h1");
+        assert_eq!(annotation.text, "Hola");
+        assert_eq!(
+            (annotation.x, annotation.y, annotation.width, annotation.height),
+            (10, -4, 300, 40)
+        );
+        assert_eq!(annotation.styles.len(), 6);
+        assert_eq!(
+            annotation.styles.get("font-size").map(String::as_str),
+            Some("32px")
+        );
+        // La dirección, el título y la captura no salen del script.
+        assert_eq!(annotation.url, "");
+        assert_eq!(annotation.title, "");
+        assert_eq!(annotation.screenshot, "");
+    }
+
+    #[test]
+    fn a_region_annotation_has_no_selector_nor_styles() {
+        let json = json!({
+            "status": "done", "kind": "region", "selector": "#coló", "tag": "div", "text": "algo",
+            "x": 5, "y": 6, "width": 80, "height": 90, "styles": {"color": "red"}
+        });
+        let annotation = parse_annotation(&json.to_string()).expect("una región válida");
+        assert_eq!(annotation.kind, "region");
+        assert_eq!(annotation.selector, "");
+        assert_eq!(annotation.tag, "");
+        assert_eq!(annotation.text, "");
+        assert!(annotation.styles.is_empty());
+        assert_eq!(
+            (annotation.x, annotation.y, annotation.width, annotation.height),
+            (5, 6, 80, 90)
+        );
+    }
+
+    #[test]
+    fn an_annotation_text_is_cut_to_200_characters() {
+        let long = "ñ".repeat(500);
+        let json = json!({
+            "status": "done", "kind": "element", "selector": "a".repeat(800), "tag": "p", "text": long,
+            "x": 0, "y": 0, "width": 1, "height": 1, "styles": {}
+        });
+        let annotation = parse_annotation(&json.to_string()).expect("una anotación válida");
+        assert_eq!(annotation.text.chars().count(), 200);
+        assert_eq!(annotation.selector.chars().count(), 500);
+    }
+
+    #[test]
+    fn an_unknown_annotation_style_is_dropped() {
+        let json = json!({
+            "status": "done", "kind": "element", "selector": "#a", "tag": "a", "text": "",
+            "x": 0, "y": 0, "width": 1, "height": 1,
+            "styles": {"color": "red", "behavior": "url(x.htc)"}
+        });
+        let annotation = parse_annotation(&json.to_string()).expect("una anotación válida");
+        assert_eq!(
+            annotation.styles.keys().collect::<Vec<_>>(),
+            vec!["color"]
+        );
+    }
+
+    #[test]
+    fn an_annotation_over_20000_bytes_is_refused() {
+        let json = json!({
+            "status": "done", "kind": "element", "selector": "#a", "tag": "a", "text": "x".repeat(20_000),
+            "x": 0, "y": 0, "width": 1, "height": 1, "styles": {}
+        });
+        assert!(parse_annotation(&json.to_string()).is_err());
+    }
+
+    #[test]
+    fn an_annotation_that_is_not_done_is_refused() {
+        assert!(parse_annotation(r#"{"status":"cancelled"}"#).is_err());
+        let pending = json!({
+            "status": "pending", "kind": "region", "x": 0, "y": 0, "width": 10, "height": 10
+        });
+        assert!(parse_annotation(&pending.to_string()).is_err());
+    }
+
+    #[test]
+    fn a_broken_annotation_is_refused() {
+        assert!(parse_annotation("{\"status\": \"done\", ").is_err());
+        assert!(parse_annotation("null").is_err());
+        assert!(parse_annotation(r#"{"status":"done","kind":"element","x":"uno"}"#).is_err());
+        assert!(parse_annotation(r#"{"status":"done","kind":"dibujo"}"#).is_err());
     }
 
     #[test]
