@@ -39,7 +39,7 @@ impl Actor {
     }
 
     /// Si la estás mirando: seleccionada, en una ventana con foco.
-    fn being_watched(&self, id: &ConversacionId) -> bool {
+    pub(crate) fn being_watched(&self, id: &ConversacionId) -> bool {
         self.attention
             .clients
             .values()

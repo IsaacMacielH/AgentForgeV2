@@ -3,8 +3,10 @@
 //! que audita y continúa solo es de OC-27.
 
 use af_core::ipc::{CommandResult, ErrorCode};
-use af_core::model::{ConversacionId, EstadoObjetivo, Objetivo};
+use af_core::model::{ConversacionId, EstadoObjetivo, Mensaje, Objetivo, Parte};
 
+use crate::auxiliary::AuxPurpose;
+use crate::orchestration::{Role, finished, last_text};
 use crate::{Actor, now_ms};
 
 /// Tope de continuaciones de un objetivo nuevo.
@@ -292,6 +294,212 @@ impl Actor {
             objetivo.auditando = false;
             objetivo.nota = Some(nota.to_owned());
         });
+    }
+
+    /// Hay un objetivo activo en esa conversación.
+    pub(crate) fn goal_active(&self, id: &ConversacionId) -> bool {
+        self.conversations
+            .get(id)
+            .and_then(|state| state.info.conversacion.objetivo.as_ref())
+            .is_some_and(|objetivo| objetivo.estado == EstadoObjetivo::Activo)
+    }
+
+    /// Tras un turno que terminó bien: decide si audita. Devuelve `true` si el objetivo sigue vivo y se
+    /// ocupa él del final del turno.
+    pub(crate) fn after_goal_turn(
+        &mut self,
+        id: &ConversacionId,
+        message: Option<&Mensaje>,
+    ) -> bool {
+        if !self.goal_active(id) {
+            return false;
+        }
+        let Some(state) = self.conversations.get(id) else {
+            return false;
+        };
+        if state.info.conversacion.tarea.is_some() {
+            return false;
+        }
+        let Some(objetivo) = state.info.conversacion.objetivo.clone() else {
+            return false;
+        };
+        // La cola del usuario va primero: se audita al terminar el turno que la entrega.
+        if !state.info.en_cola.is_empty() {
+            return false;
+        }
+        // Un orquestador con tareas abiertas o por entregar se audita tras su turno de despertar.
+        if self.role_of(id) == Role::Orchestrator
+            && self
+                .tasks
+                .values()
+                .any(|task| task.orquestador == *id && (!finished(task.estado) || !task.notificada))
+        {
+            return false;
+        }
+        if objetivo
+            .presupuesto_tokens
+            .is_some_and(|presupuesto| objetivo.tokens_usados >= presupuesto)
+        {
+            let nota = "Se gastó el presupuesto de tokens.";
+            self.settle_goal(
+                id,
+                EstadoObjetivo::SinPresupuesto,
+                Some(nota.to_owned()),
+                nota,
+            );
+            return false;
+        }
+        if objetivo.continuaciones >= objetivo.max_continuaciones {
+            let nota = "Se llegó al tope de continuaciones.";
+            self.settle_goal(id, EstadoObjetivo::Bloqueado, Some(nota.to_owned()), nota);
+            return false;
+        }
+        self.update_goal(id, |objetivo| objetivo.auditando = true);
+        let reply = message.map(last_text).unwrap_or_default();
+        let purpose = AuxPurpose::GoalAudit {
+            conversation: id.clone(),
+            creado_ms: objetivo.creado_ms,
+        };
+        let prompt = audit_prompt(&objetivo.texto, &reply, objetivo.continuaciones);
+        if !self.request_aux(purpose, prompt) {
+            self.pause_goal_with(id, "Pausado: ya no hay modelo auxiliar.");
+            return false;
+        }
+        true
+    }
+
+    /// Llega el veredicto.
+    pub(crate) fn on_goal_audit(
+        &mut self,
+        id: &ConversacionId,
+        creado_ms: u64,
+        result: Result<String, String>,
+    ) {
+        let Some(state) = self.conversations.get(id) else {
+            return;
+        };
+        let Some(objetivo) = state.info.conversacion.objetivo.as_ref() else {
+            return;
+        };
+        // Un veredicto viejo, o de un objetivo que ya no espera, no cambia nada.
+        if objetivo.creado_ms != creado_ms
+            || objetivo.estado != EstadoObjetivo::Activo
+            || !objetivo.auditando
+        {
+            return;
+        }
+        let texto = objetivo.texto.clone();
+        let busy = state.info.turn.is_busy() || self.turns.contains_key(id);
+        self.update_goal(id, |objetivo| objetivo.auditando = false);
+        // El usuario escribió mientras se auditaba: se auditará al terminar ese turno.
+        if busy {
+            return;
+        }
+        let nota_of = |nota: String| (!nota.is_empty()).then_some(nota);
+        match result.ok().as_deref().and_then(parse_verdict) {
+            Some((Veredicto::Cumplido, nota)) => {
+                self.settle_goal(
+                    id,
+                    EstadoObjetivo::Cumplido,
+                    nota_of(nota),
+                    "Objetivo cumplido.",
+                );
+            }
+            Some((Veredicto::Seguir, nota)) => {
+                self.update_goal(id, |objetivo| {
+                    objetivo.atascos = 0;
+                    objetivo.fallos_auditoria = 0;
+                    objetivo.continuaciones += 1;
+                    objetivo.nota = nota_of(nota.clone());
+                });
+                self.continue_goal(id, &texto, &nota);
+            }
+            Some((Veredicto::Atascado, nota)) => {
+                let atascos = self.goal_counter(id, |objetivo| {
+                    objetivo.atascos += 1;
+                    objetivo.fallos_auditoria = 0;
+                    objetivo.atascos
+                });
+                if atascos >= MAX_STUCK {
+                    self.settle_goal(
+                        id,
+                        EstadoObjetivo::Bloqueado,
+                        nota_of(nota),
+                        "El objetivo está bloqueado: te necesita.",
+                    );
+                } else {
+                    self.update_goal(id, |objetivo| {
+                        objetivo.continuaciones += 1;
+                        objetivo.nota = nota_of(nota.clone());
+                    });
+                    self.continue_goal(id, &texto, &nota);
+                }
+            }
+            None => {
+                let fallos = self.goal_counter(id, |objetivo| {
+                    objetivo.fallos_auditoria += 1;
+                    objetivo.fallos_auditoria
+                });
+                if fallos >= MAX_AUDIT_FAILURES {
+                    let nota = "No se pudo evaluar el progreso tres veces seguidas.";
+                    self.settle_goal(id, EstadoObjetivo::Bloqueado, Some(nota.to_owned()), nota);
+                } else {
+                    self.update_goal(id, |objetivo| objetivo.continuaciones += 1);
+                    self.continue_goal(id, &texto, "");
+                }
+            }
+        }
+    }
+
+    /// Cambia el objetivo con `change` y devuelve lo que este dé. Cero si no hay objetivo.
+    fn goal_counter(
+        &mut self,
+        id: &ConversacionId,
+        change: impl FnOnce(&mut Objetivo) -> u32,
+    ) -> u32 {
+        let mut value = 0;
+        self.update_goal(id, |objetivo| value = change(objetivo));
+        value
+    }
+
+    /// Pide el turno de la continuación, con su aviso delante.
+    fn continue_goal(&mut self, id: &ConversacionId, objetivo: &str, nota: &str) {
+        let n = self
+            .conversations
+            .get(id)
+            .and_then(|state| state.info.conversacion.objetivo.as_ref())
+            .map_or(0, |objetivo| objetivo.continuaciones);
+        let _ = self.request_turn(
+            id.clone(),
+            vec![Parte::Notice {
+                texto: format!("Objetivo: continúa (continuación {n})."),
+            }],
+            continue_prompt(objetivo, nota),
+        );
+    }
+
+    /// El objetivo se asienta en `estado`, con su nota, y lo avisa una vez.
+    fn settle_goal(
+        &mut self,
+        id: &ConversacionId,
+        estado: EstadoObjetivo,
+        nota: Option<String>,
+        aviso: &str,
+    ) {
+        self.update_goal(id, |objetivo| {
+            objetivo.estado = estado;
+            objetivo.auditando = false;
+            objetivo.nota = nota;
+        });
+        self.goal_notice(id, aviso);
+    }
+
+    /// Un aviso de objetivo: si no la estás mirando, queda sin ver.
+    fn goal_notice(&mut self, id: &ConversacionId, texto: &str) {
+        if !self.being_watched(id) {
+            self.set_unseen(id, true);
+        }
+        self.notify(id, "objetivo", texto.to_owned());
     }
 
     /// Al arrancar: todo objetivo `Activo` pasa a `Pausado`.

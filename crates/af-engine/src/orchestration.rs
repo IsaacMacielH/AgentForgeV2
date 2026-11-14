@@ -151,7 +151,7 @@ pub(crate) fn facts_of(message: &Mensaje, state: &TurnState) -> Vec<String> {
     facts
 }
 
-fn last_text(message: &Mensaje) -> String {
+pub(crate) fn last_text(message: &Mensaje) -> String {
     message
         .partes
         .iter()

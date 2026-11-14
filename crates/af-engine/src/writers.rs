@@ -332,6 +332,15 @@ impl Actor {
         self.set_turn(id, state.clone());
         self.release_writers(id);
         self.after_turn(id, &state, message.as_ref());
+        match state {
+            TurnState::Idle => {
+                // Si el objetivo sigue vivo, la auditoría decide qué viene después.
+                let _goal_took_over = self.after_goal_turn(id, message.as_ref());
+            }
+            // Sigue activo, esperando la tarjeta.
+            TurnState::WaitingDecision => {}
+            _ => self.pause_goal_with(id, "Pausado: el turno no terminó bien."),
+        }
         self.schedule_delivery(id, &state);
     }
 

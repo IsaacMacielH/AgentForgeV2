@@ -35,6 +35,12 @@ pub(crate) enum AuxPurpose {
     },
     /// El título de una conversación.
     Title { conversation: ConversacionId },
+    /// El veredicto del auditor sobre el objetivo de una conversación. `creado_ms` distingue ese objetivo
+    /// de otro fijado después.
+    GoalAudit {
+        conversation: ConversacionId,
+        creado_ms: u64,
+    },
 }
 
 /// Un turno auxiliar en marcha o esperando sitio.
@@ -450,6 +456,10 @@ impl Actor {
                 });
             }
             AuxPurpose::Title { conversation } => self.apply_title(&conversation, result),
+            AuxPurpose::GoalAudit {
+                conversation,
+                creado_ms,
+            } => self.on_goal_audit(&conversation, creado_ms, result),
         }
     }
 }
