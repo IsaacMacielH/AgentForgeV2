@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { dotClass } from "./attention";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { MessageHit } from "./generated/MessageHit";
 import { IconChevronDown, IconCommand, IconFile, IconFilter, IconFolder } from "./icons";
 import { IconButton } from "./ui/IconButton";
 import { Kbd } from "./ui/Kbd";
@@ -10,6 +11,7 @@ import { Tooltip } from "./ui/Tooltip";
 import type { Project } from "./projects";
 import {
   ageLabel,
+  canSearchMessages,
   type ConversationHit,
   detectPrefix,
   type FileEntry,
@@ -19,6 +21,8 @@ import {
   type ListFolder,
   loadSearchView,
   MODES,
+  type MessageRow,
+  messageRows,
   modeInfo,
   type SearchMode,
   type SearchView,
@@ -40,11 +44,18 @@ const MAX_ROWS = 50;
 
 type Row =
   | { kind: "conversation"; key: string; hit: ConversationHit }
+  | { kind: "message"; key: string; message: MessageRow }
   | { kind: "project"; key: string; project: Project }
   | { kind: "file"; key: string; file: FileEntry }
   | { kind: "command"; key: string; command: PaletteCommand };
 
 type Index = { conversation: string; files: FileEntry[]; truncated: boolean; done: boolean };
+
+/** La respuesta del núcleo a la búsqueda en mensajes de `query`; `hits` es `null` si la orden falló. */
+type MessageSearch = { query: string; hits: MessageHit[] | null };
+
+/** Cuánto se espera sin teclear antes de preguntar al núcleo por los mensajes. */
+const MESSAGE_DEBOUNCE_MS = 200;
 
 /** El texto con lo que coincide marcado, sin importar mayúsculas ni acentos. */
 function Marked({ text, query }: { text: string; query: string }) {
@@ -218,6 +229,31 @@ export function SearchPalette({
     [],
   );
 
+  // En los mensajes: tras 200 ms sin teclear, una petición al núcleo. Cada una lleva su número: solo vale la
+  // respuesta de la última, y cerrar, cambiar de modo o seguir escribiendo descarta lo pendiente.
+  const [messageSearch, setMessageSearch] = useState<MessageSearch | null>(null);
+  const messageSeq = useRef(0);
+  const searchesMessages = mode === "conversations" && canSearchMessages(text);
+  useEffect(() => {
+    messageSeq.current += 1;
+    if (!searchesMessages) return;
+    const ticket = messageSeq.current;
+    const query = text;
+    const timer = setTimeout(() => {
+      const answer = (hits: MessageHit[] | null) => {
+        if (ticket === messageSeq.current) setMessageSearch({ query, hits });
+      };
+      send({ type: "search_messages", query: query.trim(), limit: 30 }).then(
+        (result) => answer(result.type === "message_hits" ? result.hits : null),
+        () => answer(null),
+      );
+    }, MESSAGE_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+      messageSeq.current += 1;
+    };
+  }, [searchesMessages, text]);
+
   const cliName = (agent: string) => state.providers.find((provider) => provider.id === agent)?.nombre ?? agent;
 
   const found = useMemo(() => {
@@ -249,7 +285,25 @@ export function SearchPalette({
     }
     // biome-ignore lint: `cliName` solo depende de `state.providers`.
   }, [mode, text, view, state.conversations, state.espacios, state.approvals, state.tareas, state.providers, projects, commands, index, currentId]);
-  const rows = found.slice(0, MAX_ROWS);
+  const titleRows = found.slice(0, MAX_ROWS);
+  // La respuesta vale solo para el texto que la pidió; mientras llega la de este, «buscando…».
+  const messageAnswer = searchesMessages && messageSearch?.query === text ? messageSearch : null;
+  const messagesPending = searchesMessages && !messageAnswer;
+  const messageList = useMemo(() => {
+    if (!messageAnswer?.hits) return [];
+    const titleIds = new Set(found.slice(0, MAX_ROWS).map((row) => row.key));
+    return messageRows(messageAnswer.hits, state.conversations, titleIds, view).map(
+      (message): Row => ({ kind: "message", key: `message:${message.conversation.conversacion.id}`, message }),
+    );
+  }, [messageAnswer, found, state.conversations, view]);
+  // Las flechas recorren los dos grupos como una sola lista.
+  const rows = [...titleRows, ...messageList];
+  // El rótulo sale mientras se busca y cuando hay filas; si la orden falló o no hay nada, no sale.
+  const messagesHeading = messagesPending
+    ? "En los mensajes · buscando…"
+    : messageList.length > 0
+      ? "En los mensajes"
+      : null;
 
   // Una consulta nueva vuelve a la primera fila.
   // biome-ignore lint: se reinicia justo al cambiar el modo, el texto o la vista.
@@ -265,6 +319,9 @@ export function SearchPalette({
     switch (row.kind) {
       case "conversation":
         onSelect(row.hit.info.conversacion.id);
+        break;
+      case "message":
+        onSelect(row.message.conversation.conversacion.id);
         break;
       case "project":
         onNewIn(row.project.carpeta);
@@ -396,7 +453,7 @@ export function SearchPalette({
 
   let empty: string | null = null;
   if (noConversation) empty = "Abre una conversación para buscar en sus carpetas";
-  else if (rows.length === 0 && !(filesIndex && !filesIndex.done)) {
+  else if (rows.length === 0 && !messagesPending && !(filesIndex && !filesIndex.done)) {
     if (mode === "conversations" && state.conversations.length === 0) empty = "Aún no hay conversaciones.";
     else if (mode === "conversations" && hasFilters(view)) empty = "Ninguna conversación coincide con el filtro.";
     else if (mode === "projects" && projects.length === 0) empty = "Aún no hay proyectos.";
@@ -516,9 +573,9 @@ export function SearchPalette({
           id={listId}
           role="listbox"
           aria-label={modeInfo(mode).label}
-          className={`min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none] ${rows.length === 0 ? "hidden" : "flex flex-1"}`}
+          className={`min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain p-1 [scrollbar-width:none] ${rows.length === 0 && !messagesHeading ? "hidden" : "flex flex-1"}`}
         >
-          {rows.map((row, position) => {
+          {titleRows.map((row, position) => {
             const selected = position === activeRow;
             return (
               // biome-ignore lint: el teclado vive en el input (combobox); la fila se activa con el ratón.
@@ -542,6 +599,40 @@ export function SearchPalette({
               </div>
             );
           })}
+          {messagesHeading && (
+            <div role="group" aria-labelledby={`${uid}-messages`} className="flex flex-col gap-0.5" data-testid="search-messages">
+              <div
+                id={`${uid}-messages`}
+                role="presentation"
+                className="shrink-0 px-2.5 pt-1.5 pb-1 text-sm text-muted-foreground"
+                data-testid="search-messages-heading"
+              >
+                {messagesHeading}
+              </div>
+              {messageList.map((row, offset) => {
+                const position = titleRows.length + offset;
+                const selected = position === activeRow;
+                return (
+                  // biome-ignore lint: el teclado vive en el input (combobox); la fila se activa con el ratón.
+                  <div
+                    key={row.key}
+                    id={optionId(position)}
+                    role="option"
+                    aria-selected={selected}
+                    data-testid="search-message-result"
+                    data-kind={row.kind}
+                    onMouseMove={() => {
+                      if (!selected) setActive(position);
+                    }}
+                    onClick={() => activate(row)}
+                    className="flex shrink-0 cursor-default flex-col rounded-lg px-2.5 py-1 text-base text-foreground aria-selected:bg-secondary"
+                  >
+                    {row.kind === "message" && <MessageResultRow message={row.message} query={text} />}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
         {empty && (
           <p className="px-4 py-6 text-center text-base text-muted-foreground" data-testid="search-empty">
@@ -554,7 +645,7 @@ export function SearchPalette({
           </p>
         )}
         <span role="status" className="sr-only">
-          {rows.length === 0 ? "" : `${found.length} resultados`}
+          {rows.length === 0 ? "" : `${found.length + messageList.length} resultados`}
         </span>
       </div>
       </div>
@@ -584,6 +675,18 @@ function ConversationRow({ hit, query, now }: { hit: ConversationHit; query: str
       {hit.worker && <span className="shrink-0 text-sm text-muted-foreground">Worker · {hit.worker}</span>}
       <span className="ml-auto shrink-0 pl-2 text-sm whitespace-nowrap text-muted-foreground">
         {ageLabel(now, hit.info.updated_at_ms)}
+      </span>
+    </>
+  );
+}
+
+function MessageResultRow({ message, query }: { message: MessageRow; query: string }) {
+  return (
+    <>
+      <span className="min-w-0 truncate">{message.conversation.conversacion.titulo}</span>
+      <span className="min-w-0 truncate text-sm text-muted-foreground" data-testid="search-message-fragment">
+        {message.fromUser && "Tú: "}
+        <Marked text={message.fragment} query={query} />
       </span>
     </>
   );
