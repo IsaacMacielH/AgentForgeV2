@@ -8,7 +8,7 @@ use std::path::Path;
 
 use af_core::grants::path_within;
 use af_core::ipc::{CommandResult, ErrorCode, TurnState};
-use af_core::model::{ConversacionId, ModoPermisos, Parte, Raiz, RaizId};
+use af_core::model::{ConversacionId, EstadoObjetivo, ModoPermisos, Parte, Raiz, RaizId};
 use af_workspace::git::{Git, GitError};
 use af_workspace::paths::plain_path;
 use af_workspace::snapshot::{Change, Snapshots};
@@ -319,6 +319,13 @@ impl Actor {
             }
             if context.1.is_some() {
                 total.contexto_ventana = context.1;
+            }
+            // Lo que gasta un turno con el objetivo activo cuenta para su presupuesto.
+            if let Some(objetivo) = conversation.info.conversacion.objetivo.as_mut()
+                && objetivo.estado == EstadoObjetivo::Activo
+            {
+                objetivo.tokens_usados +=
+                    uso.tokens_entrada.unwrap_or(0) + uso.tokens_salida.unwrap_or(0);
             }
             self.save_conversation(id);
         }

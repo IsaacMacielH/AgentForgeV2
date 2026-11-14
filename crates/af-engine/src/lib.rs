@@ -218,6 +218,7 @@ impl Engine {
         actor.load_providers();
         actor.load_roles();
         actor.load_auxiliary();
+        actor.pause_goals_at_start();
         actor.load_saved_texts();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
@@ -2758,6 +2759,8 @@ impl Actor {
     }
 
     fn cancel_turn(&mut self, id: &ConversacionId) -> CommandResult {
+        // Detener gana siempre al bucle del objetivo.
+        self.pause_goal_with(id, "Pausado al detener el turno.");
         self.drop_pending(id, "El usuario canceló el turno.");
         if self.cancel_queued(id) {
             return CommandResult::Done;

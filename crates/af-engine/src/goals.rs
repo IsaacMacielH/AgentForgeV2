@@ -183,4 +183,40 @@ impl Actor {
         change(objetivo);
         self.announce(id);
     }
+
+    /// Pone el objetivo en `Pausado` con esa nota, si estaba `Activo`.
+    pub(crate) fn pause_goal_with(&mut self, id: &ConversacionId, nota: &str) {
+        let active = self
+            .conversations
+            .get(id)
+            .and_then(|state| state.info.conversacion.objetivo.as_ref())
+            .is_some_and(|objetivo| objetivo.estado == EstadoObjetivo::Activo);
+        if !active {
+            return;
+        }
+        self.update_goal(id, |objetivo| {
+            objetivo.estado = EstadoObjetivo::Pausado;
+            objetivo.auditando = false;
+            objetivo.nota = Some(nota.to_owned());
+        });
+    }
+
+    /// Al arrancar: todo objetivo `Activo` pasa a `Pausado`.
+    pub(crate) fn pause_goals_at_start(&mut self) {
+        let mut paused = Vec::new();
+        for (id, state) in &mut self.conversations {
+            if let Some(objetivo) = state.info.conversacion.objetivo.as_mut()
+                && objetivo.estado == EstadoObjetivo::Activo
+            {
+                objetivo.estado = EstadoObjetivo::Pausado;
+                objetivo.auditando = false;
+                objetivo.nota =
+                    Some("AgentForge se reinició: reanúdalo cuando quieras.".to_owned());
+                paused.push(id.clone());
+            }
+        }
+        for id in paused {
+            self.save_conversation(&id);
+        }
+    }
 }
