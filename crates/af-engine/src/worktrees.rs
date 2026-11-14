@@ -4,12 +4,14 @@
 
 use std::path::{Path, PathBuf};
 
+use af_core::grants::path_within;
 use af_core::ipc::{
     Command, CommandResult, CoreEvent, ErrorCode, TerminalKind, TerminalState, TurnState,
 };
-use af_core::model::{ConversacionId, Espacio, EspacioId};
+use af_core::model::{CommitGit, ConversacionId, Espacio, EspacioId};
 use af_process::EnvAdditions;
 use af_workspace::branches::valid_branch_name;
+use af_workspace::git::GitError;
 
 use crate::terminals::{OpenRequest, find_shell};
 use crate::{Actor, internal, roots};
@@ -80,6 +82,42 @@ fn bad_request(message: impl Into<String>) -> CommandResult {
 
 fn no_git() -> CommandResult {
     bad_request("Este proyecto no tiene Git.")
+}
+
+/// El primer motivo por el que no se pueden integrar los commits de un worktree ahora, o ninguno.
+fn impediment(
+    rama: Option<&str>,
+    destino: Option<&str>,
+    commits: usize,
+    principal_sucio: bool,
+    principal_ocupado: bool,
+) -> Option<&'static str> {
+    let Some(destino) = destino else {
+        return Some("El proyecto principal no está en ninguna rama.");
+    };
+    if rama == Some(destino) {
+        return Some("El worktree está en la misma rama que el proyecto.");
+    }
+    if commits == 0 {
+        return Some("No hay commits que integrar.");
+    }
+    if principal_sucio {
+        return Some("El proyecto principal tiene cambios sin confirmar.");
+    }
+    if principal_ocupado {
+        return Some("Una conversación está trabajando en el proyecto principal.");
+    }
+    None
+}
+
+/// Cómo está un worktree respecto a su principal, y la carpeta del principal.
+struct Status {
+    rama: Option<String>,
+    destino: Option<String>,
+    sucio: bool,
+    commits: Vec<CommitGit>,
+    impedimento: Option<&'static str>,
+    carpeta_principal: String,
 }
 
 /// `<carpeta>.worktrees\<nombre>`, o con `-2`, `-3`… si ya existe.
@@ -388,6 +426,92 @@ impl Actor {
         self.store_espacio(hijo)
     }
 
+    /// Calcula cómo está un worktree respecto a su proyecto principal.
+    async fn status_of(&mut self, espacio: &EspacioId) -> Result<Status, Box<CommandResult>> {
+        let failed = |error: GitError| Box::new(internal(&error.to_string()));
+        let hijo = self.stored_espacio(espacio)?;
+        let (Some(principal_id), Some(carpeta)) =
+            (hijo.worktree_de.clone(), hijo.carpeta_identidad.clone())
+        else {
+            return Err(Box::new(bad_request("Este proyecto no es un worktree.")));
+        };
+        if hijo.retirado {
+            return Err(Box::new(bad_request("Este worktree ya se quitó.")));
+        }
+        let principal = self.stored_espacio(&principal_id)?;
+        let Some(carpeta_principal) = principal.carpeta_identidad else {
+            return Err(Box::new(no_git()));
+        };
+        let git = self.git_at(&carpeta).map_err(failed)?;
+        let git_principal = self.git_at(&carpeta_principal).map_err(failed)?;
+        let rama = git.current_branch().await.map_err(failed)?;
+        let destino = git_principal.current_branch().await.map_err(failed)?;
+        let sucio = git.is_dirty().await.map_err(failed)?;
+        let commits = match &destino {
+            Some(destino) => git.commits_ahead(destino).await.map_err(failed)?,
+            None => Vec::new(),
+        };
+        let principal_sucio = git_principal.is_dirty().await.map_err(failed)?;
+        let principal_ocupado = self
+            .writers
+            .iter()
+            .any(|(ruta, _)| path_within(&carpeta_principal, ruta));
+        let impedimento = impediment(
+            rama.as_deref(),
+            destino.as_deref(),
+            commits.len(),
+            principal_sucio,
+            principal_ocupado,
+        );
+        Ok(Status {
+            rama,
+            destino,
+            sucio,
+            commits,
+            impedimento,
+            carpeta_principal,
+        })
+    }
+
+    /// Cómo está un worktree respecto a su proyecto principal: ramas, cambios, commits de ventaja y si se puede integrar.
+    pub(crate) async fn worktree_status(&mut self, espacio: &EspacioId) -> CommandResult {
+        match self.status_of(espacio).await {
+            Ok(status) => CommandResult::WorktreeState {
+                rama: status.rama,
+                destino: status.destino,
+                sucio: status.sucio,
+                commits: status.commits,
+                impedimento: status.impedimento.map(str::to_owned),
+            },
+            Err(result) => *result,
+        }
+    }
+
+    /// Trae los commits del worktree, en orden, a la rama del proyecto principal. Si hay conflicto, no cambia nada.
+    pub(crate) async fn integrate_worktree(&mut self, espacio: &EspacioId) -> CommandResult {
+        let status = match self.status_of(espacio).await {
+            Ok(status) => status,
+            Err(result) => return *result,
+        };
+        if let Some(impedimento) = status.impedimento {
+            return bad_request(impedimento);
+        }
+        let hashes: Vec<String> = status
+            .commits
+            .into_iter()
+            .map(|commit| commit.hash)
+            .collect();
+        // En la carpeta del principal: ahí está la rama destino.
+        let git = match self.git_at(&status.carpeta_principal) {
+            Ok(git) => git,
+            Err(error) => return internal(&error.to_string()),
+        };
+        match git.cherry_pick(&hashes).await {
+            Ok(()) => CommandResult::Done,
+            Err(error) => internal(&error.to_string()),
+        }
+    }
+
     /// Sustituye los comandos de preparación de un proyecto principal.
     pub(crate) fn set_worktree_setup(
         &mut self,
@@ -418,6 +542,59 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn impediment_without_a_target_branch() {
+        assert_eq!(
+            impediment(Some("tarea"), None, 2, true, true),
+            Some("El proyecto principal no está en ninguna rama.")
+        );
+    }
+
+    #[test]
+    fn impediment_when_the_worktree_is_on_the_same_branch() {
+        assert_eq!(
+            impediment(Some("main"), Some("main"), 2, true, true),
+            Some("El worktree está en la misma rama que el proyecto.")
+        );
+    }
+
+    #[test]
+    fn impediment_without_commits() {
+        assert_eq!(
+            impediment(Some("tarea"), Some("main"), 0, true, true),
+            Some("No hay commits que integrar.")
+        );
+        // Un worktree en un commit suelto no está en la rama del proyecto: cuenta lo siguiente.
+        assert_eq!(
+            impediment(None, Some("main"), 0, false, false),
+            Some("No hay commits que integrar.")
+        );
+    }
+
+    #[test]
+    fn impediment_when_the_main_checkout_is_dirty() {
+        assert_eq!(
+            impediment(Some("tarea"), Some("main"), 1, true, true),
+            Some("El proyecto principal tiene cambios sin confirmar.")
+        );
+    }
+
+    #[test]
+    fn impediment_when_a_conversation_writes_in_the_main_checkout() {
+        assert_eq!(
+            impediment(Some("tarea"), Some("main"), 1, false, true),
+            Some("Una conversación está trabajando en el proyecto principal.")
+        );
+    }
+
+    #[test]
+    fn no_impediment_when_everything_is_ready() {
+        assert_eq!(
+            impediment(Some("tarea"), Some("main"), 3, false, false),
+            None
+        );
+    }
 
     #[test]
     fn folder_slug_lowercases_and_replaces_what_is_not_allowed() {
