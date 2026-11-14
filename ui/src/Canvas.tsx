@@ -24,6 +24,7 @@ const KIND_ICON: Record<PanelKind, ReactNode> = {
   diff: <IconDiff />,
   files: <IconFile />,
   browser: <IconLanguage />,
+  knowledge: undefined,
 };
 
 function zoneAt(event: React.DragEvent<HTMLElement>): Zone {

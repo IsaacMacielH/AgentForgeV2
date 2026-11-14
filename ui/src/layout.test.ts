@@ -78,6 +78,11 @@ describe("leer lo guardado", () => {
     expect(parseLayout(JSON.stringify(one))).toEqual(one);
   });
 
+  it("el panel del proyecto se conserva", () => {
+    const one = openBeside(defaultLayout(), { id: "k", kind: "knowledge" });
+    expect(parseLayout(JSON.stringify(one))).toEqual(one);
+  });
+
   it("lo que no se entiende no rompe la ventana", () => {
     for (const text of [
       null,

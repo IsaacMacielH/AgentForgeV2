@@ -132,6 +132,8 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return "Archivos";
     case "browser":
       return "Navegador";
+    case "knowledge":
+      return "Proyecto";
     case "terminal":
       return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
   }

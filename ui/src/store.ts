@@ -65,6 +65,10 @@ export type State = {
   auxiliar: ModeloAuxiliar | null;
   /** Los multi-runs: el mismo encargo lanzado a varios agentes. */
   multiRuns: GrupoParalelo[];
+  /** Si los agentes reciben las herramientas de las notas, todos y planes. */
+  knowledgeTool: boolean;
+  /** Un contador por proyecto que sube con cada cambio en sus notas, todos y planes. */
+  knowledgeRev: Record<string, number>;
   needsSnapshot: boolean;
 };
 
@@ -104,6 +108,8 @@ export const initialState: State = {
   closeBehavior: null,
   auxiliar: null,
   multiRuns: [],
+  knowledgeTool: true,
+  knowledgeRev: {},
   needsSnapshot: false,
 };
 
@@ -142,12 +148,15 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, auxiliar: event.auxiliar };
     case "multi_runs_changed":
       return { ...state, seq, multiRuns: event.grupos };
-    // Solo avisa: el panel de conocimiento (OC-34) vuelve a pedir la lista.
+    // Solo avisa: el panel del proyecto vuelve a pedir la lista cuando sube su contador.
     case "knowledge_changed":
-      return { ...state, seq };
-    // El interruptor de Ajustes llega en OC-34.
+      return {
+        ...state,
+        seq,
+        knowledgeRev: { ...state.knowledgeRev, [event.espacio]: (state.knowledgeRev[event.espacio] ?? 0) + 1 },
+      };
     case "knowledge_tool_changed":
-      return { ...state, seq };
+      return { ...state, seq, knowledgeTool: event.activa };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -283,6 +292,7 @@ export function reducer(state: State, action: Action): State {
         closeBehavior: action.snapshot.close_behavior,
         auxiliar: action.snapshot.auxiliar,
         multiRuns: action.snapshot.grupos,
+        knowledgeTool: action.snapshot.herramienta_conocimiento,
         needsSnapshot: false,
       };
     case "events": {

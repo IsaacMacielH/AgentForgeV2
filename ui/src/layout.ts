@@ -1,6 +1,6 @@
 // El diseño de paneles de un espacio: un árbol de divisiones con pestañas. Sin React.
 
-export type PanelKind = "chat" | "terminal" | "diff" | "files" | "browser";
+export type PanelKind = "chat" | "terminal" | "diff" | "files" | "browser" | "knowledge";
 
 /** Un navegador recuerda su última dirección en `url`. */
 export type Panel = { id: string; kind: PanelKind; terminal?: string; url?: string };
@@ -158,7 +158,8 @@ function isPanel(value: unknown): value is Panel {
       panel.kind === "terminal" ||
       panel.kind === "diff" ||
       panel.kind === "files" ||
-      panel.kind === "browser") &&
+      panel.kind === "browser" ||
+      panel.kind === "knowledge") &&
     (panel.terminal === undefined || typeof panel.terminal === "string") &&
     (panel.url === undefined || typeof panel.url === "string")
   );

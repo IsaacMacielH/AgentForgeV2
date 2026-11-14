@@ -390,3 +390,31 @@ describe("multi-runs", () => {
     expect(state.seq).toBe(3);
   });
 });
+describe("notas, todos y planes", () => {
+  it("el interruptor llega en la instantánea y cada cambio lo sustituye", () => {
+    expect(initialState.knowledgeTool).toBe(true);
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), herramienta_conocimiento: false } });
+    expect(state.knowledgeTool).toBe(false);
+    state = events(state, [2, { type: "knowledge_tool_changed", activa: true }]);
+    expect(state.knowledgeTool).toBe(true);
+    state = events(state, [3, { type: "knowledge_tool_changed", activa: false }]);
+    expect(state.knowledgeTool).toBe(false);
+    expect(state.seq).toBe(3);
+  });
+
+  it("cada cambio sube el contador de su proyecto y no el de los demás", () => {
+    expect(initialState.knowledgeRev).toEqual({});
+    let state = reducer(initialState, { type: "snapshot", snapshot: snapshot(1) });
+    state = events(
+      state,
+      [2, { type: "knowledge_changed", espacio: "e1" }],
+      [3, { type: "knowledge_changed", espacio: "e1" }],
+      [4, { type: "knowledge_changed", espacio: "e2" }],
+    );
+    expect(state.knowledgeRev).toEqual({ e1: 2, e2: 1 });
+    // Uno que ya está en la instantánea no cuenta.
+    state = events(state, [4, { type: "knowledge_changed", espacio: "e1" }]);
+    expect(state.knowledgeRev.e1).toBe(2);
+    expect(state.seq).toBe(4);
+  });
+});
