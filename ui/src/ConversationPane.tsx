@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { insertIntoComposer } from "./composerBus";
+import { send } from "./core";
 import { Home } from "./Home";
 import { ACTION_LABEL, type ErrorAction, lastUserText, turnProblem } from "./errors";
 import type { Command } from "./generated/Command";
@@ -11,6 +12,8 @@ import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { UsoTurno } from "./generated/UsoTurno";
+import { GoalDialog } from "./GoalDialog";
+import { GoalStrip } from "./GoalStrip";
 import { providerNotice } from "./picker";
 import { currentPlan } from "./plan";
 import { PlanStrip } from "./PlanStrip";
@@ -78,7 +81,8 @@ export function ConversationPane({
   const thread = state.threads[id];
   const threadLoaded = thread !== undefined;
   // El diálogo del objetivo, abierto desde el compositor o desde su franja.
-  const [, setGoalOpen] = useState(false);
+  const [goalOpen, setGoalOpen] = useState(false);
+  const objetivo = current.conversacion.objetivo;
 
   // Al abrirla, y al terminar su turno: lo guardado es la versión definitiva.
   useEffect(() => {
@@ -323,6 +327,30 @@ export function ConversationPane({
         </div>
       ) : (
         <>
+          {objetivo && (
+            <GoalStrip
+              objetivo={objetivo}
+              disabled={!connected}
+              onPause={() => void run({ type: "pause_goal", conversation: id })}
+              onResume={() => void run({ type: "resume_goal", conversation: id })}
+              onEdit={() => setGoalOpen(true)}
+            />
+          )}
+          {goalOpen && objetivo && (
+            <GoalDialog
+              objetivo={objetivo}
+              onSave={async (texto, presupuesto) => {
+                // Con `send` y no `run`: el error se dice en el diálogo, no también en la ventana.
+                const result = await send({ type: "set_goal", conversation: id, texto, presupuesto_tokens: presupuesto });
+                return result.type === "error" ? result.message : null;
+              }}
+              onRemove={() => {
+                setGoalOpen(false);
+                void run({ type: "clear_goal", conversation: id });
+              }}
+              onClose={() => setGoalOpen(false)}
+            />
+          )}
           <QueuedStrip
             items={current.en_cola}
             held={queueHeld(current.turn, current.en_cola.length)}
