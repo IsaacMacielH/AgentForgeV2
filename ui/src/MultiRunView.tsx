@@ -151,7 +151,11 @@ export function MultiRunView(props: {
         <Dialog
           testId="keep-lane-dialog"
           title={`¿Conservar ${laneName(keeping)}?`}
-          description={`Se archivan los otros ${others} carriles. Sus worktrees no se borran.`}
+          description={
+            others === 1
+              ? "Se archiva el otro carril. Su worktree no se borra."
+              : `Se archivan los otros ${others} carriles. Sus worktrees no se borran.`
+          }
           onClose={() => setKeeping(null)}
           footer={
             <>

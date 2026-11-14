@@ -1,5 +1,6 @@
 // OC-30: el lanzador de multi-runs. Se abre desde el selector de agente con lo escrito en el compositor, y
 // lanza el mismo encargo a varios agentes, cada uno en su conversación. Con fake-agent en las cuatro CLIs.
+// OC-31: los carriles se ven como un grupo en la barra lateral, y su vista los compara para conservar uno.
 import { expect as base, test } from "@playwright/test";
 import { Entorno, openConversation } from "../harness.js";
 
@@ -104,4 +105,65 @@ test("el buscador abre el lanzador con lo escrito en el compositor", async () =>
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);
   await expect(page.getByTestId("conversation")).toHaveCount(1);
+});
+
+/** Lanza «compara esto» a los dos agentes con los que se abre el lanzador. */
+async function lanzarDos(page) {
+  await openConversation(page);
+  await page.getByTestId("composer-input").fill("compara esto");
+  await abrirLanzador(page);
+  await expect(lanes(page)).toHaveCount(2);
+  await page.getByTestId("multirun-launch").click();
+  await expect(dialog(page)).toHaveCount(0);
+}
+
+test("los carriles se ven como un grupo", async () => {
+  const { page } = await entorno.open();
+  await lanzarDos(page);
+
+  const grupo = page.getByTestId("multirun-row");
+  await expect(grupo).toHaveCount(1);
+  await expect(grupo).toContainText("compara esto");
+  await expect(grupo).toContainText("2 agentes");
+  // Desplegada, con sus dos carriles debajo.
+  await expect(page.getByTestId("multirun-toggle")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("multirun-lane-row")).toHaveCount(2);
+  // Las conversaciones de los carriles no salen sueltas: solo queda la de origen.
+  await expect(page.getByTestId("conversation-row").filter({ hasText: "compara esto" })).toHaveCount(0);
+  await expect(page.getByTestId("conversation-row")).toHaveCount(1);
+
+  // Plegada, los carriles no se ven.
+  await page.getByTestId("multirun-toggle").click();
+  await expect(page.getByTestId("multirun-toggle")).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByTestId("multirun-lane-row")).toHaveCount(0);
+});
+
+test("la vista compara y conserva", async () => {
+  const { page } = await entorno.open();
+  await lanzarDos(page);
+
+  await page.getByTestId("multirun-open").click();
+  await expect(page.getByTestId("multirun-view")).toBeVisible();
+  await expect(page.getByTestId("multirun-open")).toHaveAttribute("aria-current", "true");
+  await expect(page.getByTestId("multirun-brief")).toHaveText("compara esto");
+  await expect(page.getByTestId("multirun-isolation")).toHaveText("Carpeta compartida");
+  const tarjetas = page.getByTestId("lane-card");
+  await expect(tarjetas).toHaveCount(2);
+  // Comparten carpeta: trabajan uno tras otro, y al final los dos terminan.
+  for (const tarjeta of await tarjetas.all()) {
+    await expect(tarjeta.getByTestId("lane-state")).toHaveText("Terminó");
+    // Lo último que dijo su agente, aunque su conversación no se haya abierto.
+    await expect(tarjeta.getByTestId("lane-text")).toContainText("Turno");
+  }
+
+  await tarjetas.first().getByTestId("lane-keep").click();
+  const confirmar = page.getByTestId("keep-lane-dialog");
+  await expect(confirmar).toContainText("Se archiva el otro carril. Su worktree no se borra.");
+  await page.getByTestId("keep-confirm").click();
+
+  await expect(page.getByTestId("multirun-row")).toHaveCount(0);
+  await expect(page.getByTestId("multirun-view")).toHaveCount(0);
+  await expect(page.getByTestId("conversation").filter({ hasText: "compara esto" })).toHaveCount(1);
+  // Se abre la conservada.
+  await expect(page.locator('[data-testid="conversation"][aria-current="true"]')).toContainText("compara esto");
 });
