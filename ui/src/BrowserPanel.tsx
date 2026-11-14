@@ -1,5 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { type AnnotateState, formatAnnotation } from "./annotation";
 import {
   addVisit,
   loadVisits,
@@ -11,6 +12,9 @@ import {
 } from "./browserHistory";
 import {
   type Bounds,
+  browserAnnotatePoll,
+  browserAnnotateStart,
+  browserAnnotateStop,
   browserClear,
   browserColorScheme,
   browserEmulate,
@@ -23,10 +27,12 @@ import {
   browserZoom,
   send,
 } from "./core";
+import { insertIntoComposer } from "./composerBus";
 import { DEVICES, type DeviceChoice, parsePixels, sizeOf } from "./devices";
 import { serverUrl, splitServers } from "./devServers";
 import type { ServidorLocal } from "./generated/ServidorLocal";
 import {
+  IconAdsClick,
   IconArrowBack,
   IconArrowForward,
   IconClose,
@@ -64,6 +70,10 @@ const SCHEME_OPTIONS: { value: Scheme; label: string }[] = [
   { value: "system", label: "Sistema" },
   { value: "light", label: "Claro" },
   { value: "dark", label: "Oscuro" },
+];
+const TOOL_OPTIONS: { value: "element" | "region"; label: string }[] = [
+  { value: "element", label: "Elemento" },
+  { value: "region", label: "Región" },
 ];
 
 /** Lo que escribes en la barra: sin esquema, `http` para lo local y `https` para lo demás. */
@@ -120,7 +130,8 @@ export function BrowserPanel({
   onUrl,
 }: {
   panel: Panel;
-  /** La conversación actual: sus carpetas separan los servidores del proyecto. */
+  /** La conversación actual: sus carpetas separan los servidores del proyecto, y a su compositor van las
+      anotaciones. */
   conversation: string;
   /** El proyecto de la conversación: las direcciones visitadas se recuerdan por proyecto. */
   espacio: string;
@@ -177,6 +188,18 @@ export function BrowserPanel({
   blankRef.current = blank;
   const placeRef = useRef<() => void>(() => {});
 
+  // Anotar: se señala en la página y se escribe la nota en una fila bajo la barra, nunca encima de la
+  // WebView, que taparía cualquier cosa que se pintara sobre su hueco.
+  const [annotate, setAnnotate] = useState<AnnotateState>({ step: "off" });
+  const [note, setNote] = useState("");
+  const annotatingRef = useRef(false);
+  annotatingRef.current = annotate.step !== "off";
+  /** Cada vez que se pone la capa cuenta uno: lo que responda una vez anterior ya no vale. */
+  const attempt = useRef(0);
+  /** La capa ya está puesta: antes, preguntar a la página respondería «cancelado». */
+  const [armed, setArmed] = useState(false);
+  const picking = annotate.step === "picking" && armed;
+
   // Se abre, o se vuelve a mostrar, al montar; se oculta al desmontar. Cerrar el panel la cierra.
   useEffect(() => {
     const element = box.current;
@@ -228,6 +251,45 @@ export function BrowserPanel({
   useEffect(() => {
     placeRef.current();
   }, [blank]);
+
+  // Mientras se elige, se pregunta a la página cada 250 ms si ya se señaló algo.
+  useEffect(() => {
+    if (!picking) return;
+    let alive = true;
+    let asking = false;
+    const timer = setInterval(() => {
+      if (asking) return;
+      asking = true;
+      void browserAnnotatePoll(panel.id)
+        .then(
+          (annotation) => {
+            if (!alive || annotation === null) return;
+            setNote("");
+            setAnnotate({ step: "noting", annotation });
+          },
+          (reason) => {
+            if (!alive) return;
+            const message = String(reason);
+            setAnnotate(message === "cancelado" ? { step: "off" } : { step: "error", message });
+          },
+        )
+        .finally(() => {
+          asking = false;
+        });
+    }, 250);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [picking, panel.id]);
+
+  // Al desmontar el panel, la capa de anotar no se queda puesta en la pestaña.
+  useEffect(
+    () => () => {
+      if (annotatingRef.current) void browserAnnotateStop(panel.id).catch(() => {});
+    },
+    [panel.id],
+  );
 
   const [servers, setServers] = useState<ServidorLocal[] | null>(null);
   const [serversError, setServersError] = useState<string | null>(null);
@@ -375,6 +437,46 @@ export function BrowserPanel({
           tone: "error",
         }),
     );
+  };
+
+  const startAnnotating = (tool: "element" | "region") => {
+    const id = ++attempt.current;
+    annotatingRef.current = true;
+    setArmed(false);
+    setNote("");
+    setAnnotate({ step: "picking", tool });
+    void ready.current
+      .then(() => browserAnnotateStart(panel.id, tool))
+      .then(
+        () => {
+          if (attempt.current === id) setArmed(true);
+          // Se canceló mientras se ponía: no se deja la capa en la página.
+          else if (!annotatingRef.current) void browserAnnotateStop(panel.id).catch(() => {});
+        },
+        (reason) => {
+          if (attempt.current === id) setAnnotate({ step: "error", message: String(reason) });
+        },
+      );
+  };
+
+  const stopAnnotating = () => {
+    attempt.current++;
+    annotatingRef.current = false;
+    setArmed(false);
+    setAnnotate({ step: "off" });
+    void browserAnnotateStop(panel.id).catch(() => {});
+  };
+
+  const attachAnnotation = () => {
+    if (annotate.step !== "noting") return;
+    const { annotation } = annotate;
+    insertIntoComposer({
+      conversation,
+      text: formatAnnotation(annotation, note),
+      attachments: [annotation.screenshot],
+    });
+    toast({ title: "Anotación añadida al mensaje", tone: "success" });
+    setAnnotate({ step: "off" });
   };
 
   return (
@@ -537,6 +639,15 @@ export function BrowserPanel({
           </Tooltip>
         )}
         <IconButton
+          label="Anotar la página"
+          data-testid="browser-annotate"
+          aria-pressed={annotate.step !== "off"}
+          disabled={blank && annotate.step === "off"}
+          onClick={() => (annotate.step === "off" ? startAnnotating("element") : stopAnnotating())}
+        >
+          <IconAdsClick />
+        </IconButton>
+        <IconButton
           label="Tamaño y tema"
           data-testid="browser-device"
           aria-pressed={deviceOpen}
@@ -584,6 +695,68 @@ export function BrowserPanel({
           />
         )}
       </form>
+      {annotate.step !== "off" && (
+        // La fila de anotar: qué se señala y, después, la nota. Empuja el hueco de la WebView, no lo tapa.
+        <form
+          data-testid="annotate-bar"
+          aria-label="Anotar la página"
+          data-step={annotate.step}
+          className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-1.5 text-sm"
+          onSubmit={(event) => {
+            event.preventDefault();
+            attachAnnotation();
+          }}
+        >
+          {annotate.step === "picking" && (
+            <>
+              <Segmented
+                label="Qué señalar"
+                options={TOOL_OPTIONS}
+                value={annotate.tool}
+                onChange={(tool) => {
+                  if (tool !== annotate.tool) startAnnotating(tool);
+                }}
+                testId="annotate-tool"
+              />
+              <span className="min-w-0 flex-1 truncate text-muted-foreground">
+                {annotate.tool === "element"
+                  ? "Pulsa un elemento de la página. Escape cancela."
+                  : "Arrastra sobre la página. Escape cancela."}
+              </span>
+            </>
+          )}
+          {annotate.step === "noting" && (
+            <>
+              <span data-testid="annotate-summary" className="max-w-[40%] shrink-0 truncate text-muted-foreground">
+                {annotate.annotation.kind === "element"
+                  ? `${annotate.annotation.tag} ${annotate.annotation.selector}`
+                  : `Región de ${annotate.annotation.width} × ${annotate.annotation.height}`}
+              </span>
+              <TextInput
+                data-testid="annotate-note"
+                aria-label="Nota de la anotación"
+                placeholder="¿Qué quieres decir de esto?"
+                // El campo aparece al señalar y es lo siguiente que se escribe.
+                autoFocus
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                className="min-w-0 flex-1"
+              />
+              <Button type="submit" variant="primary" data-testid="annotate-attach">
+                Adjuntar al mensaje
+              </Button>
+            </>
+          )}
+          {annotate.step === "error" && (
+            <p role="alert" data-testid="annotate-error" className="min-w-0 flex-1 truncate text-error">
+              {annotate.message}
+            </p>
+          )}
+          <Button variant="ghost" data-testid="annotate-cancel" onClick={stopAnnotating}>
+            {annotate.step === "error" ? "Cerrar" : "Cancelar"}
+          </Button>
+        </form>
+      )}
       {deviceOpen && (
         // La fila de dispositivo: el tamaño con el que se dibuja la página y el tema que ve.
         <form
