@@ -624,7 +624,7 @@ impl Actor {
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
             Command::SetAuxiliaryModel { auxiliar } => self.set_auxiliary_model(auxiliar),
             Command::CreateConversation { folder } => self.create_conversation(&folder).await,
-            Command::CreateChat => internal("todavía no se pueden crear chats"),
+            Command::CreateChat => self.create_chat(),
             Command::SendMessage {
                 conversation,
                 text,
@@ -1833,6 +1833,67 @@ impl Actor {
             }
             Err(error) => return internal(&error.to_string()),
         };
+        self.new_conversation_in(espacio, ruta, es_git)
+    }
+
+    /// Crea un chat: una conversación sin proyecto, en una carpeta vacía propia,
+    /// `<datos>/chats/<AAAA-MM-DD>/<id>`, dentro del espacio de los chats.
+    pub(crate) fn create_chat(&mut self) -> CommandResult {
+        let espacios = match self.storage.espacios() {
+            Ok(espacios) => espacios,
+            Err(error) => return internal(&error.to_string()),
+        };
+        let espacio = if let Some(espacio) = espacios.into_iter().find(|espacio| espacio.chats) {
+            espacio
+        } else {
+            let espacio = Espacio {
+                id: EspacioId(self.next_id("e")),
+                nombre: "Chats".to_owned(),
+                carpeta_identidad: None,
+                diseno_paneles: None,
+                equipo: None,
+                acciones: Vec::new(),
+                chats: true,
+            };
+            if let Err(error) = self.storage.save_espacio(&espacio) {
+                return internal(&error.to_string());
+            }
+            self.emit(CoreEvent::EspacioChanged {
+                espacio: espacio.clone(),
+            });
+            espacio
+        };
+        let carpeta = self
+            .config
+            .data_dir
+            .join(CHATS_DIR_NAME)
+            .join(utc_date(now_ms()))
+            .join(self.next_id("chat"));
+        if let Err(error) = std::fs::create_dir_all(&carpeta) {
+            return internal(&format!(
+                "no se pudo crear la carpeta del chat {}: {error}",
+                carpeta.display()
+            ));
+        }
+        let ruta = match std::fs::canonicalize(&carpeta) {
+            Ok(canonical) => af_workspace::paths::plain_path(&canonical),
+            Err(error) => {
+                return internal(&format!(
+                    "no se puede abrir la carpeta del chat {}: {error}",
+                    carpeta.display()
+                ));
+            }
+        };
+        self.new_conversation_in(espacio, ruta, false)
+    }
+
+    /// Crea la conversación en ese espacio con esa primera carpeta.
+    fn new_conversation_in(
+        &mut self,
+        espacio: Espacio,
+        ruta: String,
+        es_git: bool,
+    ) -> CommandResult {
         // Lo último que elegiste, si sigue existiendo. No obliga a decidir nada antes de escribir.
         let choice = self
             .providers
@@ -2945,9 +3006,45 @@ fn now_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+/// Dentro de la carpeta de datos, donde viven las carpetas de los chats.
+pub(crate) const CHATS_DIR_NAME: &str = "chats";
+
+/// La fecha en UTC, `AAAA-MM-DD`, de un instante en milisegundos desde 1970. Calendario gregoriano
+/// proléptico, a partir del número de días (algoritmo `civil_from_days` de Howard Hinnant).
+fn utc_date(ms: u64) -> String {
+    let days = ms / 86_400_000;
+    // Días desde el 1 de marzo del año 0: así el día bisiesto queda al final del año.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let day_of_era = z % 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_from_march = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+    let month = if month_from_march < 10 {
+        month_from_march + 3
+    } else {
+        month_from_march - 9
+    };
+    let year = year_of_era + era * 400 + u64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// OC-23: la carpeta de cada chat lleva la fecha UTC del día en que se creó.
+    #[test]
+    fn utc_date_turns_milliseconds_into_a_day() {
+        assert_eq!(utc_date(1_700_000_000_000), "2023-11-14");
+        assert_eq!(utc_date(0), "1970-01-01");
+        assert_eq!(utc_date(951_782_400_000), "2000-02-29");
+        assert_eq!(utc_date(951_868_799_999), "2000-02-29");
+        assert_eq!(utc_date(1_735_689_599_999), "2024-12-31");
+        assert_eq!(utc_date(1_735_689_600_000), "2025-01-01");
+    }
 
     /// H10-05: ningún fallo de un turno se queda sin decir qué hacer.
     #[test]

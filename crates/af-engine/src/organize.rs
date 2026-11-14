@@ -1,10 +1,11 @@
 //! Ordenar la barra lateral: renombrar, fijar, archivar, dejar sin ver y eliminar conversaciones.
 
+use af_core::grants::path_within;
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, TurnState};
-use af_core::model::ConversacionId;
+use af_core::model::{ConversacionId, EspacioId};
 
 use crate::orchestration::finished;
-use crate::{Actor, internal};
+use crate::{Actor, CHATS_DIR_NAME, internal};
 
 /// El título más largo que se acepta.
 const MAX_TITLE: usize = 200;
@@ -197,6 +198,13 @@ impl Actor {
                 "un worker se elimina con su orquestador",
             );
         }
+        let espacio = state.info.conversacion.espacio.clone();
+        let first_root = state
+            .info
+            .conversacion
+            .raices
+            .first()
+            .map(|raiz| raiz.ruta.clone());
         let family = self.family_of(id);
         if let Some(blocked) = self.family_blocked(&family) {
             return blocked;
@@ -227,7 +235,42 @@ impl Actor {
                 conversation: member,
             });
         }
+        if let Some(root) = first_root {
+            self.remove_chat_folder(&espacio, &root);
+        }
         CommandResult::Done
+    }
+
+    /// Si la conversación eliminada era un chat, borra su carpeta. Solo si está dentro de
+    /// `<datos>/chats`, comparando rutas canónicas: nunca borra nada fuera. Un fallo solo se registra.
+    fn remove_chat_folder(&self, espacio: &EspacioId, root: &str) {
+        let is_chat = match self.storage.espacios() {
+            Ok(espacios) => espacios
+                .iter()
+                .any(|candidate| candidate.id == *espacio && candidate.chats),
+            Err(error) => {
+                tracing::warn!(%error, "no se pudo leer el espacio de la conversación eliminada");
+                return;
+            }
+        };
+        if !is_chat {
+            return;
+        }
+        let (Ok(chats), Ok(folder)) = (
+            std::fs::canonicalize(self.config.data_dir.join(CHATS_DIR_NAME)),
+            std::fs::canonicalize(root),
+        ) else {
+            return;
+        };
+        let chats = af_workspace::paths::plain_path(&chats);
+        let plain = af_workspace::paths::plain_path(&folder);
+        // Dentro y no la propia carpeta de los chats: esa guarda las de todos.
+        if !path_within(&chats, &plain) || path_within(&plain, &chats) {
+            return;
+        }
+        if let Err(error) = std::fs::remove_dir_all(&folder) {
+            tracing::warn!(%error, carpeta = %plain, "no se pudo borrar la carpeta del chat");
+        }
     }
 
     /// Suelta lo que el núcleo guarda en memoria de una conversación eliminada.
