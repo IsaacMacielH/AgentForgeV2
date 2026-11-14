@@ -113,3 +113,33 @@ test("quitar un worktree con cambios pide confirmación", async () => {
   await expect(page.getByTestId("worktree-row")).toHaveCount(0);
   expect(existsSync(`${entorno.carpeta}.worktrees\\tarea-dos`)).toBe(false);
 });
+
+// OC-38: los commits del worktree se traen a la rama del proyecto principal.
+test("los commits de un worktree se integran", async () => {
+  repositorio(entorno.carpeta);
+  const { page } = await entorno.open();
+  await openConversation(page);
+  const row = await createWorktree(page, "tarea/tres");
+
+  const tree = `${entorno.carpeta}.worktrees\\tarea-tres`;
+  // El cherry-pick del núcleo necesita una identidad: en el repositorio temporal, nunca en la global.
+  git(tree, "config", "user.name", "Prueba");
+  git(tree, "config", "user.email", "prueba@example.com");
+  writeFileSync(join(tree, "nuevo.txt"), "del worktree");
+  git(tree, "add", "-A");
+  git(tree, "commit", "-qm", "añade nuevo.txt");
+
+  await row.getByTestId("worktree-toggle").hover();
+  await row.getByTestId("worktree-options").click();
+  await page.getByTestId("worktree-integrate").click();
+  const dialog = page.getByTestId("integrate-dialog");
+  await expect(dialog.getByTestId("integrate-commit")).toHaveCount(1);
+  await expect(dialog.getByTestId("integrate-commit")).toContainText("añade nuevo.txt");
+  await expect(page.getByTestId("integrate-run")).toBeEnabled();
+  await expect(page.getByTestId("integrate-run")).toHaveText(/^Integrar 1 commit en /);
+  await page.getByTestId("integrate-run").click();
+
+  await expect(page.getByTestId("toast").filter({ hasText: "Commits integrados en" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(existsSync(join(entorno.carpeta, "nuevo.txt"))).toBe(true);
+});
