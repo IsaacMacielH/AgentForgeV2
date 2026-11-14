@@ -2,6 +2,7 @@
 import type { ConversationInfo } from "./ConversationInfo";
 import type { DirEntry } from "./DirEntry";
 import type { ErrorCode } from "./ErrorCode";
+import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
 import type { ServidorLocal } from "./ServidorLocal";
@@ -108,7 +109,11 @@ texto: string, } | { "type": "message_hits",
 /**
  * Los resultados, del más relevante al menos.
  */
-hits: Array<MessageHit>, } | { "type": "done" } | { "type": "error", 
+hits: Array<MessageHit>, } | { "type": "multi_run", 
+/**
+ * El grupo, con sus carriles.
+ */
+grupo: GrupoParalelo, } | { "type": "done" } | { "type": "error", 
 /**
  * Tipo de error.
  */

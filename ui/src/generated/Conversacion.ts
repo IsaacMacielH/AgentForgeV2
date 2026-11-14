@@ -3,6 +3,7 @@ import type { ConversacionId } from "./ConversacionId";
 import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
+import type { GrupoId } from "./GrupoId";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { Objetivo } from "./Objetivo";
 import type { Raiz } from "./Raiz";
@@ -80,4 +81,8 @@ uso: UsoConversacion,
 /**
  * El objetivo de la conversación, si tiene uno.
  */
-objetivo: Objetivo | null, };
+objetivo: Objetivo | null, 
+/**
+ * Si es un carril de un multi-run, su grupo.
+ */
+grupo: GrupoId | null, };

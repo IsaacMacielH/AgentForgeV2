@@ -5,6 +5,7 @@ import type { ApprovalDecision } from "./ApprovalDecision";
 import type { AprobacionId } from "./AprobacionId";
 import type { Avisos } from "./Avisos";
 import type { BrowserReply } from "./BrowserReply";
+import type { CarrilPedido } from "./CarrilPedido";
 import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
 import type { ConversacionId } from "./ConversacionId";
@@ -13,6 +14,7 @@ import type { Efecto } from "./Efecto";
 import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
+import type { GrupoId } from "./GrupoId";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModoPermisos } from "./ModoPermisos";
@@ -542,4 +544,32 @@ conversation: ConversacionId, } | { "type": "clear_goal",
 /**
  * La conversación.
  */
-conversation: ConversacionId, };
+conversation: ConversacionId, } | { "type": "start_multi_run", 
+/**
+ * La conversación de origen: da el proyecto, las carpetas y el modo de permisos.
+ */
+conversation: ConversacionId, 
+/**
+ * El encargo.
+ */
+text: string, 
+/**
+ * Los carriles, en orden.
+ */
+carriles: Array<CarrilPedido>, 
+/**
+ * Si cada carril trabaja en su worktree.
+ */
+aislar: boolean, } | { "type": "keep_lane", 
+/**
+ * El grupo.
+ */
+grupo: GrupoId, 
+/**
+ * La conversación del carril que se conserva.
+ */
+conversation: ConversacionId, } | { "type": "discard_multi_run", 
+/**
+ * El grupo.
+ */
+grupo: GrupoId, };

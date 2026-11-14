@@ -211,6 +211,7 @@ impl Engine {
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
             auxiliary: auxiliary::Auxiliary::default(),
+            multiruns: Vec::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -452,6 +453,8 @@ struct Actor {
     browser: browser::Jobs,
     /// Los turnos auxiliares y con qué se hacen.
     auxiliary: auxiliary::Auxiliary,
+    /// Los multi-runs vivos.
+    multiruns: Vec<af_core::model::GrupoParalelo>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -785,6 +788,12 @@ impl Actor {
             Command::PauseGoal { conversation } => self.pause_goal(&conversation),
             Command::ResumeGoal { conversation } => self.resume_goal(&conversation),
             Command::ClearGoal { conversation } => self.clear_goal(&conversation),
+            Command::StartMultiRun { .. }
+            | Command::KeepLane { .. }
+            | Command::DiscardMultiRun { .. } => CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "el multi-run todavía no está disponible".to_owned(),
+            },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -848,6 +857,7 @@ impl Actor {
                 tareas: self.task_list(),
                 distros_wsl: self.providers.distros.clone(),
                 auxiliar: self.auxiliary.modelo.clone(),
+                grupos: self.multiruns.clone(),
             })
         };
         match read() {
@@ -1950,6 +1960,7 @@ impl Actor {
                 trabajadores: Vec::new(),
                 uso: UsoConversacion::default(),
                 objetivo: None,
+                grupo: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

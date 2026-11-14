@@ -1020,6 +1020,7 @@ mod tests {
                 trabajadores: Vec::new(),
                 uso: af_core::model::UsoConversacion::default(),
                 objetivo: None,
+                grupo: None,
             },
             turn,
             updated_at_ms: updated,

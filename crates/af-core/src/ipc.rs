@@ -11,15 +11,15 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    AccionProyecto, Alcance, Ambito, AprobacionId, Concesion, ConcesionId, Conversacion,
-    ConversacionId, DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoProveedor,
-    FormaTrabajo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo,
+    AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, Concesion, ConcesionId,
+    Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo, Espacio, EspacioId,
+    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo,
     ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea,
     TareaId, TextoGuardado, TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 28;
+pub const PROTOCOL_VERSION: u32 = 29;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -532,6 +532,29 @@ pub enum Command {
         /// La conversación.
         conversation: ConversacionId,
     },
+    /// Lanza un mismo encargo a varios agentes, cada uno en su conversación: un carril.
+    StartMultiRun {
+        /// La conversación de origen: da el proyecto, las carpetas y el modo de permisos.
+        conversation: ConversacionId,
+        /// El encargo.
+        text: String,
+        /// Los carriles, en orden.
+        carriles: Vec<CarrilPedido>,
+        /// Si cada carril trabaja en su worktree.
+        aislar: bool,
+    },
+    /// Conserva un carril: archiva los demás y disuelve el grupo.
+    KeepLane {
+        /// El grupo.
+        grupo: GrupoId,
+        /// La conversación del carril que se conserva.
+        conversation: ConversacionId,
+    },
+    /// Descarta un multi-run: archiva todos sus carriles y disuelve el grupo.
+    DiscardMultiRun {
+        /// El grupo.
+        grupo: GrupoId,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -659,6 +682,11 @@ pub enum CommandResult {
         /// Los resultados, del más relevante al menos.
         hits: Vec<MessageHit>,
     },
+    /// El multi-run lanzado.
+    MultiRun {
+        /// El grupo, con sus carriles.
+        grupo: GrupoParalelo,
+    },
     /// Hecho.
     Done,
     /// Falló.
@@ -749,6 +777,8 @@ pub struct Snapshot {
     pub distros_wsl: Vec<String>,
     /// Con qué se hacen los turnos auxiliares. Sin valor, no se lanza ninguno.
     pub auxiliar: Option<ModeloAuxiliar>,
+    /// Los multi-runs vivos.
+    pub grupos: Vec<GrupoParalelo>,
 }
 
 /// Cómo se quieren los avisos.
@@ -1295,6 +1325,11 @@ pub enum CoreEvent {
         /// La elección.
         auxiliar: Option<ModeloAuxiliar>,
     },
+    /// Cambiaron los multi-runs.
+    MultiRunsChanged {
+        /// Todos.
+        grupos: Vec<GrupoParalelo>,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1631,6 +1666,30 @@ mod tests {
             Command::ClearGoal {
                 conversation: ConversacionId("c".into()),
             },
+            Command::StartMultiRun {
+                conversation: ConversacionId("c".into()),
+                text: "Arregla el test".into(),
+                carriles: vec![
+                    CarrilPedido {
+                        agente: "claude".into(),
+                        modelo: Some("sonnet".into()),
+                        esfuerzo: None,
+                    },
+                    CarrilPedido {
+                        agente: "codex".into(),
+                        modelo: None,
+                        esfuerzo: Some("high".into()),
+                    },
+                ],
+                aislar: true,
+            },
+            Command::KeepLane {
+                grupo: GrupoId("g".into()),
+                conversation: ConversacionId("c".into()),
+            },
+            Command::DiscardMultiRun {
+                grupo: GrupoId("g".into()),
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -1662,6 +1721,7 @@ mod tests {
                         tareas: vec![],
                         distros_wsl: vec![],
                         auxiliar: None,
+                        grupos: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

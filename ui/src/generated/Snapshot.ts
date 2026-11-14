@@ -4,6 +4,7 @@ import type { CloseBehavior } from "./CloseBehavior";
 import type { Concesion } from "./Concesion";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
+import type { GrupoParalelo } from "./GrupoParalelo";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
@@ -89,4 +90,8 @@ distros_wsl: Array<string>,
 /**
  * Con qué se hacen los turnos auxiliares. Sin valor, no se lanza ninguno.
  */
-auxiliar: ModeloAuxiliar | null, };
+auxiliar: ModeloAuxiliar | null, 
+/**
+ * Los multi-runs vivos.
+ */
+grupos: Array<GrupoParalelo>, };

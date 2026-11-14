@@ -339,6 +339,62 @@ pub struct Conversacion {
     /// El objetivo de la conversación, si tiene uno.
     #[serde(default)]
     pub objetivo: Option<Objetivo>,
+    /// Si es un carril de un multi-run, su grupo.
+    #[serde(default)]
+    pub grupo: Option<GrupoId>,
+}
+
+id!(
+    /// Identificador de un grupo de carriles.
+    GrupoId,
+);
+
+/// Un carril de un multi-run: una conversación con su agente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Carril {
+    /// Su conversación.
+    pub conversacion: ConversacionId,
+    /// La CLI.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+    /// Por qué no llegó a empezar, si falló al prepararse.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// Un mismo encargo lanzado a varios agentes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct GrupoParalelo {
+    /// Su identificador.
+    pub id: GrupoId,
+    /// El proyecto.
+    pub espacio: EspacioId,
+    /// El título, sacado del encargo.
+    pub titulo: String,
+    /// El encargo, tal como se escribió.
+    pub encargo: String,
+    /// Los carriles, en el orden en que se pidieron.
+    pub carriles: Vec<Carril>,
+    /// Si cada carril trabaja en su worktree.
+    pub aislado: bool,
+    /// Cuándo se lanzó.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
+}
+
+/// Lo que se pide para un carril.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CarrilPedido {
+    /// La CLI.
+    pub agente: String,
+    /// El modelo.
+    pub modelo: Option<String>,
+    /// El esfuerzo.
+    pub esfuerzo: Option<String>,
 }
 
 /// Un límite de uso, tal como lo informa la CLI.
@@ -1020,6 +1076,7 @@ mod tests {
             trabajadores: Vec::new(),
             uso: UsoConversacion::default(),
             objetivo: None,
+            grupo: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

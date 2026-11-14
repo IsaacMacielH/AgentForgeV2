@@ -582,6 +582,7 @@ impl Actor {
                 trabajadores: Vec::new(),
                 uso: af_core::model::UsoConversacion::default(),
                 objetivo: None,
+                grupo: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
