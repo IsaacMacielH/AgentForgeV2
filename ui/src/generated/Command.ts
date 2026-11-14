@@ -638,4 +638,12 @@ espacio: EspacioId,
 /**
  * Los comandos, en orden.
  */
-comandos: Array<string>, };
+comandos: Array<string>, } | { "type": "worktree_status", 
+/**
+ * El espacio del worktree.
+ */
+espacio: EspacioId, } | { "type": "integrate_worktree", 
+/**
+ * El espacio del worktree.
+ */
+espacio: EspacioId, };

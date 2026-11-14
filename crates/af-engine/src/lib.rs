@@ -846,6 +846,12 @@ impl Actor {
             Command::RemoveWorktree { espacio, forzar } => {
                 self.remove_worktree(&espacio, forzar).await
             }
+            Command::WorktreeStatus { .. } | Command::IntegrateWorktree { .. } => {
+                CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: "todavía no".to_owned(),
+                }
+            }
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

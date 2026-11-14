@@ -11,7 +11,7 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, Concesion, ConcesionId,
+    AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
     MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset,
@@ -20,7 +20,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 32;
+pub const PROTOCOL_VERSION: u32 = 33;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -614,6 +614,16 @@ pub enum Command {
         /// Los comandos, en orden.
         comandos: Vec<String>,
     },
+    /// Cómo está un worktree respecto a su proyecto principal.
+    WorktreeStatus {
+        /// El espacio del worktree.
+        espacio: EspacioId,
+    },
+    /// Trae los commits del worktree a la rama en la que está el proyecto principal.
+    IntegrateWorktree {
+        /// El espacio del worktree.
+        espacio: EspacioId,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -762,6 +772,19 @@ pub enum CommandResult {
         ramas: Vec<RamaGit>,
         /// Los worktrees: el primero es el principal.
         worktrees: Vec<WorktreeGit>,
+    },
+    /// El estado de un worktree.
+    WorktreeState {
+        /// Su rama.
+        rama: Option<String>,
+        /// La rama en la que está el proyecto principal: ahí irían los commits.
+        destino: Option<String>,
+        /// Tiene cambios sin confirmar.
+        sucio: bool,
+        /// Los commits que lleva de ventaja sobre `destino`.
+        commits: Vec<CommitGit>,
+        /// Por qué no se puede integrar ahora, si no se puede.
+        impedimento: Option<String>,
     },
     /// Hecho.
     Done,
@@ -1819,6 +1842,12 @@ mod tests {
             Command::SetWorktreeSetup {
                 espacio: EspacioId("e".into()),
                 comandos: vec!["npm ci".into()],
+            },
+            Command::WorktreeStatus {
+                espacio: EspacioId("e".into()),
+            },
+            Command::IntegrateWorktree {
+                espacio: EspacioId("e".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {
