@@ -58,7 +58,7 @@ session: SessionId, } | { "type": "create_conversation",
 /**
  * Ruta de la carpeta.
  */
-folder: string, } | { "type": "send_message", 
+folder: string, } | { "type": "create_chat" } | { "type": "send_message", 
 /**
  * La conversación.
  */

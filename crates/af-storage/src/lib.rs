@@ -987,6 +987,7 @@ mod tests {
             diseno_paneles: None,
             equipo: None,
             acciones: Vec::new(),
+            chats: false,
         }
     }
 

@@ -19,7 +19,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -87,6 +87,9 @@ pub enum Command {
         /// Ruta de la carpeta.
         folder: String,
     },
+    /// Crea un chat: una conversación sin proyecto, en una carpeta vacía propia dentro de los datos del
+    /// núcleo.
+    CreateChat,
     /// Envía un mensaje del usuario y empieza un turno.
     SendMessage {
         /// La conversación.
@@ -1422,6 +1425,7 @@ mod tests {
             Command::CreateConversation {
                 folder: "D:\\Apps".into(),
             },
+            Command::CreateChat,
             Command::SendMessage {
                 conversation: ConversacionId("c".into()),
                 text: "hola".into(),

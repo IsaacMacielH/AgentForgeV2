@@ -624,6 +624,7 @@ impl Actor {
             Command::SetCloseBehavior { behavior } => self.set_close_behavior(behavior),
             Command::SetAuxiliaryModel { auxiliar } => self.set_auxiliary_model(auxiliar),
             Command::CreateConversation { folder } => self.create_conversation(&folder).await,
+            Command::CreateChat => internal("todavía no se pueden crear chats"),
             Command::SendMessage {
                 conversation,
                 text,
@@ -1820,6 +1821,7 @@ impl Actor {
                     diseno_paneles: None,
                     equipo: None,
                     acciones: Vec::new(),
+                    chats: false,
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());

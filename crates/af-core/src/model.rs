@@ -55,6 +55,10 @@ pub struct Espacio {
     /// Los comandos guardados del proyecto, que se lanzan con un clic.
     #[serde(default)]
     pub acciones: Vec<AccionProyecto>,
+    /// Si es el espacio de los chats: conversaciones sin proyecto, cada una en su carpeta propia dentro
+    /// de los datos del núcleo. Solo hay uno.
+    #[serde(default)]
+    pub chats: bool,
 }
 
 /// Un comando guardado de un proyecto, que se lanza con un clic.

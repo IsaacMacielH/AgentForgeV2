@@ -31,4 +31,9 @@ equipo: Equipo | null,
 /**
  * Los comandos guardados del proyecto, que se lanzan con un clic.
  */
-acciones: Array<AccionProyecto>, };
+acciones: Array<AccionProyecto>, 
+/**
+ * Si es el espacio de los chats: conversaciones sin proyecto, cada una en su carpeta propia dentro
+ * de los datos del núcleo. Solo hay uno.
+ */
+chats: boolean, };
