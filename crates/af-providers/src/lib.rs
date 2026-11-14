@@ -17,7 +17,7 @@ pub mod wsl;
 
 pub use classify::classify_error;
 pub use driver::{
-    Action, BRIDGE_TOOL_TIMEOUT_SECS, Denials, Driver, ExtraMcp, McpBridge, Outcome, TurnPlan, TurnSpec,
-    install_profile_mcp, plan_turn,
+    Action, BRIDGE_TOOL_TIMEOUT_SECS, Denials, Driver, ExtraMcp, McpBridge, Outcome, TurnPlan,
+    TurnSpec, install_profile_mcp, plan_turn,
 };
 pub use manifest::{Familia, Manifest, Registry};

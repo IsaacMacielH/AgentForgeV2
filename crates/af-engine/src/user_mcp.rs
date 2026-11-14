@@ -144,7 +144,10 @@ pub(crate) fn server_of_tool(tool: &str) -> Option<&str> {
 }
 
 /// Los que esa familia puede recibir, y los nombres de los que se quedan fuera.
-pub(crate) fn extras_for(servers: &[ServidorMcp], familia: Familia) -> (Vec<ExtraMcp>, Vec<String>) {
+pub(crate) fn extras_for(
+    servers: &[ServidorMcp],
+    familia: Familia,
+) -> (Vec<ExtraMcp>, Vec<String>) {
     let (locales, remotos) = match familia {
         Familia::ClaudeStreamJson => (true, true),
         Familia::CodexAppServer | Familia::Acp => (true, false),

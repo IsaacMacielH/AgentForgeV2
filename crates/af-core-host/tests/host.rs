@@ -7832,7 +7832,10 @@ async fn a_disabled_or_foreign_server_is_not_injected() {
 
     for agent in ["claude", "codex", "opencode"] {
         let id = client.conversation_with(&folder, agent).await;
-        assert_ne!(client.espacio_of(&id).await, client.espacio_of(&foreign_id).await);
+        assert_ne!(
+            client.espacio_of(&id).await,
+            client.espacio_of(&foreign_id).await
+        );
         let reply = client.mcp_names(&id).await;
         assert!(reply.contains("notas"), "{agent}: {reply}");
         assert!(!reply.contains("apagado"), "{agent}: {reply}");

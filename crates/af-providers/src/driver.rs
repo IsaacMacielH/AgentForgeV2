@@ -781,7 +781,11 @@ mod bridge_tests {
             tools: false,
             ..bridge()
         };
-        for servers in [with_bridge, codex_servers(Some(&direct)), codex_servers(None)] {
+        for servers in [
+            with_bridge,
+            codex_servers(Some(&direct)),
+            codex_servers(None),
+        ] {
             let notas = &servers["notas"];
             assert_eq!(notas["command"], r"C:\herramientas\notas.exe");
             assert_eq!(notas["args"], json!(["--serve"]));

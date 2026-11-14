@@ -613,7 +613,10 @@ mod tests {
 
         assert_eq!(current_grants(&all, &[today]), all);
         // Cambió el comando: la que tiene huella ya no aplica, la otra sí.
-        assert_eq!(current_grants(&all, &[notas("node")]), std::slice::from_ref(&unpinned));
+        assert_eq!(
+            current_grants(&all, &[notas("node")]),
+            std::slice::from_ref(&unpinned)
+        );
         // Ya no existe.
         assert_eq!(current_grants(&all, &[]), [unpinned]);
 
@@ -630,8 +633,14 @@ mod tests {
             )
         };
         let pinned = [pinned];
-        assert_eq!(decide(&current_grants(&pinned, &[notas("npx")])), grants::Decision::Allow);
-        assert_eq!(decide(&current_grants(&pinned, &[notas("node")])), grants::Decision::Ask);
+        assert_eq!(
+            decide(&current_grants(&pinned, &[notas("npx")])),
+            grants::Decision::Allow
+        );
+        assert_eq!(
+            decide(&current_grants(&pinned, &[notas("node")])),
+            grants::Decision::Ask
+        );
     }
 
     #[test]
