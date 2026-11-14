@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Solo la WebView de la interfaz: puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió, abrir el selector de carpetas, guardar una conversación exportada donde diga el usuario, elegir archivos para adjuntar y ver su tipo o, si son imágenes, sus bytes, guardar una imagen pegada para adjuntarla, y manejar las pestañas del navegador. Las páginas del navegador no tienen ningún permiso.",
+  "description": "Solo la WebView de la interfaz: puede hablar con el núcleo, cerrar o traer delante su ventana, leer el enlace que la abrió, abrir el selector de carpetas, guardar una conversación exportada donde diga el usuario, elegir archivos para adjuntar y ver su tipo o, si son imágenes, sus bytes, guardar una imagen pegada para adjuntarla, y manejar las pestañas del navegador: su zoom, recargarlas sin caché y borrar las cookies o la caché del navegador. Las páginas del navegador no tienen ningún permiso.",
   "windows": ["main"],
   "webviews": ["main"],
-  "permissions": ["allow-core-connect", "allow-core-replace", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder", "allow-save-text-file", "allow-pick-files", "allow-attachment-inspect", "allow-attachment-image", "allow-attachment-paste","allow-browser-open", "allow-browser-place", "allow-browser-navigate", "allow-browser-history", "allow-browser-close", "allow-browser-memory", "core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": ["allow-core-connect", "allow-core-replace", "allow-core-send", "allow-window-close", "allow-window-focus", "allow-initial-link", "allow-pick-folder", "allow-save-text-file", "allow-pick-files", "allow-attachment-inspect", "allow-attachment-image", "allow-attachment-paste","allow-browser-open", "allow-browser-place", "allow-browser-navigate", "allow-browser-history", "allow-browser-close", "allow-browser-memory", "allow-browser-zoom", "allow-browser-hard-reload", "allow-browser-clear", "core:event:allow-listen", "core:event:allow-unlisten"]
 }

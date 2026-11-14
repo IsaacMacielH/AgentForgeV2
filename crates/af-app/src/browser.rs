@@ -338,6 +338,47 @@ pub fn browser_history(app: AppHandle, tab: String, step: i32) -> Result<(), Str
     }
 }
 
+/// Acota el zoom entre 0.5 y 2.0. Lo que no es un número vuelve a 1.0.
+fn clamp_zoom(factor: f64) -> f64 {
+    if factor.is_nan() {
+        1.0
+    } else {
+        factor.clamp(0.5, 2.0)
+    }
+}
+
+/// El zoom de una pestaña: 1.0 es el 100 %. Se acota entre 0.5 y 2.0.
+#[tauri::command]
+pub fn browser_zoom(app: AppHandle, tab: String, factor: f64) -> Result<(), String> {
+    check_tab(&tab)?;
+    webview(&app, &tab)?
+        .set_zoom(clamp_zoom(factor))
+        .map_err(|e| e.to_string())
+}
+
+/// Recarga sin usar la caché.
+#[tauri::command]
+pub async fn browser_hard_reload(app: AppHandle, tab: String) -> Result<(), String> {
+    check_tab(&tab)?;
+    let current = webview(&app, &tab)?;
+    cdp(&current, "Page.reload", json!({"ignoreCache": true})).await?;
+    Ok(())
+}
+
+/// Borra las cookies o la caché del navegador de AgentForge. `what` es "cookies" o "cache".
+#[tauri::command]
+pub async fn browser_clear(app: AppHandle, tab: String, what: String) -> Result<(), String> {
+    check_tab(&tab)?;
+    let method = match what.as_str() {
+        "cookies" => "Network.clearBrowserCookies",
+        "cache" => "Network.clearBrowserCache",
+        _ => return Err("solo se pueden borrar las cookies o la caché".to_owned()),
+    };
+    let current = webview(&app, &tab)?;
+    cdp(&current, method, json!({})).await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn browser_close(app: AppHandle, tab: String) -> Result<(), String> {
     check_tab(&tab)?;
@@ -660,6 +701,14 @@ mod tests {
         assert!(check_tab("").is_err());
         assert!(check_tab("a/b").is_err());
         assert!(check_tab(&"x".repeat(MAX_TAB_ID + 1)).is_err());
+    }
+
+    #[test]
+    fn the_zoom_stays_between_half_and_double() {
+        assert!((clamp_zoom(0.1) - 0.5).abs() < f64::EPSILON);
+        assert!((clamp_zoom(3.0) - 2.0).abs() < f64::EPSILON);
+        assert!((clamp_zoom(f64::NAN) - 1.0).abs() < f64::EPSILON);
+        assert!((clamp_zoom(1.25) - 1.25).abs() < f64::EPSILON);
     }
 
     #[test]

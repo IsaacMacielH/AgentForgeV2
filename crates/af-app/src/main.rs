@@ -215,7 +215,10 @@ fn main() {
             browser::browser_navigate,
             browser::browser_history,
             browser::browser_close,
-            browser::browser_memory
+            browser::browser_memory,
+            browser::browser_zoom,
+            browser::browser_hard_reload,
+            browser::browser_clear
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

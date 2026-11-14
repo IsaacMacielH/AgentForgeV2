@@ -67,6 +67,21 @@ export function browserMemory(): Promise<number | null> {
   return invoke<number | null>("browser_memory");
 }
 
+/** El zoom de una pestaña: 1 es el 100 %. El núcleo lo acota entre 0.5 y 2. */
+export function browserZoom(tab: string, factor: number): Promise<void> {
+  return invoke("browser_zoom", { tab, factor });
+}
+
+/** Recarga la pestaña sin usar la caché. */
+export function browserHardReload(tab: string): Promise<void> {
+  return invoke("browser_hard_reload", { tab });
+}
+
+/** Borra las cookies o la caché de todo el navegador de AgentForge, no solo de esa pestaña. */
+export function browserClear(tab: string, what: "cookies" | "cache"): Promise<void> {
+  return invoke("browser_clear", { tab, what });
+}
+
 export function browserClose(tab: string): Promise<void> {
   return invoke("browser_close", { tab });
 }
