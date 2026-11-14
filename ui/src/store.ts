@@ -5,6 +5,7 @@ import type { Concesion } from "./generated/Concesion";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
 import type { Espacio } from "./generated/Espacio";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { PendingApproval } from "./generated/PendingApproval";
@@ -62,6 +63,8 @@ export type State = {
   closeBehavior: CloseBehavior | null;
   /** Con qué CLI y modelo se hacen los turnos auxiliares. Sin valor, no hay ninguno. */
   auxiliar: ModeloAuxiliar | null;
+  /** Los multi-runs: el mismo encargo lanzado a varios agentes. */
+  multiRuns: GrupoParalelo[];
   needsSnapshot: boolean;
 };
 
@@ -100,6 +103,7 @@ export const initialState: State = {
   selected: null,
   closeBehavior: null,
   auxiliar: null,
+  multiRuns: [],
   needsSnapshot: false,
 };
 
@@ -136,9 +140,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq };
     case "auxiliary_changed":
       return { ...state, seq, auxiliar: event.auxiliar };
-    // Los multi-runs se guardan en el estado con su interfaz (OC-30).
     case "multi_runs_changed":
-      return { ...state, seq };
+      return { ...state, seq, multiRuns: event.grupos };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -273,6 +276,7 @@ export function reducer(state: State, action: Action): State {
         tareas: action.snapshot.tareas,
         closeBehavior: action.snapshot.close_behavior,
         auxiliar: action.snapshot.auxiliar,
+        multiRuns: action.snapshot.grupos,
         needsSnapshot: false,
       };
     case "events": {

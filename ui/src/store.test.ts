@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
@@ -360,6 +361,31 @@ describe("modelo auxiliar", () => {
     expect(state.auxiliar).toEqual({ agente: "codex", modelo: null });
     state = events(state, [3, { type: "auxiliary_changed", auxiliar: null }]);
     expect(state.auxiliar).toBeNull();
+    expect(state.seq).toBe(3);
+  });
+});
+describe("multi-runs", () => {
+  const grupo = (id: string, titulo: string): GrupoParalelo => ({
+    id,
+    espacio: "e",
+    titulo,
+    encargo: titulo,
+    carriles: [
+      { conversacion: `${id}-1`, agente: "claude", modelo: null, error: null },
+      { conversacion: `${id}-2`, agente: "codex", modelo: "gpt-5", error: null },
+    ],
+    aislado: false,
+    creado_ms: 1,
+  });
+
+  it("llegan en la instantánea y cada cambio los sustituye enteros", () => {
+    expect(initialState.multiRuns).toEqual([]);
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), grupos: [grupo("g1", "uno")] } });
+    expect(state.multiRuns.map((g) => g.titulo)).toEqual(["uno"]);
+    state = events(state, [2, { type: "multi_runs_changed", grupos: [grupo("g2", "dos"), grupo("g3", "tres")] }]);
+    expect(state.multiRuns.map((g) => g.id)).toEqual(["g2", "g3"]);
+    state = events(state, [3, { type: "multi_runs_changed", grupos: [] }]);
+    expect(state.multiRuns).toEqual([]);
     expect(state.seq).toBe(3);
   });
 });
