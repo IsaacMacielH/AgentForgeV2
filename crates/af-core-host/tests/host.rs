@@ -6402,3 +6402,207 @@ async fn the_goal_counts_the_tokens_of_its_turns() {
     assert_eq!(goal.tokens_usados, 17, "12 de entrada y 5 de salida");
     assert_eq!(goal.estado, EstadoObjetivo::Activo);
 }
+
+/// OC-27: fija el objetivo y manda `text` como primer mensaje.
+async fn send_with_goal(
+    client: &mut Client,
+    id: &ConversacionId,
+    objetivo: &str,
+    presupuesto_tokens: Option<u64>,
+    text: &str,
+) {
+    assert_eq!(
+        client
+            .call(set_goal(id, objetivo, presupuesto_tokens))
+            .await,
+        CommandResult::Done
+    );
+    client.say(id, text).await;
+}
+
+/// OC-27: espera a que el objetivo deje de estar activo y lo devuelve.
+async fn wait_goal_settled(
+    client: &mut Client,
+    id: &ConversacionId,
+    patience: Duration,
+) -> Objetivo {
+    let end = Instant::now() + patience;
+    loop {
+        let goal = goal_of(client, id).await.unwrap();
+        if goal.estado != EstadoObjetivo::Activo {
+            return goal;
+        }
+        assert!(Instant::now() < end, "el objetivo sigue activo: {goal:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// OC-27: los mensajes del agente de la conversación.
+async fn agent_messages(client: &mut Client, id: &ConversacionId) -> Vec<Mensaje> {
+    client
+        .messages(id)
+        .await
+        .into_iter()
+        .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_keeps_the_agent_working_until_it_is_done() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "FAKE-CUMPLIDO-TRAS: 2";
+    send_with_goal(&mut client, &id, objetivo, None, objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Cumplido, "{goal:?}");
+    assert_eq!(goal.continuaciones, 2);
+    assert_eq!(goal.nota.as_deref(), Some("hecho"));
+    assert!(!goal.auditando);
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let agent = agent_messages(&mut client, &id).await;
+    assert_eq!(agent.len(), 3, "{agent:?}");
+    let continued = agent
+        .iter()
+        .filter(|message| {
+            matches!(
+                message.partes.first(),
+                Some(Parte::Notice { texto }) if texto.starts_with("Objetivo: continúa")
+            )
+        })
+        .count();
+    assert_eq!(continued, 2, "{agent:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn three_stuck_verdicts_block_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "Termina el trabajo. FAKE-ATASCADO";
+    send_with_goal(&mut client, &id, objetivo, None, objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Bloqueado, "{goal:?}");
+    assert_eq!(goal.atascos, 3);
+    assert_eq!(goal.continuaciones, 2);
+    assert_eq!(goal.nota.as_deref(), Some("falta una decisión"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_unreadable_auditor_blocks_after_three_tries() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "Termina el trabajo. FAKE-ILEGIBLE";
+    send_with_goal(&mut client, &id, objetivo, None, objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Bloqueado, "{goal:?}");
+    assert_eq!(goal.fallos_auditoria, 3);
+    assert_eq!(
+        goal.nota.as_deref(),
+        Some("No se pudo evaluar el progreso tres veces seguidas.")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_budget_stops_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "FAKE-CUMPLIDO-TRAS: 99";
+    send_with_goal(&mut client, &id, objetivo, Some(30), objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::SinPresupuesto, "{goal:?}");
+    assert!(goal.tokens_usados >= 30, "{goal:?}");
+    assert_eq!(goal.continuaciones, 1);
+    assert_eq!(
+        goal.nota.as_deref(),
+        Some("Se gastó el presupuesto de tokens.")
+    );
+}
+
+// Son 26 turnos simulados con sus 25 auditorías: este test tiene su propia espera.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_continuation_cap_blocks_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "FAKE-CUMPLIDO-TRAS: 99";
+    send_with_goal(&mut client, &id, objetivo, None, objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, Duration::from_secs(180)).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Bloqueado, "{goal:?}");
+    assert_eq!(goal.continuaciones, 25);
+    assert_eq!(
+        goal.nota.as_deref(),
+        Some("Se llegó al tope de continuaciones.")
+    );
+}
+
+// El objetivo no lleva `slow`: si lo llevara, cada continuación tardaría otro minuto.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_message_goes_before_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "FAKE-CUMPLIDO-TRAS: 1";
+    send_with_goal(
+        &mut client,
+        &id,
+        objetivo,
+        None,
+        &format!("slow\n{objetivo}"),
+    )
+    .await;
+    assert_eq!(
+        queue(&mut client, &id, "del usuario").await,
+        CommandResult::Done
+    );
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Cumplido, "{goal:?}");
+    assert_eq!(goal.continuaciones, 1);
+    let users = user_texts(&mut client, &id).await;
+    assert_eq!(users.len(), 2, "{users:?}");
+    assert_eq!(users[1], "del usuario");
+    // La continuación llegó después del mensaje en cola.
+    let messages = client.messages(&id).await;
+    let queued_at = messages
+        .iter()
+        .position(|message| message.autor == Autor::Usuario && text_of(message) == "del usuario")
+        .unwrap();
+    let continued_at = messages
+        .iter()
+        .position(|message| {
+            matches!(
+                message.partes.first(),
+                Some(Parte::Notice { texto }) if texto.starts_with("Objetivo: continúa")
+            )
+        })
+        .unwrap();
+    assert!(queued_at < continued_at, "{messages:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_turn_pauses_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let objetivo = "Termina el trabajo. crash";
+    send_with_goal(&mut client, &id, objetivo, None, objetivo).await;
+    let goal = wait_goal_settled(&mut client, &id, ORCHESTRATION_PATIENCE).await;
+    assert_eq!(goal.estado, EstadoObjetivo::Pausado, "{goal:?}");
+    assert_eq!(
+        goal.nota.as_deref(),
+        Some("Pausado: el turno no terminó bien.")
+    );
+    assert!(matches!(
+        client.wait_turn(&id).await,
+        TurnState::Failed { .. }
+    ));
+}
