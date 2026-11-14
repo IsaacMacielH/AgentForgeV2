@@ -3,6 +3,7 @@ import type { ConversationInfo } from "./ConversationInfo";
 import type { DirEntry } from "./DirEntry";
 import type { ErrorCode } from "./ErrorCode";
 import type { Mensaje } from "./Mensaje";
+import type { MessageHit } from "./MessageHit";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Snapshot } from "./Snapshot";
@@ -103,7 +104,11 @@ message: string | null, } | { "type": "auxiliary_reply",
 /**
  * Lo que respondió el modelo.
  */
-texto: string, } | { "type": "done" } | { "type": "error", 
+texto: string, } | { "type": "message_hits", 
+/**
+ * Los resultados, del más relevante al menos.
+ */
+hits: Array<MessageHit>, } | { "type": "done" } | { "type": "error", 
 /**
  * Tipo de error.
  */

@@ -510,4 +510,12 @@ auxiliar: ModeloAuxiliar | null, } | { "type": "ask_auxiliary",
 /**
  * El encargo.
  */
-prompt: string, };
+prompt: string, } | { "type": "search_messages", 
+/**
+ * Lo que se busca, como frase literal.
+ */
+query: string, 
+/**
+ * Cuántos resultados como mucho. Se acota entre 1 y 50.
+ */
+limit: number, };

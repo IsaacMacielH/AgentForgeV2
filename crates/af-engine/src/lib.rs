@@ -768,6 +768,8 @@ impl Actor {
                 root,
                 path,
             } => self.read_file(&conversation, &root, &path),
+            // Provisional hasta que exista el índice.
+            Command::SearchMessages { .. } => CommandResult::MessageHits { hits: Vec::new() },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

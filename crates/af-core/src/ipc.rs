@@ -19,7 +19,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 24;
+pub const PROTOCOL_VERSION: u32 = 25;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -497,6 +497,13 @@ pub enum Command {
         /// El encargo.
         prompt: String,
     },
+    /// Busca un texto en los mensajes del usuario y en las respuestas de los agentes.
+    SearchMessages {
+        /// Lo que se busca, como frase literal.
+        query: String,
+        /// Cuántos resultados como mucho. Se acota entre 1 y 50.
+        limit: u32,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -618,6 +625,11 @@ pub enum CommandResult {
     AuxiliaryReply {
         /// Lo que respondió el modelo.
         texto: String,
+    },
+    /// Los mensajes que contienen lo buscado.
+    MessageHits {
+        /// Los resultados, del más relevante al menos.
+        hits: Vec<MessageHit>,
     },
     /// Hecho.
     Done,
@@ -812,6 +824,20 @@ pub struct DirEntry {
     /// Su tamaño.
     #[ts(type = "number")]
     pub bytes: u64,
+}
+
+/// Un mensaje que contiene lo buscado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct MessageHit {
+    /// La conversación.
+    pub conversation: ConversacionId,
+    /// El mensaje.
+    pub message: MensajeId,
+    /// Si lo escribió el usuario.
+    pub del_usuario: bool,
+    /// Un trozo del texto alrededor de la coincidencia.
+    pub fragmento: String,
 }
 
 /// Un puerto local en escucha.
@@ -1552,6 +1578,10 @@ mod tests {
             },
             Command::RegenerateTitle {
                 conversation: ConversacionId("c".into()),
+            },
+            Command::SearchMessages {
+                query: "zanahoria".into(),
+                limit: 20,
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {
