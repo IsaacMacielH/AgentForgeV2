@@ -8,6 +8,8 @@ import type { BrowserReply } from "./BrowserReply";
 import type { CarrilPedido } from "./CarrilPedido";
 import type { CloseBehavior } from "./CloseBehavior";
 import type { ConcesionId } from "./ConcesionId";
+import type { Conocimiento } from "./Conocimiento";
+import type { ConocimientoId } from "./ConocimientoId";
 import type { ConversacionId } from "./ConversacionId";
 import type { DondeEjecutar } from "./DondeEjecutar";
 import type { Efecto } from "./Efecto";
@@ -572,4 +574,20 @@ conversation: ConversacionId, } | { "type": "discard_multi_run",
 /**
  * El grupo.
  */
-grupo: GrupoId, };
+grupo: GrupoId, } | { "type": "list_knowledge", 
+/**
+ * El proyecto.
+ */
+espacio: EspacioId, } | { "type": "save_knowledge", 
+/**
+ * La entrada. Con el id vacío, se crea.
+ */
+entrada: Conocimiento, 
+/**
+ * El `actualizado_ms` que tenía la entrada cuando se leyó.
+ */
+esperado_ms: number | null, } | { "type": "remove_knowledge", 
+/**
+ * La entrada.
+ */
+id: ConocimientoId, };

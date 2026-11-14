@@ -142,6 +142,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, auxiliar: event.auxiliar };
     case "multi_runs_changed":
       return { ...state, seq, multiRuns: event.grupos };
+    // Solo avisa: el panel de conocimiento (OC-34) vuelve a pedir la lista.
+    case "knowledge_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };

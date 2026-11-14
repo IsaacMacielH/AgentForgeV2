@@ -964,6 +964,52 @@ pub struct Concesion {
     pub huella_mcp: Option<String>,
 }
 
+id!(
+    /// Identificador de una nota, un todo o un plan.
+    ConocimientoId,
+);
+
+/// Qué es una entrada del conocimiento de un proyecto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TipoConocimiento {
+    /// Una nota en Markdown.
+    Nota,
+    /// Un todo: un título y si está hecho.
+    Todo,
+    /// Un plan en Markdown.
+    Plan,
+}
+
+/// Una nota, un todo o un plan de un proyecto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Conocimiento {
+    /// Vacío al crearla: lo pone el núcleo.
+    pub id: ConocimientoId,
+    /// El proyecto.
+    pub espacio: EspacioId,
+    /// Nota, todo o plan.
+    pub tipo: TipoConocimiento,
+    /// El título. En un todo, es el propio todo.
+    pub titulo: String,
+    /// El texto, en Markdown. Vacío en un todo.
+    pub texto: String,
+    /// Solo en un todo: si está hecho.
+    #[serde(default)]
+    pub hecho: bool,
+    /// La CLI que la escribió. Sin valor, la escribió el usuario.
+    #[serde(default)]
+    pub agente: Option<String>,
+    /// Cuándo se creó.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
+    /// Cuándo se cambió por última vez. Sirve para detectar que otro la cambió mientras se editaba.
+    #[ts(type = "number")]
+    pub actualizado_ms: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

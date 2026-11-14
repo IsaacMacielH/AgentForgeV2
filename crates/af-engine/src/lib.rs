@@ -813,6 +813,9 @@ impl Actor {
                 conversation,
             } => self.keep_lane(&grupo, &conversation),
             Command::DiscardMultiRun { grupo } => self.discard_multirun(&grupo),
+            Command::ListKnowledge { .. }
+            | Command::SaveKnowledge { .. }
+            | Command::RemoveKnowledge { .. } => internal("todavía no implementado"),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

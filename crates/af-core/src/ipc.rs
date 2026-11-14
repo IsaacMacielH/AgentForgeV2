@@ -12,14 +12,15 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, Concesion, ConcesionId,
-    Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo, Espacio, EspacioId,
-    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje, MensajeEnCola,
-    MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId,
-    Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId,
+    Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
+    Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
+    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset,
+    PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado,
+    TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 29;
+pub const PROTOCOL_VERSION: u32 = 30;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -555,6 +556,25 @@ pub enum Command {
         /// El grupo.
         grupo: GrupoId,
     },
+    /// Las notas, todos y planes de un proyecto.
+    ListKnowledge {
+        /// El proyecto.
+        espacio: EspacioId,
+    },
+    /// Crea o cambia una entrada. Con `esperado_ms`, falla si la guardada tiene otra fecha de cambio.
+    SaveKnowledge {
+        /// La entrada. Con el id vacío, se crea.
+        entrada: Conocimiento,
+        /// El `actualizado_ms` que tenía la entrada cuando se leyó.
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        esperado_ms: Option<u64>,
+    },
+    /// Borra una entrada.
+    RemoveKnowledge {
+        /// La entrada.
+        id: ConocimientoId,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -686,6 +706,16 @@ pub enum CommandResult {
     MultiRun {
         /// El grupo, con sus carriles.
         grupo: GrupoParalelo,
+    },
+    /// Las notas, todos y planes de un proyecto.
+    Knowledge {
+        /// Las entradas: notas, todos y planes, en ese orden.
+        entradas: Vec<Conocimiento>,
+    },
+    /// La entrada guardada.
+    KnowledgeSaved {
+        /// Como quedó guardada.
+        entrada: Conocimiento,
     },
     /// Hecho.
     Done,
@@ -1330,6 +1360,11 @@ pub enum CoreEvent {
         /// Todos.
         grupos: Vec<GrupoParalelo>,
     },
+    /// Cambiaron las notas, todos o planes de un proyecto: quien los necesite vuelve a pedirlos.
+    KnowledgeChanged {
+        /// El proyecto.
+        espacio: EspacioId,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1689,6 +1724,28 @@ mod tests {
             },
             Command::DiscardMultiRun {
                 grupo: GrupoId("g".into()),
+            },
+            Command::ListKnowledge {
+                espacio: EspacioId("e".into()),
+            },
+            Command::SaveKnowledge {
+                entrada: Conocimiento {
+                    id: ConocimientoId(String::new()),
+                    espacio: EspacioId("e".into()),
+                    tipo: crate::model::TipoConocimiento::Plan,
+                    titulo: "Migrar".into(),
+                    texto: "## Steps
+- [ ] Uno"
+                        .into(),
+                    hecho: false,
+                    agente: None,
+                    creado_ms: 0,
+                    actualizado_ms: 0,
+                },
+                esperado_ms: Some(5),
+            },
+            Command::RemoveKnowledge {
+                id: ConocimientoId("k".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

@@ -7,6 +7,7 @@ import type { Concesion } from "./Concesion";
 import type { ConversacionId } from "./ConversacionId";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
+import type { EspacioId } from "./EspacioId";
 import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MensajeId } from "./MensajeId";
@@ -162,4 +163,8 @@ auxiliar: ModeloAuxiliar | null, } | { "type": "multi_runs_changed",
 /**
  * Todos.
  */
-grupos: Array<GrupoParalelo>, } | { "type": "resync" } | { "type": "shutting_down" };
+grupos: Array<GrupoParalelo>, } | { "type": "knowledge_changed", 
+/**
+ * El proyecto.
+ */
+espacio: EspacioId, } | { "type": "resync" } | { "type": "shutting_down" };
