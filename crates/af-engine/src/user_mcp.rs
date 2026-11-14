@@ -6,7 +6,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{EspacioId, ServidorMcp, ServidorMcpId, TransporteMcp};
+use af_core::model::{ConversacionId, EspacioId, ServidorMcp, ServidorMcpId, TransporteMcp};
 use af_providers::{ExtraMcp, Familia};
 
 use crate::{Actor, internal};
@@ -116,10 +116,6 @@ pub(crate) fn servers_for(list: &[ServidorMcp], espacio: &EspacioId) -> Vec<Serv
 }
 
 /// Una huella de cómo se llega al servidor: cambia si cambian el comando, los argumentos, la dirección, o los **nombres** de variables y cabeceras. No depende de sus valores.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan las concesiones de OC-42")
-)]
 pub(crate) fn fingerprint(servidor: &ServidorMcp) -> String {
     // `BTreeMap` da las claves ya ordenadas.
     let canonical = match &servidor.transporte {
@@ -139,6 +135,12 @@ pub(crate) fn fingerprint(servidor: &ServidorMcp) -> String {
     let mut hasher = DefaultHasher::new();
     canonical.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
+}
+
+/// El servidor de una herramienta MCP: de `mcp__notas__leer`, `notas`. De otra herramienta, `None`.
+pub(crate) fn server_of_tool(tool: &str) -> Option<&str> {
+    let (server, rest) = tool.strip_prefix("mcp__")?.split_once("__")?;
+    (!server.is_empty() && !rest.is_empty()).then_some(server)
 }
 
 /// Los que esa familia puede recibir, y los nombres de los que se quedan fuera.
@@ -189,6 +191,14 @@ impl Actor {
     /// Lee los servidores MCP del usuario. Sin ninguno guardado, la lista queda vacía.
     pub(crate) fn load_user_mcp(&mut self) {
         self.user_mcp = self.read_json(MCP_KEY).unwrap_or_default();
+    }
+
+    /// Los servidores del usuario que valen en el proyecto de esa conversación.
+    pub(crate) fn user_servers_of(&self, conversation: &ConversacionId) -> Vec<ServidorMcp> {
+        self.conversations
+            .get(conversation)
+            .map(|state| servers_for(&self.user_mcp, &state.info.conversacion.espacio))
+            .unwrap_or_default()
     }
 
     fn emit_user_mcp(&mut self) {
@@ -427,6 +437,17 @@ mod tests {
                 ExtraMcp::Local { nombre, .. } | ExtraMcp::Remoto { nombre, .. } => nombre.as_str(),
             })
             .collect()
+    }
+
+    #[test]
+    fn server_of_tool_takes_the_server_of_an_mcp_tool() {
+        assert_eq!(server_of_tool("mcp__notas__leer"), Some("notas"));
+        assert_eq!(server_of_tool("mcp__mi-web__buscar__todo"), Some("mi-web"));
+        assert_eq!(server_of_tool("Bash"), None);
+        assert_eq!(server_of_tool("mcp__notas"), None);
+        assert_eq!(server_of_tool("mcp____leer"), None);
+        assert_eq!(server_of_tool("mcp__notas__"), None);
+        assert_eq!(server_of_tool("mcp:notas:leer"), None);
     }
 
     #[test]

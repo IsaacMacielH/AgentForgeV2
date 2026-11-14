@@ -1172,6 +1172,8 @@ impl Actor {
                     .collect()
             })
             .unwrap_or_default();
+        // Una concesión sobre un servidor del usuario que cambió o ya no está no aplica.
+        let grants = approvals::current_grants(&self.grants, &self.user_servers_of(&id));
         // Con varios archivos, cada uno cuenta: sin tarjeta solo si todos lo permiten.
         if let Some(files) = approvals::files_of(&input) {
             let decisions: Vec<Decision> = files
@@ -1180,7 +1182,7 @@ impl Actor {
                     let single = serde_json::json!({"file_path": file}).to_string();
                     let mut facts = approvals::describe(tool, &single, &root, &name);
                     facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
-                    approvals::evaluate(&self.grants, mode, &facts, &id, &agent, &roots)
+                    approvals::evaluate(&grants, mode, &facts, &id, &agent, &roots)
                 })
                 .collect();
             if decisions.contains(&Decision::Deny) {
@@ -1201,7 +1203,7 @@ impl Actor {
         let mut facts = approvals::describe(tool, &input, &root, &name);
         // Un enlace dentro de una raíz que apunta fuera no entra por la concesión de esa raíz.
         facts.path = facts.path.as_deref().map(af_workspace::paths::real_path);
-        match approvals::evaluate(&self.grants, mode, &facts, &id, &agent, &roots) {
+        match approvals::evaluate(&grants, mode, &facts, &id, &agent, &roots) {
             Decision::Allow => {
                 let _ = reply.send(answer(true, None));
             }
@@ -1413,6 +1415,15 @@ impl Actor {
             .get(&entry.info.conversation)
             .map_or_else(String::new, |state| state.info.conversacion.agente.clone());
         let facts = approvals::describe(&entry.info.tool, &entry.input, &root, "");
+        // «Siempre» sobre una herramienta de un servidor del usuario: vale mientras ese servidor no cambie.
+        let huella_mcp = user_mcp::server_of_tool(&entry.info.tool)
+            .filter(|_| scope == Alcance::Siempre)
+            .and_then(|server| {
+                self.user_servers_of(&entry.info.conversation)
+                    .iter()
+                    .find(|servidor| servidor.nombre == server)
+                    .map(user_mcp::fingerprint)
+            });
         let grant = Concesion {
             id: ConcesionId(self.next_id("g")),
             efecto: Efecto::Allow,
@@ -1420,7 +1431,7 @@ impl Actor {
             alcance: scope,
             ambito: Ambito::Cli { proveedor: agent },
             conversacion: (scope == Alcance::Conversacion).then(|| entry.info.conversation.clone()),
-            huella_mcp: None,
+            huella_mcp,
         };
         if let Err(error) = self.storage.save_grant(&grant) {
             tracing::error!(%error, "no se pudo guardar la concesión");

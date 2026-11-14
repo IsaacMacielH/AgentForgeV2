@@ -2,7 +2,9 @@
 
 use af_core::grants::{self, looks_like_secret, normalize_path, path_within};
 use af_core::ipc::ApprovalPreview;
-use af_core::model::{Acceso, Ambito, Concesion, ConversacionId, Efecto, ModoPermisos, Sujeto};
+use af_core::model::{
+    Acceso, Ambito, Concesion, ConversacionId, Efecto, ModoPermisos, ServidorMcp, Sujeto,
+};
 use af_providers::{Denials, Familia};
 use serde_json::Value;
 
@@ -372,6 +374,33 @@ pub fn evaluate(
     decision
 }
 
+/// Las concesiones que siguen valiendo. Una con `huella_mcp` deja de aplicar si su servidor ya no existe
+/// o su huella es otra: se vuelve a preguntar. Las que no la tienen aplican como siempre.
+#[must_use]
+pub fn current_grants(all: &[Concesion], servers: &[ServidorMcp]) -> Vec<Concesion> {
+    all.iter()
+        .filter(|grant| {
+            let Some(huella) = &grant.huella_mcp else {
+                return true;
+            };
+            let Sujeto::Herramienta { patron } = &grant.sujeto else {
+                return true;
+            };
+            // `mcp:servidor:herramienta`, el formato de las concesiones.
+            let Some((server, _)) = patron
+                .strip_prefix("mcp:")
+                .and_then(|rest| rest.split_once(':'))
+            else {
+                return false;
+            };
+            servers.iter().any(|servidor| {
+                servidor.nombre == server && crate::user_mcp::fingerprint(servidor) == *huella
+            })
+        })
+        .cloned()
+        .collect()
+}
+
 /// Las reglas de un turno según la familia: las de Claude, las de configuración y cuántas se quedan fuera.
 #[must_use]
 pub fn rules_for(
@@ -551,6 +580,58 @@ mod tests {
             ),
             grants::Decision::Allow
         );
+    }
+
+    #[test]
+    fn a_grant_with_a_fingerprint_only_applies_while_its_server_is_the_same() {
+        use std::collections::BTreeMap;
+
+        use af_core::model::{ServidorMcpId, TransporteMcp};
+
+        let notas = |comando: &str| ServidorMcp {
+            id: ServidorMcpId("s1".into()),
+            nombre: "notas".to_owned(),
+            transporte: TransporteMcp::Local {
+                comando: comando.to_owned(),
+                args: Vec::new(),
+                env: BTreeMap::new(),
+            },
+            activo: true,
+            espacio: None,
+        };
+        let allow = |huella: Option<String>| Concesion {
+            efecto: Efecto::Allow,
+            huella_mcp: huella,
+            ..deny(Sujeto::Herramienta {
+                patron: "mcp:notas:leer".to_owned(),
+            })
+        };
+        let today = notas("npx");
+        let pinned = allow(Some(crate::user_mcp::fingerprint(&today)));
+        let unpinned = allow(None);
+        let all = [pinned.clone(), unpinned.clone()];
+
+        assert_eq!(current_grants(&all, &[today]), all);
+        // Cambió el comando: la que tiene huella ya no aplica, la otra sí.
+        assert_eq!(current_grants(&all, &[notas("node")]), std::slice::from_ref(&unpinned));
+        // Ya no existe.
+        assert_eq!(current_grants(&all, &[]), [unpinned]);
+
+        let facts = describe("mcp__notas__leer", "{}", ROOT, "Claude");
+        let conversation = ConversacionId("c".into());
+        let decide = |grants: &[Concesion]| {
+            evaluate(
+                grants,
+                ModoPermisos::Preguntar,
+                &facts,
+                &conversation,
+                "claude",
+                &[],
+            )
+        };
+        let pinned = [pinned];
+        assert_eq!(decide(&current_grants(&pinned, &[notas("npx")])), grants::Decision::Allow);
+        assert_eq!(decide(&current_grants(&pinned, &[notas("node")])), grants::Decision::Ask);
     }
 
     #[test]
