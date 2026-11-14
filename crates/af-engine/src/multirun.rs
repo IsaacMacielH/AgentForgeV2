@@ -5,10 +5,10 @@
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
     Carril, CarrilPedido, Conversacion, ConversacionId, Equipo, FormaTrabajo, GrupoId,
-    GrupoParalelo, ModoPermisos, OrigenRaiz, Raiz, RaizId, UsoConversacion,
+    GrupoParalelo, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, UsoConversacion,
 };
 
-use crate::{Actor, ConversationState, now_ms, title_from};
+use crate::{Actor, ConversationState, Message, now_ms, title_from};
 
 const GROUPS_KEY: &str = "grupos_paralelos";
 const MIN_LANES: usize = 2;
@@ -185,12 +185,135 @@ impl Actor {
             if failed {
                 self.save_multiruns();
             }
+        } else {
+            for lane in &group.carriles {
+                self.prepare_lane(&group_id, &lane.conversacion);
+            }
         }
         match self.multiruns.iter().find(|known| known.id == group_id) {
             Some(grupo) => CommandResult::MultiRun {
                 grupo: grupo.clone(),
             },
             None => crate::internal("el grupo desapareció"),
+        }
+    }
+
+    /// Crea fuera del actor un worktree por cada raíz del carril, porque Git puede tardar. Vuelve con
+    /// `Message::LaneReady`.
+    fn prepare_lane(&mut self, grupo: &GrupoId, conversation: &ConversacionId) {
+        let roots = self
+            .conversations
+            .get(conversation)
+            .map(|state| state.info.conversacion.raices.clone())
+            .unwrap_or_default();
+        // Cada raíz de cada carril con su nombre: dos worktrees nunca comparten carpeta ni rama.
+        let mut jobs = Vec::new();
+        for root in roots {
+            let name = self.next_id("w");
+            let folder = format!("{}.worktrees\\{name}", root.ruta);
+            let branch = format!("agentforge/{name}");
+            jobs.push((root.id, self.git_at(&root.ruta), folder, branch));
+        }
+        let messages = self.messages.clone();
+        let grupo = grupo.clone();
+        let conversation = conversation.clone();
+        tokio::spawn(async move {
+            let mut created = Vec::new();
+            let mut result = Ok(());
+            for (root, git, folder, branch) in jobs {
+                match crate::writers::worktree_of(git, folder, branch).await {
+                    Ok(path) => created.push((root, path)),
+                    Err(error) => {
+                        result = Err(format!("No se pudo crear su worktree: {error}"));
+                        break;
+                    }
+                }
+            }
+            let result = result.map(|()| created);
+            let _ = messages
+                .send(Message::LaneReady {
+                    grupo,
+                    conversation,
+                    result,
+                })
+                .await;
+        });
+    }
+
+    /// Atiende `Message::LaneReady`: el worktree de un carril está, o falló.
+    pub(crate) async fn lane_ready(
+        &mut self,
+        grupo: GrupoId,
+        conversation: ConversacionId,
+        result: Result<Vec<(RaizId, String)>, String>,
+    ) {
+        let Some(brief) = self
+            .multiruns
+            .iter()
+            .find(|group| {
+                group.id == grupo
+                    && group
+                        .carriles
+                        .iter()
+                        .any(|lane| lane.conversacion == conversation)
+            })
+            .map(|group| group.encargo.clone())
+        else {
+            return;
+        };
+        let pairs = match result {
+            Ok(pairs) => pairs,
+            Err(error) => {
+                self.set_lane_error(&grupo, &conversation, error);
+                self.save_multiruns();
+                return;
+            }
+        };
+        let Some(roots) = self
+            .conversations
+            .get(&conversation)
+            .map(|state| state.info.conversacion.raices.clone())
+        else {
+            return;
+        };
+        let mut notes = Vec::new();
+        for (root, path) in pairs {
+            let Some(from) = roots.iter().find(|known| known.id == root) else {
+                continue;
+            };
+            self.move_root(&conversation, &root, &from.ruta, &path);
+            notes.push(Parte::Notice {
+                texto: format!(
+                    "Trabajando en un worktree: {path}. No incluye los cambios sin confirmar de {}.",
+                    from.ruta
+                ),
+            });
+        }
+        self.announce(&conversation);
+        match self
+            .send_message(conversation.clone(), brief, Vec::new())
+            .await
+        {
+            CommandResult::Error { message, .. } => {
+                self.set_lane_error(&grupo, &conversation, message);
+                self.save_multiruns();
+            }
+            _ => self.note_first_turn(&conversation, notes),
+        }
+    }
+
+    /// Añade los avisos al mensaje del primer turno, empiece ya o espere en la cola.
+    fn note_first_turn(&mut self, conversation: &ConversacionId, notes: Vec<Parte>) {
+        if let Some(queued) = self
+            .queue
+            .iter_mut()
+            .find(|queued| queued.id == *conversation)
+        {
+            queued.parts.extend(notes);
+            return;
+        }
+        for note in notes {
+            self.push_part(conversation, note);
         }
     }
 

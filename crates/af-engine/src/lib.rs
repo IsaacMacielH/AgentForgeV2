@@ -347,6 +347,12 @@ enum Message {
         task: af_core::model::TareaId,
         result: Result<String, String>,
     },
+    /// Se crearon, o no, los worktrees de un carril: cada par es una raíz y la ruta de su worktree.
+    LaneReady {
+        grupo: af_core::model::GrupoId,
+        conversation: ConversacionId,
+        result: Result<Vec<(RaizId, String)>, String>,
+    },
     /// Toca entregar el primero de la cola de una conversación.
     DeliverQueued {
         conversation: ConversacionId,
@@ -539,6 +545,9 @@ impl Actor {
                         }
                         Message::WorktreeReady { task, result } => {
                             self.worktree_ready(&task, result);
+                        }
+                        Message::LaneReady { grupo, conversation, result } => {
+                            self.lane_ready(grupo, conversation, result).await;
                         }
                         Message::BrowserDecided { job, allow, message } => {
                             self.browser_decided(job, allow, message);

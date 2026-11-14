@@ -399,7 +399,7 @@ impl Actor {
     }
 
     /// La raíz pasa a otra carpeta. Si era una añadida, su concesión va con ella.
-    fn move_root(&mut self, id: &ConversacionId, root: &RaizId, from: &str, to: &str) {
+    pub(crate) fn move_root(&mut self, id: &ConversacionId, root: &RaizId, from: &str, to: &str) {
         let Some(state) = self.conversations.get_mut(id) else {
             return;
         };
