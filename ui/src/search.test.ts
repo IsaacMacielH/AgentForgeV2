@@ -36,6 +36,10 @@ const espacio = (id: string, nombre: string, carpeta: string | null = null): Esp
   equipo: null,
   acciones: [],
   chats: false,
+  worktree_de: null,
+  rama: null,
+  retirado: false,
+  preparacion: [],
 });
 
 function info(

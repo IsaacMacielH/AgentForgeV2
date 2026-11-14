@@ -11,6 +11,10 @@ const espacio = (id: string, nombre: string, carpeta: string | null, chats = fal
   equipo: null,
   acciones: [],
   chats,
+  worktree_de: null,
+  rama: null,
+  retirado: false,
+  preparacion: [],
 });
 
 function conversation(

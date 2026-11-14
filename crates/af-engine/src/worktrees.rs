@@ -242,11 +242,10 @@ impl Actor {
             return error;
         }
         if !principal.preparacion.is_empty() {
-            let cwd = info
-                .conversacion
-                .raices
-                .first()
-                .map_or_else(|| inside.to_string_lossy().into_owned(), |raiz| raiz.ruta.clone());
+            let cwd = info.conversacion.raices.first().map_or_else(
+                || inside.to_string_lossy().into_owned(),
+                |raiz| raiz.ruta.clone(),
+            );
             let comandos = format!("{}\r", principal.preparacion.join("; "));
             self.run_setup(hijo_id, cwd, comandos, cols, rows).await;
         }
@@ -298,7 +297,11 @@ impl Actor {
     }
 
     /// Quita la carpeta de un worktree, archiva sus conversaciones y lo deja retirado. La rama no se borra.
-    pub(crate) async fn remove_worktree(&mut self, espacio: &EspacioId, forzar: bool) -> CommandResult {
+    pub(crate) async fn remove_worktree(
+        &mut self,
+        espacio: &EspacioId,
+        forzar: bool,
+    ) -> CommandResult {
         let mut hijo = match self.stored_espacio(espacio) {
             Ok(known) => known,
             Err(result) => return *result,
@@ -319,8 +322,7 @@ impl Actor {
             .collect();
         let turn_open = conversations.iter().any(|id| {
             self.conversations.get(id).is_some_and(|state| {
-                state.info.turn.is_busy()
-                    || matches!(state.info.turn, TurnState::WaitingDecision)
+                state.info.turn.is_busy() || matches!(state.info.turn, TurnState::WaitingDecision)
             })
         });
         let terminal_open = self.terminals.values().any(|live| {

@@ -25,7 +25,7 @@ import type { PendingApproval } from "./generated/PendingApproval";
 // ---------------------------------------------------------------------------
 
 function mkEspacio(id: string, nombre: string): Espacio {
-  return { id, nombre, carpeta_identidad: null, diseno_paneles: null, equipo: null, acciones: [], chats: false };
+  return { id, nombre, carpeta_identidad: null, diseno_paneles: null, equipo: null, acciones: [], chats: false, worktree_de: null, rama: null, retirado: false, preparacion: [] };
 }
 
 function mkTurnState(state: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted"): ConversationInfo["turn"] {
