@@ -68,3 +68,50 @@ test("una línea del diff se comenta hacia el compositor", async () => {
   await expect(compositor).toHaveValue(/Sobre `a\.txt`/);
   await expect(compositor).toHaveValue(/revisa esto/);
 });
+
+// OC-19: el panel de archivos también tiene números de línea que eligen un rango, y el rango se cita o se
+// comenta hacia el compositor.
+
+/** Abre el panel de archivos en `notas.md`, de tres líneas. */
+async function abrirNotas(page) {
+  writeFileSync(join(entorno.carpeta, "notas.md"), "primera\nsegunda\ntercera\n");
+  await openConversation(page);
+  await page.getByTestId("open-files").click();
+  await page.locator('[data-testid="file-entry"][data-name="notas.md"]').click();
+  await expect(page.getByTestId("file-line-number")).toHaveCount(3);
+}
+
+const numero = (page, n) => page.getByRole("button", { name: `Comentar la línea ${n}`, exact: true });
+
+test("un rango de un archivo se cita en el compositor", async () => {
+  const { page } = await entorno.open();
+  await abrirNotas(page);
+
+  await numero(page, 1).click();
+  await numero(page, 2).click({ modifiers: ["Shift"] });
+  await expect(page.locator('[data-testid="file-line"][data-picked="true"]')).toHaveCount(2);
+  await page.getByTestId("line-quote").click();
+
+  await expect(page.getByTestId("line-comment")).toHaveCount(0);
+  await expect(page.locator('[data-testid="file-line"][data-picked="true"]')).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toContainText("Añadido al mensaje");
+  await expect(page.getByTestId("composer-input")).toHaveValue("Sobre `notas.md`, líneas 1-2:\n> primera\n> segunda");
+});
+
+test("y se comenta", async () => {
+  const { page } = await entorno.open();
+  await abrirNotas(page);
+
+  await numero(page, 3).click();
+  const campo = page.getByTestId("line-comment-input");
+  await expect(campo).toBeFocused();
+  await campo.fill("cambia esto");
+  await page.getByTestId("line-comment-add").click();
+
+  await expect(page.getByTestId("line-comment")).toHaveCount(0);
+  await expect(page.getByTestId("toast")).toContainText("Añadido al mensaje");
+  const compositor = page.getByTestId("composer-input");
+  await expect(compositor).toHaveValue(/línea 3/);
+  await expect(compositor).toHaveValue(/cambia esto/);
+  await expect(compositor).toHaveValue("Sobre `notas.md`, línea 3:\n> tercera\ncambia esto");
+});
