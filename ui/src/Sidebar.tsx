@@ -22,9 +22,12 @@ import {
   IconRestore,
   IconSettings,
   IconSplit,
+  IconTarget,
   IconTrash,
 } from "./icons";
 import { send } from "./core";
+import { goalLabel, goalTone } from "./goals";
+import { GOAL_TONE_CLASS } from "./GoalStrip";
 import { Inbox } from "./Inbox";
 import { chatsOf } from "./projects";
 import { IconButton } from "./ui/IconButton";
@@ -215,6 +218,17 @@ function ConversationButton({
           {conversation.fijada && (
             <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-muted-foreground">
               <IconPin size={14} />
+            </span>
+          )}
+          {conversation.objetivo && (
+            <span
+              data-testid="goal-mark"
+              data-state={conversation.objetivo.estado}
+              role="img"
+              aria-label={`Objetivo: ${goalLabel(conversation.objetivo)}`}
+              className={`shrink-0 ${GOAL_TONE_CLASS[goalTone(conversation.objetivo)]}`}
+            >
+              <IconTarget size={14} />
             </span>
           )}
           <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
