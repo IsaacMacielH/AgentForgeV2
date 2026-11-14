@@ -940,6 +940,8 @@ export function App() {
     onNew={newConversation}
     onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
     onSelect={select}
+    openGroup={null}
+    onOpenGroup={() => {}}
     onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
     onSettings={() => setSettings(true)}
     onNewProject={() => void openFolder()}

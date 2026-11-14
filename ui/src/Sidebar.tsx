@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import {
   IconArchive,
   IconChevronDown,
@@ -12,6 +13,7 @@ import {
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
+  IconGroup,
   IconMarkRead,
   IconMarkUnread,
   IconMore,
@@ -41,11 +43,14 @@ import {
   espacioName,
   groupByProject,
   groupByStatus,
+  type ListEntry,
   loadView,
   saveView,
   type SidebarView,
   sortConversations,
+  withMultiRuns,
 } from "./sidebarView";
+import { laneSummary } from "./multirun";
 import type { State } from "./store";
 import { taskOfConversation, workerName } from "./tasks";
 import { ScrollArea } from "./ui/ScrollArea";
@@ -141,6 +146,7 @@ function ConversationButton({
   waiting,
   attention,
   worker,
+  lane,
   projectLabel,
   editing,
   menuOpen,
@@ -159,6 +165,8 @@ function ConversationButton({
   attention: Attention;
   /** El nombre de su CLI, si es el hilo de un worker. */
   worker?: string;
+  /** Su CLI y su modelo, si es un carril de un multi-run: va bajo la fila del grupo y en lugar del título. */
+  lane?: string;
   /**
    * Solo fuera de un proyecto (agrupada por estado o sin agrupar): sin sangría y, si es
    * texto, con el nombre del proyecto debajo.
@@ -178,8 +186,16 @@ function ConversationButton({
 }) {
   // El amarillo de aviso, solo para lo que requiere atención.
   const dot = dotClass(attention);
-  // Bajo su proyecto, 30 px de sangría (inventory.md, 4); un worker, un nivel más; sin agrupar, ninguna.
-  const indent = worker ? "pl-[42px]" : projectLabel === undefined ? "pl-[30px]" : "pl-2";
+  // Bajo su proyecto, 30 px de sangría (inventory.md, 4); un worker o un carril, un nivel más; sin agrupar,
+  // ninguna, y un carril, el nivel de bajo su grupo.
+  const indent =
+    worker || (lane !== undefined && projectLabel === undefined)
+      ? "pl-[42px]"
+      : lane !== undefined
+        ? "pl-[14px]"
+        : projectLabel === undefined
+          ? "pl-[30px]"
+          : "pl-2";
   const conversation = info.conversacion;
   // Con un turno en curso o una petición sin responder no se archiva ni se elimina.
   const busy = attention === "working" || attention === "blocked";
@@ -195,7 +211,7 @@ function ConversationButton({
   return (
     <div
       className="group/row relative"
-      data-testid="conversation-row"
+      data-testid={lane === undefined ? "conversation-row" : "multirun-lane-row"}
       data-pinned={conversation.fijada}
       data-archived={conversation.archivada}
     >
@@ -231,7 +247,15 @@ function ConversationButton({
               <IconTarget size={14} />
             </span>
           )}
-          <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
+          {lane === undefined ? (
+            <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate">
+              {/* El título es el del grupo, que va encima: se ve la CLI, y el lector de pantalla oye los dos. */}
+              <span className="sr-only">{conversation.titulo}: </span>
+              {lane}
+            </span>
+          )}
           {dot && (
             <span
               aria-hidden
@@ -316,6 +340,65 @@ function ConversationButton({
   );
 }
 
+/** La fila de un multi-run: abre su vista de comparación y despliega sus carriles debajo. */
+function MultiRunRow({
+  group,
+  attention,
+  current,
+  expanded,
+  flat,
+  onOpen,
+  onToggle,
+}: {
+  group: GrupoParalelo;
+  /** Lo peor de sus carriles. */
+  attention: Attention;
+  /** Su vista de comparación es la que se ve. */
+  current: boolean;
+  expanded: boolean;
+  /** Fuera de un proyecto: sin sangría. */
+  flat: boolean;
+  onOpen: () => void;
+  onToggle: () => void;
+}) {
+  const dot = dotClass(attention);
+  const count = group.carriles.length;
+  return (
+    <div className="group/row relative" data-testid="multirun-row" data-group={group.id}>
+      <button
+        type="button"
+        data-testid="multirun-open"
+        data-attention={attention}
+        title={`Multi-run · ${ATTENTION_LABEL[attention]}`}
+        aria-current={current}
+        onClick={onOpen}
+        className={`sidebar-row flex h-8 w-full items-center gap-2 rounded-lg pr-9 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
+          flat ? "pl-2" : "pl-[30px]"
+        }`}
+      >
+        <IconGroup className="shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate">{group.titulo}</span>
+        <span className="shrink-0 text-sm tabular-nums opacity-60">{count} agentes</span>
+        {dot && <span aria-hidden className={`size-2 shrink-0 rounded-full ${dot}`} />}
+      </button>
+      <span className="absolute top-1/2 right-1 flex -translate-y-1/2 items-center">
+        <Tooltip content={expanded ? "Plegar los carriles" : "Desplegar los carriles"}>
+          <button
+            type="button"
+            data-testid="multirun-toggle"
+            aria-label={expanded ? "Plegar los carriles" : "Desplegar los carriles"}
+            aria-expanded={expanded}
+            onClick={onToggle}
+            className={ROW_BUTTON}
+          >
+            <IconChevronDown className="chevron" style={{ transform: expanded ? undefined : "rotate(-90deg)" }} />
+          </button>
+        </Tooltip>
+      </span>
+    </div>
+  );
+}
+
 /** Copia texto al portapapeles; sin permiso, no pasa nada. */
 function copyText(text: string) {
   try {
@@ -335,6 +418,8 @@ export function Sidebar({
   onNew,
   onNewIn,
   onSelect,
+  openGroup,
+  onOpenGroup,
   onForgetClose,
   onSettings,
   onNewProject,
@@ -363,6 +448,10 @@ export function Sidebar({
   /** Empieza una conversación en ese proyecto. */
   onNewIn: (espacio: Espacio) => void;
   onSelect: (id: string) => void;
+  /** El multi-run cuya vista de comparación se ve, o `null`. */
+  openGroup: string | null;
+  /** Abre la vista de comparación de un multi-run. */
+  onOpenGroup: (grupo: string) => void;
   onForgetClose: () => void;
   onSettings: () => void;
   /** Elige una carpeta y empieza una conversación en ella. */
@@ -400,6 +489,13 @@ export function Sidebar({
     }
   };
   const [showAll, setShowAll] = useState<Set<string>>(() => new Set());
+  // Los multi-runs plegados (no se recuerda): de entrada, cada uno enseña sus carriles.
+  const [closedGroups, setClosedGroups] = useState<Set<string>>(() => new Set());
+  const toggleGroup = (id: string) => {
+    const next = new Set(closedGroups);
+    if (!next.delete(id)) next.add(id);
+    setClosedGroups(next);
+  };
 
   // Lista plegada (se recuerda).
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -550,15 +646,19 @@ export function Sidebar({
     },
   ];
 
-  const row = (info: ConversationInfo, extra?: { worker?: string; projectLabel?: string | null }) => (
+  const row = (
+    info: ConversationInfo,
+    extra?: { worker?: string; lane?: string; projectLabel?: string | null; attention?: Attention },
+  ) => (
     <ConversationButton
       key={info.conversacion.id}
       info={info}
       now={now}
       current={info.conversacion.id === state.selected}
       waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
-      attention={attentionOf(info, state.approvals)}
+      attention={extra?.attention ?? attentionOf(info, state.approvals)}
       worker={extra?.worker}
+      lane={extra?.lane}
       projectLabel={extra?.projectLabel}
       editing={renaming === info.conversacion.id}
       menuOpen={rowMenu?.id === info.conversacion.id}
@@ -723,27 +823,79 @@ export function Sidebar({
   const flatRow = (info: ConversationInfo) =>
     row(info, { projectLabel: view.showProject ? espacioName(info, state.espacios) : null });
 
+  /** «Claude Code · Sonnet»: la CLI de un carril y su modelo, si no es el predeterminado. */
+  const laneLabel = (agente: string, modelo: string | null) => {
+    const provider = state.providers.find((known) => known.id === agente);
+    const name = provider?.nombre ?? agente;
+    if (modelo === null) return name;
+    return `${name} · ${provider?.modelos.find((known) => known.id === modelo)?.nombre ?? modelo}`;
+  };
+  /** Un multi-run y, si está desplegado, sus carriles. `flat`: fuera de un proyecto. */
+  const multiRunRows = (group: GrupoParalelo, lanes: ConversationInfo[], flat: boolean) => {
+    const attentionOfLane = (info: ConversationInfo) => {
+      const lane = group.carriles.find((known) => known.conversacion === info.conversacion.id);
+      return lane ? laneSummary(lane, info, undefined, state.approvals).attention : attentionOf(info, state.approvals);
+    };
+    const expanded = !closedGroups.has(group.id);
+    return [
+      <MultiRunRow
+        key={`grupo:${group.id}`}
+        group={group}
+        attention={rollup(lanes.map(attentionOfLane))}
+        current={openGroup === group.id}
+        expanded={expanded}
+        flat={flat}
+        onOpen={() => onOpenGroup(group.id)}
+        onToggle={() => toggleGroup(group.id)}
+      />,
+      ...(expanded
+        ? lanes.map((info) =>
+            row(info, {
+              lane: laneLabel(info.conversacion.agente, info.conversacion.modelo),
+              projectLabel: flat ? null : undefined,
+              attention: attentionOfLane(info),
+            }),
+          )
+        : []),
+    ];
+  };
+  /** Las filas de una entrada de la lista: una conversación suelta con sus workers, o un multi-run. */
+  const entryRows = (entry: ListEntry, workersOf?: (id: string) => ConversationInfo[]) => {
+    if (entry.kind === "multirun") return multiRunRows(entry.group, entry.lanes, workersOf === undefined);
+    const info = entry.info;
+    if (!workersOf) return [flatRow(info)];
+    return [
+      row(info),
+      ...workersOf(info.conversacion.id).map((worker) =>
+        row(worker, {
+          worker: workerName(
+            taskOfConversation(state.tareas, worker.conversacion.id),
+            state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ?? worker.conversacion.agente,
+          ),
+        }),
+      ),
+    ];
+  };
+
   const byProject = () =>
     groupByProject(visible, state.espacios, view.sortProjects, view.sortConversations).map(
       ({ espacio, conversations }) => {
         const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
         // Los workers van debajo de su orquestador.
         const { top, workersOf } = buildProjectTree(conversations, state.tareas);
+        // Los carriles de un multi-run van bajo la fila de su grupo.
+        const entries = withMultiRuns(top, state.multiRuns);
         const closed = closedProjects.has(espacio.id);
         const all = showAll.has(espacio.id);
+        const holdsSelected = (entry: ListEntry) =>
+          entry.kind === "multirun"
+            ? entry.group.id === openGroup || entry.lanes.some((lane) => lane.conversacion.id === state.selected)
+            : entry.info.conversacion.id === state.selected ||
+              workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected);
         // Las primeras, y la que se mira aunque quede más abajo.
         const shown = all
-          ? top
-          : [
-              ...top.slice(0, PROJECT_LIMIT),
-              ...top
-                .slice(PROJECT_LIMIT)
-                .filter(
-                  (info) =>
-                    info.conversacion.id === state.selected ||
-                    workersOf(info.conversacion.id).some((worker) => worker.conversacion.id === state.selected),
-                ),
-            ];
+          ? entries
+          : [...entries.slice(0, PROJECT_LIMIT), ...entries.slice(PROJECT_LIMIT).filter(holdsSelected)];
         return (
           <section key={espacio.id} className="mt-1.5">
             <div className="group/project relative">
@@ -779,20 +931,8 @@ export function Sidebar({
                 </button>
               </Tooltip>
             </div>
-            {!closed &&
-              shown.map((info) => [
-                row(info),
-                ...workersOf(info.conversacion.id).map((worker) =>
-                  row(worker, {
-                    worker: workerName(
-                      taskOfConversation(state.tareas, worker.conversacion.id),
-                      state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ??
-                        worker.conversacion.agente,
-                    ),
-                  }),
-                ),
-              ])}
-            {!closed && top.length > PROJECT_LIMIT && (
+            {!closed && shown.map((entry) => entryRows(entry, workersOf))}
+            {!closed && entries.length > PROJECT_LIMIT && (
               <button
                 type="button"
                 data-testid="project-see-all"
@@ -804,7 +944,7 @@ export function Sidebar({
                 }}
                 className="sidebar-row flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
               >
-                {all ? "Ver menos" : `Ver todas (${top.length})`}
+                {all ? "Ver menos" : `Ver todas (${entries.length})`}
               </button>
             )}
           </section>
@@ -827,7 +967,9 @@ export function Sidebar({
       ? byProject()
       : view.groupBy === "status"
         ? byStatus()
-        : sortConversations(visible, view.sortConversations).map(flatRow);
+        : withMultiRuns(sortConversations(visible, view.sortConversations), state.multiRuns).flatMap((entry) =>
+            entryRows(entry),
+          );
 
   const iconButton =
     "flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-secondary-foreground disabled:opacity-40 disabled:hover:bg-transparent";

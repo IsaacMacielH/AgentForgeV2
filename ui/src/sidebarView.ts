@@ -3,8 +3,10 @@
 import { type Attention, attentionOf } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Tarea } from "./generated/Tarea";
+import { groupOf } from "./multirun";
 
 // ---------------------------------------------------------------------------
 // Tipos de la vista
@@ -255,4 +257,47 @@ export function buildProjectTree(
   const workersOf = (id: string) =>
     conversations.filter((c) => orchestratorIdOf(c, tareas) === id);
   return { top, workersOf };
+}
+
+// ---------------------------------------------------------------------------
+// Multi-runs: los carriles van bajo la fila de su grupo
+// ---------------------------------------------------------------------------
+
+/** Una fila de la lista: una conversación suelta, o un multi-run con los carriles que se ven. */
+export type ListEntry =
+  | { kind: "conversation"; info: ConversationInfo }
+  | { kind: "multirun"; group: GrupoParalelo; lanes: ConversationInfo[] };
+
+/**
+ * Las filas de una lista ya ordenada. Los carriles de un multi-run no salen sueltos: su grupo ocupa la
+ * posición de su carril más reciente y lleva debajo los que se ven, en el orden en que se pidieron. Sin
+ * grupos, es la misma lista.
+ */
+export function withMultiRuns(
+  conversations: readonly ConversationInfo[],
+  groups: readonly GrupoParalelo[],
+): ListEntry[] {
+  // El carril más reciente de cada grupo que tiene alguno en la lista.
+  const newest = new Map<string, ConversationInfo>();
+  for (const info of conversations) {
+    const group = groupOf(groups, info.conversacion.id);
+    if (!group) continue;
+    const known = newest.get(group.id);
+    if (!known || info.updated_at_ms > known.updated_at_ms) newest.set(group.id, info);
+  }
+  const entries: ListEntry[] = [];
+  for (const info of conversations) {
+    const group = groupOf(groups, info.conversacion.id);
+    if (!group) {
+      entries.push({ kind: "conversation", info });
+      continue;
+    }
+    if (newest.get(group.id) !== info) continue;
+    const lanes = group.carriles.flatMap((lane) => {
+      const shown = conversations.find((candidate) => candidate.conversacion.id === lane.conversacion);
+      return shown ? [shown] : [];
+    });
+    entries.push({ kind: "multirun", group, lanes });
+  }
+  return entries;
 }

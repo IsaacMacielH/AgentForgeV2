@@ -11,9 +11,12 @@ import {
   isWorker,
   orchestratorIdOf,
   ATTENTION_LABEL,
+  type ListEntry,
+  withMultiRuns,
 } from "./sidebarView";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
+import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { Tarea } from "./generated/Tarea";
 import type { PendingApproval } from "./generated/PendingApproval";
 
@@ -375,5 +378,68 @@ describe("isWorker / orchestratorIdOf", () => {
     const tarea = mkTarea("t1", "w1", "o1");
     const info = mkInfo("w1", "e1", { tarea: "t1" });
     expect(orchestratorIdOf(info, [tarea])).toBe("o1");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// withMultiRuns
+// ---------------------------------------------------------------------------
+
+function mkGrupo(id: string, carriles: string[]): GrupoParalelo {
+  return {
+    id,
+    espacio: "e1",
+    titulo: "Arregla el test",
+    encargo: "Arregla el test",
+    carriles: carriles.map((conversacion) => ({ conversacion, agente: "fake", modelo: null, error: null })),
+    aislado: false,
+    creado_ms: 0,
+  };
+}
+
+describe("withMultiRuns", () => {
+  const kinds = (entries: ListEntry[]) =>
+    entries.map((entry) => (entry.kind === "conversation" ? entry.info.conversacion.id : `grupo:${entry.group.id}`));
+
+  it("sin grupos, la misma lista", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "e1")];
+    expect(kinds(withMultiRuns(convs, []))).toEqual(["c1", "c2"]);
+  });
+
+  it("los carriles no salen sueltos: el grupo va donde su carril más reciente", () => {
+    const convs = sortConvs(
+      [
+        mkInfo("c1", "e1", { updated_at_ms: 5000 }),
+        mkInfo("l1", "e1", { updated_at_ms: 1000 }),
+        mkInfo("c2", "e1", { updated_at_ms: 3000 }),
+        mkInfo("l2", "e1", { updated_at_ms: 4000 }),
+      ],
+      "activity",
+    );
+    const entries = withMultiRuns(convs, [mkGrupo("g1", ["l1", "l2"])]);
+    expect(kinds(entries)).toEqual(["c1", "grupo:g1", "c2"]);
+    const group = entries[1];
+    // Debajo, sus carriles en el orden en que se pidieron.
+    expect(group.kind === "multirun" && group.lanes.map((lane) => lane.conversacion.id)).toEqual(["l1", "l2"]);
+  });
+
+  it("ordenadas por título, el grupo sigue en la posición de su carril más reciente", () => {
+    const convs = sortConvs(
+      [
+        mkInfo("l1", "e1", { titulo: "A", updated_at_ms: 9000 }),
+        mkInfo("c1", "e1", { titulo: "B" }),
+        mkInfo("l2", "e1", { titulo: "C", updated_at_ms: 1000 }),
+      ],
+      "title",
+    );
+    expect(kinds(withMultiRuns(convs, [mkGrupo("g1", ["l1", "l2"])]))).toEqual(["grupo:g1", "c1"]);
+  });
+
+  it("un grupo sin carriles en la lista no sale, y solo lleva los que se ven", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("l2", "e1")];
+    const entries = withMultiRuns(convs, [mkGrupo("g1", ["l1", "l2"]), mkGrupo("g2", ["x1", "x2"])]);
+    expect(kinds(entries)).toEqual(["c1", "grupo:g1"]);
+    const group = entries[1];
+    expect(group.kind === "multirun" && group.lanes.map((lane) => lane.conversacion.id)).toEqual(["l2"]);
   });
 });
