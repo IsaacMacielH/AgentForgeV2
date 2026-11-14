@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatComment, type LineRange, pickLine } from "./comments";
+import { formatComment, formatQuote, type LineRange, pickLine } from "./comments";
 
 describe("pickLine", () => {
   it("sin shift empieza un rango de una línea", () => {
@@ -55,5 +55,27 @@ describe("formatComment", () => {
     expect(rows[13]).toBe("> …");
     expect(rows[14]).toBe("Sobra todo esto.");
     expect(rows).toHaveLength(15);
+  });
+});
+
+describe("formatQuote", () => {
+  it("de una línea cita sin nota", () => {
+    const range: LineRange = { path: "notas.md", side: "new", from: 3, to: 3 };
+    expect(formatQuote(range, ["tercera"])).toBe("Sobre `notas.md`, línea 3:\n> tercera");
+  });
+
+  it("de un rango es lo mismo que formatComment sin la nota", () => {
+    const range: LineRange = { path: "src/app.ts", side: "new", from: 1, to: 2 };
+    const quoted = ["const a = 1;", "const b = 2;"];
+    expect(formatQuote(range, quoted)).toBe("Sobre `src/app.ts`, líneas 1-2:\n> const a = 1;\n> const b = 2;");
+    expect(formatComment(range, quoted, "nota")).toBe(`${formatQuote(range, quoted)}\nnota`);
+  });
+
+  it("con más de 12 líneas cita 12 y acaba en «> …»", () => {
+    const range: LineRange = { path: "x.txt", side: "new", from: 1, to: 20 };
+    const quoted = Array.from({ length: 20 }, (_, index) => `línea ${index + 1}`);
+    const rows = formatQuote(range, quoted).split("\n");
+    expect(rows).toHaveLength(14);
+    expect(rows.at(-1)).toBe("> …");
   });
 });

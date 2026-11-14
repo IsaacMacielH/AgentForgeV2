@@ -8,8 +8,10 @@ export function LineComment(props: {
   range: LineRange;
   onSubmit: (note: string) => void;
   onCancel: () => void;
+  /** Si se pasa, sale «Citar sin comentar», que entrega el rango sin nota (lo usa el panel de archivos). */
+  onQuote?: () => void;
 }): JSX.Element {
-  const { range, onSubmit, onCancel } = props;
+  const { range, onSubmit, onCancel, onQuote } = props;
   const [note, setNote] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const empty = note.trim() === "";
@@ -50,6 +52,11 @@ export function LineComment(props: {
         <Button variant="ghost" onClick={onCancel}>
           Cancelar
         </Button>
+        {onQuote && (
+          <Button variant="ghost" data-testid="line-quote" onClick={onQuote}>
+            Citar sin comentar
+          </Button>
+        )}
         <Button variant="primary" data-testid="line-comment-add" disabled={empty} onClick={submit}>
           Añadir al mensaje
         </Button>
