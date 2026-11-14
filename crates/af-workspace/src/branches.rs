@@ -2,9 +2,11 @@
 //!
 //! Todo pasa por `Git::run` o `Git::raw`, que neutralizan la configuración del repositorio.
 
+use std::path::Path;
+
 use af_core::model::{RamaGit, WorktreeGit};
 
-use crate::git::{Git, Result};
+use crate::git::{Git, GitError, Result};
 
 /// Si `name` vale como nombre de rama nueva: de 1 a 100 caracteres; solo letras ASCII, cifras, `/`, `-`, `_` y `.`;
 /// no empieza por `-` ni por `/`, no acaba en `/` ni en `.lock`, y no contiene `..` ni `//`.
@@ -69,6 +71,58 @@ impl Git {
             .run(&["worktree", "list", "--porcelain"], None)
             .await?;
         Ok(parse_worktrees(&String::from_utf8_lossy(&output)))
+    }
+
+    /// Crea un worktree. Con `new`, crea la rama `branch` desde `base` (o desde `HEAD`); sin `new`, usa la rama `branch` que ya existe.
+    ///
+    /// # Errors
+    ///
+    /// `GitError::Failed` sin llamar a Git si la rama nueva no tiene un nombre válido, o si la base o la
+    /// rama existente empiezan por `-`. Si no, si Git falla.
+    pub async fn add_worktree_at(
+        &self,
+        path: &Path,
+        branch: &str,
+        new: bool,
+        base: Option<&str>,
+    ) -> Result<()> {
+        if (new && !valid_branch_name(branch)) || branch.starts_with('-') {
+            return Err(GitError::Failed("nombre de rama no válido".into()));
+        }
+        if base.is_some_and(|base| base.starts_with('-')) {
+            return Err(GitError::Failed("base no válida".into()));
+        }
+        let path = path.to_string_lossy();
+        let args = if new {
+            vec![
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                "--",
+                &path,
+                base.unwrap_or("HEAD"),
+            ]
+        } else {
+            vec!["worktree", "add", "-q", "--", &path, branch]
+        };
+        self.run(&args, None).await.map(|_| ())
+    }
+
+    /// Quita un worktree. Sin `force`, Git se niega si tiene cambios.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla o se niega.
+    pub async fn remove_worktree(&self, path: &Path, force: bool) -> Result<()> {
+        let path = path.to_string_lossy();
+        let mut args = vec!["worktree", "remove"];
+        if force {
+            args.push("--force");
+        }
+        args.extend(["--", &path]);
+        self.run(&args, None).await.map(|_| ())
     }
 
     /// Hay cambios sin confirmar o archivos sin seguir en esta carpeta.
@@ -311,6 +365,123 @@ mod tests {
         let git = repo.git();
         assert_eq!(git.current_branch().await.unwrap(), None);
         assert_eq!(git.worktrees().await.unwrap()[0].rama, None);
+    }
+
+    fn failure(result: Result<()>) -> String {
+        match result {
+            Err(GitError::Failed(message)) => message,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_worktree_on_a_new_branch_from_head() {
+        let repo = Repo::committed();
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        let git = repo.git();
+        git.add_worktree_at(&path, "fix/login", true, None)
+            .await
+            .unwrap();
+        assert!(path.join("inicio.txt").is_file());
+        let there = repo.git_at(&path);
+        assert_eq!(
+            there.current_branch().await.unwrap().as_deref(),
+            Some("fix/login")
+        );
+        let worktrees = git.worktrees().await.unwrap();
+        assert_eq!(worktrees.len(), 2);
+        assert!(worktrees[0].principal && !worktrees[1].principal);
+        assert!(same_folder(&worktrees[0].ruta, repo.dir.path()));
+        assert!(same_folder(&worktrees[1].ruta, &path));
+        assert_eq!(worktrees[1].rama.as_deref(), Some("fix/login"));
+        assert!(git
+            .branches()
+            .await
+            .unwrap()
+            .iter()
+            .any(|rama| rama.nombre == "fix/login" && !rama.actual));
+    }
+
+    #[tokio::test]
+    async fn a_worktree_on_a_new_branch_from_a_base() {
+        let repo = Repo::committed();
+        let dir = repo.dir.path();
+        plain(dir, &["checkout", "-q", "-b", "otra"]);
+        fs::write(dir.join("de-otra.txt"), "x").unwrap();
+        plain(dir, &["add", "-A"]);
+        plain(dir, &["commit", "-qm", "en otra"]);
+        plain(dir, &["checkout", "-q", "main"]);
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        repo.git()
+            .add_worktree_at(&path, "desde-otra", true, Some("otra"))
+            .await
+            .unwrap();
+        assert!(path.join("de-otra.txt").is_file());
+        assert!(!dir.join("de-otra.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn a_worktree_on_an_existing_branch() {
+        let repo = Repo::committed();
+        plain(repo.dir.path(), &["branch", "existente"]);
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        repo.git()
+            .add_worktree_at(&path, "existente", false, None)
+            .await
+            .unwrap();
+        assert_eq!(
+            repo.git_at(&path).current_branch().await.unwrap().as_deref(),
+            Some("existente")
+        );
+    }
+
+    #[tokio::test]
+    async fn bad_names_are_rejected_without_calling_git() {
+        let repo = Repo::committed();
+        let mut git = repo.git();
+        // Con plazo cero, cualquier llamada a Git daría `Timeout`.
+        git.timeout = std::time::Duration::ZERO;
+        let path = repo.dir.path().join("arbol");
+        for (branch, new, base) in [
+            ("con espacio", true, None),
+            ("-x", true, None),
+            ("-x", false, None),
+            ("bien", true, Some("-mal")),
+        ] {
+            let message = failure(git.add_worktree_at(&path, branch, new, base).await);
+            assert!(message.contains("no válid"), "{message}");
+        }
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn removing_a_clean_worktree_and_a_dirty_one() {
+        let repo = Repo::committed();
+        let git = repo.git();
+        let place = tempfile::tempdir().unwrap();
+        let clean = place.path().join("limpio");
+        let dirty = place.path().join("sucio");
+        git.add_worktree_at(&clean, "limpio", true, None)
+            .await
+            .unwrap();
+        git.add_worktree_at(&dirty, "sucio", true, None)
+            .await
+            .unwrap();
+        assert_eq!(git.worktrees().await.unwrap().len(), 3);
+
+        git.remove_worktree(&clean, false).await.unwrap();
+        assert!(!clean.exists());
+
+        fs::write(dirty.join("cambio.txt"), "x").unwrap();
+        assert!(repo.git_at(&dirty).is_dirty().await.unwrap());
+        failure(git.remove_worktree(&dirty, false).await);
+        assert!(dirty.join("cambio.txt").is_file());
+        git.remove_worktree(&dirty, true).await.unwrap();
+        assert!(!dirty.exists());
+        assert_eq!(git.worktrees().await.unwrap().len(), 1);
     }
 
     /// Las dos rutas son la misma carpeta, aunque Git las escriba con `/`.
