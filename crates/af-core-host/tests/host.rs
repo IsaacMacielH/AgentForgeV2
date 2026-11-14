@@ -7594,3 +7594,141 @@ async fn a_conflict_changes_nothing() {
         "desde main"
     );
 }
+
+fn local_mcp(nombre: &str, env: &[(&str, &str)]) -> af_core::model::ServidorMcp {
+    af_core::model::ServidorMcp {
+        id: af_core::model::ServidorMcpId(String::new()),
+        nombre: nombre.to_owned(),
+        transporte: af_core::model::TransporteMcp::Local {
+            comando: "npx".to_owned(),
+            args: vec!["-y".to_owned(), "servidor-de-prueba".to_owned()],
+            env: env
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect(),
+        },
+        activo: true,
+        espacio: None,
+    }
+}
+
+fn remote_mcp(nombre: &str, url: &str) -> af_core::model::ServidorMcp {
+    af_core::model::ServidorMcp {
+        id: af_core::model::ServidorMcpId(String::new()),
+        nombre: nombre.to_owned(),
+        transporte: af_core::model::TransporteMcp::Remoto {
+            url: url.to_owned(),
+            cabeceras: [("Authorization".to_owned(), "Bearer x".to_owned())].into(),
+        },
+        activo: false,
+        espacio: None,
+    }
+}
+
+async fn save_mcp(client: &mut Client, servidor: af_core::model::ServidorMcp) -> CommandResult {
+    client.call(Command::SaveMcpServer { servidor }).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_mcp_servers_are_kept_and_validated() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let espacio = client.espacio_of(&id).await;
+    let mut local = local_mcp("docs", &[("CLAVE", "valor")]);
+    local.espacio = Some(espacio.clone());
+    assert_eq!(
+        save_mcp(&mut client, local.clone()).await,
+        CommandResult::Done
+    );
+    let remote = remote_mcp("remoto", "https://example.com/mcp");
+    assert_eq!(save_mcp(&mut client, remote).await, CommandResult::Done);
+    let servidores = client.snapshot().await.servidores_mcp;
+    assert_eq!(servidores.len(), 2);
+    assert!(servidores.iter().all(|servidor| !servidor.id.0.is_empty()));
+    assert_ne!(servidores[0].id, servidores[1].id);
+    assert_eq!(servidores[0].espacio.as_ref(), Some(&espacio));
+    assert_eq!(servidores[0].transporte, local.transporte);
+    assert!(!servidores[1].activo);
+
+    for invalid in [
+        local_mcp("agentforge", &[]),
+        local_mcp("Docs", &[]),
+        remote_mcp("ftp", "ftp://example.com"),
+        local,
+    ] {
+        let nombre = invalid.nombre.clone();
+        assert_eq!(
+            error_code(&save_mcp(&mut client, invalid).await),
+            Some(ErrorCode::BadRequest),
+            "{nombre}"
+        );
+    }
+    // El mismo nombre, global, no choca con el del proyecto.
+    assert_eq!(
+        save_mcp(&mut client, local_mcp("docs", &[])).await,
+        CommandResult::Done
+    );
+    let mut unknown = servidores[1].clone();
+    unknown.id = af_core::model::ServidorMcpId("s-no-existe".to_owned());
+    unknown.nombre = "otro".to_owned();
+    assert_eq!(
+        error_code(&save_mcp(&mut client, unknown).await),
+        Some(ErrorCode::NotFound)
+    );
+    let mut changed = servidores[1].clone();
+    changed.activo = true;
+    assert_eq!(save_mcp(&mut client, changed).await, CommandResult::Done);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let servidores = client.snapshot().await.servidores_mcp;
+    assert_eq!(servidores.len(), 3);
+    assert!(servidores[1].activo);
+    for servidor in &servidores {
+        assert_eq!(
+            client
+                .call(Command::RemoveMcpServer {
+                    id: servidor.id.clone()
+                })
+                .await,
+            CommandResult::Done
+        );
+    }
+    assert!(client.snapshot().await.servidores_mcp.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn secrets_never_reach_the_log() {
+    const SECRET: &str = "secreto-de-prueba-123";
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let servidor = local_mcp("docs", &[("CLAVE", SECRET)]);
+    assert_eq!(save_mcp(&mut client, servidor).await, CommandResult::Done);
+    // El valor viaja a la interfaz, para poder editarlo.
+    let servidores = client.snapshot().await.servidores_mcp;
+    assert!(matches!(
+        &servidores[0].transporte,
+        af_core::model::TransporteMcp::Local { env, .. } if env["CLAVE"] == SECRET
+    ));
+    // Uno que no vale tampoco lo escribe.
+    let mut invalid = local_mcp("otro", &[("CLAVE", SECRET)]);
+    invalid.id = af_core::model::ServidorMcpId("s-no-existe".to_owned());
+    assert_eq!(
+        error_code(&save_mcp(&mut client, invalid).await),
+        Some(ErrorCode::NotFound)
+    );
+    // Apagarlo y volver a arrancar hace que el registro se escriba entero y que el núcleo lo lea de la base.
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.snapshot().await.servidores_mcp.len(), 1);
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+
+    let log = std::fs::read_to_string(core.dir.path().join("core.log")).unwrap();
+    assert!(!log.contains(SECRET), "{log}");
+}
