@@ -185,8 +185,9 @@ describe("los límites", () => {
             usado_pct: 40,
             reinicia_ms: new Date(2026, 10, 1, 12, 30).getTime(),
             alcanzado: false,
+            ventana_ms: null,
           },
-          { etiqueta: "7 días", usado_pct: null, reinicia_ms: null, alcanzado: true },
+          { etiqueta: "7 días", usado_pct: null, reinicia_ms: null, alcanzado: true, ventana_ms: null },
         ],
       }),
       now,
@@ -204,6 +205,7 @@ describe("los límites", () => {
           usado_pct: 100,
           reinicia_ms: new Date(2026, 10, 1, 9, 0).getTime(),
           alcanzado: true,
+          ventana_ms: null,
         },
       ],
     });
@@ -216,8 +218,9 @@ describe("los límites", () => {
           usado_pct: 100,
           reinicia_ms: new Date(2026, 10, 1, 9, 0).getTime(),
           alcanzado: true,
+          ventana_ms: null,
         },
-        { etiqueta: "7 días", usado_pct: 17, reinicia_ms: null, alcanzado: false },
+        { etiqueta: "7 días", usado_pct: 17, reinicia_ms: null, alcanzado: false, ventana_ms: null },
       ],
     });
     const line = limitsLine(mixed, now);

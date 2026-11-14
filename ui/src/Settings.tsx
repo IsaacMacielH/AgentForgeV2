@@ -29,6 +29,7 @@ import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
 import { SavedTextsSettings } from "./SavedTextsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
+import { UsageSettings } from "./UsageSettings";
 import { saveMotion, useMotion } from "./theme/motion";
 import { type Mode, type Preset, presetsFor } from "./theme/presets";
 import { saveTheme, type ThemeMode, useTheme } from "./theme/theme";
@@ -54,6 +55,7 @@ export type SettingsSection =
   | "proyectos"
   | "comandos"
   | "proveedores"
+  | "uso"
   | "version";
 
 const SECTIONS: { id: SettingsSection; label: string; description: string }[] = [
@@ -73,6 +75,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   },
   { id: "comandos", label: "Comandos y snippets", description: "Mensajes guardados con / y textos que se insertan con #." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
+  { id: "uso", label: "Uso", description: "Cuánto llevas gastado de cada CLI y cuándo se reinicia." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
 ];
 
@@ -658,6 +661,8 @@ export function Settings({
               </Group>
             </>
           )}
+
+          {section === "uso" && <UsageSettings providers={providers} onRefresh={() => run({ type: "refresh_providers" })} />}
 
           {section === "atajos" && <ShortcutsSettings />}
 
