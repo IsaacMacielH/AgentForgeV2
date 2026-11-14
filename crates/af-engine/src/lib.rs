@@ -227,6 +227,7 @@ impl Engine {
         actor.load_auxiliary();
         actor.pause_goals_at_start();
         actor.load_saved_texts();
+        actor.load_user_mcp();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
@@ -682,10 +683,8 @@ impl Actor {
             }
             Command::SaveSavedText { texto } => self.save_saved_text(texto),
             Command::RemoveSavedText { id } => self.remove_saved_text(&id),
-            // Provisional hasta la tarea 3 de OC-41.
-            Command::SaveMcpServer { .. } | Command::RemoveMcpServer { .. } => {
-                internal("los servidores MCP del usuario aún no se guardan")
-            }
+            Command::SaveMcpServer { servidor } => self.save_mcp_server(servidor),
+            Command::RemoveMcpServer { id } => self.remove_mcp_server(&id),
             Command::CancelTask { task } => self.cancel_task(&task),
             Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {

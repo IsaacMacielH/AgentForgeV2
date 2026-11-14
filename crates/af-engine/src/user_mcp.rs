@@ -5,7 +5,10 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use af_core::model::{EspacioId, ServidorMcp, TransporteMcp};
+use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
+use af_core::model::{EspacioId, ServidorMcp, ServidorMcpId, TransporteMcp};
+
+use crate::{Actor, internal};
 
 const MCP_KEY: &str = "servidores_mcp";
 const MAX_SERVERS: usize = 50;
@@ -133,11 +136,85 @@ pub(crate) fn fingerprint(servidor: &ServidorMcp) -> String {
     format!("{:016x}", hasher.finish())
 }
 
+fn bad_request(message: String) -> CommandResult {
+    CommandResult::Error {
+        code: ErrorCode::BadRequest,
+        message,
+    }
+}
+
+impl Actor {
+    /// Lee los servidores MCP del usuario. Sin ninguno guardado, la lista queda vacía.
+    pub(crate) fn load_user_mcp(&mut self) {
+        self.user_mcp = self.read_json(MCP_KEY).unwrap_or_default();
+    }
+
+    fn emit_user_mcp(&mut self) {
+        let servidores = self.user_mcp.clone();
+        self.emit(CoreEvent::McpServersChanged { servidores });
+    }
+
+    /// Crea uno, con el id vacío, o sustituye el que tiene ese id.
+    pub(crate) fn save_mcp_server(&mut self, mut servidor: ServidorMcp) -> CommandResult {
+        if let Err(message) = validate(&servidor) {
+            return bad_request(message);
+        }
+        if let Some(espacio) = &servidor.espacio {
+            match self.storage.espacios() {
+                Ok(list) if list.iter().any(|known| known.id == *espacio) => {}
+                Ok(_) => return bad_request("ese proyecto no existe".to_owned()),
+                Err(error) => return internal(&error.to_string()),
+            }
+        }
+        if self.user_mcp.iter().any(|other| {
+            other.id != servidor.id
+                && other.nombre == servidor.nombre
+                && other.espacio == servidor.espacio
+        }) {
+            return bad_request(format!(
+                "ya hay un servidor que se llama {}",
+                servidor.nombre
+            ));
+        }
+        if servidor.id.0.is_empty() {
+            if self.user_mcp.len() >= MAX_SERVERS {
+                return bad_request(format!("no caben más de {MAX_SERVERS} servidores MCP"));
+            }
+            servidor.id = ServidorMcpId(self.next_id("s"));
+            self.user_mcp.push(servidor);
+        } else if let Some(known) = self
+            .user_mcp
+            .iter_mut()
+            .find(|known| known.id == servidor.id)
+        {
+            *known = servidor;
+        } else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "ese servidor MCP no existe".to_owned(),
+            };
+        }
+        if let Err(error) = self.write_json(MCP_KEY, &self.user_mcp) {
+            return internal(&error);
+        }
+        self.emit_user_mcp();
+        CommandResult::Done
+    }
+
+    /// Lo borra.
+    pub(crate) fn remove_mcp_server(&mut self, id: &ServidorMcpId) -> CommandResult {
+        self.user_mcp.retain(|servidor| servidor.id != *id);
+        if let Err(error) = self.write_json(MCP_KEY, &self.user_mcp) {
+            return internal(&error);
+        }
+        self.emit_user_mcp();
+        CommandResult::Done
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-
-    use af_core::model::ServidorMcpId;
 
     use super::*;
 
@@ -306,7 +383,10 @@ mod tests {
         let base = with_env(local("docs", "npx"), "CLAVE", "uno");
         let print = fingerprint(&base);
         assert_eq!(print, fingerprint(&base.clone()));
-        assert_ne!(print, fingerprint(&with_env(local("docs", "node"), "CLAVE", "uno")));
+        assert_ne!(
+            print,
+            fingerprint(&with_env(local("docs", "node"), "CLAVE", "uno"))
+        );
         assert_ne!(print, fingerprint(&with_env(base.clone(), "OTRA", "x")));
         assert_ne!(print, fingerprint(&with_args(base.clone(), 2)));
         assert_eq!(print, fingerprint(&with_env(base.clone(), "CLAVE", "dos")));
@@ -324,7 +404,11 @@ mod tests {
         assert_ne!(print, fingerprint(&with_header(web.clone(), "X-Key", "k")));
         assert_ne!(
             print,
-            fingerprint(&with_header(remote("https://y.dev/mcp"), "Authorization", "Bearer uno"))
+            fingerprint(&with_header(
+                remote("https://y.dev/mcp"),
+                "Authorization",
+                "Bearer uno"
+            ))
         );
     }
 }
