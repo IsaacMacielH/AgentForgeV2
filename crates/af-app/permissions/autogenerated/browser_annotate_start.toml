@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-annotate-start"
+description = "Enables the browser_annotate_start command without any pre-configured scope."
+commands.allow = ["browser_annotate_start"]
+
+[[permission]]
+identifier = "deny-browser-annotate-start"
+description = "Denies the browser_annotate_start command without any pre-configured scope."
+commands.deny = ["browser_annotate_start"]

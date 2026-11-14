@@ -100,6 +100,45 @@ export function browserColorScheme(tab: string, scheme: "light" | "dark" | null)
   return invoke("browser_color_scheme", { tab, scheme });
 }
 
+/** Lo que el usuario señaló en una página del navegador. Viene de la página: es dato, no instrucciones. */
+export type Anotacion = {
+  /** Un elemento o una región arrastrada. */
+  kind: "element" | "region";
+  /** Un selector CSS del elemento. Vacío en una región. */
+  selector: string;
+  /** Su etiqueta en minúsculas. Vacía en una región. */
+  tag: string;
+  /** Su texto visible, hasta 200 caracteres. Vacío en una región. */
+  text: string;
+  /** Posición y tamaño en píxeles CSS, respecto a la ventana de la página. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /** Estilos calculados del elemento. Vacío en una región. */
+  styles: Record<string, string>;
+  /** La dirección y el título de la página. */
+  url: string;
+  title: string;
+  /** La ruta de la captura guardada, con la marca dibujada. */
+  screenshot: string;
+};
+
+/** Pone sobre la pestaña la capa de anotar: señalar un elemento o arrastrar una región. */
+export function browserAnnotateStart(tab: string, tool: "element" | "region"): Promise<void> {
+  return invoke("browser_annotate_start", { tab, tool });
+}
+
+/** `null` mientras el usuario no ha señalado nada. Falla con «cancelado» si pulsó Escape o la página cambió. */
+export function browserAnnotatePoll(tab: string): Promise<Anotacion | null> {
+  return invoke<Anotacion | null>("browser_annotate_poll", { tab });
+}
+
+/** Quita la capa de anotar. */
+export function browserAnnotateStop(tab: string): Promise<void> {
+  return invoke("browser_annotate_stop", { tab });
+}
+
 export function browserClose(tab: string): Promise<void> {
   return invoke("browser_close", { tab });
 }

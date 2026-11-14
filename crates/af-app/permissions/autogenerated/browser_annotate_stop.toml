@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-browser-annotate-stop"
+description = "Enables the browser_annotate_stop command without any pre-configured scope."
+commands.allow = ["browser_annotate_stop"]
+
+[[permission]]
+identifier = "deny-browser-annotate-stop"
+description = "Denies the browser_annotate_stop command without any pre-configured scope."
+commands.deny = ["browser_annotate_stop"]

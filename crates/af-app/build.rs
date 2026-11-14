@@ -26,6 +26,9 @@ fn main() {
             "browser_clear",
             "browser_emulate",
             "browser_color_scheme",
+            "browser_annotate_start",
+            "browser_annotate_poll",
+            "browser_annotate_stop",
         ]),
     ))
     .expect("error al preparar Tauri");

@@ -25,6 +25,8 @@ tauri-build = { version = "=2.7.4", features = [] }
 
 [dependencies]
 af-core = { path = "../af-core" }
+# La captura de una anotación llega en base64 (OC-39, aprobado por el dueño el 2026-11-14).
+base64 = { workspace = true }
 rfd = { version = "0.17.2", default-features = false, features = ["common-controls-v6"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

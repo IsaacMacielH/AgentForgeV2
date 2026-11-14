@@ -4,13 +4,15 @@
 //! Lo que hacen los agentes pasa por `CallDevToolsProtocolMethod`, sin puerto abierto. La página no puede
 //! invocar ningún comando: la capacidad de la interfaz se limita a su WebView.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use af_core::ipc::{BrowserAction, BrowserReply, BrowserTarget};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
 use serde_json::{Value, json};
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
@@ -38,6 +40,8 @@ const MAX_TAB_ID: usize = 64;
 pub struct Browser {
     tabs: Mutex<Vec<String>>,
     active: Mutex<Option<String>>,
+    /// Por pestaña, el `executionContextId` del mundo aislado donde corre la capa de anotar.
+    annotating: Mutex<HashMap<String, i64>>,
 }
 
 /// Un rectángulo del panel, en píxeles lógicos.
@@ -670,6 +674,187 @@ fn parse_annotation(json: &str) -> Result<Anotacion, String> {
     })
 }
 
+/// La capa de anotar. Corre en un mundo aislado: la página no ve sus variables ni puede llamar a AgentForge.
+const OVERLAY_SCRIPT: &str = include_str!("annotate.js");
+const ANNOTATION_WORLD: &str = "agentforge-anotar";
+/// Lo que responde `browser_annotate_poll` cuando el usuario pulsó Escape o la página cambió.
+const CANCELLED: &str = "cancelado";
+
+fn annotation_context(app: &AppHandle, tab: &str) -> Option<i64> {
+    let browser = app.state::<Browser>();
+    let annotating = browser.annotating.lock().ok()?;
+    annotating.get(tab).copied()
+}
+
+fn forget_annotation(app: &AppHandle, tab: &str) -> Option<i64> {
+    let browser = app.state::<Browser>();
+    let mut annotating = browser.annotating.lock().ok()?;
+    annotating.remove(tab)
+}
+
+/// Evalúa una expresión en el mundo aislado de la capa. Falla si ese contexto ya no existe.
+async fn evaluate_in(
+    webview: &tauri::Webview,
+    context: i64,
+    expression: &str,
+) -> Result<Value, String> {
+    let answer = cdp(
+        webview,
+        "Runtime.evaluate",
+        json!({"expression": expression, "contextId": context, "returnByValue": true}),
+    )
+    .await?;
+    if answer.get("exceptionDetails").is_some() || answer.get("result").is_none() {
+        return Err("la capa de anotar no respondió".to_owned());
+    }
+    Ok(answer
+        .pointer("/result/value")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+/// Quita la capa, si la hay, y olvida su contexto. Los errores no importan: la página puede haber navegado.
+async fn stop_annotating(app: &AppHandle, webview: &tauri::Webview, tab: &str) {
+    if let Some(context) = forget_annotation(app, tab) {
+        let _ = evaluate_in(
+            webview,
+            context,
+            "globalThis.__afStop && globalThis.__afStop()",
+        )
+        .await;
+    }
+}
+
+/// Pone la capa de anotar en la pestaña. `tool` es "element" o "region".
+#[tauri::command]
+pub async fn browser_annotate_start(
+    app: AppHandle,
+    tab: String,
+    tool: String,
+) -> Result<(), String> {
+    check_tab(&tab)?;
+    if tool != "element" && tool != "region" {
+        return Err("solo se puede señalar un elemento o una región".to_owned());
+    }
+    let current = webview(&app, &tab)?;
+    // Una capa anterior en la misma pestaña se quita antes de poner otra.
+    stop_annotating(&app, &current, &tab).await;
+    let tree = cdp(&current, "Page.getFrameTree", json!({})).await?;
+    let frame = tree
+        .pointer("/frameTree/frame/id")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "la página aún no está lista: espera a que cargue".to_owned())?
+        .to_owned();
+    let world = cdp(
+        &current,
+        "Page.createIsolatedWorld",
+        json!({"frameId": frame, "worldName": ANNOTATION_WORLD}),
+    )
+    .await?;
+    let context = world
+        .get("executionContextId")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| "no se pudo preparar la capa de anotar".to_owned())?;
+    evaluate_in(&current, context, OVERLAY_SCRIPT).await?;
+    // La herramienta va serializada como JSON: nunca se concatena como código.
+    let tool = serde_json::to_string(&tool).map_err(|e| e.to_string())?;
+    evaluate_in(&current, context, &format!("globalThis.__afStart({tool})")).await?;
+    let browser = app.state::<Browser>();
+    if let Ok(mut annotating) = browser.annotating.lock() {
+        annotating.insert(tab, context);
+    }
+    Ok(())
+}
+
+/// Completa una anotación terminada: su captura, con la marca aún dibujada, y la dirección y el título de la
+/// pestaña.
+async fn complete_annotation(webview: &tauri::Webview, json: &str) -> Result<Anotacion, String> {
+    let mut annotation = parse_annotation(json)?;
+    let answer = cdp(
+        webview,
+        "Page.captureScreenshot",
+        json!({"format": "jpeg", "quality": 70}),
+    )
+    .await?;
+    let data = answer
+        .get("data")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "sin captura".to_owned())?;
+    let datos = STANDARD.decode(data).map_err(|e| e.to_string())?;
+    let dir = crate::bridge::data_dir()?.join(af_core::paths::PASTED_DIR_NAME);
+    let path = tauri::async_runtime::spawn_blocking(move || {
+        std::fs::create_dir_all(&dir)?;
+        crate::attachments::save_new(
+            &dir,
+            &crate::attachments::pasted_stem("anotacion"),
+            "jpg",
+            &datos,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|error| format!("No se pudo guardar la captura de la anotación: {error}"))?;
+    annotation.screenshot = path.to_string_lossy().into_owned();
+    annotation.url = webview.url().map(|url| url.to_string()).unwrap_or_default();
+    annotation.title = title_of(webview).await.unwrap_or_default();
+    Ok(annotation)
+}
+
+/// `Ok(None)`: el usuario aún no ha señalado nada. `Ok(Some(_))`: ya señaló. `Err("cancelado")`: pulsó Escape o la página cambió.
+#[tauri::command]
+pub async fn browser_annotate_poll(
+    app: AppHandle,
+    tab: String,
+) -> Result<Option<Anotacion>, String> {
+    check_tab(&tab)?;
+    let Some(context) = annotation_context(&app, &tab) else {
+        return Err(CANCELLED.to_owned());
+    };
+    let Ok(current) = webview(&app, &tab) else {
+        forget_annotation(&app, &tab);
+        return Err(CANCELLED.to_owned());
+    };
+    let Ok(value) = evaluate_in(
+        &current,
+        context,
+        "JSON.stringify(globalThis.__afResult ?? null)",
+    )
+    .await
+    else {
+        // La página navegó y el mundo aislado ya no existe.
+        forget_annotation(&app, &tab);
+        return Err(CANCELLED.to_owned());
+    };
+    let json = value.as_str().unwrap_or("null");
+    if json == "null" {
+        return Ok(None);
+    }
+    let cancelled = json.len() <= MAX_ANNOTATION_BYTES
+        && serde_json::from_str::<Value>(json)
+            .is_ok_and(|result| result.get("status").and_then(Value::as_str) == Some("cancelled"));
+    if cancelled {
+        stop_annotating(&app, &current, &tab).await;
+        return Err(CANCELLED.to_owned());
+    }
+    // La capa se quita después de la captura, para que salga la marca.
+    let annotation = complete_annotation(&current, json).await;
+    stop_annotating(&app, &current, &tab).await;
+    annotation.map(Some)
+}
+
+/// Quita la capa.
+#[tauri::command]
+pub async fn browser_annotate_stop(app: AppHandle, tab: String) -> Result<(), String> {
+    check_tab(&tab)?;
+    match webview(&app, &tab) {
+        Ok(current) => stop_annotating(&app, &current, &tab).await,
+        Err(_) => {
+            forget_annotation(&app, &tab);
+        }
+    }
+    Ok(())
+}
+
 // --- Lo que hacen los agentes ---
 
 /// Espera a que la página termine de cargar.
@@ -955,7 +1140,12 @@ mod tests {
         assert_eq!(annotation.tag, "h1");
         assert_eq!(annotation.text, "Hola");
         assert_eq!(
-            (annotation.x, annotation.y, annotation.width, annotation.height),
+            (
+                annotation.x,
+                annotation.y,
+                annotation.width,
+                annotation.height
+            ),
             (10, -4, 300, 40)
         );
         assert_eq!(annotation.styles.len(), 6);
@@ -982,7 +1172,12 @@ mod tests {
         assert_eq!(annotation.text, "");
         assert!(annotation.styles.is_empty());
         assert_eq!(
-            (annotation.x, annotation.y, annotation.width, annotation.height),
+            (
+                annotation.x,
+                annotation.y,
+                annotation.width,
+                annotation.height
+            ),
             (5, 6, 80, 90)
         );
     }
@@ -1007,10 +1202,7 @@ mod tests {
             "styles": {"color": "red", "behavior": "url(x.htc)"}
         });
         let annotation = parse_annotation(&json.to_string()).expect("una anotación válida");
-        assert_eq!(
-            annotation.styles.keys().collect::<Vec<_>>(),
-            vec!["color"]
-        );
+        assert_eq!(annotation.styles.keys().collect::<Vec<_>>(), vec!["color"]);
     }
 
     #[test]

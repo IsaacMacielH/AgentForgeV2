@@ -220,7 +220,10 @@ fn main() {
             browser::browser_hard_reload,
             browser::browser_clear,
             browser::browser_emulate,
-            browser::browser_color_scheme
+            browser::browser_color_scheme,
+            browser::browser_annotate_start,
+            browser::browser_annotate_poll,
+            browser::browser_annotate_stop
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

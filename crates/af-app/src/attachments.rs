@@ -77,12 +77,12 @@ fn extension(mime: &str) -> &'static str {
     }
 }
 
-/// `captura-2026-11-04-120530`, con la hora local.
-fn pasted_stem() -> String {
+/// `captura-2026-11-04-120530` con `prefix` igual a `captura`, con la hora local.
+pub(crate) fn pasted_stem(prefix: &str) -> String {
     // SAFETY: GetLocalTime solo escribe la estructura que devuelve.
     let now = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
     format!(
-        "captura-{:04}-{:02}-{:02}-{:02}{:02}{:02}",
+        "{prefix}-{:04}-{:02}-{:02}-{:02}{:02}{:02}",
         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond
     )
 }
@@ -103,7 +103,12 @@ fn forget_old_pastes(dir: &Path) {
 }
 
 /// Guarda en un archivo nuevo, sin pisar otro de la misma hora.
-fn save_new(dir: &Path, stem: &str, extension: &str, datos: &[u8]) -> std::io::Result<PathBuf> {
+pub(crate) fn save_new(
+    dir: &Path,
+    stem: &str,
+    extension: &str,
+    datos: &[u8],
+) -> std::io::Result<PathBuf> {
     for n in 1.. {
         let name = if n == 1 {
             format!("{stem}.{extension}")
@@ -138,7 +143,7 @@ pub async fn attachment_paste(request: tauri::ipc::Request<'_>) -> Result<Adjunt
         };
         std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
         forget_old_pastes(&dir);
-        let path = save_new(&dir, &pasted_stem(), extension(mime), &datos)
+        let path = save_new(&dir, &pasted_stem("captura"), extension(mime), &datos)
             .map_err(|error| format!("No se pudo guardar la imagen pegada: {error}"))?;
         Ok(Adjuntable {
             nombre: attachments::nombre(&path.to_string_lossy()),
