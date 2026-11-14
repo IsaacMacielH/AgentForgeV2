@@ -56,7 +56,8 @@ use af_process::{
     ProcessSpec, StdinMode, StdinSender, Stream, Supervisor, TargetOs,
 };
 use af_providers::{
-    Action, Driver, Familia, Manifest, McpBridge, Outcome, Registry, TurnSpec, classify_error,
+    Action, Driver, ExtraMcp, Familia, Manifest, McpBridge, Outcome, Registry, TurnSpec,
+    classify_error,
 };
 use af_storage::{Storage, StorageError};
 use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
@@ -1707,13 +1708,14 @@ impl Actor {
 
     /// El servidor de AgentForge de un turno, con su token. Claude lo necesita siempre, para preguntar; las
     /// demás, al orquestar o trabajar, con el navegador abierto o con las notas del proyecto encendidas.
-    /// Sin puente configurado, no hay.
+    /// Sin puente configurado, no hay. A Claude, los servidores del usuario le llegan en el mismo `mcp.json`.
     fn prepare_bridge(
         &mut self,
         id: &ConversacionId,
         executable: &Executable,
         manifest: &Manifest,
         state_dir: &Path,
+        extra: &[ExtraMcp],
     ) -> Result<Option<McpBridge>, String> {
         let Some(bridge) = self.config.bridge.clone() else {
             return Ok(None);
@@ -1785,18 +1787,56 @@ impl Actor {
                 .iter()
                 .map(|(name, value)| (name.clone(), serde_json::json!(value)))
                 .collect();
-            let config = serde_json::json!({
-                "mcpServers": {
-                    "agentforge": {
-                        "type": "stdio",
-                        "command": server.command,
-                        "args": server.args,
-                        "env": env,
-                        // Una tarjeta puede esperar lo que haga falta.
-                        "timeout": 2_147_483_647_u64,
-                    },
-                },
-            });
+            let mut servers = serde_json::Map::new();
+            servers.insert(
+                "agentforge".to_owned(),
+                serde_json::json!({
+                    "type": "stdio",
+                    "command": server.command,
+                    "args": server.args,
+                    "env": env,
+                    // Una tarjeta puede esperar lo que haga falta.
+                    "timeout": 2_147_483_647_u64,
+                }),
+            );
+            // Los del usuario, tal cual: en WSL su comando es responsabilidad del usuario.
+            let pairs = |list: &[(String, String)]| -> serde_json::Map<String, serde_json::Value> {
+                list.iter()
+                    .map(|(name, value)| (name.clone(), serde_json::json!(value)))
+                    .collect()
+            };
+            for extra in extra {
+                let (nombre, entry) = match extra {
+                    ExtraMcp::Local {
+                        nombre,
+                        comando,
+                        args,
+                        env,
+                    } => (
+                        nombre,
+                        serde_json::json!({
+                            "type": "stdio",
+                            "command": comando,
+                            "args": args,
+                            "env": pairs(env),
+                        }),
+                    ),
+                    ExtraMcp::Remoto {
+                        nombre,
+                        url,
+                        cabeceras,
+                    } => (
+                        nombre,
+                        serde_json::json!({
+                            "type": "http",
+                            "url": url,
+                            "headers": pairs(cabeceras),
+                        }),
+                    ),
+                };
+                servers.insert(nombre.clone(), entry);
+            }
+            let config = serde_json::json!({ "mcpServers": servers });
             std::fs::create_dir_all(&bridge.turn_dir).map_err(|error| error.to_string())?;
             std::fs::write(&file, config.to_string()).map_err(|error| error.to_string())?;
             server.config_file = Some(config_path);
@@ -2329,6 +2369,7 @@ impl Actor {
             .map(|root| root.path.clone())
             .collect();
         let mode = state.info.conversacion.modo_permisos;
+        let espacio = state.info.conversacion.espacio.clone();
         let resume = state.provider_session.clone();
         // Solo Claude las carga por su cuenta: a las demás les llegan siempre por el prompt.
         let selected = context::select(
@@ -2376,7 +2417,15 @@ impl Actor {
             manifest.acp.config_env.is_some(),
         );
         let state_dir = self.state_dir_of(&manifest, &id);
-        let bridge = match self.prepare_bridge(&id, &executable, &manifest, &state_dir) {
+        // En Solo lectura no va ninguno: un servidor MCP puede escribir fuera del control de la CLI.
+        let user_servers = if mode == ModoPermisos::SoloLectura {
+            Vec::new()
+        } else {
+            user_mcp::servers_for(&self.user_mcp, &espacio)
+        };
+        let (extra_mcp, left_out) = user_mcp::extras_for(&user_servers, manifest.familia);
+        let bridge = match self.prepare_bridge(&id, &executable, &manifest, &state_dir, &extra_mcp)
+        {
             Ok(bridge) => bridge,
             Err(message) => {
                 self.fail_turn(&id, ProviderErrorKind::Other, message);
@@ -2398,6 +2447,21 @@ impl Actor {
                     ),
                 },
             );
+        }
+        if !left_out.is_empty() {
+            let texto = if manifest.familia == Familia::HeadlessNdjson {
+                format!(
+                    "{} no recibe los servidores MCP de AgentForge.",
+                    manifest.nombre
+                )
+            } else {
+                format!(
+                    "{} no recibe servidores MCP remotos: se omiten {}.",
+                    manifest.nombre,
+                    left_out.join(", ")
+                )
+            };
+            self.push_part(&id, Parte::Notice { texto });
         }
         if let (Some(chosen), None) = (&chosen_effort, &effort) {
             self.push_part(
@@ -2435,7 +2499,7 @@ impl Actor {
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
             bridge: bridge.as_ref(),
-            extra_mcp: &[],
+            extra_mcp: &extra_mcp,
             disallowed: &disallowed,
             denials: &denials,
             max_budget_usd: budget.as_deref(),
