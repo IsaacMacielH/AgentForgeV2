@@ -157,6 +157,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       };
     case "knowledge_tool_changed":
       return { ...state, seq, knowledgeTool: event.activa };
+    // La interfaz aún no los muestra: llegan con su pantalla de Ajustes (OC-43).
+    case "mcp_servers_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };

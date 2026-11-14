@@ -24,6 +24,8 @@ import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
 import type { Rol } from "./Rol";
 import type { RolId } from "./RolId";
+import type { ServidorMcp } from "./ServidorMcp";
+import type { ServidorMcpId } from "./ServidorMcpId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
 import type { TareaId } from "./TareaId";
@@ -210,7 +212,15 @@ texto: TextoGuardado, } | { "type": "remove_saved_text",
 /**
  * El texto guardado.
  */
-id: TextoGuardadoId, } | { "type": "cancel_task", 
+id: TextoGuardadoId, } | { "type": "save_mcp_server", 
+/**
+ * El servidor.
+ */
+servidor: ServidorMcp, } | { "type": "remove_mcp_server", 
+/**
+ * El servidor.
+ */
+id: ServidorMcpId, } | { "type": "cancel_task", 
 /**
  * La tarea.
  */

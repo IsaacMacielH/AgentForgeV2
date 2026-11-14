@@ -15,12 +15,12 @@ use crate::model::{
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
     MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset,
-    PresetId, RaizId, RamaGit, Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado,
-    TextoGuardadoId, WorktreeGit,
+    PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Sujeto, Tarea,
+    TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 33;
+pub const PROTOCOL_VERSION: u32 = 34;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -226,6 +226,16 @@ pub enum Command {
     RemoveSavedText {
         /// El texto guardado.
         id: TextoGuardadoId,
+    },
+    /// Crea un servidor MCP del usuario, con el id vacío, o cambia uno que existe.
+    SaveMcpServer {
+        /// El servidor.
+        servidor: ServidorMcp,
+    },
+    /// Borra un servidor MCP del usuario.
+    RemoveMcpServer {
+        /// El servidor.
+        id: ServidorMcpId,
     },
     /// Cancela una tarea delegada: si corre, se detiene, y si espera, no empieza.
     CancelTask {
@@ -880,6 +890,8 @@ pub struct Snapshot {
     pub grupos: Vec<GrupoParalelo>,
     /// Si los agentes reciben las herramientas de las notas, todos y planes del proyecto.
     pub herramienta_conocimiento: bool,
+    /// Los servidores MCP del usuario, globales y de proyecto.
+    pub servidores_mcp: Vec<ServidorMcp>,
 }
 
 /// Cómo se quieren los avisos.
@@ -1343,6 +1355,11 @@ pub enum CoreEvent {
         /// Todos, globales y de proyecto.
         textos: Vec<TextoGuardado>,
     },
+    /// Cambiaron los servidores MCP del usuario.
+    McpServersChanged {
+        /// Todos, globales y de proyecto.
+        servidores: Vec<ServidorMcp>,
+    },
     /// Una sesión nueva, o una que cambió de estado.
     SessionChanged {
         /// La sesión.
@@ -1674,6 +1691,34 @@ mod tests {
             Command::RemoveSavedText {
                 id: TextoGuardadoId("x".into()),
             },
+            Command::SaveMcpServer {
+                servidor: ServidorMcp {
+                    id: ServidorMcpId(String::new()),
+                    nombre: "docs".into(),
+                    transporte: crate::model::TransporteMcp::Local {
+                        comando: "npx".into(),
+                        args: vec!["-y".into(), "servidor".into()],
+                        env: [("CLAVE".to_owned(), "valor".to_owned())].into(),
+                    },
+                    activo: true,
+                    espacio: Some(EspacioId("e".into())),
+                },
+            },
+            Command::SaveMcpServer {
+                servidor: ServidorMcp {
+                    id: ServidorMcpId("s1".into()),
+                    nombre: "remoto".into(),
+                    transporte: crate::model::TransporteMcp::Remoto {
+                        url: "https://example.com/mcp".into(),
+                        cabeceras: [("Authorization".to_owned(), "Bearer x".to_owned())].into(),
+                    },
+                    activo: false,
+                    espacio: None,
+                },
+            },
+            Command::RemoveMcpServer {
+                id: ServidorMcpId("s1".into()),
+            },
             Command::CancelTask {
                 task: TareaId("t".into()),
             },
@@ -1882,6 +1927,7 @@ mod tests {
                         auxiliar: None,
                         grupos: vec![],
                         herramienta_conocimiento: true,
+                        servidores_mcp: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

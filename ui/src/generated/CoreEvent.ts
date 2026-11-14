@@ -17,6 +17,7 @@ import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { Rol } from "./Rol";
+import type { ServidorMcp } from "./ServidorMcp";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
 import type { Tarea } from "./Tarea";
@@ -79,7 +80,11 @@ instrucciones_orquestador: string, } | { "type": "saved_texts_changed",
 /**
  * Todos, globales y de proyecto.
  */
-textos: Array<TextoGuardado>, } | { "type": "session_changed", 
+textos: Array<TextoGuardado>, } | { "type": "mcp_servers_changed", 
+/**
+ * Todos, globales y de proyecto.
+ */
+servidores: Array<ServidorMcp>, } | { "type": "session_changed", 
 /**
  * La sesión.
  */

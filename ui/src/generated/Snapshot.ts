@@ -10,6 +10,7 @@ import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { Rol } from "./Rol";
+import type { ServidorMcp } from "./ServidorMcp";
 import type { SessionSnapshot } from "./SessionSnapshot";
 import type { Tarea } from "./Tarea";
 import type { TerminalInfo } from "./TerminalInfo";
@@ -98,4 +99,8 @@ grupos: Array<GrupoParalelo>,
 /**
  * Si los agentes reciben las herramientas de las notas, todos y planes del proyecto.
  */
-herramienta_conocimiento: boolean, };
+herramienta_conocimiento: boolean, 
+/**
+ * Los servidores MCP del usuario, globales y de proyecto.
+ */
+servidores_mcp: Array<ServidorMcp>, };

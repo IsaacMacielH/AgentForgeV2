@@ -56,8 +56,9 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   auxiliar: null,
   grupos: [],
   herramienta_conocimiento: true,
+  servidores_mcp: [],
 });
-const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
+const task =(id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,
   conversacion: `w-${id}`,
   padre: null,

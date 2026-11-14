@@ -47,8 +47,8 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
-    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, SessionId, Sujeto,
-    TextoGuardado, UsoConversacion, UsoTurno,
+    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, ServidorMcp, SessionId,
+    Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -207,6 +207,7 @@ impl Engine {
             providers: providers::Providers::default(),
             roles: roles::Roles::default(),
             saved_texts: Vec::new(),
+            user_mcp: Vec::new(),
             terminals: terminals::Terminals::new(),
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
@@ -451,6 +452,8 @@ struct Actor {
     roles: roles::Roles,
     /// Los comandos y los snippets.
     saved_texts: Vec<TextoGuardado>,
+    /// Los servidores MCP del usuario.
+    user_mcp: Vec<ServidorMcp>,
     terminals: terminals::Terminals,
     attention: attention::Attention,
     /// Las tareas delegadas.
@@ -678,6 +681,10 @@ impl Actor {
             }
             Command::SaveSavedText { texto } => self.save_saved_text(texto),
             Command::RemoveSavedText { id } => self.remove_saved_text(&id),
+            // Provisional hasta la tarea 3 de OC-41.
+            Command::SaveMcpServer { .. } | Command::RemoveMcpServer { .. } => {
+                internal("los servidores MCP del usuario aún no se guardan")
+            }
             Command::CancelTask { task } => self.cancel_task(&task),
             Command::BrowserReply { id, reply } => self.browser_reply(id, reply),
             Command::GetMessages {
@@ -913,6 +920,7 @@ impl Actor {
                 auxiliar: self.auxiliary.modelo.clone(),
                 grupos: self.multiruns.clone(),
                 herramienta_conocimiento: self.knowledge_tool_on(),
+                servidores_mcp: self.user_mcp.clone(),
             })
         };
         match read() {

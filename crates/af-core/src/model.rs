@@ -1061,6 +1061,51 @@ pub struct CommitGit {
     pub fecha_ms: u64,
 }
 
+id!(
+    /// Identificador de un servidor MCP del usuario.
+    ServidorMcpId,
+);
+
+/// Cómo se llega a un servidor MCP.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum TransporteMcp {
+    /// Un proceso que la CLI lanza en esta máquina.
+    Local {
+        /// El programa.
+        comando: String,
+        /// Sus argumentos.
+        args: Vec<String>,
+        /// Variables de entorno, por nombre.
+        env: std::collections::BTreeMap<String, String>,
+    },
+    /// Un servidor al que la CLI se conecta por HTTP.
+    Remoto {
+        /// La dirección, `http://` o `https://`.
+        url: String,
+        /// Cabeceras, por nombre.
+        cabeceras: std::collections::BTreeMap<String, String>,
+    },
+}
+
+/// Un servidor MCP que el usuario da a sus agentes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ServidorMcp {
+    /// Vacío al crearlo: lo pone el núcleo.
+    pub id: ServidorMcpId,
+    /// El nombre con el que lo ve la CLI. Minúsculas, cifras, `-` y `_`; de 1 a 32 caracteres.
+    pub nombre: String,
+    /// Cómo se llega a él.
+    pub transporte: TransporteMcp,
+    /// Si se inyecta. Apagado se conserva, pero no llega a ninguna CLI.
+    pub activo: bool,
+    /// El proyecto al que pertenece. Sin valor, vale en todos.
+    #[serde(default)]
+    pub espacio: Option<EspacioId>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
