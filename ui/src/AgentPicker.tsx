@@ -5,7 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
-import { IconCheck, IconChevronUp, IconClose, IconRefresh, IconStar, IconStarFilled } from "./icons";
+import { IconCheck, IconChevronUp, IconClose, IconGroup, IconRefresh, IconStar, IconStarFilled } from "./icons";
 import {
   AUTO_EFFORT,
   autoEffortHint,
@@ -61,6 +61,7 @@ export function AgentPicker({
   onSavePreset,
   onRemovePreset,
   onRefresh,
+  onMultiRun,
 }: {
   provider: ProviderInfo | undefined;
   model: string | null;
@@ -74,6 +75,8 @@ export function AgentPicker({
   onSavePreset: (name: string) => void;
   onRemovePreset: (preset: string) => void;
   onRefresh: () => void;
+  /** Abre el lanzador de multi-runs. Sin valor, no se ofrece: un worker no lanza multi-runs. */
+  onMultiRun?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -279,6 +282,23 @@ export function AgentPicker({
               if (event.key === "Enter" && event.target instanceof HTMLInputElement) event.preventDefault();
             }}
           >
+            {onMultiRun && (
+              <div className="h-8 px-1 pt-1 text-compact">
+                <button
+                  type="button"
+                  data-testid="open-multirun"
+                  className={`${choice} w-full cursor-default pl-2 text-left`}
+                  onClick={() => {
+                    close();
+                    trigger.current?.focus();
+                    onMultiRun();
+                  }}
+                >
+                  <IconGroup className="shrink-0" />
+                  <span className="truncate">Ejecutar en varios agentes…</span>
+                </button>
+              </div>
+            )}
             <div className="p-2">
               <label className="sr-only" htmlFor="agent-search">
                 Buscar agente o modelo

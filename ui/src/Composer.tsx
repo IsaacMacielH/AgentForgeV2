@@ -451,6 +451,7 @@ export function Composer({
   onSavePreset,
   onRemovePreset,
   onRefresh,
+  onMultiRun,
   disabled,
   onSend,
   onSendAsGoal,
@@ -490,6 +491,8 @@ export function Composer({
   onSavePreset: (name: string) => void;
   onRemovePreset: (preset: string) => void;
   onRefresh: () => void;
+  /** Abre el lanzador de multi-runs con lo escrito. Resuelve `true` si se lanzó: entonces el compositor se vacía. */
+  onMultiRun: (text: string) => Promise<boolean>;
   disabled: boolean;
   /** Envía el mensaje. Resuelve `false` si el núcleo lo rechazó: entonces se recupera lo escrito. */
   onSend: (text: string, attachments: string[]) => Promise<boolean>;
@@ -813,6 +816,21 @@ export function Composer({
     });
   };
 
+  // El lanzador empieza con lo escrito; si se lanzó, el encargo ya salió y el compositor se vacía.
+  const multiRun = () => {
+    void onMultiRun(text).then((launched) => {
+      if (!launched) return;
+      if (draftTimer.current !== null) {
+        clearTimeout(draftTimer.current);
+        draftTimer.current = null;
+      }
+      // Al cambiar al primer carril este compositor se desmonta y guarda lo último: que sea el vacío.
+      latest.current = { owner: id, text: "" };
+      setText("");
+      saveDraft(id, "");
+    });
+  };
+
   return (
     <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-6">
       <form
@@ -1046,6 +1064,7 @@ export function Composer({
               onSavePreset={onSavePreset}
               onRemovePreset={onRemovePreset}
               onRefresh={onRefresh}
+              onMultiRun={isWorker ? undefined : multiRun}
             />
             <UsageMeter
               uso={conversation.conversacion.uso}

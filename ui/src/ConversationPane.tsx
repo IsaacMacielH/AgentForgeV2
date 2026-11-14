@@ -46,6 +46,7 @@ export function ConversationPane({
   projects,
   onNewIn,
   onOpenFolder,
+  onMultiRun,
 }: {
   state: State;
   conversation: ConversationInfo;
@@ -75,6 +76,8 @@ export function ConversationPane({
   onNewIn: (folder: string) => void;
   /** Una conversación nueva en una carpeta que se elige. */
   onOpenFolder: () => void;
+  /** Abre el lanzador de multi-runs con lo escrito. Resuelve `true` si se lanzó. */
+  onMultiRun: (text: string) => Promise<boolean>;
 }) {
   const id = current.conversacion.id;
   const running = current.turn.state === "running";
@@ -381,6 +384,7 @@ export function ConversationPane({
             isChat={state.espacios.some((espacio) => espacio.id === current.conversacion.espacio && espacio.chats)}
             onNewIn={onNewIn}
             onOpenFolder={onOpenFolder}
+            onMultiRun={onMultiRun}
             onPick={(agent, model, effort) => void run({ type: "set_agent", conversation: id, agent, model, effort })}
             onFavorite={(proveedor, modelo, favorito) =>
               void run({ type: "set_favorite", proveedor, modelo, favorito })

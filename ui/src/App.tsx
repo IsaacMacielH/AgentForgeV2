@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { Canvas } from "./Canvas";
 import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
+import { loadDraft } from "./drafts";
+import { MultiRunDialog } from "./MultiRunDialog";
 import { inboxItems, nextConversation } from "./attention";
 import { runningAction } from "./actions";
 import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText } from "./errors";
@@ -147,6 +149,21 @@ export function App() {
   const [choosing, setChoosing] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const [confirmTui, setConfirmTui] = useState(false);
+  /** El lanzador de multi-runs, sobre la conversación elegida. */
+  const [multiRun, setMultiRun] = useState(false);
+  /** Con qué texto se abre el lanzador, y a quién se avisa al cerrarlo de si se lanzó. */
+  const multiRunFrom = useRef<{ text: string; done: ((launched: boolean) => void) | null }>({ text: "", done: null });
+  const openMultiRun = useCallback((text: string, done: ((launched: boolean) => void) | null) => {
+    multiRunFrom.current.done?.(false);
+    multiRunFrom.current = { text, done };
+    setMultiRun(true);
+  }, []);
+  const closeMultiRun = (launched: boolean) => {
+    const { done } = multiRunFrom.current;
+    multiRunFrom.current = { text: "", done: null };
+    setMultiRun(false);
+    done?.(launched);
+  };
   /** Lo último de cada espacio, sin esperar a que vuelva del núcleo. */
   const [layouts, setLayouts] = useState<Record<string, Layout>>({});
   /** El chat dividido: varias conversaciones a la vez. Es de la ventana, no de un espacio. */
@@ -877,6 +894,17 @@ export function App() {
     );
     if (connected) {
       const id = current.conversacion.id;
+      // Un worker no lanza multi-runs. Desde aquí, el texto es el borrador del compositor.
+      if (current.conversacion.tarea === null) {
+        paletteCommands.push({
+          id: "multirun",
+          label: "Ejecutar en varios agentes",
+          run: () => {
+            showCanvas();
+            openMultiRun(loadDraft(id), null);
+          },
+        });
+      }
       paletteCommands.push({
         id: "export",
         label: "Exportar la conversación como Markdown",
@@ -1214,6 +1242,7 @@ export function App() {
                   projects={projects}
                   onNewIn={(folder) => void startIn(folder)}
                   onOpenFolder={() => void openFolder()}
+                  onMultiRun={(text) => new Promise((resolve) => openMultiRun(text, resolve))}
                 />
               );
               return (
@@ -1277,6 +1306,20 @@ export function App() {
               </Button>
             </>
           }
+        />
+      )}
+
+      {multiRun && current && (
+        <MultiRunDialog
+          conversation={current}
+          providers={state.providers}
+          initialText={multiRunFrom.current.text}
+          onLaunched={(grupo) => {
+            closeMultiRun(true);
+            const first = grupo.carriles[0];
+            if (first) select(first.conversacion);
+          }}
+          onClose={() => closeMultiRun(false)}
         />
       )}
 
