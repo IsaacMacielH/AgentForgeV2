@@ -15,9 +15,10 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, ConversacionId, DondeEjecutar,
-    Efecto, Equipo, EstadoConfig, EstadoPaso, EstadoTarea, FormaTrabajo, Mensaje, ModeloAuxiliar,
-    ModelosRol, ModoPermisos, OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId,
-    Sujeto, Tarea, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea, FormaTrabajo, Mensaje,
+    ModeloAuxiliar, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, Raiz, ResultadoRaiz,
+    Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado, TextoGuardadoId, TipoTexto,
+    UsoConversacion, UsoTurno,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -6240,4 +6241,164 @@ async fn creating_a_conversation_in_a_folder_still_works_the_same() {
         std::fs::canonicalize(&conversation.conversacion.raices[0].ruta).unwrap(),
         std::fs::canonicalize(&folder).unwrap()
     );
+}
+
+/// OC-26: fija `claude` como modelo auxiliar, que los objetivos necesitan.
+async fn with_auxiliary(client: &mut Client) {
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+}
+
+/// OC-26: fija un objetivo.
+fn set_goal(id: &ConversacionId, texto: &str, presupuesto_tokens: Option<u64>) -> Command {
+    Command::SetGoal {
+        conversation: id.clone(),
+        texto: texto.to_owned(),
+        presupuesto_tokens,
+    }
+}
+
+/// OC-26: el objetivo de una conversación, según la instantánea.
+async fn goal_of(client: &mut Client, id: &ConversacionId) -> Option<Objetivo> {
+    client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == *id)
+        .unwrap()
+        .conversacion
+        .objetivo
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_needs_an_auxiliary_model() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let result = client
+        .call(set_goal(&id, "Los tests pasan", Some(1000)))
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::ProviderMissing));
+    assert_eq!(goal_of(&mut client, &id).await, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_goal_is_set_validated_and_kept() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let empty = client.call(set_goal(&id, "   ", None)).await;
+    assert_eq!(error_code(&empty), Some(ErrorCode::BadRequest));
+    let no_budget = client.call(set_goal(&id, "Los tests pasan", Some(0))).await;
+    assert_eq!(error_code(&no_budget), Some(ErrorCode::BadRequest));
+    assert_eq!(goal_of(&mut client, &id).await, None);
+
+    assert_eq!(
+        client
+            .call(set_goal(&id, "Los tests pasan", Some(1000)))
+            .await,
+        CommandResult::Done
+    );
+    let goal = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(goal.texto, "Los tests pasan");
+    assert_eq!(goal.estado, EstadoObjetivo::Activo);
+    assert_eq!(goal.presupuesto_tokens, Some(1000));
+    assert_eq!(goal.tokens_usados, 0);
+    assert_eq!(goal.continuaciones, 0);
+    assert_eq!(goal.max_continuaciones, 25);
+    assert_eq!(goal.atascos, 0);
+    assert_eq!(goal.fallos_auditoria, 0);
+    assert!(!goal.auditando);
+    assert_eq!(goal.nota, None);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let after = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(after.estado, EstadoObjetivo::Pausado);
+    assert_eq!(
+        after.nota.as_deref(),
+        Some("AgentForge se reinició: reanúdalo cuando quieras.")
+    );
+    assert_eq!(after.texto, goal.texto);
+    assert_eq!(after.presupuesto_tokens, Some(1000));
+    assert_eq!(after.creado_ms, goal.creado_ms);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pausing_resuming_and_clearing() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    assert_eq!(
+        client.call(set_goal(&id, "Los tests pasan", None)).await,
+        CommandResult::Done
+    );
+    let pause = Command::PauseGoal {
+        conversation: id.clone(),
+    };
+    let resume = Command::ResumeGoal {
+        conversation: id.clone(),
+    };
+    let clear = Command::ClearGoal {
+        conversation: id.clone(),
+    };
+
+    assert_eq!(client.call(pause).await, CommandResult::Done);
+    let paused = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(paused.estado, EstadoObjetivo::Pausado);
+    assert_eq!(paused.nota.as_deref(), Some("Pausado por ti."));
+
+    assert_eq!(client.call(resume.clone()).await, CommandResult::Done);
+    let resumed = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(resumed.estado, EstadoObjetivo::Activo);
+    assert_eq!(resumed.nota, None);
+    let again = client.call(resume).await;
+    assert_eq!(error_code(&again), Some(ErrorCode::BadRequest));
+
+    assert_eq!(client.call(clear.clone()).await, CommandResult::Done);
+    assert_eq!(goal_of(&mut client, &id).await, None);
+    let twice = client.call(clear).await;
+    assert_eq!(error_code(&twice), Some(ErrorCode::BadRequest));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stopping_the_turn_pauses_the_goal() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    assert_eq!(
+        client.call(set_goal(&id, "Los tests pasan", None)).await,
+        CommandResult::Done
+    );
+    client.say(&id, "slow").await;
+    client.cancel(&id).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    let goal = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(goal.estado, EstadoObjetivo::Pausado);
+    assert_eq!(goal.nota.as_deref(), Some("Pausado al detener el turno."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_goal_counts_the_tokens_of_its_turns() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    with_auxiliary(&mut client).await;
+    let id = client.new_conversation(core.dir.path()).await;
+    assert_eq!(
+        client.call(set_goal(&id, "Los tests pasan", None)).await,
+        CommandResult::Done
+    );
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let goal = goal_of(&mut client, &id).await.unwrap();
+    assert_eq!(goal.tokens_usados, 17, "12 de entrada y 5 de salida");
+    assert_eq!(goal.estado, EstadoObjetivo::Activo);
 }
