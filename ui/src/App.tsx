@@ -1244,6 +1244,7 @@ export function App() {
             disabled={!connected}
             onProject={(project) => void startIn(project.carpeta)}
             onFolder={() => void openFolder()}
+            onChat={() => void newChat()}
             onCancel={current ? () => setChoosing(false) : undefined}
           />
         )}

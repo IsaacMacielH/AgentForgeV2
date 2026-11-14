@@ -348,6 +348,7 @@ export function ConversationPane({
             favorites={state.favorites}
             projectName={espacioName(current, state.espacios)}
             projects={projects}
+            isChat={state.espacios.some((espacio) => espacio.id === current.conversacion.espacio && espacio.chats)}
             onNewIn={onNewIn}
             onOpenFolder={onOpenFolder}
             onPick={(agent, model, effort) => void run({ type: "set_agent", conversation: id, agent, model, effort })}

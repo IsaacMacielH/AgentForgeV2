@@ -1,5 +1,5 @@
 import { HomeMark } from "./Home";
-import { IconFolder, IconFolderPlus } from "./icons";
+import { IconFolder, IconFolderPlus, IconPlus } from "./icons";
 import type { Project } from "./projects";
 import { Button } from "./ui/Button";
 import { ScrollArea } from "./ui/ScrollArea";
@@ -17,6 +17,7 @@ export function NewConversation({
   disabled,
   onProject,
   onFolder,
+  onChat,
   onCancel,
 }: {
   projects: Project[];
@@ -24,6 +25,8 @@ export function NewConversation({
   disabled: boolean;
   onProject: (project: Project) => void;
   onFolder: () => void;
+  /** Empieza un chat: sin proyecto, en una carpeta propia que pone el núcleo. */
+  onChat: () => void;
   /** Sin conversación a la que volver, no hay «Volver». */
   onCancel?: () => void;
 }) {
@@ -60,6 +63,9 @@ export function NewConversation({
           <div className="mt-6 flex items-center justify-center gap-2">
             <Button size="md" data-testid="open-folder" disabled={disabled} icon={<IconFolderPlus />} onClick={onFolder}>
               {projects.length > 0 ? "Elegir otra carpeta…" : "Abrir una carpeta"}
+            </Button>
+            <Button size="md" data-testid="choose-chat" disabled={disabled} icon={<IconPlus />} onClick={onChat}>
+              Chat sin proyecto
             </Button>
             {onCancel && (
               <Button size="md" variant="ghost" data-testid="new-cancel" onClick={onCancel}>

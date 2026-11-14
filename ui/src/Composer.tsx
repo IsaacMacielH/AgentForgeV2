@@ -443,6 +443,7 @@ export function Composer({
   favorites,
   projectName,
   projects,
+  isChat,
   onPick,
   onFavorite,
   onSavePreset,
@@ -477,6 +478,8 @@ export function Composer({
   projectName: string;
   /** Los proyectos conocidos, para empezar en otro una conversación nueva. */
   projects: Project[];
+  /** Es un chat: no tiene proyecto ni entorno que elegir, y su carpeta no necesita Git. */
+  isChat: boolean;
   onPick: (agent: string, model: string | null, effort: string | null) => void;
   onFavorite: (agent: string, model: string, favorite: boolean) => void;
   onSavePreset: (name: string) => void;
@@ -795,24 +798,32 @@ export function Composer({
       >
         {/* La franja del marco: proyecto y entorno a la izquierda; la forma de trabajo a la derecha. */}
         <div data-testid="composer-strip" className="flex h-9 min-w-0 items-center gap-0.5 px-1.5">
-          <ProjectPicker
-            name={projectName || folderName(roots[0]?.ruta ?? "")}
-            projects={projects}
-            current={conversation.conversacion.espacio}
-            disabled={disabled}
-            onNewIn={onNewIn}
-            onOpenFolder={onOpenFolder}
-          />
-          <EnvironmentPicker
-            roots={roots}
-            disabled={disabled}
-            locked={running}
-            onAddRoot={onAddRoot}
-            onRemoveRoot={onRemoveRoot}
-            onGitInit={onGitInit}
-            onRepoConfig={onRepoConfig}
-          />
-          {noGit && (
+          {isChat ? (
+            <span data-testid="composer-chat" className="ml-1 min-w-0 truncate text-sm text-muted-foreground">
+              Chat sin proyecto
+            </span>
+          ) : (
+            <>
+              <ProjectPicker
+                name={projectName || folderName(roots[0]?.ruta ?? "")}
+                projects={projects}
+                current={conversation.conversacion.espacio}
+                disabled={disabled}
+                onNewIn={onNewIn}
+                onOpenFolder={onOpenFolder}
+              />
+              <EnvironmentPicker
+                roots={roots}
+                disabled={disabled}
+                locked={running}
+                onAddRoot={onAddRoot}
+                onRemoveRoot={onRemoveRoot}
+                onGitInit={onGitInit}
+                onRepoConfig={onRepoConfig}
+              />
+            </>
+          )}
+          {noGit && !isChat && (
             // Sin sitio, el aviso se recorta antes que los selectores, con puntos suspensivos; el botón queda entero.
             <>
               <span data-testid="root-no-git" className="ml-1 min-w-0 shrink-[1000] truncate text-sm text-muted-foreground">
