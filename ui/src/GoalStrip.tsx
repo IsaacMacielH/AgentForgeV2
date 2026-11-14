@@ -40,7 +40,7 @@ export function GoalStrip({
           <span data-testid="goal-note" className="min-w-0 flex-1 truncate text-muted-foreground" title={objetivo.nota ?? undefined}>
             {objetivo.nota ?? ""}
           </span>
-          <span data-testid="goal-budget" className="shrink-0 text-muted-foreground">
+          <span data-testid="goal-budget-text" className="shrink-0 text-muted-foreground">
             {goalBudgetText(objetivo)}
           </span>
           {objetivo.estado === "activo" && (
