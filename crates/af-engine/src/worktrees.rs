@@ -4,8 +4,10 @@
 
 use std::path::{Path, PathBuf};
 
-use af_core::ipc::{Command, CommandResult, CoreEvent, ErrorCode, TerminalKind};
-use af_core::model::{Espacio, EspacioId};
+use af_core::ipc::{
+    Command, CommandResult, CoreEvent, ErrorCode, TerminalKind, TerminalState, TurnState,
+};
+use af_core::model::{ConversacionId, Espacio, EspacioId};
 use af_process::EnvAdditions;
 use af_workspace::branches::valid_branch_name;
 
@@ -293,6 +295,95 @@ impl Actor {
             }
             other => tracing::warn!(?other, "no se pudo abrir la terminal de preparación"),
         }
+    }
+
+    /// Quita la carpeta de un worktree, archiva sus conversaciones y lo deja retirado. La rama no se borra.
+    pub(crate) async fn remove_worktree(&mut self, espacio: &EspacioId, forzar: bool) -> CommandResult {
+        let mut hijo = match self.stored_espacio(espacio) {
+            Ok(known) => known,
+            Err(result) => return *result,
+        };
+        let (Some(principal_id), Some(carpeta)) =
+            (hijo.worktree_de.clone(), hijo.carpeta_identidad.clone())
+        else {
+            return bad_request("Este proyecto no es un worktree.");
+        };
+        if hijo.retirado {
+            return bad_request("Este worktree ya se quitó.");
+        }
+        let conversations: Vec<ConversacionId> = self
+            .conversations
+            .iter()
+            .filter(|(_, state)| state.info.conversacion.espacio == *espacio)
+            .map(|(id, _)| id.clone())
+            .collect();
+        let turn_open = conversations.iter().any(|id| {
+            self.conversations.get(id).is_some_and(|state| {
+                state.info.turn.is_busy()
+                    || matches!(state.info.turn, TurnState::WaitingDecision)
+            })
+        });
+        let terminal_open = self.terminals.values().any(|live| {
+            live.info.state == TerminalState::Running
+                && (live.info.espacio == *espacio
+                    || matches!(&live.info.kind, TerminalKind::Tui { conversation, .. } if conversations.contains(conversation)))
+        });
+        if turn_open || terminal_open {
+            return CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "Hay trabajo en marcha en este worktree.".to_owned(),
+            };
+        }
+        let dirty = match self.git_at(&carpeta) {
+            Ok(git) => git.is_dirty().await,
+            Err(error) => Err(error),
+        };
+        match dirty {
+            Ok(true) if !forzar => {
+                return bad_request("Este worktree tiene cambios sin confirmar.");
+            }
+            Ok(_) => {}
+            Err(error) => return internal(&error.to_string()),
+        }
+        let principal = match self.stored_espacio(&principal_id) {
+            Ok(known) => known,
+            Err(result) => return *result,
+        };
+        let Some(carpeta_principal) = principal.carpeta_identidad else {
+            return no_git();
+        };
+        // Git se ejecuta desde el principal: desde el propio worktree se negaría.
+        let git = match self.git_at(&carpeta_principal) {
+            Ok(git) => git,
+            Err(error) => return internal(&error.to_string()),
+        };
+        // Si el proyecto es una subcarpeta del repositorio, el worktree empieza tantas carpetas más arriba.
+        let prefix = match git.prefix().await {
+            Ok(prefix) => prefix,
+            Err(error) => return internal(&error.to_string()),
+        };
+        let mut raiz = PathBuf::from(&carpeta);
+        for _ in prefix.split('/').filter(|part| !part.is_empty()) {
+            raiz.pop();
+        }
+        if let Err(error) = git.remove_worktree(&raiz, forzar).await {
+            return internal(&error.to_string());
+        }
+        for id in &conversations {
+            let is_worker = self
+                .conversations
+                .get(id)
+                .is_some_and(|state| state.info.conversacion.tarea.is_some());
+            // Un worker se archiva con su orquestador.
+            if is_worker {
+                continue;
+            }
+            if let CommandResult::Error { message, .. } = self.set_archived(id, true) {
+                tracing::warn!(conversation = %id.0, message, "no se pudo archivar");
+            }
+        }
+        hijo.retirado = true;
+        self.store_espacio(hijo)
     }
 
     /// Sustituye los comandos de preparación de un proyecto principal.

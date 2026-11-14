@@ -843,7 +843,9 @@ impl Actor {
                 self.create_worktree_for(&espacio, rama, nueva, base, cols, rows)
                     .await
             }
-            Command::RemoveWorktree { .. } => internal("aún no implementado"),
+            Command::RemoveWorktree { espacio, forzar } => {
+                self.remove_worktree(&espacio, forzar).await
+            }
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
