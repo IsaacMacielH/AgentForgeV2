@@ -285,5 +285,6 @@ impl Actor {
         self.session_place.remove(id);
         self.release_writers(id);
         self.turn_tokens.retain(|_, owner| owner != id);
+        self.forget_lane(id);
     }
 }

@@ -808,11 +808,11 @@ impl Actor {
                 self.start_multirun(&conversation, text, carriles, aislar)
                     .await
             }
-            Command::KeepLane { .. }
-            | Command::DiscardMultiRun { .. } => CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: "el multi-run todavía no está disponible".to_owned(),
-            },
+            Command::KeepLane {
+                grupo,
+                conversation,
+            } => self.keep_lane(&grupo, &conversation),
+            Command::DiscardMultiRun { grupo } => self.discard_multirun(&grupo),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

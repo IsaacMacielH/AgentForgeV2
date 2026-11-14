@@ -317,6 +317,95 @@ impl Actor {
         }
     }
 
+    /// Conserva un carril: archiva los demás y disuelve el grupo. Sus worktrees no se borran: pueden tener
+    /// cambios.
+    pub(crate) fn keep_lane(&mut self, grupo: &GrupoId, keep: &ConversacionId) -> CommandResult {
+        self.close_group(grupo, Some(keep))
+    }
+
+    /// Descarta un multi-run: archiva todos sus carriles y disuelve el grupo, sin borrar worktrees.
+    pub(crate) fn discard_multirun(&mut self, grupo: &GrupoId) -> CommandResult {
+        self.close_group(grupo, None)
+    }
+
+    /// Archiva los carriles salvo `keep` y, si todos se archivan, disuelve el grupo. Si alguno no se puede
+    /// archivar, devuelve su error y deja como estaban los que ya se habían archivado.
+    fn close_group(&mut self, grupo: &GrupoId, keep: Option<&ConversacionId>) -> CommandResult {
+        let not_found = |message: &str| CommandResult::Error {
+            code: ErrorCode::NotFound,
+            message: message.to_owned(),
+        };
+        let Some(group) = self.multiruns.iter().find(|group| group.id == *grupo) else {
+            return not_found("el multi-run no existe");
+        };
+        let lanes: Vec<ConversacionId> = group
+            .carriles
+            .iter()
+            .map(|lane| lane.conversacion.clone())
+            .collect();
+        if keep.is_some_and(|keep| !lanes.contains(keep)) {
+            return not_found("esa conversación no es un carril de este multi-run");
+        }
+        let mut archived = Vec::new();
+        for lane in lanes.iter().filter(|lane| Some(*lane) != keep) {
+            let was_archived = self
+                .conversations
+                .get(lane)
+                .is_some_and(|state| state.info.conversacion.archivada);
+            if !self.conversations.contains_key(lane) || was_archived {
+                continue;
+            }
+            let result = self.set_archived(lane, true);
+            if matches!(result, CommandResult::Error { .. }) {
+                for done in &archived {
+                    let _ = self.set_archived(done, false);
+                }
+                return result;
+            }
+            archived.push(lane.clone());
+        }
+        for lane in &lanes {
+            if let Some(state) = self.conversations.get_mut(lane) {
+                state.info.conversacion.grupo = None;
+                self.announce(lane);
+            }
+        }
+        self.multiruns.retain(|group| group.id != *grupo);
+        self.save_multiruns();
+        CommandResult::Done
+    }
+
+    /// Una conversación se borró: sale de su grupo. Un grupo con menos de dos carriles se disuelve.
+    pub(crate) fn forget_lane(&mut self, conversation: &ConversacionId) {
+        let mut changed = false;
+        let mut released = Vec::new();
+        for group in &mut self.multiruns {
+            let before = group.carriles.len();
+            group
+                .carriles
+                .retain(|lane| lane.conversacion != *conversation);
+            if group.carriles.len() == before {
+                continue;
+            }
+            changed = true;
+            if group.carriles.len() < MIN_LANES {
+                released.extend(group.carriles.iter().map(|lane| lane.conversacion.clone()));
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.multiruns
+            .retain(|group| group.carriles.len() >= MIN_LANES);
+        for lane in &released {
+            if let Some(state) = self.conversations.get_mut(lane) {
+                state.info.conversacion.grupo = None;
+                self.announce(lane);
+            }
+        }
+        self.save_multiruns();
+    }
+
     /// Anota por qué un carril no llegó a empezar. No guarda.
     fn set_lane_error(&mut self, grupo: &GrupoId, conversation: &ConversacionId, error: String) {
         if let Some(lane) = self
