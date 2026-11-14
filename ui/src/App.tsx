@@ -105,7 +105,7 @@ const PEEK_DELAY_MS = 330;
 const PEEK_EXIT_MS = 160;
 
 /** El tamaño de una terminal nueva, a media ventana: la TUI no debe pintarse dos veces al abrir. */
-function guessTerminalSize(): { cols: number; rows: number } {
+export function guessTerminalSize(): { cols: number; rows: number } {
   const main = document.querySelector("main");
   const width = (main?.clientWidth ?? 900) / 2;
   const height = (main?.clientHeight ?? 700) - 40;
