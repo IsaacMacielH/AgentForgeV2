@@ -283,6 +283,8 @@ describe("proyectos", () => {
     espacio: espacio(nombre, nombre, carpeta),
     carpeta,
     lastMs,
+    worktrees: [],
+    branch: null,
   });
   const projects = [
     project("zeta", "C:\\a\\zeta", 5),

@@ -10,21 +10,38 @@ export type Project = {
   carpeta: string;
   /** Última actividad de sus conversaciones, en milisegundos. */
   lastMs: number;
+  /** Sus worktrees, en el mismo orden que los proyectos. Un worktree no tiene worktrees. */
+  worktrees: Project[];
+  /** Si es un worktree, su rama al crearlo. */
+  branch: string | null;
 };
 
-/** Los proyectos con carpeta, el más reciente primero. El espacio de los chats no es un proyecto. */
+const byActivity = (a: Project, b: Project) =>
+  b.lastMs - a.lastMs || a.espacio.nombre.localeCompare(b.espacio.nombre);
+
+/**
+ * Los proyectos con carpeta, el más reciente primero. El espacio de los chats no es un proyecto. Un worktree
+ * va en `worktrees` de su principal; si el principal ya no existe, sale como un proyecto más. Un worktree
+ * retirado no sale, salvo que le quede alguna conversación sin archivar.
+ */
 export function projectsOf(state: Pick<State, "espacios" | "conversations">): Project[] {
-  const projects: Project[] = [];
+  const all: Project[] = [];
   for (const espacio of state.espacios) {
     if (espacio.chats || !espacio.carpeta_identidad) continue;
-    const lastMs = state.conversations
-      .filter((info) => info.conversacion.espacio === espacio.id)
-      .reduce((latest, info) => Math.max(latest, info.updated_at_ms), 0);
-    projects.push({ espacio, carpeta: espacio.carpeta_identidad, lastMs });
+    const own = state.conversations.filter((info) => info.conversacion.espacio === espacio.id);
+    if (espacio.worktree_de !== null && espacio.retirado && own.every((info) => info.conversacion.archivada)) continue;
+    const lastMs = own.reduce((latest, info) => Math.max(latest, info.updated_at_ms), 0);
+    all.push({ espacio, carpeta: espacio.carpeta_identidad, lastMs, worktrees: [], branch: espacio.rama });
   }
-  return projects.sort(
-    (a, b) => b.lastMs - a.lastMs || a.espacio.nombre.localeCompare(b.espacio.nombre),
-  );
+  const byId = new Map(all.map((project) => [project.espacio.id, project]));
+  const projects: Project[] = [];
+  for (const project of all) {
+    const principal = project.espacio.worktree_de === null ? undefined : byId.get(project.espacio.worktree_de);
+    if (principal && principal.espacio.worktree_de === null) principal.worktrees.push(project);
+    else projects.push(project);
+  }
+  for (const project of projects) project.worktrees.sort(byActivity);
+  return projects.sort(byActivity);
 }
 
 /** Los chats: las conversaciones del espacio de los chats que no son workers ni están archivadas, la más reciente primero. */

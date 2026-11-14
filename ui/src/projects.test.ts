@@ -75,6 +75,53 @@ describe("projectsOf", () => {
     });
     expect(projects.map((project) => project.espacio.id)).toEqual(["e1"]);
   });
+
+  const worktree = (id: string, rama: string, de: string, retirado = false): Espacio => ({
+    ...espacio(id, rama, `D:\\Apps.worktrees\\${id}`),
+    worktree_de: de,
+    rama,
+    retirado,
+  });
+
+  it("un worktree va bajo su principal, con su rama, y no sale suelto", () => {
+    const projects = projectsOf({
+      espacios: [espacio("e1", "Apps", "D:\\Apps"), worktree("w1", "tarea/uno", "e1"), worktree("w2", "tarea/dos", "e1")],
+      conversations: [conversation("c1", "w1", { updated: 10 }), conversation("c2", "w2", { updated: 30 })],
+    });
+    expect(projects.map((project) => project.espacio.id)).toEqual(["e1"]);
+    expect(projects[0]?.branch).toBeNull();
+    expect(projects[0]?.worktrees.map((project) => [project.espacio.id, project.branch])).toEqual([
+      ["w2", "tarea/dos"],
+      ["w1", "tarea/uno"],
+    ]);
+    expect(projects[0]?.worktrees[0]?.worktrees).toEqual([]);
+  });
+
+  it("un worktree retirado no sale, salvo que le quede una conversación sin archivar", () => {
+    const projects = projectsOf({
+      espacios: [
+        espacio("e1", "Apps", "D:\\Apps"),
+        worktree("w1", "vacia", "e1", true),
+        worktree("w2", "archivada", "e1", true),
+        worktree("w3", "viva", "e1", true),
+      ],
+      conversations: [
+        conversation("c1", "w2", { archivada: true }),
+        conversation("c2", "w3", { archivada: true }),
+        conversation("c3", "w3"),
+      ],
+    });
+    expect(projects[0]?.worktrees.map((project) => project.espacio.id)).toEqual(["w3"]);
+  });
+
+  it("un worktree cuyo principal ya no existe sale como un proyecto más", () => {
+    const projects = projectsOf({
+      espacios: [espacio("e1", "Apps", "D:\\Apps"), worktree("w1", "huerfana", "e9")],
+      conversations: [conversation("c1", "w1", { updated: 10 })],
+    });
+    expect(projects.map((project) => project.espacio.id)).toEqual(["w1", "e1"]);
+    expect(projects[0]).toMatchObject({ branch: "huerfana", worktrees: [] });
+  });
 });
 
 describe("chatsOf", () => {
