@@ -51,6 +51,7 @@ import {
   IconPlus,
   IconShield,
   IconStop,
+  IconTarget,
   IconVisibility,
 } from "./icons";
 import { InlinePicker, type PickerItem } from "./InlinePicker";
@@ -68,6 +69,7 @@ import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { Popover } from "./ui/Popover";
 import { Segmented } from "./ui/Segmented";
+import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 import { UsageMeter } from "./UsageMeter";
 
@@ -451,6 +453,9 @@ export function Composer({
   onRefresh,
   disabled,
   onSend,
+  onSendAsGoal,
+  canUseGoals,
+  onOpenGoal,
   onQueue,
   onStop,
   onMode,
@@ -488,6 +493,12 @@ export function Composer({
   disabled: boolean;
   /** Envía el mensaje. Resuelve `false` si el núcleo lo rechazó: entonces se recupera lo escrito. */
   onSend: (text: string, attachments: string[]) => Promise<boolean>;
+  /** Fija el mensaje como objetivo y lo envía. Resuelve `false` si el núcleo lo rechazó. */
+  onSendAsGoal: (text: string, attachments: string[]) => Promise<boolean>;
+  /** Hay modelo auxiliar: sin él no hay objetivos. */
+  canUseGoals: boolean;
+  /** Abre el diálogo del objetivo que ya está en marcha. */
+  onOpenGoal: () => void;
   /** Pone el mensaje en la cola del turno en curso. Resuelve `false` si el núcleo lo rechazó. */
   onQueue: (text: string, attachments: string[]) => Promise<boolean>;
   onStop: () => void;
@@ -518,6 +529,9 @@ export function Composer({
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  // El próximo mensaje será el objetivo de la conversación.
+  const [armed, setArmed] = useState(false);
+  const toast = useToast();
   const input = useRef<HTMLTextAreaElement>(null);
   // El texto es de la conversación en la que se escribió, aunque se cambie de conversación.
   const textFor = useRef(id);
@@ -570,6 +584,15 @@ export function Composer({
   const agent = provider?.nombre ?? "la CLI";
   const current = provider?.modos.find((entry) => entry.modo === mode);
   const noGit = roots.find((candidate) => !candidate.es_git);
+  const isWorker = conversation.conversacion.tarea !== null;
+  const goalRunning = conversation.conversacion.objetivo?.estado === "activo";
+  const goalLabel = !canUseGoals
+    ? "Los objetivos necesitan un modelo auxiliar (Ajustes → Proveedores)"
+    : goalRunning
+      ? "Ya hay un objetivo en marcha"
+      : armed
+        ? "El próximo mensaje será el objetivo"
+        : "Convertir el próximo mensaje en un objetivo";
 
   // El campo crece con lo escrito: de 40 px a 300 px (inventory.md, 6).
   useLayoutEffect(() => {
@@ -768,8 +791,15 @@ export function Composer({
     setText("");
     setAttachments([]);
     setAttachError(null);
+    // Armado y sin turno en curso, el mensaje se fija como objetivo. Con un turno en curso, un objetivo no se
+    // encola: el mensaje va a la cola como siempre. En los dos casos se desarma.
+    const asGoal = armed && !running;
+    if (armed) {
+      setArmed(false);
+      if (running) toast({ title: "Un objetivo no se puede encolar: fíjalo cuando termine el turno.", tone: "warning" });
+    }
     // Con un turno en curso, el mensaje va a la cola; si no, se envía.
-    void (running ? onQueue : onSend)(
+    void (running ? onQueue : asGoal ? onSendAsGoal : onSend)(
       sentText,
       sent.map((attachment) => attachment.ruta),
     ).then((ok) => {
@@ -971,6 +1001,11 @@ export function Composer({
             }}
             className="block min-h-10 w-full resize-none rounded-md bg-transparent p-2 text-base leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
           />
+          {armed && (
+            <p data-testid="goal-armed-hint" className="px-2 pb-1 text-sm text-muted-foreground">
+              Este mensaje será el objetivo: descríbelo de forma que se entienda sin la conversación.
+            </p>
+          )}
           <div className="flex items-center gap-1 p-0.5">
             <IconButton
               data-testid="add-files"
@@ -984,6 +1019,20 @@ export function Composer({
             >
               <IconPlus />
             </IconButton>
+            {!isWorker && (
+              <IconButton
+                data-testid="goal-arm"
+                label={goalLabel}
+                aria-pressed={armed}
+                disabled={!canUseGoals || blocked}
+                onClick={() => {
+                  if (goalRunning) onOpenGoal();
+                  else setArmed((was) => !was);
+                }}
+              >
+                <IconTarget />
+              </IconButton>
+            )}
             <AgentPicker
               provider={provider}
               model={conversation.conversacion.modelo}

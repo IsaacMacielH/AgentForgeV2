@@ -1,6 +1,6 @@
 // El chat de una conversación: transcripción, avisos, permisos y el cuadro de escribir.
 // Es lo mismo con una conversación sola que con la ventana dividida: cada panel lleva el suyo.
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { insertIntoComposer } from "./composerBus";
@@ -77,6 +77,8 @@ export function ConversationPane({
   const running = current.turn.state === "running";
   const thread = state.threads[id];
   const threadLoaded = thread !== undefined;
+  // El diálogo del objetivo, abierto desde el compositor o desde su franja.
+  const [, setGoalOpen] = useState(false);
 
   // Al abrirla, y al terminar su turno: lo guardado es la versión definitiva.
   useEffect(() => {
@@ -367,6 +369,15 @@ export function ConversationPane({
             onRefresh={() => void run({ type: "refresh_providers" })}
             disabled={!connected}
             onSend={async (text, attachments) => {
+              const result = await run({ type: "send_message", conversation: id, text, attachments });
+              return result.type !== "error";
+            }}
+            canUseGoals={state.auxiliar !== null}
+            onOpenGoal={() => setGoalOpen(true)}
+            onSendAsGoal={async (text, attachments) => {
+              // Primero se fija el objetivo; si el núcleo lo rechaza, `run` muestra el error y no se envía nada.
+              const goal = await run({ type: "set_goal", conversation: id, texto: text, presupuesto_tokens: null });
+              if (goal.type === "error") return false;
               const result = await run({ type: "send_message", conversation: id, text, attachments });
               return result.type !== "error";
             }}
