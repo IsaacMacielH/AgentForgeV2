@@ -2,10 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
 import type { Espacio } from "./generated/Espacio";
+import type { MessageHit } from "./generated/MessageHit";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Tarea } from "./generated/Tarea";
 import {
   ageLabel,
+  canSearchMessages,
   DEFAULT_SEARCH_VIEW,
   detectPrefix,
   type FileEntry,
@@ -15,6 +17,7 @@ import {
   indexFiles,
   type ListFolder,
   loadSearchView,
+  messageRows,
   normalize,
   rank,
   saveSearchView,
@@ -220,6 +223,51 @@ describe("conversaciones", () => {
       "",
     );
     expect(hits[0].worker).toBe("CLI fake");
+  });
+});
+
+describe("en los mensajes", () => {
+  const hit = (conversation: string, fragmento: string, delUsuario = false): MessageHit => ({
+    conversation,
+    message: `${conversation}-${fragmento}`,
+    del_usuario: delUsuario,
+    fragmento,
+  });
+  const archivada = (base: ConversationInfo): ConversationInfo => ({
+    ...base,
+    conversacion: { ...base.conversacion, archivada: true },
+  });
+  const list = [info("a", "Uno", "e1"), info("b", "Dos", "e1"), info("c", "Tres", "e1"), archivada(info("z", "Vieja", "e1"))];
+  const rows = (hits: MessageHit[], titleIds: string[] = []) =>
+    messageRows(hits, list, new Set(titleIds), DEFAULT_SEARCH_VIEW);
+
+  it("pregunta al núcleo desde 3 caracteres, sin contar los espacios de los lados", () => {
+    expect(canSearchMessages("za")).toBe(false);
+    expect(canSearchMessages("zan")).toBe(true);
+    expect(canSearchMessages("  za  ")).toBe(false);
+    expect(canSearchMessages(" z a ")).toBe(true);
+    expect(canSearchMessages("   ")).toBe(false);
+  });
+
+  it("deja un resultado por conversación, el primero, con su fragmento y su autor", () => {
+    const found = rows([hit("a", "primero", true), hit("b", "otro"), hit("a", "segundo")]);
+    expect(found.map((row) => [row.conversation.conversacion.id, row.fragment, row.fromUser])).toEqual([
+      ["a", "primero", true],
+      ["b", "otro", false],
+    ]);
+  });
+
+  it("quita las que ya salen por título, las desconocidas y las archivadas", () => {
+    const found = rows([hit("a", "x"), hit("nadie", "x"), hit("z", "x"), hit("c", "x")], ["a"]);
+    expect(found.map((row) => row.conversation.conversacion.id)).toEqual(["c"]);
+  });
+
+  it("como mucho 10", () => {
+    const many = Array.from({ length: 15 }, (_, k) => info(`m${k}`, `Conv ${k}`, "e1"));
+    const hits = many.map((conversation) => hit(conversation.conversacion.id, "x"));
+    const found = messageRows(hits, many, new Set(), DEFAULT_SEARCH_VIEW);
+    expect(found).toHaveLength(10);
+    expect(found[9].conversation.conversacion.id).toBe("m9");
   });
 });
 

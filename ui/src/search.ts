@@ -4,6 +4,7 @@ import { attentionOf } from "./attention";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
 import type { Espacio } from "./generated/Espacio";
+import type { MessageHit } from "./generated/MessageHit";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Tarea } from "./generated/Tarea";
 import type { Project } from "./projects";
@@ -239,6 +240,48 @@ export function searchConversations(
   }
   scored.sort((a, b) => a.score - b.score);
   return scored.map((entry) => entry.hit);
+}
+
+// ---------------------------------------------------------------------------
+// Conversaciones por el texto de sus mensajes
+// ---------------------------------------------------------------------------
+
+/** Una conversación encontrada por el texto de un mensaje. */
+export type MessageRow = { conversation: ConversationInfo; fragment: string; fromUser: boolean };
+
+/** Cuántas filas «En los mensajes» como mucho. */
+const MAX_MESSAGE_ROWS = 10;
+
+/** Lo mínimo para preguntar al núcleo: 3 caracteres tras recortar. */
+export function canSearchMessages(query: string): boolean {
+  return query.trim().length >= 3;
+}
+
+/**
+ * Un resultado por conversación (el primero), sin las que ya salen por título (`titleIds`), sin las
+ * desconocidas, y sin las archivadas salvo que la vista las incluya. Como mucho 10.
+ */
+export function messageRows(
+  hits: readonly MessageHit[],
+  conversations: readonly ConversationInfo[],
+  titleIds: ReadonlySet<string>,
+  view: SearchView,
+): MessageRow[] {
+  const byId = new Map(conversations.map((info) => [info.conversacion.id, info]));
+  // La vista del buscador no tiene «archivadas»: se completa con la de la barra lateral, como en `searchConversations`.
+  const includeArchived = { ...DEFAULT_VIEW, ...view }.onlyArchived;
+  const seen = new Set<string>();
+  const rows: MessageRow[] = [];
+  for (const hit of hits) {
+    if (rows.length >= MAX_MESSAGE_ROWS) break;
+    if (seen.has(hit.conversation) || titleIds.has(hit.conversation)) continue;
+    const conversation = byId.get(hit.conversation);
+    if (!conversation) continue;
+    if (conversation.conversacion.archivada && !includeArchived) continue;
+    seen.add(hit.conversation);
+    rows.push({ conversation, fragment: hit.fragmento, fromUser: hit.del_usuario });
+  }
+  return rows;
 }
 
 // ---------------------------------------------------------------------------
