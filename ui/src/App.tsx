@@ -4,6 +4,8 @@ import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
 import { loadDraft } from "./drafts";
 import { MultiRunDialog } from "./MultiRunDialog";
+import { MultiRunView } from "./MultiRunView";
+import { laneSummary } from "./multirun";
 import { inboxItems, nextConversation } from "./attention";
 import { runningAction } from "./actions";
 import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText } from "./errors";
@@ -89,6 +91,8 @@ import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 const SIDEBAR_KEY = "af.sidebar.abierta";
 
 const PAGE = 100;
+/** Los mensajes que se piden de un carril para su tarjeta: basta con los últimos. */
+const LANE_MESSAGES = 5;
 /** Exportar pide la conversación entera por páginas, como mucho estas. */
 const EXPORT_MAX_REQUESTS = 200;
 /** Las deltas se agrupan: un render por tanda, no uno por trozo. */
@@ -158,6 +162,8 @@ export function App() {
     multiRunFrom.current = { text, done };
     setMultiRun(true);
   }, []);
+  /** El multi-run cuya vista de comparación ocupa `main`. Con él abierto no hay conversación elegida. */
+  const [openGroup, setOpenGroup] = useState<string | null>(null);
   const closeMultiRun = (launched: boolean) => {
     const { done } = multiRunFrom.current;
     multiRunFrom.current = { text: "", done: null };
@@ -389,6 +395,7 @@ export function App() {
       setCommandError(null);
       setSettings(false);
       setChoosing(false);
+      setOpenGroup(null);
       const root = splitRef.current;
       if (root && !leafShowing(root, conversation)) {
         const at = leafShowing(root, latest.current.selected ?? "") ?? leavesOf(root)[0];
@@ -516,8 +523,71 @@ export function App() {
     : undefined;
   useEffect(() => {
     const target = inSplit ?? newest;
-    if (!state.selected && target) select(target);
-  }, [state.selected, inSplit, newest, select]);
+    // Con la vista de un multi-run abierta no hay conversación elegida, y así se queda.
+    if (!state.selected && !openGroup && target) select(target);
+  }, [state.selected, openGroup, inSplit, newest, select]);
+
+  // La vista de un multi-run: elegirla quita la conversación elegida.
+  const showGroup = useCallback(
+    (grupo: string) => {
+      setCommandError(null);
+      setSettings(false);
+      setChoosing(false);
+      setOpenGroup(grupo);
+      dispatch({ type: "select", conversation: null });
+    },
+    [setSettings],
+  );
+  const group = openGroup ? state.multiRuns.find((known) => known.id === openGroup) : undefined;
+  // Tras conservar o descartar, el grupo ya no existe: llega por evento, y la vista se cierra.
+  useEffect(() => {
+    if (openGroup && state.connection.status === "connected" && !group) setOpenGroup(null);
+  }, [openGroup, group, state.connection.status]);
+  /** «Claude Code» y «Sonnet»: los nombres de la CLI y del modelo de un carril, para su tarjeta. */
+  const laneNames = (agente: string, modelo: string | null) => {
+    const provider = state.providers.find((known) => known.id === agente);
+    return {
+      agent: provider?.nombre ?? agente,
+      model: modelo === null ? null : (provider?.modelos.find((known) => known.id === modelo)?.nombre ?? modelo),
+    };
+  };
+  const summaries = group
+    ? group.carriles.map((lane) => ({
+        ...laneSummary(
+          lane,
+          state.conversations.find((info) => info.conversacion.id === lane.conversacion),
+          state.threads[lane.conversacion]?.messages,
+          state.approvals,
+        ),
+        ...laneNames(lane.agente, lane.modelo),
+      }))
+    : [];
+  // Cuántos carriles siguen trabajando: cuando baja, uno terminó y su tarjeta necesita sus mensajes.
+  const busyLanes = summaries.filter(
+    (summary) => summary.attention === "working" || summary.attention === "blocked",
+  ).length;
+  useEffect(() => {
+    if (!openGroup) return;
+    const lanes = latest.current.multiRuns.find((known) => known.id === openGroup)?.carriles ?? [];
+    // Los hilos ya cargados se mantienen al día con los eventos: solo se piden los que faltan.
+    for (const { conversacion: conversation } of lanes) {
+      if (latest.current.threads[conversation]) continue;
+      void send({ type: "get_messages", conversation, before: null, limit: LANE_MESSAGES }).then((result) => {
+        if (result.type === "messages") {
+          dispatch({ type: "messages", conversation, messages: result.messages, hasMore: result.has_more });
+        }
+      });
+    }
+  }, [openGroup, busyLanes]);
+  /** Conserva un carril y lo abre. Si el núcleo lo rechaza, su mensaje sale arriba. */
+  const keepLane = async (grupo: string, conversation: string) => {
+    const result = await run({ type: "keep_lane", grupo, conversation });
+    if (result.type !== "error") select(conversation);
+  };
+  const discardGroup = async (grupo: string) => {
+    const result = await run({ type: "discard_multi_run", grupo });
+    if (result.type !== "error") setOpenGroup(null);
+  };
 
   const createIn = async (folder: string) => {
     const result = await run({ type: "create_conversation", folder });
@@ -940,8 +1010,8 @@ export function App() {
     onNew={newConversation}
     onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
     onSelect={select}
-    openGroup={null}
-    onOpenGroup={() => {}}
+    openGroup={openGroup}
+    onOpenGroup={showGroup}
     onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
     onSettings={() => setSettings(true)}
     onNewProject={() => void openFolder()}
@@ -1177,7 +1247,16 @@ export function App() {
           </div>
         )}
 
-        {current && !choosing ? (
+        {group && !choosing ? (
+          <MultiRunView
+            key={group.id}
+            group={group}
+            summaries={summaries}
+            onOpen={select}
+            onKeep={(conversation) => void keepLane(group.id, conversation)}
+            onDiscard={() => void discardGroup(group.id)}
+          />
+        ) : current && !choosing ? (
           <Canvas
             scope={espacioId ?? undefined}
             layout={layout}
@@ -1277,7 +1356,7 @@ export function App() {
             onProject={(project) => void startIn(project.carpeta)}
             onFolder={() => void openFolder()}
             onChat={() => void newChat()}
-            onCancel={current ? () => setChoosing(false) : undefined}
+            onCancel={current || group ? () => setChoosing(false) : undefined}
           />
         )}
         </main>
