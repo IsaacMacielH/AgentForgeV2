@@ -1254,10 +1254,10 @@ mod tests {
         todo.actualizado_ms = 2;
         storage.save_knowledge(&todo).unwrap();
         assert_eq!(
-            storage.knowledge(&EspacioId("e1".into())).unwrap(),
-            [todo.clone()]
+            storage.knowledge_by_id(&todo.id).unwrap(),
+            Some(todo.clone())
         );
-        assert_eq!(storage.knowledge_by_id(&todo.id).unwrap(), Some(todo));
+        assert_eq!(storage.knowledge(&EspacioId("e1".into())).unwrap(), [todo]);
     }
 
     #[test]
@@ -1286,10 +1286,10 @@ mod tests {
         }
         let storage = Storage::open(&path).unwrap();
         assert_eq!(
-            storage.knowledge(&EspacioId("e1".into())).unwrap(),
-            [plan.clone()]
+            storage.knowledge_by_id(&plan.id).unwrap(),
+            Some(plan.clone())
         );
-        assert_eq!(storage.knowledge_by_id(&plan.id).unwrap(), Some(plan));
+        assert_eq!(storage.knowledge(&EspacioId("e1".into())).unwrap(), [plan]);
     }
 
     #[test]
