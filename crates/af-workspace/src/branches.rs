@@ -67,9 +67,7 @@ impl Git {
     ///
     /// Si Git falla.
     pub async fn worktrees(&self) -> Result<Vec<WorktreeGit>> {
-        let output = self
-            .run(&["worktree", "list", "--porcelain"], None)
-            .await?;
+        let output = self.run(&["worktree", "list", "--porcelain"], None).await?;
         Ok(parse_worktrees(&String::from_utf8_lossy(&output)))
     }
 
@@ -258,7 +256,11 @@ fn parse_branches(text: &str) -> Vec<RamaGit> {
             })
         })
         .collect();
-    branches.sort_by(|a, b| a.remota.cmp(&b.remota).then_with(|| a.nombre.cmp(&b.nombre)));
+    branches.sort_by(|a, b| {
+        a.remota
+            .cmp(&b.remota)
+            .then_with(|| a.nombre.cmp(&b.nombre))
+    });
     branches
 }
 
@@ -496,12 +498,13 @@ mod tests {
         assert!(same_folder(&worktrees[0].ruta, repo.dir.path()));
         assert!(same_folder(&worktrees[1].ruta, &path));
         assert_eq!(worktrees[1].rama.as_deref(), Some("fix/login"));
-        assert!(git
-            .branches()
-            .await
-            .unwrap()
-            .iter()
-            .any(|rama| rama.nombre == "fix/login" && !rama.actual));
+        assert!(
+            git.branches()
+                .await
+                .unwrap()
+                .iter()
+                .any(|rama| rama.nombre == "fix/login" && !rama.actual)
+        );
     }
 
     #[tokio::test]
@@ -534,7 +537,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            repo.git_at(&path).current_branch().await.unwrap().as_deref(),
+            repo.git_at(&path)
+                .current_branch()
+                .await
+                .unwrap()
+                .as_deref(),
             Some("existente")
         );
     }
@@ -627,7 +634,10 @@ mod tests {
         let there = repo.git_at(&path);
 
         let commits = there.commits_ahead("main").await.unwrap();
-        let subjects: Vec<&str> = commits.iter().map(|commit| commit.asunto.as_str()).collect();
+        let subjects: Vec<&str> = commits
+            .iter()
+            .map(|commit| commit.asunto.as_str())
+            .collect();
         assert_eq!(subjects, ["primero", "segundo"]);
         assert!(commits.iter().all(|commit| commit.autor == "Prueba"
             && is_full_hash(&commit.hash)
@@ -640,9 +650,15 @@ mod tests {
         assert_eq!(fs::read_to_string(dir.join("uno.txt")).unwrap(), "1");
         assert_eq!(fs::read_to_string(dir.join("dos.txt")).unwrap(), "2");
         assert!(!main.is_dirty().await.unwrap());
-        assert_eq!(main.current_branch().await.unwrap().as_deref(), Some("main"));
+        assert_eq!(
+            main.current_branch().await.unwrap().as_deref(),
+            Some("main")
+        );
         let log = plain(dir, &["log", "--format=%s"]);
-        assert_eq!(log.lines().collect::<Vec<_>>(), ["segundo", "primero", "inicio"]);
+        assert_eq!(
+            log.lines().collect::<Vec<_>>(),
+            ["segundo", "primero", "inicio"]
+        );
     }
 
     #[tokio::test]
