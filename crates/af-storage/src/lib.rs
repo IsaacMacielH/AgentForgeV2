@@ -7,8 +7,9 @@ use af_core::ipc::{
     SessionState, TurnState,
 };
 use af_core::model::{
-    AprobacionId, Autor, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
-    MensajeEnCola, MensajeId, Parte, SessionId, Tarea, TareaId,
+    AprobacionId, Autor, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion,
+    ConversacionId, Espacio, EspacioId, Mensaje, MensajeEnCola, MensajeId, Parte, SessionId, Tarea,
+    TareaId,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -93,6 +94,14 @@ const MIGRATIONS: &[M<'_>] = &[
         autor UNINDEXED,
         tokenize = 'trigram remove_diacritics 1'
     );",
+    ),
+    M::up(
+        "CREATE TABLE conocimiento (
+        id TEXT PRIMARY KEY,
+        espacio TEXT NOT NULL,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE INDEX conocimiento_por_espacio ON conocimiento(espacio);",
     ),
 ];
 
@@ -745,6 +754,70 @@ impl Storage {
         Ok(tasks)
     }
 
+    /// Guarda una nota, un todo o un plan, nuevo o ya existente.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_knowledge(&self, entrada: &Conocimiento) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO conocimiento (id, espacio, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT (id) DO UPDATE SET espacio = excluded.espacio, data = excluded.data",
+            params![
+                entrada.id.0,
+                entrada.espacio.0,
+                serde_json::to_string(entrada)?
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Las notas, todos y planes de un proyecto, sin un orden que importe.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn knowledge(&self, espacio: &EspacioId) -> Result<Vec<Conocimiento>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM conocimiento WHERE espacio = ?1 ORDER BY id")?;
+        let rows = statement.query_map([&espacio.0], |row| row.get::<_, String>(0))?;
+        let mut entradas = Vec::new();
+        for row in rows {
+            entradas.push(serde_json::from_str(&row?)?);
+        }
+        Ok(entradas)
+    }
+
+    /// Una nota, un todo o un plan, si existe.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o el dato guardado no es válido.
+    pub fn knowledge_by_id(&self, id: &ConocimientoId) -> Result<Option<Conocimiento>> {
+        let data: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT data FROM conocimiento WHERE id = ?1",
+                [&id.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(data.map(|data| serde_json::from_str(&data)).transpose()?)
+    }
+
+    /// Borra una nota, un todo o un plan. Devuelve si existía.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_knowledge(&self, id: &ConocimientoId) -> Result<bool> {
+        Ok(self
+            .connection
+            .execute("DELETE FROM conocimiento WHERE id = ?1", [&id.0])?
+            > 0)
+    }
+
     /// Guarda una petición sin responder, con la entrada original de la herramienta.
     ///
     /// # Errors
@@ -1124,6 +1197,99 @@ mod tests {
         }
         let storage = Storage::open(&path).unwrap();
         assert_eq!(storage.tasks().unwrap(), [task]);
+    }
+
+    fn entrada(id: &str, espacio: &str, tipo: af_core::model::TipoConocimiento) -> Conocimiento {
+        Conocimiento {
+            id: ConocimientoId(id.into()),
+            espacio: EspacioId(espacio.into()),
+            tipo,
+            titulo: format!("Título {id}"),
+            texto: "Texto".into(),
+            hecho: false,
+            agente: None,
+            creado_ms: 1,
+            actualizado_ms: 1,
+        }
+    }
+
+    #[test]
+    fn knowledge_is_listed_per_project_and_projects_do_not_mix() {
+        use af_core::model::TipoConocimiento;
+        let (_dir, storage) = open();
+        let nota = entrada("k1", "e1", TipoConocimiento::Nota);
+        let todo = entrada("k2", "e1", TipoConocimiento::Todo);
+        let otra = entrada("k3", "e2", TipoConocimiento::Plan);
+        for entrada in [&nota, &todo, &otra] {
+            storage.save_knowledge(entrada).unwrap();
+        }
+        assert_eq!(
+            storage.knowledge(&EspacioId("e1".into())).unwrap(),
+            [nota.clone(), todo]
+        );
+        assert_eq!(storage.knowledge(&EspacioId("e2".into())).unwrap(), [otra]);
+        assert!(
+            storage
+                .knowledge(&EspacioId("e3".into()))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(storage.knowledge_by_id(&nota.id).unwrap(), Some(nota));
+        assert_eq!(
+            storage
+                .knowledge_by_id(&ConocimientoId("nada".into()))
+                .unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn saving_knowledge_again_changes_it_in_place() {
+        use af_core::model::TipoConocimiento;
+        let (_dir, storage) = open();
+        let mut todo = entrada("k1", "e1", TipoConocimiento::Todo);
+        storage.save_knowledge(&todo).unwrap();
+        todo.hecho = true;
+        todo.titulo = "Otro título".into();
+        todo.actualizado_ms = 2;
+        storage.save_knowledge(&todo).unwrap();
+        assert_eq!(
+            storage.knowledge(&EspacioId("e1".into())).unwrap(),
+            [todo.clone()]
+        );
+        assert_eq!(storage.knowledge_by_id(&todo.id).unwrap(), Some(todo));
+    }
+
+    #[test]
+    fn removing_knowledge_says_whether_it_was_there() {
+        use af_core::model::TipoConocimiento;
+        let (_dir, storage) = open();
+        let nota = entrada("k1", "e1", TipoConocimiento::Nota);
+        let plan = entrada("k2", "e1", TipoConocimiento::Plan);
+        storage.save_knowledge(&nota).unwrap();
+        storage.save_knowledge(&plan).unwrap();
+        assert!(storage.remove_knowledge(&nota.id).unwrap());
+        assert!(!storage.remove_knowledge(&nota.id).unwrap());
+        assert_eq!(storage.knowledge_by_id(&nota.id).unwrap(), None);
+        assert_eq!(storage.knowledge(&EspacioId("e1".into())).unwrap(), [plan]);
+    }
+
+    #[test]
+    fn knowledge_survives_reopening_the_database() {
+        use af_core::model::TipoConocimiento;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let plan = entrada("k1", "e1", TipoConocimiento::Plan);
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_knowledge(&plan).unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(
+            storage.knowledge(&EspacioId("e1".into())).unwrap(),
+            [plan.clone()]
+        );
+        assert_eq!(storage.knowledge_by_id(&plan.id).unwrap(), Some(plan));
     }
 
     #[test]
