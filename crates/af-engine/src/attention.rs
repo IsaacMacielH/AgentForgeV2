@@ -120,12 +120,15 @@ impl Actor {
     }
 
     /// Un turno terminó: si no la estabas mirando, queda sin ver y se avisa. El de un worker no: su
-    /// resultado lo recibe el orquestador, y es ese turno el que te avisa.
+    /// resultado lo recibe el orquestador, y es ese turno el que te avisa. Tampoco el que termina bien
+    /// con un objetivo activo: el aviso lo da el objetivo al asentarse.
     pub(crate) fn note_turn_end(&mut self, id: &ConversacionId, state: &TurnState) {
         if self.role_of(id) == crate::orchestration::Role::Worker {
             return;
         }
         let (kind, body) = match state {
+            // Con un objetivo activo, avisa el objetivo al asentarse, no cada turno.
+            TurnState::Idle if self.goal_active(id) => return,
             TurnState::Idle => ("terminado", "Terminó su turno."),
             TurnState::Failed { .. } => ("fallo", "Su turno falló."),
             _ => return,
