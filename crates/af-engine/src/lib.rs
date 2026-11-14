@@ -1677,7 +1677,8 @@ impl Actor {
     }
 
     /// El servidor de AgentForge de un turno, con su token. Claude lo necesita siempre, para preguntar; las
-    /// demás, solo al orquestar o trabajar. Sin puente configurado, no hay.
+    /// demás, al orquestar o trabajar, con el navegador abierto o con las notas del proyecto encendidas.
+    /// Sin puente configurado, no hay.
     fn prepare_bridge(
         &mut self,
         id: &ConversacionId,
@@ -1692,7 +1693,9 @@ impl Actor {
         let role = self.role_of(id);
         // El navegador que tienes abierto en este espacio, para cualquier papel.
         let browser = self.has_browser_panel(id);
-        if !is_claude && role == orchestration::Role::Direct && !browser {
+        // Las notas, todos y planes del proyecto, para cualquier papel y cualquier CLI (OC-33).
+        let knowledge = self.knowledge_tool_on();
+        if !is_claude && role == orchestration::Role::Direct && !browser && !knowledge {
             return Ok(None);
         }
         let token = new_token().ok_or_else(|| "no se pudo generar el token".to_owned())?;
@@ -1706,7 +1709,10 @@ impl Actor {
         if browser {
             tools.push("navegador");
         }
-        let has_tools = role != orchestration::Role::Direct || browser;
+        if knowledge {
+            tools.push("conocimiento");
+        }
+        let has_tools = role != orchestration::Role::Direct || browser || knowledge;
         let tools = tools.join(",");
         let mut env = vec![
             ("AF_BRIDGE_TOKEN".to_owned(), token.clone()),

@@ -56,7 +56,7 @@ enum WaitKind {
     Output { task: TareaId, seen: usize },
 }
 
-fn tool_result(text: String) -> CommandResult {
+pub(crate) fn tool_result(text: String) -> CommandResult {
     CommandResult::ToolResult {
         texto: text,
         error: false,
@@ -64,7 +64,7 @@ fn tool_result(text: String) -> CommandResult {
     }
 }
 
-fn tool_error(text: &str) -> CommandResult {
+pub(crate) fn tool_error(text: &str) -> CommandResult {
     CommandResult::ToolResult {
         texto: text.to_owned(),
         error: true,
@@ -191,7 +191,7 @@ fn ids_of(arguments: &Value, key: &str) -> Vec<TareaId> {
         .collect()
 }
 
-fn text_arg<'a>(arguments: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn text_arg<'a>(arguments: &'a Value, key: &str) -> Option<&'a str> {
     arguments
         .get(key)
         .and_then(Value::as_str)
@@ -323,6 +323,11 @@ impl Actor {
         // El navegador, para cualquier papel: lo comprueba su módulo.
         if crate::browser::TOOLS.contains(&tool) {
             self.browser_tool(&id, tool, &arguments, reply);
+            return;
+        }
+        // Las notas del proyecto, también para cualquier papel: lo comprueba su módulo.
+        if crate::knowledge::TOOLS.contains(&tool) {
+            let _ = reply.send(self.knowledge_tool(&id, tool, &arguments));
             return;
         }
         let role = self.role_of(&id);
