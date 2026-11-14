@@ -7,6 +7,7 @@ use std::hash::{Hash, Hasher};
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
 use af_core::model::{EspacioId, ServidorMcp, ServidorMcpId, TransporteMcp};
+use af_providers::{ExtraMcp, Familia};
 
 use crate::{Actor, internal};
 
@@ -142,6 +143,43 @@ pub(crate) fn fingerprint(servidor: &ServidorMcp) -> String {
     let mut hasher = DefaultHasher::new();
     canonical.hash(&mut hasher);
     format!("{:016x}", hasher.finish())
+}
+
+/// Los que esa familia puede recibir, y los nombres de los que se quedan fuera.
+pub(crate) fn extras_for(servers: &[ServidorMcp], familia: Familia) -> (Vec<ExtraMcp>, Vec<String>) {
+    let (locales, remotos) = match familia {
+        Familia::ClaudeStreamJson => (true, true),
+        Familia::CodexAppServer | Familia::Acp => (true, false),
+        Familia::HeadlessNdjson => (false, false),
+    };
+    let mut extra = Vec::new();
+    let mut left_out = Vec::new();
+    for servidor in servers {
+        let nombre = servidor.nombre.clone();
+        match &servidor.transporte {
+            TransporteMcp::Local { comando, args, env } if locales => extra.push(ExtraMcp::Local {
+                nombre,
+                comando: comando.clone(),
+                args: args.clone(),
+                env: env
+                    .iter()
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect(),
+            }),
+            TransporteMcp::Remoto { url, cabeceras } if remotos => {
+                extra.push(ExtraMcp::Remoto {
+                    nombre,
+                    url: url.clone(),
+                    cabeceras: cabeceras
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone()))
+                        .collect(),
+                });
+            }
+            _ => left_out.push(nombre),
+        }
+    }
+    (extra, left_out)
 }
 
 fn bad_request(message: String) -> CommandResult {
@@ -384,6 +422,54 @@ mod tests {
             &elsewhere[0].transporte,
             TransporteMcp::Local { comando, .. } if comando == "global"
         ));
+    }
+
+    fn names(extra: &[ExtraMcp]) -> Vec<&str> {
+        extra
+            .iter()
+            .map(|extra| match extra {
+                ExtraMcp::Local { nombre, .. } | ExtraMcp::Remoto { nombre, .. } => nombre.as_str(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn extras_for_gives_each_family_what_it_can_receive() {
+        let mut web = with_header(remote("https://x.dev/mcp"), "Authorization", "Bearer uno");
+        web.nombre = "web".to_owned();
+        let notas = with_env(local("notas", "npx"), "CLAVE", "uno");
+        let list = [notas, web];
+
+        let (extra, left_out) = extras_for(&list, Familia::ClaudeStreamJson);
+        assert_eq!(names(&extra), ["notas", "web"]);
+        assert!(left_out.is_empty());
+        assert_eq!(
+            extra[0],
+            ExtraMcp::Local {
+                nombre: "notas".to_owned(),
+                comando: "npx".to_owned(),
+                args: vec!["-y".to_owned()],
+                env: vec![("CLAVE".to_owned(), "uno".to_owned())],
+            }
+        );
+        assert_eq!(
+            extra[1],
+            ExtraMcp::Remoto {
+                nombre: "web".to_owned(),
+                url: "https://x.dev/mcp".to_owned(),
+                cabeceras: vec![("Authorization".to_owned(), "Bearer uno".to_owned())],
+            }
+        );
+
+        for familia in [Familia::CodexAppServer, Familia::Acp] {
+            let (extra, left_out) = extras_for(&list, familia);
+            assert_eq!(names(&extra), ["notas"]);
+            assert_eq!(left_out, ["web"]);
+        }
+
+        let (extra, left_out) = extras_for(&list, Familia::HeadlessNdjson);
+        assert!(extra.is_empty());
+        assert_eq!(left_out, ["notas", "web"]);
     }
 
     #[test]
