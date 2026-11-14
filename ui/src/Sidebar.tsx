@@ -427,6 +427,7 @@ export function Sidebar({
   onNew,
   onNewIn,
   onNewWorktree,
+  onIntegrateWorktree,
   onSelect,
   openGroup,
   onOpenGroup,
@@ -459,6 +460,8 @@ export function Sidebar({
   onNewIn: (espacio: Espacio) => void;
   /** Abre el diálogo «Nuevo worktree» de ese proyecto. */
   onNewWorktree: (espacio: Espacio) => void;
+  /** Abre el diálogo «Integrar en el proyecto» de ese worktree. */
+  onIntegrateWorktree: (espacio: Espacio) => void;
   onSelect: (id: string) => void;
   /** El multi-run cuya vista de comparación se ve, o `null`. */
   openGroup: string | null;
@@ -1028,6 +1031,14 @@ export function Sidebar({
       icon: <IconPlus />,
       disabled: !connected || espacio.retirado,
       onAction: () => onNewIn(espacio),
+    },
+    {
+      kind: "action",
+      label: "Integrar en el proyecto…",
+      testId: "worktree-integrate",
+      icon: <IconBranch />,
+      disabled: !connected || espacio.retirado,
+      onAction: () => onIntegrateWorktree(espacio),
     },
     { kind: "separator" },
     {

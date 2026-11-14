@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { RamaGit } from "./generated/RamaGit";
 import type { WorktreeGit } from "./generated/WorktreeGit";
-import { defaultBase, freeBranches, parseSetup, validBranchName, worktreeProblem } from "./worktrees";
+import {
+  defaultBase,
+  freeBranches,
+  integrateSummary,
+  parseSetup,
+  validBranchName,
+  worktreeProblem,
+} from "./worktrees";
 
 const rama = (nombre: string, extra: { actual?: boolean; remota?: boolean } = {}): RamaGit => ({
   nombre,
@@ -92,5 +99,16 @@ describe("parseSetup", () => {
   it("un texto vacío no da ninguno", () => {
     expect(parseSetup("")).toEqual([]);
     expect(parseSetup("\n \n")).toEqual([]);
+  });
+});
+
+describe("integrateSummary", () => {
+  it("un commit, en singular", () => {
+    expect(integrateSummary(1, "main")).toBe("Integrar 1 commit en main");
+  });
+
+  it("varios commits, en plural", () => {
+    expect(integrateSummary(3, "main")).toBe("Integrar 3 commits en main");
+    expect(integrateSummary(0, "develop")).toBe("Integrar 0 commits en develop");
   });
 });

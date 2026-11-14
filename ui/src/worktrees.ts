@@ -65,3 +65,8 @@ export function parseSetup(text: string): string[] {
     .map((line) => line.trim())
     .filter((line) => line !== "");
 }
+
+/** El texto del botón del diálogo «Integrar en el proyecto»: «Integrar 1 commit en main», «Integrar 3 commits en main». */
+export function integrateSummary(n: number, destino: string): string {
+  return `Integrar ${n} ${n === 1 ? "commit" : "commits"} en ${destino}`;
+}
