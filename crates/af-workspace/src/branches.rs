@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use af_core::model::{RamaGit, WorktreeGit};
+use af_core::model::{CommitGit, RamaGit, WorktreeGit};
 
 use crate::git::{Git, GitError, Result};
 
@@ -134,6 +134,107 @@ impl Git {
         let output = self.run(&["status", "--porcelain"], None).await?;
         Ok(!output.iter().all(u8::is_ascii_whitespace))
     }
+
+    /// Los commits de `HEAD` que no están en `base`, del más antiguo al más reciente. Como mucho 200.
+    ///
+    /// # Errors
+    ///
+    /// `GitError::Failed` sin llamar a Git si `base` está vacía o empieza por `-`. Si no, si Git falla o
+    /// su salida no se entiende.
+    pub async fn commits_ahead(&self, base: &str) -> Result<Vec<CommitGit>> {
+        if base.is_empty() || base.starts_with('-') {
+            return Err(GitError::Failed("base no válida".into()));
+        }
+        let range = format!("{base}..HEAD");
+        let output = self
+            .run(
+                &[
+                    "log",
+                    "--reverse",
+                    "--max-count=200",
+                    "--format=%H%x00%s%x00%an%x00%at",
+                    &range,
+                ],
+                None,
+            )
+            .await?;
+        parse_commits(&String::from_utf8_lossy(&output))
+    }
+
+    /// Trae esos commits, en orden, a la rama actual de esta carpeta. Si hay conflicto, lo deshace y devuelve `GitError::Failed` con los archivos en conflicto.
+    ///
+    /// # Errors
+    ///
+    /// `GitError::Failed("hash no válido")` sin llamar a Git si un hash no son 40 caracteres hexadecimales;
+    /// `GitError::Failed("conflicto en: …")` si hubo conflicto, ya deshecho; o el error de Git.
+    pub async fn cherry_pick(&self, hashes: &[String]) -> Result<()> {
+        if hashes.is_empty() {
+            return Ok(());
+        }
+        if !hashes.iter().all(|hash| is_full_hash(hash)) {
+            return Err(GitError::Failed("hash no válido".into()));
+        }
+        let mut args = vec!["cherry-pick"];
+        args.extend(hashes.iter().map(String::as_str));
+        let Err(error) = self.run(&args, None).await else {
+            return Ok(());
+        };
+        let conflicts: Vec<String> = self
+            .run(&["diff", "--name-only", "--diff-filter=U"], None)
+            .await
+            .map(|output| {
+                String::from_utf8_lossy(&output)
+                    .lines()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        // Puede que no haya nada que deshacer: su resultado no importa.
+        let _ = self.raw(&["cherry-pick", "--abort"], None).await;
+        if conflicts.is_empty() {
+            return Err(error);
+        }
+        Err(GitError::Failed(format!(
+            "conflicto en: {}",
+            conflicts.join(", ")
+        )))
+    }
+}
+
+/// Un hash completo de SHA-1: 40 caracteres hexadecimales.
+fn is_full_hash(text: &str) -> bool {
+    text.len() == 40 && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Las líneas `<hash>\0<asunto>\0<autor>\0<segundos>` de `log`.
+fn parse_commits(text: &str) -> Result<Vec<CommitGit>> {
+    text.lines()
+        .map(|line| line.trim_end_matches('\r'))
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let mut fields = line.splitn(4, '\0');
+            let (Some(hash), Some(asunto), Some(autor), Some(seconds)) =
+                (fields.next(), fields.next(), fields.next(), fields.next())
+            else {
+                return Err(GitError::Parse(format!("commit: {line}")));
+            };
+            let seconds: u64 = seconds
+                .trim()
+                .parse()
+                .map_err(|_| GitError::Parse(format!("fecha: {line}")))?;
+            if !is_full_hash(hash) {
+                return Err(GitError::Parse(format!("hash: {line}")));
+            }
+            Ok(CommitGit {
+                hash: hash.to_owned(),
+                asunto: asunto.to_owned(),
+                autor: autor.to_owned(),
+                fecha_ms: seconds.saturating_mul(1000),
+            })
+        })
+        .collect()
 }
 
 /// Las líneas `<refname>\0<HEAD>` de `for-each-ref`, en ramas: locales primero y por nombre.
@@ -482,6 +583,123 @@ mod tests {
         git.remove_worktree(&dirty, true).await.unwrap();
         assert!(!dirty.exists());
         assert_eq!(git.worktrees().await.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn commits_are_parsed() {
+        let hash = "a".repeat(40);
+        let text = format!("{hash}\0arregla: el login\0Ana María\01700000000\n");
+        assert_eq!(
+            parse_commits(&text).unwrap(),
+            vec![CommitGit {
+                hash: hash.clone(),
+                asunto: "arregla: el login".into(),
+                autor: "Ana María".into(),
+                fecha_ms: 1_700_000_000_000,
+            }]
+        );
+        assert!(parse_commits("").unwrap().is_empty());
+        assert!(matches!(parse_commits("roto\n"), Err(GitError::Parse(_))));
+        assert!(matches!(
+            parse_commits(&format!("{hash}\0a\0b\0ayer\n")),
+            Err(GitError::Parse(_))
+        ));
+    }
+
+    /// Commitea `file` con `text` en la carpeta `at`.
+    fn commit_file(at: &Path, file: &str, text: &str, message: &str) {
+        fs::write(at.join(file), text).unwrap();
+        plain(at, &["add", "-A"]);
+        plain(at, &["commit", "-qm", message]);
+    }
+
+    #[tokio::test]
+    async fn commits_ahead_are_listed_in_order_and_cherry_picked() {
+        let repo = Repo::committed();
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        let main = repo.git();
+        main.add_worktree_at(&path, "trabajo", true, None)
+            .await
+            .unwrap();
+        commit_file(&path, "uno.txt", "1", "primero");
+        commit_file(&path, "dos.txt", "2", "segundo");
+        let there = repo.git_at(&path);
+
+        let commits = there.commits_ahead("main").await.unwrap();
+        let subjects: Vec<&str> = commits.iter().map(|commit| commit.asunto.as_str()).collect();
+        assert_eq!(subjects, ["primero", "segundo"]);
+        assert!(commits.iter().all(|commit| commit.autor == "Prueba"
+            && is_full_hash(&commit.hash)
+            && commit.fecha_ms > 0));
+        assert!(main.commits_ahead("trabajo").await.unwrap().is_empty());
+
+        let hashes: Vec<String> = commits.into_iter().map(|commit| commit.hash).collect();
+        main.cherry_pick(&hashes).await.unwrap();
+        let dir = repo.dir.path();
+        assert_eq!(fs::read_to_string(dir.join("uno.txt")).unwrap(), "1");
+        assert_eq!(fs::read_to_string(dir.join("dos.txt")).unwrap(), "2");
+        assert!(!main.is_dirty().await.unwrap());
+        assert_eq!(main.current_branch().await.unwrap().as_deref(), Some("main"));
+        let log = plain(dir, &["log", "--format=%s"]);
+        assert_eq!(log.lines().collect::<Vec<_>>(), ["segundo", "primero", "inicio"]);
+    }
+
+    #[tokio::test]
+    async fn a_conflicting_cherry_pick_is_undone_and_names_the_file() {
+        let repo = Repo::committed();
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        let main = repo.git();
+        main.add_worktree_at(&path, "trabajo", true, None)
+            .await
+            .unwrap();
+        commit_file(&path, "limpio.txt", "x", "sin conflicto");
+        commit_file(&path, "inicio.txt", "desde la rama", "en la rama");
+        let dir = repo.dir.path();
+        commit_file(dir, "inicio.txt", "desde main", "en main");
+        let before = plain(dir, &["rev-parse", "HEAD"]);
+
+        let hashes: Vec<String> = repo
+            .git_at(&path)
+            .commits_ahead("main")
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|commit| commit.hash)
+            .collect();
+        assert_eq!(hashes.len(), 2);
+        assert_eq!(
+            failure(main.cherry_pick(&hashes).await),
+            "conflicto en: inicio.txt"
+        );
+        assert!(!main.is_dirty().await.unwrap());
+        assert_eq!(plain(dir, &["rev-parse", "HEAD"]), before);
+        assert!(!dir.join("limpio.txt").exists());
+        assert_eq!(
+            fs::read_to_string(dir.join("inicio.txt")).unwrap(),
+            "desde main"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_or_a_bad_hash_does_not_call_git() {
+        let repo = Repo::committed();
+        let mut git = repo.git();
+        // Con plazo cero, cualquier llamada a Git daría `Timeout`.
+        git.timeout = std::time::Duration::ZERO;
+        git.cherry_pick(&[]).await.unwrap();
+        for bad in [
+            "z".repeat(40),
+            "abc123".to_owned(),
+            format!("-{}", "a".repeat(39)),
+        ] {
+            assert_eq!(failure(git.cherry_pick(&[bad]).await), "hash no válido");
+        }
+        assert!(matches!(
+            git.commits_ahead("--all").await,
+            Err(GitError::Failed(_))
+        ));
     }
 
     /// Las dos rutas son la misma carpeta, aunque Git las escriba con `/`.
