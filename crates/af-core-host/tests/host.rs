@@ -6120,3 +6120,124 @@ mod search {
         assert!(after.iter().all(|hit| hit.conversation == id));
     }
 }
+
+// --- OC-23: conversaciones sin proyecto ---
+
+impl Client {
+    async fn new_chat(&mut self) -> af_core::ipc::ConversationInfo {
+        match self.call(Command::CreateChat).await {
+            CommandResult::Conversation { info } => info,
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// La carpeta de los chats de este núcleo, canónica.
+fn chats_dir(core: &Core) -> PathBuf {
+    std::fs::canonicalize(core.dir.path().join("chats")).unwrap()
+}
+
+/// La primera raíz de una conversación, canónica.
+fn first_root(info: &af_core::ipc::ConversationInfo) -> PathBuf {
+    std::fs::canonicalize(&info.conversacion.raices[0].ruta).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chat_gets_its_own_empty_folder_and_works() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let info = client.new_chat().await;
+    let root = first_root(&info);
+    assert!(root.is_dir());
+    assert!(root.starts_with(chats_dir(&core)), "{}", root.display());
+    assert_ne!(root, chats_dir(&core));
+    assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+    assert!(!info.conversacion.raices[0].es_git);
+    let id = info.conversacion.id;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let snapshot = client.snapshot().await;
+    let espacio = snapshot
+        .espacios
+        .iter()
+        .find(|espacio| espacio.chats)
+        .expect("hay un espacio de chats");
+    assert_eq!(espacio.nombre, "Chats");
+    assert_eq!(espacio.carpeta_identidad, None);
+    let conversation = snapshot
+        .conversations
+        .iter()
+        .find(|conversation| conversation.conversacion.id == id)
+        .unwrap();
+    assert_eq!(conversation.conversacion.espacio, espacio.id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_chats_share_the_space_and_not_the_folder() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let first = client.new_chat().await;
+    let second = client.new_chat().await;
+    assert_eq!(first.conversacion.espacio, second.conversacion.espacio);
+    assert_ne!(first_root(&first), first_root(&second));
+    let snapshot = client.snapshot().await;
+    assert_eq!(
+        snapshot
+            .espacios
+            .iter()
+            .filter(|espacio| espacio.chats)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_a_chat_removes_its_folder_and_nothing_else() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let doomed = client.new_chat().await;
+    let kept = client.new_chat().await;
+    let doomed_root = first_root(&doomed);
+    let kept_root = first_root(&kept);
+    std::fs::write(doomed_root.join("nota.txt"), "algo").unwrap();
+    assert_eq!(
+        client
+            .call(Command::DeleteConversation {
+                conversation: doomed.conversacion.id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(!doomed_root.exists());
+    assert!(kept_root.is_dir());
+    assert!(chats_dir(&core).is_dir());
+    assert!(core.dir.path().is_dir());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn creating_a_conversation_in_a_folder_still_works_the_same() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let folder = core.dir.path().join("Proyecto");
+    std::fs::create_dir(&folder).unwrap();
+    let id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conversation = snapshot
+        .conversations
+        .iter()
+        .find(|conversation| conversation.conversacion.id == id)
+        .unwrap();
+    let espacio = snapshot
+        .espacios
+        .iter()
+        .find(|espacio| espacio.id == conversation.conversacion.espacio)
+        .unwrap();
+    assert!(!espacio.chats);
+    assert_eq!(espacio.nombre, "Proyecto");
+    assert!(espacio.carpeta_identidad.is_some());
+    assert!(snapshot.espacios.iter().all(|espacio| !espacio.chats));
+    assert_eq!(
+        std::fs::canonicalize(&conversation.conversacion.raices[0].ruta).unwrap(),
+        std::fs::canonicalize(&folder).unwrap()
+    );
+}
