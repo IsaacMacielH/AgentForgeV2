@@ -24,6 +24,8 @@ fn main() {
             "browser_zoom",
             "browser_hard_reload",
             "browser_clear",
+            "browser_emulate",
+            "browser_color_scheme",
         ]),
     ))
     .expect("error al preparar Tauri");

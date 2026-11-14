@@ -379,6 +379,67 @@ pub async fn browser_clear(app: AppHandle, tab: String, what: String) -> Result<
     Ok(())
 }
 
+/// Un ancho o un alto de la emulación: entre 200 y 4000 píxeles.
+fn check_size(pixels: u32) -> Result<u32, String> {
+    if (200..=4000).contains(&pixels) {
+        Ok(pixels)
+    } else {
+        Err(format!(
+            "{pixels} px no vale: el ancho y el alto van de 200 a 4000"
+        ))
+    }
+}
+
+/// Los parámetros de `Emulation.setEmulatedMedia` para ese tema: "light", "dark" o `None` para el del sistema.
+fn scheme_media(scheme: Option<&str>) -> Result<Value, String> {
+    let value = match scheme {
+        None => "",
+        Some("light") => "light",
+        Some("dark") => "dark",
+        Some(_) => return Err("el tema solo puede ser claro, oscuro o el del sistema".to_owned()),
+    };
+    Ok(json!({"features": [{"name": "prefers-color-scheme", "value": value}]}))
+}
+
+/// El tamaño con el que se dibuja la página. `None` vuelve al del panel.
+#[tauri::command]
+pub async fn browser_emulate(
+    app: AppHandle,
+    tab: String,
+    width: Option<u32>,
+    height: Option<u32>,
+    mobile: bool,
+) -> Result<(), String> {
+    check_tab(&tab)?;
+    let current = webview(&app, &tab)?;
+    if let (Some(width), Some(height)) = (width, height) {
+        let (w, h) = (check_size(width)?, check_size(height)?);
+        cdp(
+            &current,
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width": w, "height": h, "deviceScaleFactor": 0, "mobile": mobile}),
+        )
+        .await?;
+    } else {
+        cdp(&current, "Emulation.clearDeviceMetricsOverride", json!({})).await?;
+    }
+    Ok(())
+}
+
+/// Fuerza el tema que ve la página. `scheme` es "light", "dark" o `None` para el del sistema.
+#[tauri::command]
+pub async fn browser_color_scheme(
+    app: AppHandle,
+    tab: String,
+    scheme: Option<String>,
+) -> Result<(), String> {
+    check_tab(&tab)?;
+    let params = scheme_media(scheme.as_deref())?;
+    let current = webview(&app, &tab)?;
+    cdp(&current, "Emulation.setEmulatedMedia", params).await?;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn browser_close(app: AppHandle, tab: String) -> Result<(), String> {
     check_tab(&tab)?;
@@ -709,6 +770,28 @@ mod tests {
         assert!((clamp_zoom(3.0) - 2.0).abs() < f64::EPSILON);
         assert!((clamp_zoom(f64::NAN) - 1.0).abs() < f64::EPSILON);
         assert!((clamp_zoom(1.25) - 1.25).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_emulated_size_goes_from_200_to_4000() {
+        assert!(check_size(199).is_err());
+        assert!(check_size(4001).is_err());
+        assert_eq!(check_size(200), Ok(200));
+        assert_eq!(check_size(4000), Ok(4000));
+    }
+
+    #[test]
+    fn the_forced_theme_is_light_dark_or_the_system_one() {
+        let value =
+            |scheme| scheme_media(scheme).map(|params| params["features"][0]["value"].clone());
+        assert_eq!(value(None), Ok(json!("")));
+        assert_eq!(value(Some("light")), Ok(json!("light")));
+        assert_eq!(value(Some("dark")), Ok(json!("dark")));
+        assert!(scheme_media(Some("sepia")).is_err());
+        assert_eq!(
+            scheme_media(None).map(|params| params["features"][0]["name"].clone()),
+            Ok(json!("prefers-color-scheme"))
+        );
     }
 
     #[test]

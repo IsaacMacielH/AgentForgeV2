@@ -218,7 +218,9 @@ fn main() {
             browser::browser_memory,
             browser::browser_zoom,
             browser::browser_hard_reload,
-            browser::browser_clear
+            browser::browser_clear,
+            browser::browser_emulate,
+            browser::browser_color_scheme
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

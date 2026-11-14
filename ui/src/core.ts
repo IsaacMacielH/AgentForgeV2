@@ -82,6 +82,24 @@ export function browserClear(tab: string, what: "cookies" | "cache"): Promise<vo
   return invoke("browser_clear", { tab, what });
 }
 
+/** El tamaño con el que se dibuja la página. `null` vuelve al del panel. */
+export function browserEmulate(
+  tab: string,
+  size: { width: number; height: number; mobile: boolean } | null,
+): Promise<void> {
+  return invoke("browser_emulate", {
+    tab,
+    width: size?.width ?? null,
+    height: size?.height ?? null,
+    mobile: size?.mobile ?? false,
+  });
+}
+
+/** Fuerza el tema que ve la página. `null` vuelve al del sistema. */
+export function browserColorScheme(tab: string, scheme: "light" | "dark" | null): Promise<void> {
+  return invoke("browser_color_scheme", { tab, scheme });
+}
+
 export function browserClose(tab: string): Promise<void> {
   return invoke("browser_close", { tab });
 }
