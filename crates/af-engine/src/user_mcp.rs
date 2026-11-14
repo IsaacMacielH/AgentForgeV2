@@ -98,6 +98,10 @@ pub(crate) fn validate(servidor: &ServidorMcp) -> Result<(), String> {
 }
 
 /// Los servidores activos que valen en ese proyecto. Uno del proyecto tapa a uno global del mismo nombre. Por nombre.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa la inyección en las CLIs (OC-42)")
+)]
 pub(crate) fn servers_for(list: &[ServidorMcp], espacio: &EspacioId) -> Vec<ServidorMcp> {
     let active = || list.iter().filter(|servidor| servidor.activo);
     let mut chosen: Vec<ServidorMcp> = active()
@@ -115,6 +119,10 @@ pub(crate) fn servers_for(list: &[ServidorMcp], espacio: &EspacioId) -> Vec<Serv
 }
 
 /// Una huella de cómo se llega al servidor: cambia si cambian el comando, los argumentos, la dirección, o los **nombres** de variables y cabeceras. No depende de sus valores.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan las concesiones de OC-42")
+)]
 pub(crate) fn fingerprint(servidor: &ServidorMcp) -> String {
     // `BTreeMap` da las claves ya ordenadas.
     let canonical = match &servidor.transporte {
