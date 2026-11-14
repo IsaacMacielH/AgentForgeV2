@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { send } from "./core";
+import { DiffFileView } from "./DiffFileView";
+import { parseUnifiedDiff } from "./diff";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
 import { IconArrowBack, IconFile, IconFolder, IconRefresh } from "./icons";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
+import { ScrollArea } from "./ui/ScrollArea";
 import { Select } from "./ui/Select";
 
 /** La cabecera de un panel: 40 px, como la franja de pestañas. */
@@ -48,15 +51,7 @@ function useRoot(conversation: ConversationInfo): [string, (root: string) => voi
   return [root, setChosen];
 }
 
-function lineClass(line: string): string {
-  if (line.startsWith("+") && !line.startsWith("+++")) return "text-success";
-  if (line.startsWith("-") && !line.startsWith("---")) return "text-error";
-  if (line.startsWith("@@")) return "text-warning";
-  if (line.startsWith("diff ")) return "font-medium text-foreground";
-  return "text-secondary-foreground";
-}
-
-/** El parche de lo último que cambió. Se vuelve a pedir al terminar cada turno. */
+/** El parche de lo último que cambió, archivo por archivo. Se vuelve a pedir al terminar cada turno. */
 export function DiffPanel({ conversation }: { conversation: ConversationInfo }) {
   const [root, setRoot] = useState<string | null>(null);
   const [chosen, choose] = useRoot(conversation);
@@ -67,6 +62,7 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
   const id = conversation.conversacion.id;
   const turn = conversation.turn.state;
   const updated = conversation.updated_at_ms;
+  const files = useMemo(() => parseUnifiedDiff(text), [text]);
 
   const load = useCallback(async () => {
     setRoot(chosen);
@@ -97,19 +93,16 @@ export function DiffPanel({ conversation }: { conversation: ConversationInfo }) 
           <IconRefresh />
         </IconButton>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto p-3">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="p-3">
         {problem && <p className="text-base text-secondary-foreground">{problem}</p>}
-        {!problem && !text && <p className="text-base text-muted-foreground">Nada que mostrar.</p>}
-        <pre className="font-mono text-sm leading-[1.5]" data-testid="diff-text">
-          {text.split("\n").map((line, index) => (
-            // biome-ignore lint: las líneas de un parche no cambian de sitio.
-            <div key={index} className={lineClass(line)}>
-              {line || " "}
-            </div>
+        {!problem && files.length === 0 && <p className="text-base text-muted-foreground">Nada que mostrar.</p>}
+        <div className="flex flex-col gap-3" data-testid="diff-text">
+          {files.map((file) => (
+            <DiffFileView key={`${file.oldPath ?? ""}:${file.path}`} file={file} commentable conversation={id} />
           ))}
-        </pre>
+        </div>
         {cut && <p className="mt-2 text-sm text-muted-foreground">Recortado: pesa más de 1 MB.</p>}
-      </div>
+      </ScrollArea>
     </div>
   );
 }
