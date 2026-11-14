@@ -29,6 +29,7 @@ mod terminals;
 mod titles;
 mod transcript;
 mod viewer;
+mod worktrees;
 mod writers;
 
 use std::collections::{HashMap, VecDeque};
@@ -827,10 +828,13 @@ impl Actor {
                 Err((code, message)) => CommandResult::Error { code, message },
             },
             Command::SetKnowledgeTool { activa } => self.set_knowledge_tool(activa),
-            Command::ListBranches { .. }
-            | Command::CreateWorktree { .. }
-            | Command::RemoveWorktree { .. }
-            | Command::SetWorktreeSetup { .. } => internal("aún no implementado"),
+            Command::ListBranches { espacio } => self.list_branches(&espacio).await,
+            Command::SetWorktreeSetup { espacio, comandos } => {
+                self.set_worktree_setup(&espacio, comandos)
+            }
+            Command::CreateWorktree { .. } | Command::RemoveWorktree { .. } => {
+                internal("aún no implementado")
+            }
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
