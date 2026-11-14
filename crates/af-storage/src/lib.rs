@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use af_core::ipc::{
-    ConversationInfo, OutputLine, OutputStream, PendingApproval, SessionInfo, SessionState,
-    TurnState,
+    ConversationInfo, MessageHit, OutputLine, OutputStream, PendingApproval, SessionInfo,
+    SessionState, TurnState,
 };
 use af_core::model::{
     AprobacionId, Autor, Concesion, ConcesionId, Conversacion, ConversacionId, Espacio, Mensaje,
@@ -85,7 +85,40 @@ const MIGRATIONS: &[M<'_>] = &[
     ) STRICT;
     CREATE INDEX mensajes_en_cola_por_conversacion ON mensajes_en_cola(conversacion, n);",
     ),
+    M::up(
+        "CREATE VIRTUAL TABLE mensajes_fts USING fts5(
+        texto,
+        conversacion UNINDEXED,
+        mensaje UNINDEXED,
+        autor UNINDEXED,
+        tokenize = 'trigram remove_diacritics 1'
+    );",
+    ),
 ];
+
+/// El ajuste con el `n` del último mensaje que indexó el relleno inicial.
+const FTS_HASTA_N: &str = "fts_hasta_n";
+
+/// Lo que se guarda en la columna `autor` del índice para un mensaje del usuario.
+const AUTOR_USUARIO: &str = "usuario";
+
+/// Lo que se guarda en la columna `autor` del índice para una respuesta de un agente.
+const AUTOR_AGENTE: &str = "agente";
+
+/// El texto de un mensaje que se indexa: sus partes de texto, unidas con un salto de línea. Ni el
+/// razonamiento, ni las herramientas, ni los avisos.
+#[must_use]
+pub fn indexable_text(message: &Mensaje) -> String {
+    message
+        .partes
+        .iter()
+        .filter_map(|parte| match parte {
+            Parte::Text { texto } => Some(texto.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 
 /// Un fallo del almacenamiento.
 #[derive(Debug, Error)]
@@ -714,6 +747,134 @@ impl Storage {
         };
         Ok(())
     }
+
+    /// Sustituye lo indexado de un mensaje por `texto`. Con texto vacío, solo borra.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn index_message(
+        &self,
+        conversation: &ConversacionId,
+        message: &MensajeId,
+        del_usuario: bool,
+        texto: &str,
+    ) -> Result<()> {
+        index_into(&self.connection, conversation, message, del_usuario, texto)
+    }
+
+    /// Quita del índice todo lo de una conversación.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn unindex_conversation(&self, conversation: &ConversacionId) -> Result<()> {
+        self.connection.execute(
+            "DELETE FROM mensajes_fts WHERE conversacion = ?1",
+            [&conversation.0],
+        )?;
+        Ok(())
+    }
+
+    /// Busca `query` como frase. Menos de 3 caracteres: lista vacía.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn search_messages(&self, query: &str, limit: usize) -> Result<Vec<MessageHit>> {
+        if query.chars().count() < 3 {
+            return Ok(Vec::new());
+        }
+        // Entre comillas, y duplicando las suyas, se busca como frase literal y no como sintaxis.
+        let phrase = format!("\"{}\"", query.replace('"', "\"\""));
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let mut statement = self.connection.prepare(
+            "SELECT conversacion, mensaje, autor, snippet(mensajes_fts, 0, '', '', '…', 12)
+             FROM mensajes_fts WHERE mensajes_fts MATCH ?1 ORDER BY rank LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![phrase, limit], |row| {
+            Ok(MessageHit {
+                conversation: ConversacionId(row.get(0)?),
+                message: MensajeId(row.get(1)?),
+                del_usuario: row.get::<_, String>(2)? == AUTOR_USUARIO,
+                fragmento: row.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Indexa hasta `max` mensajes aún sin indexar, por orden de antigüedad. Devuelve `true` si ya
+    /// no queda ninguno. Los hilos de worker no se indexan.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn backfill_index(&self, max: usize) -> Result<bool> {
+        let desde: i64 = self
+            .setting(FTS_HASTA_N)?
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(0);
+        let transaction = self.connection.unchecked_transaction()?;
+        let mut hasta = desde;
+        let mut leidos = 0;
+        {
+            let mut statement = transaction.prepare(
+                "SELECT m.n, m.conversacion, m.data FROM mensajes m
+                 JOIN conversaciones c ON c.id = m.conversacion
+                 WHERE m.n > ?1 AND json_extract(c.data, '$.tarea') IS NULL
+                 ORDER BY m.n LIMIT ?2",
+            )?;
+            let max_i64 = i64::try_from(max).unwrap_or(i64::MAX);
+            let mut rows = statement.query(params![desde, max_i64])?;
+            while let Some(row) = rows.next()? {
+                let n: i64 = row.get(0)?;
+                let conversation = ConversacionId(row.get(1)?);
+                let data: String = row.get(2)?;
+                let message = serde_json::from_str::<Mensaje>(&data)?;
+                index_into(
+                    &transaction,
+                    &conversation,
+                    &message.id,
+                    message.autor == Autor::Usuario,
+                    &indexable_text(&message),
+                )?;
+                hasta = n;
+                leidos += 1;
+            }
+        }
+        if hasta != desde {
+            transaction.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+                params![FTS_HASTA_N, hasta.to_string()],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(leidos < max)
+    }
+}
+
+/// Sustituye lo indexado de un mensaje, dentro de la conexión o la transacción que se pase.
+fn index_into(
+    connection: &Connection,
+    conversation: &ConversacionId,
+    message: &MensajeId,
+    del_usuario: bool,
+    texto: &str,
+) -> Result<()> {
+    connection.execute("DELETE FROM mensajes_fts WHERE mensaje = ?1", [&message.0])?;
+    if !texto.is_empty() {
+        let autor = if del_usuario {
+            AUTOR_USUARIO
+        } else {
+            AUTOR_AGENTE
+        };
+        connection.execute(
+            "INSERT INTO mensajes_fts (texto, conversacion, mensaje, autor) VALUES (?1, ?2, ?3, ?4)",
+            params![texto, conversation.0, message.0, autor],
+        )?;
+    }
+    Ok(())
 }
 
 const fn stream_name(stream: OutputStream) -> &'static str {
@@ -1288,5 +1449,178 @@ mod tests {
         let queued = storage.queued().unwrap();
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].1.texto, "uno");
+    }
+
+    fn indexada(storage: &Storage, id: &str, texto: &str) {
+        storage
+            .index_message(
+                &ConversacionId("a".into()),
+                &MensajeId(id.into()),
+                true,
+                texto,
+            )
+            .unwrap();
+    }
+
+    fn found(storage: &Storage, query: &str) -> Vec<String> {
+        storage
+            .search_messages(query, 50)
+            .unwrap()
+            .into_iter()
+            .map(|hit| hit.message.0)
+            .collect()
+    }
+
+    #[test]
+    fn a_message_is_found_by_a_word_and_by_a_piece_of_a_word() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", "Revisa la seguridad del servidor");
+        indexada(&storage, "m2", "otra cosa");
+        assert_eq!(found(&storage, "servidor"), ["m1"]);
+        assert_eq!(found(&storage, "gurid"), ["m1"]);
+        let hits = storage.search_messages("gurid", 50).unwrap();
+        assert_eq!(hits[0].conversation.0, "a");
+        assert!(hits[0].del_usuario);
+        assert!(hits[0].fragmento.contains("seguridad"), "{}", hits[0].fragmento);
+    }
+
+    #[test]
+    fn the_search_ignores_case_and_accents() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", "Inicia Sesión con tu cuenta");
+        assert_eq!(found(&storage, "sesion"), ["m1"]);
+        assert_eq!(found(&storage, "SESIÓN"), ["m1"]);
+    }
+
+    #[test]
+    fn a_query_of_two_characters_finds_nothing() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", "ab ab ab");
+        assert!(found(&storage, "ab").is_empty());
+        assert!(found(&storage, "").is_empty());
+    }
+
+    #[test]
+    fn quotes_and_operators_in_the_query_do_not_fail() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", r#"dijo "hola" OR adiós"#);
+        assert_eq!(found(&storage, r#""hola""#), ["m1"]);
+        assert_eq!(found(&storage, "hola\" OR adi"), ["m1"]);
+        assert_eq!(found(&storage, "x OR y"), Vec::<String>::new());
+        assert!(found(&storage, r#"""""#).is_empty());
+        assert!(found(&storage, "NEAR(a b)").is_empty());
+    }
+
+    #[test]
+    fn indexing_a_message_again_replaces_it_and_empty_text_removes_it() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", "primera versión");
+        indexada(&storage, "m1", "segunda versión");
+        assert_eq!(found(&storage, "versión"), ["m1"]);
+        assert!(found(&storage, "primera").is_empty());
+        indexada(&storage, "m1", "");
+        assert!(found(&storage, "versión").is_empty());
+    }
+
+    #[test]
+    fn unindexing_a_conversation_removes_only_its_messages() {
+        let (_dir, storage) = open();
+        indexada(&storage, "m1", "zanahoria");
+        storage
+            .index_message(
+                &ConversacionId("b".into()),
+                &MensajeId("m2".into()),
+                false,
+                "zanahoria",
+            )
+            .unwrap();
+        storage
+            .unindex_conversation(&ConversacionId("a".into()))
+            .unwrap();
+        let hits = storage.search_messages("zanahoria", 50).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].conversation.0, "b");
+        assert!(!hits[0].del_usuario);
+    }
+
+    #[test]
+    fn only_the_text_parts_are_indexed() {
+        let mut mensaje = message("m1", "visible");
+        mensaje.partes.extend([
+            Parte::Thinking {
+                texto: "pensamiento".into(),
+            },
+            Parte::ToolCall {
+                id: "t".into(),
+                herramienta: "Bash".into(),
+                titulo: "ls".into(),
+                entrada: "{}".into(),
+                salida: Some("salida de la herramienta".into()),
+                aprobacion: af_core::model::Aprobacion::NoRequerida,
+                ok: Some(true),
+            },
+            Parte::Notice {
+                texto: "un aviso".into(),
+            },
+            Parte::Text {
+                texto: "final".into(),
+            },
+        ]);
+        assert_eq!(indexable_text(&mensaje), "visible\nfinal");
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        storage
+            .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+            .unwrap();
+        storage
+            .save_message(&ConversacionId("a".into()), &mensaje)
+            .unwrap();
+        assert!(storage.backfill_index(10).unwrap());
+        assert_eq!(found(&storage, "visible"), ["m1"]);
+        assert!(found(&storage, "pensamiento").is_empty());
+        assert!(found(&storage, "salida de la herramienta").is_empty());
+        assert!(found(&storage, "un aviso").is_empty());
+    }
+
+    #[test]
+    fn the_backfill_goes_in_chunks_and_survives_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let id = ConversacionId("a".into());
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_espacio(&espacio()).unwrap();
+            storage
+                .save_conversation(&conversation("a", TurnState::Idle, 1), None)
+                .unwrap();
+            for n in 1..=5 {
+                storage
+                    .save_message(&id, &message(&format!("m{n}"), &format!("texto número {n}")))
+                    .unwrap();
+            }
+            assert!(!storage.backfill_index(2).unwrap());
+            assert_eq!(found(&storage, "número").len(), 2);
+            assert!(!storage.backfill_index(2).unwrap());
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert!(storage.backfill_index(2).unwrap());
+        assert_eq!(found(&storage, "número").len(), 5);
+        // Lo ya indexado no se repite.
+        assert!(storage.backfill_index(2).unwrap());
+        assert_eq!(found(&storage, "número").len(), 5);
+    }
+
+    #[test]
+    fn the_backfill_skips_worker_threads() {
+        let (_dir, storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        let mut worker = conversation("w", TurnState::Idle, 1);
+        worker.conversacion.tarea = Some(TareaId("t".into()));
+        storage.save_conversation(&worker, None).unwrap();
+        storage
+            .save_message(&ConversacionId("w".into()), &message("m1", "zanahoria"))
+            .unwrap();
+        assert!(storage.backfill_index(10).unwrap());
+        assert!(found(&storage, "zanahoria").is_empty());
     }
 }
