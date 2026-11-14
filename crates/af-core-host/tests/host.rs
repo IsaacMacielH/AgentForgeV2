@@ -7444,3 +7444,153 @@ async fn a_dirty_worktree_is_not_removed_without_force() {
         .await;
     assert_eq!(error_code(&again), Some(ErrorCode::BadRequest), "{again:?}");
 }
+
+/// Un proyecto en `main`, con identidad de Git en su repositorio (para el `cherry-pick` del núcleo), y un
+/// worktree `tarea/uno`: la carpeta principal, el espacio del worktree y su carpeta.
+async fn project_with_worktree(
+    core: &Core,
+    client: &mut Client,
+) -> (PathBuf, af_core::model::EspacioId, PathBuf) {
+    let folder = main_repository(core);
+    // En el repositorio temporal, nunca en el global. El worktree comparte esta configuración.
+    git(&folder, &["config", "user.name", "Prueba"]);
+    git(&folder, &["config", "user.email", "prueba@example.com"]);
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+    let info = client.create_worktree(&principal, "tarea/uno").await;
+    let tree = PathBuf::from(&info.conversacion.raices[0].ruta);
+    (folder, info.conversacion.espacio, tree)
+}
+
+/// Escribe `file` con `text` y lo confirma en la carpeta `at`.
+fn commit_file(at: &Path, file: &str, text: &str, message: &str) {
+    std::fs::write(at.join(file), text).unwrap();
+    git(at, &["add", "-A"]);
+    git(at, &["commit", "-qm", message]);
+}
+
+/// La salida de `git` en `dir`.
+fn git_output(dir: &Path, args: &[&str]) -> String {
+    let done = Process::new("git")
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{args:?}: {done:?}");
+    String::from_utf8_lossy(&done.stdout).into_owned()
+}
+
+impl Client {
+    async fn worktree_status(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+    ) -> (
+        Option<String>,
+        Option<String>,
+        bool,
+        Vec<af_core::model::CommitGit>,
+        Option<String>,
+    ) {
+        match self
+            .call(Command::WorktreeStatus {
+                espacio: espacio.clone(),
+            })
+            .await
+        {
+            CommandResult::WorktreeState {
+                rama,
+                destino,
+                sucio,
+                commits,
+                impedimento,
+            } => (rama, destino, sucio, commits, impedimento),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_commits_of_a_worktree_are_listed_and_integrated() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let (folder, hijo, tree) = project_with_worktree(&core, &mut client).await;
+    commit_file(&tree, "a.txt", "a", "primero");
+    commit_file(&tree, "b.txt", "b", "segundo");
+
+    let (rama, destino, sucio, commits, impedimento) = client.worktree_status(&hijo).await;
+    assert_eq!(rama.as_deref(), Some("tarea/uno"));
+    assert_eq!(destino.as_deref(), Some("main"));
+    assert!(!sucio);
+    let subjects: Vec<&str> = commits
+        .iter()
+        .map(|commit| commit.asunto.as_str())
+        .collect();
+    assert_eq!(subjects, ["primero", "segundo"]);
+    assert_eq!(impedimento, None);
+
+    assert_eq!(
+        client
+            .call(Command::IntegrateWorktree {
+                espacio: hijo.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(std::fs::read_to_string(folder.join("a.txt")).unwrap(), "a");
+    assert_eq!(std::fs::read_to_string(folder.join("b.txt")).unwrap(), "b");
+    assert_eq!(
+        git_output(&folder, &["log", "--format=%s"])
+            .lines()
+            .collect::<Vec<_>>(),
+        ["segundo", "primero", "inicio"]
+    );
+
+    let (_, _, _, commits, impedimento) = client.worktree_status(&hijo).await;
+    assert!(commits.is_empty(), "{commits:?}");
+    assert_eq!(impedimento.as_deref(), Some("No hay commits que integrar."));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dirty_main_checkout_blocks_integration() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let (folder, hijo, tree) = project_with_worktree(&core, &mut client).await;
+    commit_file(&tree, "a.txt", "a", "primero");
+    std::fs::write(folder.join("suelto.txt"), "sin confirmar").unwrap();
+
+    assert_eq!(
+        client
+            .call(Command::IntegrateWorktree { espacio: hijo })
+            .await,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            message: "El proyecto principal tiene cambios sin confirmar.".to_owned(),
+        }
+    );
+    assert!(!folder.join("a.txt").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conflict_changes_nothing() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let (folder, hijo, tree) = project_with_worktree(&core, &mut client).await;
+    commit_file(&tree, "base.txt", "desde la rama", "en la rama");
+    commit_file(&folder, "base.txt", "desde main", "en main");
+    let before = git_output(&folder, &["rev-parse", "HEAD"]);
+
+    let result = client
+        .call(Command::IntegrateWorktree { espacio: hijo })
+        .await;
+    let CommandResult::Error { code, message } = &result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(*code, ErrorCode::Internal);
+    assert!(message.contains("base.txt"), "{message}");
+    assert_eq!(git_output(&folder, &["status", "--porcelain"]), "");
+    assert_eq!(git_output(&folder, &["rev-parse", "HEAD"]), before);
+    assert_eq!(
+        std::fs::read_to_string(folder.join("base.txt")).unwrap(),
+        "desde main"
+    );
+}
