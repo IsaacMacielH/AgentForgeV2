@@ -7164,3 +7164,283 @@ async fn every_cli_gets_the_bridge_while_the_tool_is_on() {
     );
     assert!(args.contains("conocimiento"), "{args}");
 }
+
+/// Un proyecto con Git y un commit, en la rama `main` sea cual sea la configuración de Git.
+fn main_repository(core: &Core) -> PathBuf {
+    let folder = project(core);
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    std::fs::write(folder.join("base.txt"), "1").unwrap();
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "inicio"]);
+    folder
+}
+
+impl Client {
+    async fn try_worktree(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+        rama: &str,
+        nueva: bool,
+    ) -> CommandResult {
+        self.call(Command::CreateWorktree {
+            espacio: espacio.clone(),
+            rama: rama.to_owned(),
+            nueva,
+            base: None,
+            cols: 90,
+            rows: 30,
+        })
+        .await
+    }
+
+    async fn create_worktree(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+        rama: &str,
+    ) -> af_core::ipc::ConversationInfo {
+        match self.try_worktree(espacio, rama, true).await {
+            CommandResult::Conversation { info } => info,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn espacio(&mut self, id: &af_core::model::EspacioId) -> af_core::model::Espacio {
+        self.snapshot()
+            .await
+            .espacios
+            .into_iter()
+            .find(|known| known.id == *id)
+            .unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worktree_is_a_child_project_with_its_conversation() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+
+    let info = client.create_worktree(&principal, "tarea/uno").await;
+    let ruta = &info.conversacion.raices[0].ruta;
+    assert!(ruta.contains(".worktrees\\tarea-uno"), "{ruta}");
+    assert!(Path::new(ruta).join("base.txt").exists());
+    let hijo = client.espacio(&info.conversacion.espacio).await;
+    assert_ne!(hijo.id, principal);
+    assert_eq!(hijo.worktree_de.as_ref(), Some(&principal));
+    assert_eq!(hijo.rama.as_deref(), Some("tarea/uno"));
+    assert_eq!(hijo.nombre, "tarea/uno");
+    assert!(!hijo.retirado);
+
+    let id = info.conversacion.id;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn branches_and_worktrees_are_listed() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+    client.create_worktree(&principal, "tarea/dos").await;
+
+    let CommandResult::Branches { ramas, worktrees } = client
+        .call(Command::ListBranches {
+            espacio: principal.clone(),
+        })
+        .await
+    else {
+        panic!("sin ramas");
+    };
+    let actual: Vec<&str> = ramas
+        .iter()
+        .filter(|rama| rama.actual)
+        .map(|rama| rama.nombre.as_str())
+        .collect();
+    assert_eq!(actual, ["main"]);
+    assert!(
+        ramas
+            .iter()
+            .any(|rama| rama.nombre == "tarea/dos" && !rama.remota)
+    );
+    assert_eq!(worktrees.len(), 2, "{worktrees:?}");
+    assert!(worktrees[0].principal);
+    assert_eq!(worktrees[0].rama.as_deref(), Some("main"));
+    assert_eq!(worktrees[1].rama.as_deref(), Some("tarea/dos"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn invalid_requests_are_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    let plain = outside(&core, "sin-git");
+    let sin_git = client.new_conversation(&plain).await;
+    let sin_git = client.espacio_of(&sin_git).await;
+    let refused = client.try_worktree(&sin_git, "tarea/uno", true).await;
+    assert_eq!(
+        error_code(&refused),
+        Some(ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+    let listed = client
+        .call(Command::ListBranches { espacio: sin_git })
+        .await;
+    assert_eq!(
+        error_code(&listed),
+        Some(ErrorCode::BadRequest),
+        "{listed:?}"
+    );
+
+    let folder = main_repository(&core);
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+    for (rama, nueva) in [
+        ("con espacio", true),
+        ("main", true),
+        ("no-existe", false),
+        ("main", false),
+    ] {
+        let refused = client.try_worktree(&principal, rama, nueva).await;
+        assert_eq!(
+            error_code(&refused),
+            Some(ErrorCode::BadRequest),
+            "{rama} {nueva}: {refused:?}"
+        );
+    }
+    assert!(!folder.with_extension("worktrees").exists());
+
+    let info = client.create_worktree(&principal, "tarea/uno").await;
+    let refused = client
+        .try_worktree(&info.conversacion.espacio, "tarea/otra", true)
+        .await;
+    assert_eq!(
+        error_code(&refused),
+        Some(ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+    // La rama ya está abierta en ese worktree.
+    let refused = client.try_worktree(&principal, "tarea/uno", false).await;
+    assert_eq!(
+        error_code(&refused),
+        Some(ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn setup_commands_run_in_the_new_worktree() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+    assert_eq!(
+        client
+            .call(Command::SetWorktreeSetup {
+                espacio: principal.clone(),
+                comandos: vec!["echo preparado".to_owned()],
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client.espacio(&principal).await.preparacion,
+        ["echo preparado"]
+    );
+
+    let info = client.create_worktree(&principal, "tarea/uno").await;
+    let terminal = client
+        .snapshot()
+        .await
+        .terminals
+        .into_iter()
+        .find(|terminal| terminal.titulo == "Preparación")
+        .expect("hay una terminal de preparación");
+    assert_eq!(terminal.espacio, info.conversacion.espacio);
+    client.wait_terminal(&terminal.id, "preparado").await;
+
+    // Un worktree no tiene comandos propios.
+    let refused = client
+        .call(Command::SetWorktreeSetup {
+            espacio: info.conversacion.espacio,
+            comandos: vec!["echo".to_owned()],
+        })
+        .await;
+    assert_eq!(
+        error_code(&refused),
+        Some(ErrorCode::BadRequest),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dirty_worktree_is_not_removed_without_force() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let main = client.new_conversation(&folder).await;
+    let principal = client.espacio_of(&main).await;
+    let info = client.create_worktree(&principal, "tarea/uno").await;
+    let hijo = info.conversacion.espacio.clone();
+    let tree = PathBuf::from(&info.conversacion.raices[0].ruta);
+    let id = info.conversacion.id;
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(tree.join("a.txt").exists());
+
+    let refused = client
+        .call(Command::RemoveWorktree {
+            espacio: hijo.clone(),
+            forzar: false,
+        })
+        .await;
+    assert_eq!(
+        refused,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            message: "Este worktree tiene cambios sin confirmar.".to_owned(),
+        }
+    );
+    assert!(tree.exists());
+
+    assert_eq!(
+        client
+            .call(Command::RemoveWorktree {
+                espacio: hijo.clone(),
+                forzar: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(!tree.exists());
+    let snapshot = client.snapshot().await;
+    let conversation = snapshot
+        .conversations
+        .iter()
+        .find(|known| known.conversacion.id == id)
+        .unwrap();
+    assert!(conversation.conversacion.archivada);
+    assert!(client.espacio(&hijo).await.retirado);
+    // La rama sigue.
+    let CommandResult::Branches { ramas, worktrees } = client
+        .call(Command::ListBranches { espacio: principal })
+        .await
+    else {
+        panic!("sin ramas");
+    };
+    assert!(ramas.iter().any(|rama| rama.nombre == "tarea/uno"));
+    assert_eq!(worktrees.len(), 1, "{worktrees:?}");
+    let again = client
+        .call(Command::RemoveWorktree {
+            espacio: hijo,
+            forzar: true,
+        })
+        .await;
+    assert_eq!(error_code(&again), Some(ErrorCode::BadRequest), "{again:?}");
+}
