@@ -12,6 +12,7 @@ mod auxiliary;
 mod browser;
 mod context;
 mod dev_servers;
+mod goals;
 mod message_queue;
 mod message_search;
 mod orchestration;
@@ -775,14 +776,14 @@ impl Actor {
                 path,
             } => self.read_file(&conversation, &root, &path),
             Command::SearchMessages { query, limit } => self.search_messages(&query, limit),
-            // Provisional: las órdenes de los objetivos se conectan en la Tarea 2 de OC-26.
-            Command::SetGoal { .. }
-            | Command::PauseGoal { .. }
-            | Command::ResumeGoal { .. }
-            | Command::ClearGoal { .. } => CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: "los objetivos aún no están disponibles".to_owned(),
-            },
+            Command::SetGoal {
+                conversation,
+                texto,
+                presupuesto_tokens,
+            } => self.set_goal(&conversation, texto, presupuesto_tokens),
+            Command::PauseGoal { conversation } => self.pause_goal(&conversation),
+            Command::ResumeGoal { conversation } => self.resume_goal(&conversation),
+            Command::ClearGoal { conversation } => self.clear_goal(&conversation),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
