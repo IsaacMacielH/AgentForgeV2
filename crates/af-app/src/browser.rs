@@ -197,8 +197,9 @@ pub async fn browser_open(
     if let Ok(existing) = webview(&app, &tab) {
         return existing.navigate(target).map_err(|e| e.to_string());
     }
-    let (navigating, loaded, popup) = (app.clone(), app.clone(), app.clone());
-    let (nav_tab, load_tab, popup_tab) = (tab.clone(), tab.clone(), tab.clone());
+    let (navigating, loaded, popup, titled) = (app.clone(), app.clone(), app.clone(), app.clone());
+    let (nav_tab, load_tab, popup_tab, title_tab) =
+        (tab.clone(), tab.clone(), tab.clone(), tab.clone());
     let builder = WebviewBuilder::new(label(&tab), WebviewUrl::External(target))
         .data_directory(data_dir()?)
         .on_navigation(move |url| {
@@ -231,6 +232,24 @@ pub async fn browser_open(
                         url,
                         title,
                         loading: false,
+                    },
+                );
+            });
+        })
+        // Un título que la página cambia después de cargar también llega a la interfaz.
+        .on_document_title_changed(move |webview, title| {
+            let (app, tab) = (titled.clone(), title_tab.clone());
+            let url = webview.url().map(|url| url.to_string()).unwrap_or_default();
+            tauri::async_runtime::spawn(async move {
+                let ready = evaluate(&webview, "document.readyState").await;
+                let loading = ready.ok().as_ref().and_then(Value::as_str) != Some("complete");
+                notify(
+                    &app,
+                    &TabState {
+                        tab,
+                        url,
+                        title: Some(title).filter(|title| !title.is_empty()),
+                        loading,
                     },
                 );
             });

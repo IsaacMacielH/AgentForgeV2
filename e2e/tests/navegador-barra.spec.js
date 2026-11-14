@@ -13,7 +13,7 @@ const PAGINA = `<!doctype html><html><head><title>Prueba local</title></head><bo
 </body></html>`;
 
 /** La página de medida: su título dice el ancho que ve y si le llega el tema oscuro. */
-const MEDIDA = `<!doctype html><html><head><title>medida</title></head><body><p>Medida</p><script>
+const MEDIDA = `<!doctype html><html><head><meta name="viewport" content="width=device-width"><title>medida</title></head><body><p>Medida</p><script>
 const oscuro = matchMedia("(prefers-color-scheme: dark)");
 const poner = () => { document.title = innerWidth + "x" + (oscuro.matches ? "oscuro" : "claro"); };
 poner();
