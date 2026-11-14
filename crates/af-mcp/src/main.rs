@@ -5,8 +5,8 @@
 //! ```
 //!
 //! El token del turno llega en `AF_BRIDGE_TOKEN`, y qué herramientas sirve en `AF_BRIDGE_TOOLS`:
-//! `approve`, `orquestar` (las del orquestador, §5), `worker` (`submit_result`) y `navegador` (las del
-//! navegador, §6), separadas por comas.
+//! `approve`, `orquestar` (las del orquestador, §5), `worker` (`submit_result`), `navegador` (las del
+//! navegador, §6) y `conocimiento` (las notas, todos y planes del proyecto), separadas por comas.
 //! Sin token no sirve ninguna: así una CLI con la configuración fija en su perfil no recibe nada en
 //! Directo. El núcleo vuelve a comprobar el papel en cada llamada.
 //!
@@ -216,6 +216,7 @@ struct Roles {
     orchestrator: bool,
     worker: bool,
     browser: bool,
+    knowledge: bool,
 }
 
 impl Roles {
@@ -237,6 +238,7 @@ impl Roles {
             orchestrator: has("orquestar") && !has("worker"),
             worker: has("worker"),
             browser: has("navegador"),
+            knowledge: has("conocimiento"),
         }
     }
 }
@@ -405,6 +407,50 @@ fn browser_definitions() -> Vec<Value> {
     ]
 }
 
+const KNOWLEDGE_TOOLS: [&str; 4] = [
+    "knowledge_list",
+    "knowledge_read",
+    "knowledge_write",
+    "knowledge_set_done",
+];
+
+fn knowledge_definitions() -> Vec<Value> {
+    let id = json!({"type": "string", "description": "El id que devolvió knowledge_list."});
+    let kind = json!({"type": "string", "enum": ["note", "todo", "plan"]});
+    vec![
+        define(
+            "knowledge_list",
+            "Las notas, todos y planes de este proyecto, que también ve el usuario, sin su texto: llámala antes de leer o cambiar una entrada.",
+            &json!({"type": kind}),
+            &[],
+        ),
+        define(
+            "knowledge_read",
+            "El título y el texto de una nota, un todo o un plan de este proyecto, que también ve el usuario, con su updated_ms para pasarlo como expected_updated_ms al cambiarla.",
+            &json!({"id": id}),
+            &["id"],
+        ),
+        define(
+            "knowledge_write",
+            "Crea una nota, un todo o un plan de este proyecto, que verá el usuario, o cambia uno existente pasando su id y, en expected_updated_ms, el updated_ms que leíste.",
+            &json!({
+                "type": kind,
+                "title": {"type": "string"},
+                "text": {"type": "string", "description": "Sin valor, vacío."},
+                "id": {"type": "string", "description": "Para cambiar una entrada existente."},
+                "expected_updated_ms": {"type": "integer", "description": "El updated_ms leído de la entrada que cambias."},
+            }),
+            &["type", "title"],
+        ),
+        define(
+            "knowledge_set_done",
+            "Marca un todo de este proyecto, que también ve el usuario, como hecho o pendiente.",
+            &json!({"id": id, "done": {"type": "boolean"}}),
+            &["id", "done"],
+        ),
+    ]
+}
+
 fn tools_for(roles: Roles) -> Vec<Value> {
     let mut tools = Vec::new();
     if roles.approve {
@@ -419,6 +465,9 @@ fn tools_for(roles: Roles) -> Vec<Value> {
     if roles.browser {
         tools.extend(browser_definitions());
     }
+    if roles.knowledge {
+        tools.extend(knowledge_definitions());
+    }
     tools
 }
 
@@ -427,6 +476,7 @@ fn serves(roles: Roles, name: &str) -> bool {
     (roles.orchestrator && ORCHESTRATOR_TOOLS.contains(&name))
         || (roles.worker && WORKER_TOOLS.contains(&name))
         || (roles.browser && BROWSER_TOOLS.contains(&name))
+        || (roles.knowledge && KNOWLEDGE_TOOLS.contains(&name))
 }
 
 fn reply(out: &Mutex<io::Stdout>, id: &Value, result: Value) {
@@ -590,6 +640,7 @@ mod tests {
         for tool in orchestrator_definitions()
             .iter()
             .chain(&worker_definitions())
+            .chain(&knowledge_definitions())
         {
             assert_eq!(tool["ttlMs"], 0, "{}", tool["name"]);
             assert_eq!(tool["cacheScope"], "private");
@@ -631,6 +682,46 @@ mod tests {
             .map(|tool| tool["name"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(defined, names_in_code);
+        // Las de las notas del proyecto, para cualquier papel que traiga el grupo.
+        assert_eq!(
+            names(Roles::parse(Some("t"), Some("conocimiento"))),
+            KNOWLEDGE_TOOLS
+        );
+        assert_eq!(
+            names(Roles::parse(Some("t"), Some("worker,conocimiento"))),
+            [
+                "submit_result",
+                "knowledge_list",
+                "knowledge_read",
+                "knowledge_write",
+                "knowledge_set_done"
+            ]
+        );
+        let orchestrator = names(Roles::parse(
+            Some("t"),
+            Some("approve,orquestar,conocimiento"),
+        ));
+        assert_eq!(orchestrator.len(), 15);
+        for list in [
+            "approve",
+            "approve,orquestar",
+            "approve,worker",
+            "navegador",
+        ] {
+            let roles = Roles::parse(Some("t"), Some(list));
+            assert!(
+                !names(roles)
+                    .iter()
+                    .any(|name| name.starts_with("knowledge_")),
+                "{list}"
+            );
+            assert!(!serves(roles, "knowledge_write"), "{list}");
+        }
+        assert!(names(Roles::parse(None, Some("conocimiento"))).is_empty());
+        assert!(serves(
+            Roles::parse(Some("t"), Some("worker,conocimiento")),
+            "knowledge_set_done"
+        ));
     }
 
     #[test]
