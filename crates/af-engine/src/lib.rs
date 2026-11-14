@@ -28,6 +28,7 @@ mod session_files;
 mod terminals;
 mod titles;
 mod transcript;
+mod user_mcp;
 mod viewer;
 mod worktrees;
 mod writers;
