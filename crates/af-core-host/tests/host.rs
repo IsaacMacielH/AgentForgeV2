@@ -6031,3 +6031,92 @@ async fn without_an_auxiliary_model_the_title_is_the_first_words() {
     let result = client.call(regenerate(&id)).await;
     assert_eq!(error_code(&result), Some(ErrorCode::ProviderMissing));
 }
+
+/// La búsqueda en mensajes. En un módulo para que `cargo test --test host search` las elija todas.
+mod search {
+    use super::*;
+    use af_core::ipc::MessageHit;
+
+    async fn search(client: &mut Client, query: &str) -> Vec<MessageHit> {
+        match client
+            .call(Command::SearchMessages {
+                query: query.to_owned(),
+                limit: 20,
+            })
+            .await
+        {
+            CommandResult::MessageHits { hits } => hits,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn messages_are_found_by_what_was_said() {
+        let core = Core::start();
+        let mut client = core.client().await;
+        let id = client.new_conversation(core.dir.path()).await;
+        client.say(&id, "la palabra zanahoria aparece").await;
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+        let hits: Vec<_> = search(&mut client, "zanahoria")
+            .await
+            .into_iter()
+            .filter(|hit| hit.conversation == id)
+            .collect();
+        assert!(hits.len() >= 2, "{hits:?}");
+        assert!(hits.iter().any(|hit| hit.del_usuario), "{hits:?}");
+        assert!(hits.iter().any(|hit| !hit.del_usuario), "{hits:?}");
+        assert!(hits.iter().all(|hit| !hit.fragmento.is_empty()), "{hits:?}");
+        // Sin distinguir mayúsculas y por un trozo de palabra.
+        assert!(!search(&mut client, "ZANAHO").await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn tool_output_is_not_searchable() {
+        let core = Core::start();
+        let mut client = core.client().await;
+        let id = client.new_conversation(core.dir.path()).await;
+        client.say(&id, "usa una tool").await;
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+        // `fake-agent` devuelve «contenido de notas» como salida de `Read`.
+        assert!(search(&mut client, "contenido de notas").await.is_empty());
+        // Su respuesta de texto sí se encuentra.
+        assert_eq!(search(&mut client, "He leído notas").await.len(), 1);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_deleted_conversation_leaves_the_index() {
+        let core = Core::start();
+        let mut client = core.client().await;
+        let id = client.new_conversation(core.dir.path()).await;
+        client.say(&id, "la palabra zanahoria aparece").await;
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+        assert!(!search(&mut client, "zanahoria").await.is_empty());
+        assert_eq!(
+            client
+                .call(Command::DeleteConversation {
+                    conversation: id.clone(),
+                })
+                .await,
+            CommandResult::Done
+        );
+        assert!(search(&mut client, "zanahoria").await.is_empty());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn the_index_survives_a_restart() {
+        let mut core = Core::start();
+        let mut client = core.client().await;
+        let id = client.new_conversation(core.dir.path()).await;
+        client.say(&id, "la palabra zanahoria aparece").await;
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+        let before = search(&mut client, "zanahoria").await;
+        assert!(!before.is_empty());
+        assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+        assert_eq!(core.child.wait().unwrap().code(), Some(0));
+        core.restart();
+        let mut client = core.client().await;
+        let after = search(&mut client, "zanahoria").await;
+        assert_eq!(after.len(), before.len());
+        assert!(after.iter().all(|hit| hit.conversation == id));
+    }
+}
