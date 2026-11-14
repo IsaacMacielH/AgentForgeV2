@@ -65,6 +65,7 @@ const ICONS = {
   Refresh: "refresh",
   Sync: "sync",
   Remove: "remove",
+  Phone: "smartphone",
   Undo: "undo",
   Group: "group",
   Hub: "hub",

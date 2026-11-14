@@ -12,6 +12,8 @@ import {
 import {
   type Bounds,
   browserClear,
+  browserColorScheme,
+  browserEmulate,
   browserHardReload,
   browserHistory,
   browserMemory,
@@ -21,6 +23,7 @@ import {
   browserZoom,
   send,
 } from "./core";
+import { DEVICES, type DeviceChoice, parsePixels, sizeOf } from "./devices";
 import { serverUrl, splitServers } from "./devServers";
 import type { ServidorLocal } from "./generated/ServidorLocal";
 import {
@@ -28,6 +31,7 @@ import {
   IconArrowForward,
   IconClose,
   IconMore,
+  IconPhone,
   IconPlus,
   IconRefresh,
   IconRemove,
@@ -35,9 +39,12 @@ import {
 } from "./icons";
 import type { Panel } from "./layout";
 import { Button } from "./ui/Button";
+import { TextInput } from "./ui/Field";
 import { IconButton } from "./ui/IconButton";
 import { Menu } from "./ui/Menu";
 import { Popover } from "./ui/Popover";
+import { Segmented } from "./ui/Segmented";
+import { Select } from "./ui/Select";
 import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 
@@ -46,6 +53,18 @@ const START = "about:blank";
 const OVERLAYS = '[role="dialog"], [role="menu"], [data-testid="agent-panel"], [data-testid="work-mode-panel"]';
 
 type TabState = { tab: string; url: string; title: string | null; loading: boolean };
+/** El tema que ve la página: el del sistema o uno forzado. */
+type Scheme = "system" | "light" | "dark";
+const DEVICE_OPTIONS = [
+  { value: "panel", label: "Tamaño del panel" },
+  ...DEVICES.map((device) => ({ value: device.id, label: device.label })),
+  { value: "custom", label: "A medida" },
+];
+const SCHEME_OPTIONS: { value: Scheme; label: string }[] = [
+  { value: "system", label: "Sistema" },
+  { value: "light", label: "Claro" },
+  { value: "dark", label: "Oscuro" },
+];
 
 /** Lo que escribes en la barra: sin esquema, `http` para lo local y `https` para lo demás. */
 export function addressOf(text: string): string {
@@ -127,6 +146,17 @@ export function BrowserPanel({
   const toast = useToast();
   const espacioRef = useRef(espacio);
   espacioRef.current = espacio;
+  // Tamaño y tema: son de la pestaña, no se guardan entre sesiones.
+  const [deviceOpen, setDeviceOpen] = useState(false);
+  const [device, setDevice] = useState<DeviceChoice>({ kind: "panel" });
+  const [picked, setPicked] = useState("panel");
+  const [customWidth, setCustomWidth] = useState("");
+  const [customHeight, setCustomHeight] = useState("");
+  const [scheme, setScheme] = useState<Scheme>("system");
+  const deviceRef = useRef(device);
+  deviceRef.current = device;
+  const schemeRef = useRef(scheme);
+  schemeRef.current = scheme;
 
   // Lo que gasta el navegador entero: todas sus pestañas comparten procesos.
   useEffect(() => {
@@ -168,6 +198,15 @@ export function BrowserPanel({
         setError(String(reason)),
       ),
     );
+    // Al crearse otra vez, o al volver a mostrarse, la pestaña recibe el tamaño y el tema elegidos.
+    void ready.current
+      .then(() =>
+        Promise.all([
+          browserEmulate(panel.id, sizeOf(deviceRef.current)),
+          browserColorScheme(panel.id, schemeRef.current === "system" ? null : schemeRef.current),
+        ]),
+      )
+      .catch(() => {});
     const observer = new ResizeObserver(place);
     observer.observe(element);
     window.addEventListener("resize", place);
@@ -231,6 +270,10 @@ export function BrowserPanel({
       if (!event.payload.loading && event.payload.url !== lastUrl.current) {
         lastUrl.current = event.payload.url;
         reportUrl.current(event.payload.url);
+        // Un tema forzado se reaplica en cada página nueva, por si la navegación lo perdió.
+        if (schemeRef.current !== "system") {
+          void browserColorScheme(panel.id, schemeRef.current).catch(() => {});
+        }
       }
     });
     return () => {
@@ -274,6 +317,48 @@ export function BrowserPanel({
     setVisits(next);
     setActive(-1);
   };
+
+  const emulate = (choice: DeviceChoice) => {
+    setDevice(choice);
+    setError(null);
+    void ready.current
+      .then(() => browserEmulate(panel.id, sizeOf(choice)))
+      .catch((reason) => setError(String(reason)));
+  };
+
+  const pickDevice = (value: string) => {
+    setPicked(value);
+    if (value === "custom") {
+      // La medida libre empieza con el tamaño que hay, y se pide con «Aplicar».
+      const size = sizeOf(device);
+      if (size) {
+        setCustomWidth(String(size.width));
+        setCustomHeight(String(size.height));
+      }
+      return;
+    }
+    emulate(value === "panel" ? { kind: "panel" } : { kind: "preset", id: value });
+  };
+
+  const applyCustom = () => {
+    const width = parsePixels(customWidth);
+    const height = parsePixels(customHeight);
+    if (width === null || height === null) {
+      setError("El ancho y el alto deben ser números enteros entre 200 y 4000 píxeles");
+      return;
+    }
+    emulate({ kind: "custom", width, height });
+  };
+
+  const changeScheme = (next: Scheme) => {
+    setScheme(next);
+    setError(null);
+    void ready.current
+      .then(() => browserColorScheme(panel.id, next === "system" ? null : next))
+      .catch((reason) => setError(String(reason)));
+  };
+
+  const emulated = sizeOf(device);
 
   const hardReload = () => {
     setError(null);
@@ -452,6 +537,19 @@ export function BrowserPanel({
           </Tooltip>
         )}
         <IconButton
+          label="Tamaño y tema"
+          data-testid="browser-device"
+          aria-pressed={deviceOpen}
+          onClick={() => setDeviceOpen((open) => !open)}
+        >
+          <IconPhone />
+        </IconButton>
+        {emulated && (
+          <span data-testid="browser-device-size" className="shrink-0 px-1 text-sm text-muted-foreground tabular-nums">
+            {emulated.width} × {emulated.height}
+          </span>
+        )}
+        <IconButton
           ref={moreTrigger}
           label="Más"
           data-testid="browser-more"
@@ -486,6 +584,54 @@ export function BrowserPanel({
           />
         )}
       </form>
+      {deviceOpen && (
+        // La fila de dispositivo: el tamaño con el que se dibuja la página y el tema que ve.
+        <form
+          data-testid="browser-device-bar"
+          aria-label="Tamaño y tema de la página"
+          className="flex h-9 shrink-0 items-center gap-2 overflow-x-auto border-b border-border px-1.5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            applyCustom();
+          }}
+        >
+          <Select label="Tamaño" options={DEVICE_OPTIONS} value={picked} onChange={pickDevice} testId="device-select" />
+          {picked === "custom" && (
+            <>
+              <TextInput
+                data-testid="device-width"
+                aria-label="Ancho en píxeles"
+                inputMode="numeric"
+                placeholder="Ancho"
+                value={customWidth}
+                onChange={(event) => setCustomWidth(event.target.value)}
+                className="w-20! tabular-nums"
+              />
+              <span className="text-sm text-muted-foreground">×</span>
+              <TextInput
+                data-testid="device-height"
+                aria-label="Alto en píxeles"
+                inputMode="numeric"
+                placeholder="Alto"
+                value={customHeight}
+                onChange={(event) => setCustomHeight(event.target.value)}
+                className="w-20! tabular-nums"
+              />
+              <Button type="submit" data-testid="device-apply">
+                Aplicar
+              </Button>
+            </>
+          )}
+          <span className="ml-auto" />
+          <Segmented
+            label="Tema de la página"
+            options={SCHEME_OPTIONS}
+            value={scheme}
+            onChange={changeScheme}
+            testId="device-scheme"
+          />
+        </form>
+      )}
       {error && (
         <p role="alert" data-testid="browser-error" className="px-3 py-1 text-sm text-error">
           {error}
