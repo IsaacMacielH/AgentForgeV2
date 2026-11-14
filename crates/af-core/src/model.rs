@@ -238,6 +238,54 @@ pub struct UsoConversacion {
     pub contexto_ventana: Option<u64>,
 }
 
+/// En qué punto está el objetivo de una conversación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoObjetivo {
+    /// El agente sigue trabajando hacia él.
+    Activo,
+    /// Parado por el usuario, por un fallo o por un reinicio. Se puede reanudar.
+    Pausado,
+    /// El auditor dijo tres veces seguidas que está atascado, o se llegó al tope de continuaciones.
+    Bloqueado,
+    /// Se gastó el presupuesto de tokens.
+    SinPresupuesto,
+    /// El auditor lo dio por cumplido.
+    Cumplido,
+}
+
+/// El objetivo de una conversación: el estado final que el agente debe alcanzar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Objetivo {
+    /// El texto, tal como lo escribió el usuario.
+    pub texto: String,
+    /// En qué punto está.
+    pub estado: EstadoObjetivo,
+    /// Tope de tokens (entrada más salida). Sin valor, no hay tope.
+    #[ts(type = "number | null")]
+    pub presupuesto_tokens: Option<u64>,
+    /// Tokens gastados desde que se fijó.
+    #[ts(type = "number")]
+    pub tokens_usados: u64,
+    /// Continuaciones automáticas enviadas.
+    pub continuaciones: u32,
+    /// Tope de continuaciones automáticas.
+    pub max_continuaciones: u32,
+    /// Veces seguidas que el auditor lo vio atascado.
+    pub atascos: u32,
+    /// Veces seguidas que la auditoría no se pudo hacer o no se entendió.
+    pub fallos_auditoria: u32,
+    /// Se está esperando el veredicto del auditor.
+    pub auditando: bool,
+    /// Lo último que dijo el auditor, o por qué se paró.
+    pub nota: Option<String>,
+    /// Cuándo se fijó. Distingue un objetivo de otro posterior.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
+}
+
 /// Una conversación.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -288,6 +336,9 @@ pub struct Conversacion {
     /// Lo que lleva consumido y cuánto ocupa su contexto.
     #[serde(default)]
     pub uso: UsoConversacion,
+    /// El objetivo de la conversación, si tiene uno.
+    #[serde(default)]
+    pub objetivo: Option<Objetivo>,
 }
 
 /// Un límite de uso, tal como lo informa la CLI.
@@ -968,6 +1019,7 @@ mod tests {
             equipo: Equipo::default(),
             trabajadores: Vec::new(),
             uso: UsoConversacion::default(),
+            objetivo: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

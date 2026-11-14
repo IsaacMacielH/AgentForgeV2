@@ -518,4 +518,28 @@ query: string,
 /**
  * Cuántos resultados como mucho. Se acota entre 1 y 50.
  */
-limit: number, };
+limit: number, } | { "type": "set_goal", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El estado final que el agente debe alcanzar.
+ */
+texto: string, 
+/**
+ * Tope de tokens (entrada más salida). Sin valor, no hay tope.
+ */
+presupuesto_tokens: number | null, } | { "type": "pause_goal", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "resume_goal", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, } | { "type": "clear_goal", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, };

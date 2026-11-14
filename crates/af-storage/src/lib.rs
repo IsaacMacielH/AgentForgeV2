@@ -1019,6 +1019,7 @@ mod tests {
                 equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
                 uso: af_core::model::UsoConversacion::default(),
+                objetivo: None,
             },
             turn,
             updated_at_ms: updated,

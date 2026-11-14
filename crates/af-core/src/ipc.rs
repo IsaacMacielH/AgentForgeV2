@@ -19,7 +19,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 27;
+pub const PROTOCOL_VERSION: u32 = 28;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -506,6 +506,31 @@ pub enum Command {
         query: String,
         /// Cuántos resultados como mucho. Se acota entre 1 y 50.
         limit: u32,
+    },
+    /// Fija el objetivo de una conversación. Sustituye al que hubiera.
+    SetGoal {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El estado final que el agente debe alcanzar.
+        texto: String,
+        /// Tope de tokens (entrada más salida). Sin valor, no hay tope.
+        #[ts(type = "number | null")]
+        presupuesto_tokens: Option<u64>,
+    },
+    /// Pausa el objetivo y detiene el turno en curso.
+    PauseGoal {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Reanuda un objetivo pausado, bloqueado o sin presupuesto.
+    ResumeGoal {
+        /// La conversación.
+        conversation: ConversacionId,
+    },
+    /// Quita el objetivo.
+    ClearGoal {
+        /// La conversación.
+        conversation: ConversacionId,
     },
 }
 
@@ -1586,6 +1611,25 @@ mod tests {
             Command::SearchMessages {
                 query: "zanahoria".into(),
                 limit: 20,
+            },
+            Command::SetGoal {
+                conversation: ConversacionId("c".into()),
+                texto: "Los tests pasan".into(),
+                presupuesto_tokens: Some(100_000),
+            },
+            Command::SetGoal {
+                conversation: ConversacionId("c".into()),
+                texto: "Sin tope".into(),
+                presupuesto_tokens: None,
+            },
+            Command::PauseGoal {
+                conversation: ConversacionId("c".into()),
+            },
+            Command::ResumeGoal {
+                conversation: ConversacionId("c".into()),
+            },
+            Command::ClearGoal {
+                conversation: ConversacionId("c".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

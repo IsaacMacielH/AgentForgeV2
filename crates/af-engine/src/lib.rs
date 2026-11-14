@@ -775,6 +775,14 @@ impl Actor {
                 path,
             } => self.read_file(&conversation, &root, &path),
             Command::SearchMessages { query, limit } => self.search_messages(&query, limit),
+            // Provisional: las órdenes de los objetivos se conectan en la Tarea 2 de OC-26.
+            Command::SetGoal { .. }
+            | Command::PauseGoal { .. }
+            | Command::ResumeGoal { .. }
+            | Command::ClearGoal { .. } => CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "los objetivos aún no están disponibles".to_owned(),
+            },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -1939,6 +1947,7 @@ impl Actor {
                 equipo,
                 trabajadores: Vec::new(),
                 uso: UsoConversacion::default(),
+                objetivo: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

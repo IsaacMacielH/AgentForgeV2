@@ -4,6 +4,7 @@ import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { ModoPermisos } from "./ModoPermisos";
+import type { Objetivo } from "./Objetivo";
 import type { Raiz } from "./Raiz";
 import type { TareaId } from "./TareaId";
 import type { UsoConversacion } from "./UsoConversacion";
@@ -75,4 +76,8 @@ equipo: Equipo,
 /**
  * Lo que lleva consumido y cuánto ocupa su contexto.
  */
-uso: UsoConversacion, };
+uso: UsoConversacion, 
+/**
+ * El objetivo de la conversación, si tiene uno.
+ */
+objetivo: Objetivo | null, };

@@ -581,6 +581,7 @@ impl Actor {
                 equipo: af_core::model::Equipo::default(),
                 trabajadores: Vec::new(),
                 uso: af_core::model::UsoConversacion::default(),
+                objetivo: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
