@@ -13,9 +13,9 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, Concesion, ConcesionId,
     Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo, Espacio, EspacioId,
-    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo,
-    ModoPermisos, OrigenModelos, Preset, PresetId, RaizId, Rol, RolId, SessionId, Sujeto, Tarea,
-    TareaId, TextoGuardado, TextoGuardadoId,
+    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje, MensajeEnCola,
+    MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset, PresetId, RaizId,
+    Rol, RolId, SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.

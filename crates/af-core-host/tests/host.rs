@@ -15,11 +15,10 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
-    DondeEjecutar, GrupoParalelo,
-    Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea, FormaTrabajo, Mensaje,
-    ModeloAuxiliar, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, Raiz, ResultadoRaiz,
-    Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado, TextoGuardadoId, TipoTexto,
-    UsoConversacion, UsoTurno,
+    DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea,
+    FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModelosRol, ModoPermisos, Objetivo,
+    OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
+    TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
@@ -6692,10 +6691,7 @@ async fn a_multirun_gives_each_agent_its_own_conversation() {
         assert_eq!(conversation.grupo.as_ref(), Some(&group.id));
         assert_eq!(conversation.agente, lane.agente);
         assert_eq!(conversation.tarea, None);
-        assert_eq!(
-            client.wait_lane(&lane.conversacion).await,
-            TurnState::Idle
-        );
+        assert_eq!(client.wait_lane(&lane.conversacion).await, TurnState::Idle);
         let messages = client.messages(&lane.conversacion).await;
         assert_eq!(messages[0].autor, Autor::Usuario);
         assert_eq!(text_of(&messages[0]), "Arregla el test");
@@ -6724,10 +6720,7 @@ async fn isolated_lanes_work_in_their_own_worktrees() {
     assert!(group.aislado);
     let mut trees = Vec::new();
     for lane in &group.carriles {
-        assert_eq!(
-            client.wait_lane(&lane.conversacion).await,
-            TurnState::Idle
-        );
+        assert_eq!(client.wait_lane(&lane.conversacion).await, TurnState::Idle);
         let root = client.roots(&lane.conversacion).await[0].clone();
         assert!(root.ruta.contains(".worktrees"), "{}", root.ruta);
         assert!(root.es_git);
@@ -6842,10 +6835,7 @@ async fn a_multirun_survives_a_restart() {
         .multirun(&origin, "Arregla el test", &["claude", "codex"], false)
         .await;
     for lane in &group.carriles {
-        assert_eq!(
-            client.wait_lane(&lane.conversacion).await,
-            TurnState::Idle
-        );
+        assert_eq!(client.wait_lane(&lane.conversacion).await, TurnState::Idle);
     }
     assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
     assert_eq!(core.child.wait().unwrap().code(), Some(0));

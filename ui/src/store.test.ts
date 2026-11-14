@@ -28,6 +28,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     equipo: { apagados: [], modelos: [] },
     uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
     objetivo: null,
+    grupo: null,
   },
   turn,
   updated_at_ms: 1,
@@ -52,6 +53,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   tareas: [],
   distros_wsl: [],
   auxiliar: null,
+  grupos: [],
 });
 const task = (id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,

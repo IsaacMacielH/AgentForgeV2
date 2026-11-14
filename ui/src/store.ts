@@ -136,6 +136,9 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq };
     case "auxiliary_changed":
       return { ...state, seq, auxiliar: event.auxiliar };
+    // Los multi-runs se guardan en el estado con su interfaz (OC-30).
+    case "multi_runs_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
