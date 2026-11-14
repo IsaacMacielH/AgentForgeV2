@@ -26,6 +26,8 @@ import {
 } from "./icons";
 import { send } from "./core";
 import { Inbox } from "./Inbox";
+import { chatsOf } from "./projects";
+import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
@@ -52,6 +54,10 @@ const COLLAPSED_KEY = "af.sidebar.proyectosPlegados";
 const CLOSED_PROJECTS_KEY = "af.sidebar.proyectosCerrados";
 /** Conversaciones de un proyecto antes de «Ver todas» (screenshots/01-inicio.png). */
 const PROJECT_LIMIT = 6;
+/** La sección «Chats» plegada (se recuerda). */
+const CHATS_COLLAPSED_KEY = "af.sidebar.chatsPlegados";
+/** Chats antes de «Mostrar más». */
+const CHATS_LIMIT = 5;
 
 function loadClosed(): Set<string> {
   try {
@@ -318,6 +324,7 @@ export function Sidebar({
   onForgetClose,
   onSettings,
   onNewProject,
+  onNewChat,
   onMarkAllSeen,
   onRename,
   onPin,
@@ -346,6 +353,8 @@ export function Sidebar({
   onSettings: () => void;
   /** Elige una carpeta y empieza una conversación en ella. */
   onNewProject: () => void;
+  /** Empieza un chat: una conversación sin proyecto. */
+  onNewChat: () => void;
   /** Marca como vistas todas las conversaciones con novedades. */
   onMarkAllSeen: () => void;
   onRename: (conversation: string, title: string) => void;
@@ -419,7 +428,35 @@ export function Sidebar({
     setRowMenu({ id });
   };
 
-  const visible = applyFilters(state.conversations, state.approvals, state.tareas, view);
+  // Los chats tienen su sección: no salen también en la lista de proyectos.
+  const chats = chatsOf(state);
+  const chatIds = new Set(chats.map((info) => info.conversacion.id));
+  const [chatsCollapsed, setChatsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(CHATS_COLLAPSED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleChats = () => {
+    setChatsCollapsed(!chatsCollapsed);
+    try {
+      localStorage.setItem(CHATS_COLLAPSED_KEY, String(!chatsCollapsed));
+    } catch {
+      /* sin almacenamiento: no se recuerda */
+    }
+  };
+  const [allChats, setAllChats] = useState(false);
+  // Los primeros, y el que se mira aunque quede más abajo.
+  const shownChats = allChats
+    ? chats
+    : [
+        ...chats.slice(0, CHATS_LIMIT),
+        ...chats.slice(CHATS_LIMIT).filter((info) => info.conversacion.id === state.selected),
+      ];
+
+  const listed = state.conversations.filter((info) => !chatIds.has(info.conversacion.id));
+  const visible = applyFilters(listed, state.approvals, state.tareas, view);
   const grouped = view.groupBy === "project";
   const hasUnseen = state.conversations.some((info) => info.conversacion.sin_ver);
 
@@ -808,6 +845,60 @@ export function Sidebar({
         onDeny={onDeny}
         onDismiss={onDismiss}
       />
+      {/* Los chats: conversaciones sin proyecto, encima de los proyectos. */}
+      <section aria-label="Chats" data-testid="chats-section" className="shrink-0">
+        <div className="group/chats relative mx-2 mt-4 flex h-8 items-center gap-1 px-2">
+          <button
+            type="button"
+            data-testid="chats-collapse"
+            aria-expanded={!chatsCollapsed}
+            aria-controls="sidebar-chats"
+            onClick={toggleChats}
+            className="flex min-w-0 items-center gap-1 rounded-lg text-sm font-medium tracking-[-0.18px] text-muted-foreground hover:text-secondary-foreground"
+          >
+            <span className="truncate">Chats</span>
+            {/* Plegada, la flecha se ve siempre; desplegada, solo al pasar por la cabecera. */}
+            <span
+              className={`shrink-0 transition-opacity ${
+                chatsCollapsed ? "" : "opacity-0 group-focus-within/chats:opacity-100 group-hover/chats:opacity-100"
+              }`}
+            >
+              <IconChevronDown className="chevron" style={{ transform: chatsCollapsed ? "rotate(-90deg)" : undefined }} />
+            </span>
+          </button>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <IconButton
+              label="Nuevo chat"
+              size={20}
+              tone="muted"
+              data-testid="new-chat"
+              disabled={!connected}
+              onClick={onNewChat}
+              className="rounded-md"
+            >
+              <IconPlus />
+            </IconButton>
+          </div>
+        </div>
+        {!chatsCollapsed && chats.length > 0 && (
+          <ScrollArea id="sidebar-chats" viewportClassName="max-h-[35vh] px-2 [overscroll-behavior:none]">
+            <nav aria-label="Chats">
+              {shownChats.map((info) => row(info, { projectLabel: null }))}
+              {chats.length > CHATS_LIMIT && (
+                <button
+                  type="button"
+                  data-testid="chats-show-more"
+                  aria-expanded={allChats}
+                  onClick={() => setAllChats(!allChats)}
+                  className="sidebar-row flex h-8 w-full items-center rounded-lg pl-2 text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
+                >
+                  {allChats ? "Mostrar menos" : `Mostrar más (${chats.length})`}
+                </button>
+              )}
+            </nav>
+          </ScrollArea>
+        )}
+      </section>
       {/* Cabecera de la lista: título plegable y acciones */}
       <div className="group/header relative mx-2 mt-4 flex h-8 shrink-0 items-center gap-1 px-2">
         <button
@@ -871,7 +962,7 @@ export function Sidebar({
       </div>
       <ScrollArea id="sidebar-list" className="min-h-0 flex-1" viewportClassName="px-2 pb-2 [overscroll-behavior:none]">
         <nav aria-label="Conversaciones">
-          {collapsed ? null : visible.length === 0 && state.conversations.length > 0 ? (
+          {collapsed ? null : visible.length === 0 && listed.length > 0 ? (
             <p className="px-2 py-2 text-base text-muted-foreground" data-testid="list-empty">
               {view.onlyArchived ? "No hay conversaciones archivadas" : "Ninguna conversación coincide con el filtro"}
             </p>

@@ -512,6 +512,12 @@ export function App() {
     if (folder) await createIn(folder);
   };
 
+  /** «Nuevo chat»: una conversación sin proyecto, en una carpeta propia que pone el núcleo. */
+  const newChat = async () => {
+    const result = await run({ type: "create_chat" });
+    if (result.type === "conversation") select(result.info.conversacion.id);
+  };
+
   /** El «+» de un proyecto: siempre una conversación nueva en su carpeta. */
   const startIn = async (folder: string | null) => {
     if (folder) await createIn(folder);
@@ -793,6 +799,7 @@ export function App() {
     paletteCommands.push(
       { id: "new-conversation", label: "Nueva conversación", shortcut: shortcutLabel("new-conversation"), run: newConversation },
       { id: "new-project", label: "Crear nuevo proyecto", run: () => void openFolder() },
+      { id: "new-chat", label: "Nuevo chat sin proyecto", run: () => void newChat() },
     );
   }
   paletteCommands.push(
@@ -908,6 +915,7 @@ export function App() {
     onForgetClose={() => void run({ type: "set_close_behavior", behavior: null })}
     onSettings={() => setSettings(true)}
     onNewProject={() => void openFolder()}
+    onNewChat={() => void newChat()}
     onMarkAllSeen={markAllSeen}
     onRename={(conversation, title) =>
       void run({ type: "rename_conversation", conversation, title })
