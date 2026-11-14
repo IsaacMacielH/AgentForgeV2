@@ -49,7 +49,8 @@ import { SearchPalette, type PaletteCommand } from "./SearchPalette";
 import type { SearchMode } from "./search";
 import { Settings, type SettingsSection } from "./Settings";
 import { Sidebar } from "./Sidebar";
-import { espacioName } from "./sidebarView";
+import { espacioName, hasGit } from "./sidebarView";
+import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
 import { IconBolt, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconStop, IconTerminal } from "./icons";
@@ -615,6 +616,16 @@ export function App() {
   };
 
   const projects = useMemo(() => projectsOf(state), [state.espacios, state.conversations]);
+  /** El proyecto del diálogo «Nuevo worktree», o `null`. */
+  const [worktreeFor, setWorktreeFor] = useState<string | null>(null);
+  const worktreeProject = worktreeFor ? projects.find((project) => project.espacio.id === worktreeFor) : undefined;
+  /** El proyecto de la conversación abierta, si en él se puede crear un worktree: tiene Git y no es un worktree. */
+  const worktreeHome = (() => {
+    const espacio = current && state.espacios.find((known) => known.id === current.conversacion.espacio);
+    return espacio && !espacio.chats && espacio.worktree_de === null && hasGit(espacio, state.conversations)
+      ? espacio
+      : undefined;
+  })();
 
   /** «Nueva conversación»: con proyectos conocidos se elige uno; sin ninguno, solo queda elegir carpeta. */
   const newConversation = () => {
@@ -991,6 +1002,17 @@ export function App() {
         label: "Exportar la conversación como Markdown",
         run: () => void exportConversation(id),
       });
+      if (worktreeHome) {
+        const home = worktreeHome.id;
+        paletteCommands.push({
+          id: "new-worktree",
+          label: "Nuevo worktree en este proyecto",
+          run: () => {
+            showCanvas();
+            setWorktreeFor(home);
+          },
+        });
+      }
     }
   }
   if (state.conversations.some((info) => info.conversacion.sin_ver)) {
@@ -1020,6 +1042,7 @@ export function App() {
     onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
     onNew={newConversation}
     onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
+    onNewWorktree={(espacio) => setWorktreeFor(espacio.id)}
     onSelect={select}
     openGroup={openGroup}
     onOpenGroup={showGroup}
@@ -1417,6 +1440,18 @@ export function App() {
               </Button>
             </>
           }
+        />
+      )}
+
+      {worktreeProject && (
+        <NewWorktreeDialog
+          project={worktreeProject}
+          setup={worktreeProject.espacio.preparacion}
+          onCreated={(conversation) => {
+            setWorktreeFor(null);
+            select(conversation);
+          }}
+          onClose={() => setWorktreeFor(null)}
         />
       )}
 

@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
+import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import {
   IconArchive,
+  IconBranch,
   IconChevronDown,
   IconCopy,
   IconDownload,
@@ -32,6 +34,8 @@ import { goalLabel, goalTone } from "./goals";
 import { GOAL_TONE_CLASS } from "./GoalStrip";
 import { Inbox } from "./Inbox";
 import { chatsOf } from "./projects";
+import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
 import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { useToast } from "./ui/Toast";
@@ -43,8 +47,10 @@ import {
   espacioName,
   groupByProject,
   groupByStatus,
+  hasGit,
   type ListEntry,
   loadView,
+  type ProjectGroup,
   saveView,
   type SidebarView,
   sortConversations,
@@ -399,6 +405,9 @@ function MultiRunRow({
   );
 }
 
+/** Lo que responde el núcleo al quitar un worktree con cambios sin confirmar (OC-36). */
+const WORKTREE_DIRTY = "Este worktree tiene cambios sin confirmar.";
+
 /** Copia texto al portapapeles; sin permiso, no pasa nada. */
 function copyText(text: string) {
   try {
@@ -417,6 +426,7 @@ export function Sidebar({
   onDismiss,
   onNew,
   onNewIn,
+  onNewWorktree,
   onSelect,
   openGroup,
   onOpenGroup,
@@ -447,6 +457,8 @@ export function Sidebar({
   onNew: () => void;
   /** Empieza una conversación en ese proyecto. */
   onNewIn: (espacio: Espacio) => void;
+  /** Abre el diálogo «Nuevo worktree» de ese proyecto. */
+  onNewWorktree: (espacio: Espacio) => void;
   onSelect: (id: string) => void;
   /** El multi-run cuya vista de comparación se ve, o `null`. */
   openGroup: string | null;
@@ -536,6 +548,39 @@ export function Sidebar({
     }
     rowAnchor.current = button;
     setRowMenu({ id });
+  };
+
+  /** Las opciones abiertas de un worktree (su espacio), y bajo qué botón. */
+  const [worktreeMenu, setWorktreeMenu] = useState<string | null>(null);
+  const worktreeAnchor = useRef<HTMLElement | null>(null);
+  const openWorktreeMenu = (id: string, button: HTMLElement) => {
+    if (worktreeMenu === id) {
+      setWorktreeMenu(null);
+      return;
+    }
+    worktreeAnchor.current = button;
+    setWorktreeMenu(id);
+  };
+  /** El worktree que se está quitando: primero se confirma y, si tiene cambios sin confirmar, otra vez. */
+  const [removing, setRemoving] = useState<{
+    espacio: Espacio;
+    dirty: boolean;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+  const removeWorktree = async (forzar: boolean) => {
+    if (!removing) return;
+    const espacio = removing.espacio;
+    setRemoving({ ...removing, busy: true, error: null });
+    let result: CommandResult;
+    try {
+      result = await send({ type: "remove_worktree", espacio: espacio.id, forzar });
+    } catch (error) {
+      result = { type: "error", code: "internal", message: String(error) };
+    }
+    if (result.type !== "error") setRemoving(null);
+    else if (!forzar && result.message === WORKTREE_DIRTY) setRemoving({ espacio, dirty: true, busy: false, error: null });
+    else setRemoving({ espacio, dirty: forzar, busy: false, error: result.message });
   };
 
   // Los chats tienen su sección: no salen también en la lista de proyectos.
@@ -877,25 +922,134 @@ export function Sidebar({
     ];
   };
 
+  /** Las conversaciones de un proyecto o de un worktree, hasta «Ver todas» y con la que se mira. */
+  const groupRows = (espacio: Espacio, conversations: ConversationInfo[]) => {
+    // Los workers van debajo de su orquestador.
+    const { top, workersOf } = buildProjectTree(conversations, state.tareas);
+    // Los carriles de un multi-run van bajo la fila de su grupo.
+    const entries = withMultiRuns(top, state.multiRuns);
+    const all = showAll.has(espacio.id);
+    const holdsSelected = (entry: ListEntry) =>
+      entry.kind === "multirun"
+        ? entry.group.id === openGroup || entry.lanes.some((lane) => lane.conversacion.id === state.selected)
+        : entry.info.conversacion.id === state.selected ||
+          workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected);
+    // Las primeras, y la que se mira aunque quede más abajo.
+    const shown = all
+      ? entries
+      : [...entries.slice(0, PROJECT_LIMIT), ...entries.slice(PROJECT_LIMIT).filter(holdsSelected)];
+    return (
+      <>
+        {shown.map((entry) => entryRows(entry, workersOf))}
+        {entries.length > PROJECT_LIMIT && (
+          <button
+            type="button"
+            data-testid="project-see-all"
+            aria-expanded={all}
+            onClick={() => {
+              const next = new Set(showAll);
+              if (!next.delete(espacio.id)) next.add(espacio.id);
+              setShowAll(next);
+            }}
+            className="sidebar-row flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
+          >
+            {all ? "Ver menos" : `Ver todas (${entries.length})`}
+          </button>
+        )}
+      </>
+    );
+  };
+
+  /** Un worktree bajo su proyecto: su rama, plegable, con su «+», su menú y sus conversaciones debajo. */
+  const worktreeRows = ({ espacio, conversations }: ProjectGroup) => {
+    const closed = closedProjects.has(espacio.id);
+    const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
+    const branch = espacio.rama ?? espacio.nombre;
+    const shown = worktreeMenu === espacio.id ? "opacity-100" : "opacity-0 group-hover/worktree:opacity-100 group-focus-within/worktree:opacity-100";
+    return (
+      <div key={espacio.id} data-testid="worktree-row" data-espacio={espacio.id} data-retired={espacio.retirado}>
+        <div className="group/worktree relative">
+          <button
+            type="button"
+            data-testid="worktree-toggle"
+            aria-expanded={!closed}
+            title={espacio.carpeta_identidad ?? undefined}
+            onClick={() => toggleProject(espacio.id)}
+            className="sidebar-row flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-[60px] pl-[30px] text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
+          >
+            <IconBranch className="shrink-0 text-muted-foreground" />
+            <span data-testid="worktree-branch-name" className="min-w-0 flex-1 truncate">
+              {branch}
+            </span>
+            <span
+              data-attention={worst}
+              aria-label={ATTENTION_LABEL[worst]}
+              className={`size-2 shrink-0 rounded-full ${dotClass(worst)}`}
+            />
+          </button>
+          <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
+            <Tooltip content="Nueva conversación en este worktree">
+              <button
+                type="button"
+                data-testid="worktree-new"
+                aria-label={`Nueva conversación en ${branch}`}
+                disabled={!connected || espacio.retirado}
+                onClick={() => onNewIn(espacio)}
+                className={ROW_BUTTON}
+              >
+                <IconPlus />
+              </button>
+            </Tooltip>
+            <Tooltip content="Opciones del worktree">
+              <button
+                type="button"
+                data-testid="worktree-options"
+                aria-label={`Opciones del worktree ${branch}`}
+                aria-haspopup="menu"
+                aria-expanded={worktreeMenu === espacio.id}
+                onClick={(event) => openWorktreeMenu(espacio.id, event.currentTarget)}
+                className={ROW_BUTTON}
+              >
+                <IconMore />
+              </button>
+            </Tooltip>
+          </span>
+        </div>
+        {!closed && <div className="pl-[22px]">{groupRows(espacio, conversations)}</div>}
+      </div>
+    );
+  };
+
+  const worktreeItems = (espacio: Espacio): MenuItem[] => [
+    {
+      kind: "action",
+      label: "Nueva conversación",
+      testId: "worktree-new-conversation",
+      icon: <IconPlus />,
+      disabled: !connected || espacio.retirado,
+      onAction: () => onNewIn(espacio),
+    },
+    { kind: "separator" },
+    {
+      kind: "action",
+      label: "Quitar worktree…",
+      testId: "worktree-remove",
+      icon: <IconTrash />,
+      destructive: true,
+      disabled: !connected || espacio.retirado,
+      onAction: () => setRemoving({ espacio, dirty: false, busy: false, error: null }),
+    },
+  ];
+  const worktreeMenuEspacio = worktreeMenu ? state.espacios.find((espacio) => espacio.id === worktreeMenu) : undefined;
+
   const byProject = () =>
     groupByProject(visible, state.espacios, view.sortProjects, view.sortConversations).map(
-      ({ espacio, conversations }) => {
-        const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
-        // Los workers van debajo de su orquestador.
-        const { top, workersOf } = buildProjectTree(conversations, state.tareas);
-        // Los carriles de un multi-run van bajo la fila de su grupo.
-        const entries = withMultiRuns(top, state.multiRuns);
+      ({ espacio, conversations, worktrees }) => {
+        const everything = [...conversations, ...worktrees.flatMap((worktree) => worktree.conversations)];
+        const worst = rollup(everything.map((info) => attentionOf(info, state.approvals)));
         const closed = closedProjects.has(espacio.id);
-        const all = showAll.has(espacio.id);
-        const holdsSelected = (entry: ListEntry) =>
-          entry.kind === "multirun"
-            ? entry.group.id === openGroup || entry.lanes.some((lane) => lane.conversacion.id === state.selected)
-            : entry.info.conversacion.id === state.selected ||
-              workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected);
-        // Las primeras, y la que se mira aunque quede más abajo.
-        const shown = all
-          ? entries
-          : [...entries.slice(0, PROJECT_LIMIT), ...entries.slice(PROJECT_LIMIT).filter(holdsSelected)];
+        // Un worktree se crea desde su proyecto principal, y solo si es un repositorio.
+        const git = espacio.worktree_de === null && hasGit(espacio, state.conversations);
         return (
           <section key={espacio.id} className="mt-1.5">
             <div className="group/project relative">
@@ -905,7 +1059,9 @@ export function Sidebar({
                   data-testid="project-toggle"
                   aria-expanded={!closed}
                   onClick={() => toggleProject(espacio.id)}
-                  className="sidebar-row flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-9 pl-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
+                  className={`sidebar-row flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pl-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground ${
+                    git ? "pr-[60px]" : "pr-9"
+                  }`}
                 >
                   {closed ? <IconFolder className="shrink-0" /> : <IconFolderOpen className="shrink-0" />}
                   <span className="min-w-0 flex-1 truncate">{espacio.nombre}</span>
@@ -917,6 +1073,19 @@ export function Sidebar({
                   />
                 </button>
               </h2>
+              {git && (
+                <IconButton
+                  label="Nuevo worktree"
+                  size={24}
+                  data-testid="new-worktree"
+                  data-project={espacio.id}
+                  disabled={!connected}
+                  onClick={() => onNewWorktree(espacio)}
+                  className="absolute top-1 right-8 rounded-md opacity-0 focus-visible:opacity-100 disabled:opacity-0 group-hover/project:opacity-100"
+                >
+                  <IconBranch />
+                </IconButton>
+              )}
               <Tooltip content="Nueva conversación en este proyecto">
                 <button
                   type="button"
@@ -931,22 +1100,8 @@ export function Sidebar({
                 </button>
               </Tooltip>
             </div>
-            {!closed && shown.map((entry) => entryRows(entry, workersOf))}
-            {!closed && entries.length > PROJECT_LIMIT && (
-              <button
-                type="button"
-                data-testid="project-see-all"
-                aria-expanded={all}
-                onClick={() => {
-                  const next = new Set(showAll);
-                  if (!next.delete(espacio.id)) next.add(espacio.id);
-                  setShowAll(next);
-                }}
-                className="sidebar-row flex h-8 w-full items-center rounded-lg pl-[30px] text-left text-base text-secondary-foreground opacity-75 hover:bg-muted hover:opacity-100"
-              >
-                {all ? "Ver menos" : `Ver todas (${entries.length})`}
-              </button>
-            )}
+            {!closed && groupRows(espacio, conversations)}
+            {!closed && worktrees.map(worktreeRows)}
           </section>
         );
       },
@@ -1175,6 +1330,69 @@ export function Sidebar({
           width={232}
           onClose={() => setRowMenu(null)}
         />
+      )}
+      {worktreeMenu && worktreeMenuEspacio && (
+        <Menu
+          items={worktreeItems(worktreeMenuEspacio)}
+          label="Opciones del worktree"
+          anchorRef={worktreeAnchor}
+          width={232}
+          onClose={() => setWorktreeMenu(null)}
+        />
+      )}
+      {removing && (
+        <Dialog
+          // Con cambios sin confirmar es otro diálogo: el foco vuelve a entrar por «Cancelar».
+          key={removing.dirty ? "dirty" : "clean"}
+          testId="worktree-remove-dialog"
+          title={`¿Quitar el worktree ${removing.espacio.rama ?? removing.espacio.nombre}?`}
+          description={
+            removing.dirty
+              ? "Tiene cambios sin confirmar que se perderán."
+              : "Se borra la carpeta del worktree. Su rama y sus conversaciones (archivadas) se conservan."
+          }
+          onClose={() => setRemoving(null)}
+          footer={
+            <>
+              <Button
+                size="md"
+                variant="ghost"
+                data-testid="worktree-remove-cancel"
+                data-autofocus=""
+                onClick={() => setRemoving(null)}
+              >
+                Cancelar
+              </Button>
+              {removing.dirty ? (
+                <Button
+                  size="md"
+                  variant="destructive"
+                  data-testid="worktree-remove-force"
+                  disabled={removing.busy}
+                  onClick={() => void removeWorktree(true)}
+                >
+                  Quitar de todos modos
+                </Button>
+              ) : (
+                <Button
+                  size="md"
+                  variant="destructive"
+                  data-testid="worktree-remove-confirm"
+                  disabled={removing.busy}
+                  onClick={() => void removeWorktree(false)}
+                >
+                  Quitar
+                </Button>
+              )}
+            </>
+          }
+        >
+          {removing.error && (
+            <p role="alert" data-testid="worktree-remove-error" className="text-sm text-error">
+              {removing.error}
+            </p>
+          )}
+        </Dialog>
       )}
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim p-4">

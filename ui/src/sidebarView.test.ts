@@ -7,6 +7,7 @@ import {
   sortConversations as sortConvs,
   groupByProject,
   groupByStatus,
+  hasGit,
   buildProjectTree,
   isWorker,
   orchestratorIdOf,
@@ -304,6 +305,57 @@ describe("groupByProject", () => {
     ];
     const groups = groupByProject(convs, [e1, e2], "activity", "activity");
     expect(groups[0].espacio.id).toBe("e2"); // más reciente
+  });
+
+  const wt = (id: string, rama: string, de: string): Espacio => ({ ...mkEspacio(id, rama), worktree_de: de, rama });
+
+  it("un worktree va dentro de su principal y no sale suelto", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("c2", "w1"), mkInfo("c3", "w2")];
+    const groups = groupByProject(convs, [e1, e2, wt("w1", "zz/uno", "e1"), wt("w2", "aa/dos", "e1")], "name", "activity");
+    expect(groups.map((g) => g.espacio.id)).toEqual(["e1"]);
+    expect(groups[0].conversations.map((c) => c.conversacion.id)).toEqual(["c1"]);
+    expect(groups[0].worktrees.map((g) => [g.espacio.id, g.conversations.map((c) => c.conversacion.id)])).toEqual([
+      ["w2", ["c3"]],
+      ["w1", ["c2"]],
+    ]);
+  });
+
+  it("un principal sin conversaciones propias sale si un worktree suyo las tiene; un worktree sin ellas, no", () => {
+    const groups = groupByProject([mkInfo("c1", "w1")], [e1, wt("w1", "uno", "e1"), wt("w2", "dos", "e1")], "name", "activity");
+    expect(groups.map((g) => g.espacio.id)).toEqual(["e1"]);
+    expect(groups[0].conversations).toEqual([]);
+    expect(groups[0].worktrees.map((g) => g.espacio.id)).toEqual(["w1"]);
+  });
+
+  it("un worktree cuyo principal ya no existe es un proyecto más", () => {
+    const groups = groupByProject([mkInfo("c1", "w1")], [e1, wt("w1", "huerfana", "e9")], "name", "activity");
+    expect(groups.map((g) => [g.espacio.id, g.worktrees.length])).toEqual([["w1", 0]]);
+  });
+
+  it("por actividad, cuenta también la de sus worktrees", () => {
+    const convs = [
+      mkInfo("c1", "e1", { updated_at_ms: 1000 }),
+      mkInfo("c2", "e2", { updated_at_ms: 2000 }),
+      mkInfo("c3", "w1", { updated_at_ms: 3000 }),
+    ];
+    const groups = groupByProject(convs, [e1, e2, wt("w1", "uno", "e1")], "activity", "activity");
+    expect(groups.map((g) => g.espacio.id)).toEqual(["e1", "e2"]);
+  });
+});
+
+describe("hasGit", () => {
+  const raiz = (es_git: boolean) =>
+    ({ id: "r", ruta: "D:\\Apps", es_git }) as ConversationInfo["conversacion"]["raices"][number];
+  const withRoots = (id: string, espacio: string, raices: ConversationInfo["conversacion"]["raices"]) => {
+    const info = mkInfo(id, espacio);
+    return { ...info, conversacion: { ...info.conversacion, raices } };
+  };
+
+  it("si alguna conversación del proyecto trabaja en un repositorio Git", () => {
+    const e1 = mkEspacio("e1", "Apps");
+    expect(hasGit(e1, [withRoots("c1", "e1", [raiz(false)]), withRoots("c2", "e1", [raiz(true)])])).toBe(true);
+    expect(hasGit(e1, [withRoots("c1", "e1", [raiz(false)]), withRoots("c2", "e2", [raiz(true)])])).toBe(false);
+    expect(hasGit(e1, [])).toBe(false);
   });
 });
 

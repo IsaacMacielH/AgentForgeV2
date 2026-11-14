@@ -154,33 +154,68 @@ export type ProjectGroup = {
   kind: "project";
   espacio: Espacio;
   conversations: ConversationInfo[];
+  /** Sus worktrees con alguna conversación a la vista, en el orden de los proyectos. Un worktree no tiene. */
+  worktrees: ProjectGroup[];
 };
 
-/** Ordena proyectos y construye grupos por proyecto. */
+/** Ordena los grupos de proyecto por nombre o por su conversación más reciente, worktrees incluidos. */
+function sortGroups(groups: ProjectGroup[], sortProjects: SortProjects): void {
+  if (sortProjects === "name") {
+    groups.sort((a, b) => a.espacio.nombre.localeCompare(b.espacio.nombre, "es"));
+  } else {
+    // Última actividad: el proyecto con la conversación más reciente arriba
+    const latestOf = (g: ProjectGroup): number =>
+      Math.max(
+        g.conversations.reduce((max, c) => Math.max(max, c.updated_at_ms), 0),
+        ...g.worktrees.map(latestOf),
+      );
+    groups.sort((a, b) => latestOf(b) - latestOf(a));
+  }
+}
+
+/**
+ * Ordena proyectos y construye grupos por proyecto. Un worktree va dentro del grupo de su principal; si el
+ * principal ya no existe, es un proyecto más.
+ */
 export function groupByProject(
   conversations: ConversationInfo[],
   espacios: Espacio[],
   sortProjects: SortProjects,
   sortConvs: SortConversations,
 ): ProjectGroup[] {
-  // Recopilar espacios que tienen conversaciones visibles
+  const known = new Set(espacios.map((espacio) => espacio.id));
+  const nested = (espacio: Espacio) => espacio.worktree_de !== null && known.has(espacio.worktree_de);
+  const own = (espacio: Espacio) => conversations.filter((c) => c.conversacion.espacio === espacio.id);
+  // Recopilar espacios que tienen conversaciones visibles, o algún worktree con ellas
   const groups: ProjectGroup[] = [];
   for (const espacio of espacios) {
-    const convs = conversations.filter((c) => c.conversacion.espacio === espacio.id);
-    if (convs.length === 0) continue;
-    groups.push({ kind: "project", espacio, conversations: sortConversations(convs, sortConvs) });
+    if (nested(espacio)) continue;
+    const worktrees: ProjectGroup[] = [];
+    for (const worktree of espacios) {
+      if (worktree.worktree_de !== espacio.id) continue;
+      const convs = own(worktree);
+      if (convs.length === 0) continue;
+      worktrees.push({
+        kind: "project",
+        espacio: worktree,
+        conversations: sortConversations(convs, sortConvs),
+        worktrees: [],
+      });
+    }
+    const convs = own(espacio);
+    if (convs.length === 0 && worktrees.length === 0) continue;
+    sortGroups(worktrees, sortProjects);
+    groups.push({ kind: "project", espacio, conversations: sortConversations(convs, sortConvs), worktrees });
   }
-
-  // Ordenar proyectos
-  if (sortProjects === "name") {
-    groups.sort((a, b) => a.espacio.nombre.localeCompare(b.espacio.nombre, "es"));
-  } else {
-    // Última actividad: el proyecto con la conversación más reciente arriba
-    const latestOf = (g: ProjectGroup) =>
-      g.conversations.reduce((max, c) => Math.max(max, c.updated_at_ms), 0);
-    groups.sort((a, b) => latestOf(b) - latestOf(a));
-  }
+  sortGroups(groups, sortProjects);
   return groups;
+}
+
+/** Si el proyecto es un repositorio Git, según las carpetas de sus conversaciones. */
+export function hasGit(espacio: Espacio, conversations: readonly ConversationInfo[]): boolean {
+  return conversations.some(
+    (info) => info.conversacion.espacio === espacio.id && info.conversacion.raices.some((raiz) => raiz.es_git),
+  );
 }
 
 // ---------------------------------------------------------------------------
