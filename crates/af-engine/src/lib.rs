@@ -13,6 +13,7 @@ mod browser;
 mod context;
 mod dev_servers;
 mod message_queue;
+mod message_search;
 mod orchestration;
 mod organize;
 mod providers;
@@ -228,6 +229,7 @@ impl Engine {
         }
         actor.resume_tasks();
         actor.start_discovery(false);
+        let _ = actor.messages.try_send(Message::IndexBackfill);
         tokio::spawn(actor.run(inbox, stop_tx));
         Ok(Self {
             messages,
@@ -358,6 +360,8 @@ enum Message {
     AuxExited {
         job: u64,
     },
+    /// Toca otra tanda del relleno inicial del índice de mensajes.
+    IndexBackfill,
 }
 
 struct ConversationState {
@@ -540,6 +544,7 @@ impl Actor {
                         }
                         Message::AuxLine { job, line } => self.on_aux_line(job, &line),
                         Message::AuxExited { job } => self.on_aux_exited(job),
+                        Message::IndexBackfill => self.backfill_step(),
                     }
                 }
                 // En reposo no hay nada que guardar: el temporizador no debe despertar al núcleo.
@@ -768,8 +773,7 @@ impl Actor {
                 root,
                 path,
             } => self.read_file(&conversation, &root, &path),
-            // Provisional hasta que exista el índice.
-            Command::SearchMessages { .. } => CommandResult::MessageHits { hits: Vec::new() },
+            Command::SearchMessages { query, limit } => self.search_messages(&query, limit),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -1977,6 +1981,7 @@ impl Actor {
         self.seen_by_writing(&id);
         self.flush();
         self.save_message(&id, &user);
+        self.index_message(&id, &user);
         self.emit(CoreEvent::MessageChanged {
             conversation: id.clone(),
             message: user,

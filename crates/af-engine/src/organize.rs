@@ -229,6 +229,9 @@ impl Actor {
 
     /// Suelta lo que el núcleo guarda en memoria de una conversación eliminada.
     fn forget_conversation(&mut self, id: &ConversacionId) {
+        if let Err(error) = self.storage.unindex_conversation(id) {
+            tracing::warn!(%error, "no se pudo quitar la conversación del índice de mensajes");
+        }
         self.conversations.remove(id);
         self.turns.remove(id);
         self.resume_prompts.remove(id);

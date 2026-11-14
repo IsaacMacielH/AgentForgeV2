@@ -290,6 +290,10 @@ impl Actor {
         let turn = self.turns.remove(id);
         let context = turn.as_ref().map_or((None, None), |turn| turn.context);
         let message = turn.map(|turn| turn.message);
+        // El mensaje del agente ya está cerrado: se indexa una vez, no en cada guardado.
+        if let Some(message) = &message {
+            self.index_message(id, message);
+        }
         self.release_bridge(id);
         // Lo que sigue sin responder ya no tiene quién espere.
         let pending = self.pending_of(id);
