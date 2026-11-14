@@ -13,6 +13,7 @@ mod browser;
 mod context;
 mod dev_servers;
 mod goals;
+mod knowledge;
 mod message_queue;
 mod message_search;
 mod multirun;
@@ -813,9 +814,18 @@ impl Actor {
                 conversation,
             } => self.keep_lane(&grupo, &conversation),
             Command::DiscardMultiRun { grupo } => self.discard_multirun(&grupo),
-            Command::ListKnowledge { .. }
-            | Command::SaveKnowledge { .. }
-            | Command::RemoveKnowledge { .. } => internal("todavía no implementado"),
+            Command::ListKnowledge { espacio } => self.list_knowledge(&espacio),
+            Command::SaveKnowledge {
+                entrada,
+                esperado_ms,
+            } => match self.save_knowledge(entrada, esperado_ms, None) {
+                Ok(entrada) => CommandResult::KnowledgeSaved { entrada },
+                Err((code, message)) => CommandResult::Error { code, message },
+            },
+            Command::RemoveKnowledge { id } => match self.remove_knowledge(&id) {
+                Ok(_) => CommandResult::Done,
+                Err((code, message)) => CommandResult::Error { code, message },
+            },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
