@@ -2,9 +2,14 @@
 //! conversación y los comandos de preparación del proyecto. También se listan y se quitan. La rama nunca se
 //! borra.
 
-use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{Espacio, EspacioId};
+use std::path::{Path, PathBuf};
 
+use af_core::ipc::{Command, CommandResult, CoreEvent, ErrorCode, TerminalKind};
+use af_core::model::{Espacio, EspacioId};
+use af_process::EnvAdditions;
+use af_workspace::branches::valid_branch_name;
+
+use crate::terminals::{OpenRequest, find_shell};
 use crate::{Actor, internal, roots};
 
 const MAX_SETUP_COMMANDS: usize = 10;
@@ -75,6 +80,18 @@ fn no_git() -> CommandResult {
     bad_request("Este proyecto no tiene Git.")
 }
 
+/// `<carpeta>.worktrees\<nombre>`, o con `-2`, `-3`… si ya existe.
+fn free_folder(carpeta: &str, nombre: &str) -> PathBuf {
+    let base = format!("{carpeta}.worktrees\\{nombre}");
+    let mut candidate = PathBuf::from(&base);
+    let mut n = 2;
+    while candidate.exists() {
+        candidate = PathBuf::from(format!("{base}-{n}"));
+        n += 1;
+    }
+    candidate
+}
+
 impl Actor {
     /// El espacio guardado con ese id.
     fn stored_espacio(&self, espacio: &EspacioId) -> Result<Espacio, Box<CommandResult>> {
@@ -124,6 +141,157 @@ impl Actor {
         match git.worktrees().await {
             Ok(worktrees) => CommandResult::Branches { ramas, worktrees },
             Err(error) => internal(&error.to_string()),
+        }
+    }
+
+    /// Crea un worktree del proyecto sobre una rama nueva o existente, lo registra como proyecto hijo, abre una
+    /// conversación en él y lanza los comandos de preparación del principal.
+    pub(crate) async fn create_worktree_for(
+        &mut self,
+        espacio: &EspacioId,
+        rama: String,
+        nueva: bool,
+        base: Option<String>,
+        cols: u16,
+        rows: u16,
+    ) -> CommandResult {
+        let principal = match self.stored_espacio(espacio) {
+            Ok(known) => known,
+            Err(result) => return *result,
+        };
+        let Some(carpeta) = principal.carpeta_identidad.clone() else {
+            return no_git();
+        };
+        if principal.worktree_de.is_some() {
+            return bad_request("Un worktree se crea desde su proyecto principal.");
+        }
+        if !roots::folder_is_git(self.git_at(&carpeta)).await {
+            return no_git();
+        }
+        let git = match self.git_at(&carpeta) {
+            Ok(git) => git,
+            Err(error) => return internal(&error.to_string()),
+        };
+        let exists = match git.branches().await {
+            Ok(ramas) => ramas
+                .iter()
+                .any(|known| !known.remota && known.nombre == rama),
+            Err(error) => return internal(&error.to_string()),
+        };
+        if nueva {
+            if !valid_branch_name(&rama) {
+                return bad_request(format!("{rama} no vale como nombre de rama."));
+            }
+            if exists {
+                return bad_request(format!("Ya existe una rama {rama}."));
+            }
+        } else {
+            if !exists {
+                return bad_request(format!("No existe una rama {rama}."));
+            }
+            match git.worktrees().await {
+                Ok(worktrees) => {
+                    if worktrees
+                        .iter()
+                        .any(|worktree| worktree.rama.as_deref() == Some(rama.as_str()))
+                    {
+                        return bad_request("Esa rama ya está abierta en otra carpeta.");
+                    }
+                }
+                Err(error) => return internal(&error.to_string()),
+            }
+        }
+        let prefix = match git.prefix().await {
+            Ok(prefix) => prefix,
+            Err(error) => return internal(&error.to_string()),
+        };
+        let folder = free_folder(&carpeta, &folder_slug(&rama));
+        if let Some(parent) = folder.parent()
+            && let Err(error) = std::fs::create_dir_all(parent)
+        {
+            return internal(&format!(
+                "no se pudo crear la carpeta {}: {error}",
+                parent.display()
+            ));
+        }
+        if let Err(error) = git
+            .add_worktree_at(&folder, &rama, nueva, base.as_deref())
+            .await
+        {
+            return internal(&error.to_string());
+        }
+        // Si el proyecto es una subcarpeta del repositorio, se trabaja en esa misma subcarpeta del worktree.
+        let inside = folder.join(prefix.replace('/', "\\"));
+        let result = self.create_conversation(&inside.to_string_lossy()).await;
+        let CommandResult::Conversation { info } = &result else {
+            return result;
+        };
+        let mut hijo = match self.stored_espacio(&info.conversacion.espacio) {
+            Ok(known) => known,
+            Err(result) => return *result,
+        };
+        hijo.worktree_de = Some(principal.id.clone());
+        hijo.rama = Some(rama.clone());
+        hijo.nombre = rama;
+        // La carpeta puede ser la de un worktree ya quitado: su espacio vuelve a estar vivo.
+        hijo.retirado = false;
+        let hijo_id = hijo.id.clone();
+        if let error @ CommandResult::Error { .. } = self.store_espacio(hijo) {
+            return error;
+        }
+        if !principal.preparacion.is_empty() {
+            let cwd = info
+                .conversacion
+                .raices
+                .first()
+                .map_or_else(|| inside.to_string_lossy().into_owned(), |raiz| raiz.ruta.clone());
+            let comandos = format!("{}\r", principal.preparacion.join("; "));
+            self.run_setup(hijo_id, cwd, comandos, cols, rows).await;
+        }
+        result
+    }
+
+    /// Abre la terminal «Preparación» y escribe en ella los comandos. Si no se puede abrir, se sigue sin ella.
+    async fn run_setup(
+        &mut self,
+        espacio: EspacioId,
+        cwd: String,
+        comandos: String,
+        cols: u16,
+        rows: u16,
+    ) {
+        let Some((executable, args)) = find_shell(&self.config.shell) else {
+            tracing::warn!("no se encontró PowerShell para la preparación del worktree");
+            return;
+        };
+        if !Path::new(&cwd).is_dir() {
+            tracing::warn!(cwd, "la carpeta del worktree no existe");
+            return;
+        }
+        let result = self
+            .spawn_terminal(OpenRequest {
+                espacio,
+                titulo: "Preparación".to_owned(),
+                kind: TerminalKind::Shell,
+                aviso: None,
+                accion: None,
+                executable,
+                args: args.iter().map(Into::into).collect(),
+                env: EnvAdditions::new(),
+                cwd,
+                cols,
+                rows,
+            })
+            .await;
+        // Con la terminal ya guardada, su `stdin` existe: se escribe igual que `TerminalInput`.
+        match result {
+            CommandResult::Terminal { info } => {
+                let _ = self.terminal_command(Command::TerminalInput {
+                    terminal: info.id,
+                    data: comandos,
+                });
+            }
+            other => tracing::warn!(?other, "no se pudo abrir la terminal de preparación"),
         }
     }
 

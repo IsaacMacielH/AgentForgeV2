@@ -832,9 +832,18 @@ impl Actor {
             Command::SetWorktreeSetup { espacio, comandos } => {
                 self.set_worktree_setup(&espacio, comandos)
             }
-            Command::CreateWorktree { .. } | Command::RemoveWorktree { .. } => {
-                internal("aún no implementado")
+            Command::CreateWorktree {
+                espacio,
+                rama,
+                nueva,
+                base,
+                cols,
+                rows,
+            } => {
+                self.create_worktree_for(&espacio, rama, nueva, base, cols, rows)
+                    .await
             }
+            Command::RemoveWorktree { .. } => internal("aún no implementado"),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
