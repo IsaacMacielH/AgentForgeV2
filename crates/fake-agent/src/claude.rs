@@ -5,6 +5,7 @@
 //!
 //! | Palabra | Qué hace | Sale con |
 //! |---|---|---|
+//! | `AUDITORÍA DE OBJETIVO` | una línea que empiece así (el encargo del auditor de objetivos, OC-27, detrás del preámbulo auxiliar): hace de auditor y responde un veredicto en JSON, según las marcas que traiga el texto del objetivo. Va antes que todo lo demás. Ver la tabla de abajo | 0 |
 //! | `FAKE-RESPUESTA: <texto>` | una línea que empiece así, en cualquier sitio del prompt: responde `<texto>` recortado y nada más. Va antes que las demás | 0 |
 //! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
@@ -24,6 +25,16 @@
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
 //! | `stream <n>` | `n` mensajes de Markdown en trozos, cada `FAKE_AGENT_DELTA_MS` ms (33) | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
+//!
+//! Como auditor de objetivos, por la primera marca que contenga el prompt (van en el texto del
+//! objetivo, que el encargo incluye):
+//!
+//! | Marca | Responde |
+//! |---|---|
+//! | `FAKE-ATASCADO` | `{"veredicto":"atascado","nota":"falta una decisión"}` |
+//! | `FAKE-ILEGIBLE` | `no lo sé` |
+//! | una línea `FAKE-CUMPLIDO-TRAS: N` | con `K` de la línea `Continuaciones enviadas: K`: `cumplido` («hecho») si `K >= N`; si no, `seguir` («falta trabajo») |
+//! | (ninguna) | `{"veredicto":"cumplido","nota":"hecho"}` |
 //!
 //! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `--mcp-config`.
 //!
@@ -508,6 +519,38 @@ fn many(stream: &mut Stream, count: usize) -> io::Result<u8> {
     Ok(0)
 }
 
+/// El veredicto del auditor de objetivos, si el prompt es su encargo. `None` si no lo es.
+fn audit_reply(prompt: &str) -> Option<&'static str> {
+    const CUMPLIDO: &str = r#"{"veredicto":"cumplido","nota":"hecho"}"#;
+    if !prompt
+        .lines()
+        .any(|line| line.starts_with("AUDITORÍA DE OBJETIVO"))
+    {
+        return None;
+    }
+    if prompt.contains("FAKE-ATASCADO") {
+        return Some(r#"{"veredicto":"atascado","nota":"falta una decisión"}"#);
+    }
+    if prompt.contains("FAKE-ILEGIBLE") {
+        return Some("no lo sé");
+    }
+    let number = |prefix: &str| {
+        prompt
+            .lines()
+            .find_map(|line| line.strip_prefix(prefix))
+            .and_then(|value| value.trim().parse::<u32>().ok())
+    };
+    if let Some(needed) = number("FAKE-CUMPLIDO-TRAS:") {
+        let sent = number("Continuaciones enviadas:").unwrap_or(0);
+        return Some(if sent >= needed {
+            CUMPLIDO
+        } else {
+            r#"{"veredicto":"seguir","nota":"falta trabajo"}"#
+        });
+    }
+    Some(CUMPLIDO)
+}
+
 /// Ejecuta el turno y devuelve el código de salida.
 pub fn run(args: &[String]) -> io::Result<u8> {
     let mut whole = String::new();
@@ -562,7 +605,11 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         .lines()
         .find_map(|line| line.strip_prefix("FAKE-RESPUESTA:"))
         .map(str::trim);
-    if let Some(reply) = fixed {
+    if let Some(reply) = audit_reply(prompt) {
+        stream.text(reply, 64)?;
+        stream.result(reply, &json!([]))?;
+        Ok(0)
+    } else if let Some(reply) = fixed {
         stream.text(reply, 64)?;
         stream.result(reply, &json!([]))?;
         Ok(0)

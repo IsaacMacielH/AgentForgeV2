@@ -143,3 +143,71 @@ fn stream_gives_the_requested_messages_of_markdown() {
     assert_eq!(text.matches("## Paso ").count(), 3);
     assert_eq!(text.matches("```rust").count(), 3);
 }
+
+/// OC-27: un encargo de auditoría como el del núcleo, con el preámbulo auxiliar delante.
+fn audit(objetivo: &str, continuaciones: u32) -> String {
+    format!(
+        "Responde solo con el texto que se te pide. No uses herramientas, no leas ni escribas archivos y no hagas preguntas.\n\n\
+         AUDITORÍA DE OBJETIVO. Eres un auditor independiente.\n\n\
+         Continuaciones enviadas: {continuaciones}\n\n\
+         <objetivo>\n{objetivo}\n</objetivo>\n\n\
+         <ultima_respuesta>\nTurno 1. Recibí: FAKE-RESPUESTA: otra cosa\nslow\n</ultima_respuesta>\n"
+    )
+}
+
+/// OC-27: lo que responde como auditor, que debe terminar bien y sin herramientas.
+fn verdict(prompt: &str) -> String {
+    let (decoder, events, code) = turn(prompt, &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(decoder.outcome(), Some(&Outcome::Success));
+    assert!(
+        !events
+            .iter()
+            .any(|e| matches!(e, AgentEvent::ToolStarted { .. }))
+    );
+    text_of(&events)
+}
+
+#[test]
+fn the_auditor_says_stuck() {
+    assert_eq!(
+        verdict(&audit("Termina.\nFAKE-ATASCADO", 0)),
+        r#"{"veredicto":"atascado","nota":"falta una decisión"}"#
+    );
+}
+
+#[test]
+fn the_auditor_can_be_unreadable() {
+    assert_eq!(verdict(&audit("Termina. FAKE-ILEGIBLE", 0)), "no lo sé");
+}
+
+#[test]
+fn the_auditor_is_done_after_n_continuations() {
+    let goal = "Termina.\nFAKE-CUMPLIDO-TRAS: 2";
+    assert_eq!(
+        verdict(&audit(goal, 1)),
+        r#"{"veredicto":"seguir","nota":"falta trabajo"}"#
+    );
+    assert_eq!(
+        verdict(&audit(goal, 2)),
+        r#"{"veredicto":"cumplido","nota":"hecho"}"#
+    );
+    assert_eq!(
+        verdict(&audit(goal, 3)),
+        r#"{"veredicto":"cumplido","nota":"hecho"}"#
+    );
+}
+
+#[test]
+fn the_auditor_says_done_by_default() {
+    assert_eq!(
+        verdict(&audit("Los tests pasan", 0)),
+        r#"{"veredicto":"cumplido","nota":"hecho"}"#
+    );
+}
+
+#[test]
+fn the_goal_marks_mean_nothing_outside_an_audit() {
+    let text = verdict("FAKE-ATASCADO\nFAKE-CUMPLIDO-TRAS: 2");
+    assert!(text.starts_with("Turno 1. Recibí: FAKE-ATASCADO"), "{text}");
+}
