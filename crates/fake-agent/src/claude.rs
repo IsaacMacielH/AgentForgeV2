@@ -16,6 +16,7 @@
 //! | `context` | repite el bloque de contexto y el `CLAUDE.md` que carga por su cuenta | 0 |
 //! | `anota` | con servidor MCP, llama a `knowledge_write` con una nota «Nota del agente» («hecha por fake-agent») y responde con lo que devolvió (OC-33) | 0 |
 //! | `args` | repite su argv | 0 |
+//! | `mcp` | «MCP: » y los nombres de los servidores del archivo de `--mcp-config`, en orden (OC-42) | 0 |
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `plan` | dos `TodoWrite` seguidos: el plan con el primer paso en curso, y después hecho y el segundo en curso. Y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
@@ -637,6 +638,14 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         Ok(0)
     } else if has("args") {
         let reply = args.join(" ");
+        stream.text(&reply, 64)?;
+        stream.result(&reply, &json!([]))?;
+        Ok(0)
+    } else if has("mcp") {
+        let names = option(args, "--mcp-config")
+            .map(crate::mcp_client::names_in)
+            .unwrap_or_default();
+        let reply = crate::mcp_client::names_reply(names);
         stream.text(&reply, 64)?;
         stream.result(&reply, &json!([]))?;
         Ok(0)

@@ -11,6 +11,7 @@
 //! | `auth-error` | un turno `failed` con el 401 real |
 //! | `crash` | sale sin `turn/completed` |
 //! | `args` | repite el `thread/start` o `thread/resume`, con el `effort` de `turn/start` como `turnEffort` |
+//! | `mcp` | «MCP: » y los nombres de `config.mcp_servers`, en orden (OC-42) |
 //! | (ninguna) | «Turno N» y el prompt, en trozos |
 //!
 //! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `config.mcp_servers`.
@@ -233,6 +234,14 @@ fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Resu
         return Ok(3);
     } else if position("args").is_some() {
         message("msg", &open.to_string(), 1)?;
+        completed("completed", Value::Null)?;
+    } else if position("mcp").is_some() {
+        let names = open
+            .pointer("/config/mcp_servers")
+            .and_then(Value::as_object)
+            .map(|servers| servers.keys().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        message("msg", &crate::mcp_client::names_reply(names), 1)?;
         completed("completed", Value::Null)?;
     } else {
         let turn = next_turn(thread);

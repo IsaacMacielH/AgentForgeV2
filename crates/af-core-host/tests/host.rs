@@ -7732,3 +7732,143 @@ async fn secrets_never_reach_the_log() {
     let log = std::fs::read_to_string(core.dir.path().join("core.log")).unwrap();
     assert!(!log.contains(SECRET), "{log}");
 }
+
+impl Client {
+    /// Envía `mcp` y devuelve la respuesta: los nombres de los servidores MCP que le llegaron a la CLI.
+    async fn mcp_names(&mut self, id: &ConversacionId) -> String {
+        self.say(id, "mcp").await;
+        assert_eq!(self.wait_turn(id).await, TurnState::Idle);
+        self.last_text(id).await
+    }
+
+    /// Los avisos de la conversación.
+    async fn notices(&mut self, id: &ConversacionId) -> Vec<String> {
+        self.messages(id)
+            .await
+            .iter()
+            .flat_map(|message| message.partes.iter())
+            .filter_map(|part| match part {
+                Parte::Notice { texto } => Some(texto.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_user_mcp_server_reaches_claude_codex_and_opencode() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        save_mcp(&mut client, local_mcp("notas", &[("CLAVE", "valor")])).await,
+        CommandResult::Done
+    );
+    for agent in ["claude", "codex", "opencode"] {
+        let id = client.conversation_with(&folder, agent).await;
+        let reply = client.mcp_names(&id).await;
+        assert!(reply.contains("notas"), "{agent}: {reply}");
+        let notices = client.notices(&id).await;
+        assert!(
+            !notices
+                .iter()
+                .any(|notice| notice.contains("no recibe servidores MCP")),
+            "{agent}: {notices:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_servers_only_reach_claude_and_it_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let mut web = remote_mcp("web", "https://example.com/mcp");
+    web.activo = true;
+    assert_eq!(save_mcp(&mut client, web).await, CommandResult::Done);
+
+    let codex = client.conversation_with(&folder, "codex").await;
+    let reply = client.mcp_names(&codex).await;
+    assert!(!reply.contains("web"), "{reply}");
+    let notices = client.notices(&codex).await;
+    assert!(
+        notices
+            .iter()
+            .any(|notice| notice.contains("no recibe servidores MCP remotos")
+                && notice.contains("web")),
+        "{notices:?}"
+    );
+
+    let claude = client.conversation_with(&folder, "claude").await;
+    let reply = client.mcp_names(&claude).await;
+    assert!(reply.contains("web"), "{reply}");
+    let notices = client.notices(&claude).await;
+    assert!(
+        !notices
+            .iter()
+            .any(|notice| notice.contains("no recibe servidores MCP")),
+        "{notices:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_disabled_or_foreign_server_is_not_injected() {
+    let core = Core::start();
+    let folder = project(&core);
+    let other = outside(&core, "otro-proyecto");
+    let mut client = core.client().await;
+    let foreign_id = client.new_conversation(&other).await;
+    let foreign = client.espacio_of(&foreign_id).await;
+    let mut off = local_mcp("apagado", &[]);
+    off.activo = false;
+    assert_eq!(save_mcp(&mut client, off).await, CommandResult::Done);
+    let mut ajeno = local_mcp("ajeno", &[]);
+    ajeno.espacio = Some(foreign);
+    assert_eq!(save_mcp(&mut client, ajeno).await, CommandResult::Done);
+    assert_eq!(
+        save_mcp(&mut client, local_mcp("notas", &[])).await,
+        CommandResult::Done
+    );
+
+    for agent in ["claude", "codex", "opencode"] {
+        let id = client.conversation_with(&folder, agent).await;
+        assert_ne!(client.espacio_of(&id).await, client.espacio_of(&foreign_id).await);
+        let reply = client.mcp_names(&id).await;
+        assert!(reply.contains("notas"), "{agent}: {reply}");
+        assert!(!reply.contains("apagado"), "{agent}: {reply}");
+        assert!(!reply.contains("ajeno"), "{agent}: {reply}");
+    }
+    // En su proyecto, el ajeno sí llega.
+    let reply = client.mcp_names(&foreign_id).await;
+    assert!(reply.contains("ajeno"), "{reply}");
+    assert!(!reply.contains("apagado"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_only_gets_no_user_servers() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        save_mcp(&mut client, local_mcp("notas", &[])).await,
+        CommandResult::Done
+    );
+    let mut web = remote_mcp("web", "https://example.com/mcp");
+    web.activo = true;
+    assert_eq!(save_mcp(&mut client, web).await, CommandResult::Done);
+    for agent in ["claude", "codex", "opencode"] {
+        let id = client.conversation_with(&folder, agent).await;
+        client.set_mode(&id, ModoPermisos::SoloLectura).await;
+        let reply = client.mcp_names(&id).await;
+        assert!(reply.starts_with("MCP:"), "{agent}: {reply}");
+        assert!(!reply.contains("notas"), "{agent}: {reply}");
+        assert!(!reply.contains("web"), "{agent}: {reply}");
+        let notices = client.notices(&id).await;
+        assert!(
+            !notices
+                .iter()
+                .any(|notice| notice.contains("no recibe servidores MCP")),
+            "{agent}: {notices:?}"
+        );
+    }
+}

@@ -11,6 +11,7 @@
 //! | `auth-error` | el error `-32000` de ACP |
 //! | `crash` | sale sin responder al prompt |
 //! | `args` | repite su configuración |
+//! | `mcp` | «MCP: » y los nombres de los `mcpServers` de la sesión, en orden (OC-42) |
 //! | (ninguna) | «Turno N» y el prompt, en trozos |
 //!
 //! Sin `OPENCODE_CONFIG_CONTENT`, todo pregunta: es un agente ACP cualquiera.
@@ -139,6 +140,7 @@ fn prompt_turn(
     config: &Value,
     mode: Option<&str>,
     server: Option<&Value>,
+    mcp_names: &[String],
     id: &Value,
     delta_ms: u64,
 ) -> io::Result<Option<u8>> {
@@ -259,6 +261,12 @@ fn prompt_turn(
         });
         chunk(session, &description.to_string())?;
         done("end_turn")?;
+    } else if position("mcp").is_some() {
+        chunk(
+            session,
+            &crate::mcp_client::names_reply(mcp_names.iter().cloned()),
+        )?;
+        done("end_turn")?;
     } else {
         let turn = next_turn(session);
         let answer = format!("Turno {turn}: {text}");
@@ -290,6 +298,25 @@ pub fn run() -> io::Result<u8> {
     let mut mode: Option<String> = None;
     // El servidor de AgentForge que trajo `session/new` o `session/load`.
     let mut server: Option<Value> = None;
+    // Los nombres de todos los `mcpServers` de la sesión, para la palabra `mcp`.
+    let mut mcp_names: Vec<String> = Vec::new();
+    // El de AgentForge va por su nombre: sin puente, el primero puede ser uno del usuario.
+    let open = |params: &Value| -> (Option<Value>, Vec<String>) {
+        let list = params
+            .get("mcpServers")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let names = list
+            .iter()
+            .filter_map(|server| server.get("name").and_then(Value::as_str))
+            .map(str::to_owned)
+            .collect();
+        let bridge = list
+            .into_iter()
+            .find(|server| server.get("name").and_then(Value::as_str) == Some("agentforge"));
+        (bridge, names)
+    };
     let _ = fs::create_dir_all(sessions_dir());
     let mut line = String::new();
     loop {
@@ -323,7 +350,7 @@ pub fn run() -> io::Result<u8> {
                     continue;
                 }
                 cwd = text("cwd");
-                server = params.pointer("/mcpServers/0").cloned();
+                (server, mcp_names) = open(&params);
                 let nanos = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |elapsed| elapsed.subsec_nanos());
@@ -342,7 +369,7 @@ pub fn run() -> io::Result<u8> {
             }
             Some("session/load") => {
                 cwd = text("cwd");
-                server = params.pointer("/mcpServers/0").cloned();
+                (server, mcp_names) = open(&params);
                 let session = text("sessionId");
                 if sessions_dir().join(&session).is_file() {
                     chunk(&session, "historial que no es de este turno")?;
@@ -374,6 +401,7 @@ pub fn run() -> io::Result<u8> {
                     &config,
                     mode.as_deref(),
                     server.as_ref(),
+                    &mcp_names,
                     &id,
                     delta_ms,
                 )? {

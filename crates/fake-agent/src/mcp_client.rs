@@ -24,6 +24,31 @@ pub fn server_in(config: &str) -> io::Result<Value> {
         .ok_or_else(|| io::Error::other("mcp.json sin el servidor agentforge"))
 }
 
+/// La respuesta a la palabra `mcp`: los nombres de los servidores MCP que llegaron, en orden.
+pub fn names_reply(names: impl IntoIterator<Item = String>) -> String {
+    let mut names: Vec<String> = names.into_iter().collect();
+    names.sort();
+    if names.is_empty() {
+        "MCP: (ninguno)".to_owned()
+    } else {
+        format!("MCP: {}", names.join(", "))
+    }
+}
+
+/// Los nombres de los servidores de un `mcp.json`.
+pub fn names_in(config: &str) -> Vec<String> {
+    fs::read_to_string(config)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| {
+            value
+                .get("mcpServers")
+                .and_then(Value::as_object)
+                .map(|servers| servers.keys().cloned().collect())
+        })
+        .unwrap_or_default()
+}
+
 /// Una variable del `env` de un servidor, sea un objeto o una lista de `{name, value}` (ACP).
 pub fn env_of(server: &Value, name: &str) -> Option<String> {
     match server.get("env")? {
