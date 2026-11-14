@@ -52,7 +52,7 @@ import { Sidebar } from "./Sidebar";
 import { espacioName } from "./sidebarView";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
-import { IconBolt, IconDiff, IconFile, IconLanguage, IconOpenInNew, IconStop, IconTerminal } from "./icons";
+import { IconBolt, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconStop, IconTerminal } from "./icons";
 import { Toolbar } from "./Toolbar";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -86,6 +86,7 @@ import { BrowserPanel } from "./BrowserPanel";
 import { shortcutLabel, useShortcut } from "./shortcuts";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
+import { KnowledgePanel } from "./KnowledgePanel";
 
 /** Dónde se recuerda si la barra lateral está desplegada. */
 const SIDEBAR_KEY = "af.sidebar.abierta";
@@ -956,6 +957,14 @@ export function App() {
         },
       },
       {
+        id: "knowledge",
+        label: "Ver notas y planes del proyecto",
+        run: () => {
+          showCanvas();
+          openPanel("knowledge");
+        },
+      },
+      {
         id: "browser",
         label: "Abrir navegador",
         run: () => {
@@ -1122,6 +1131,13 @@ export function App() {
         onClick={() => openPanel("files")}
       >
         <IconFile />
+      </IconButton>
+      <IconButton
+        data-testid="open-knowledge"
+        label="Notas y planes del proyecto"
+        onClick={() => openPanel("knowledge")}
+      >
+        <IconNotes />
       </IconButton>
       <IconButton
         data-testid="open-browser"
@@ -1299,6 +1315,18 @@ export function App() {
                     conversation={current}
                     request={fileRequest}
                     onHandled={() => setFileRequest(null)}
+                  />
+                );
+              }
+              if (panel.kind === "knowledge") {
+                const espacio = current.conversacion.espacio;
+                return (
+                  <KnowledgePanel
+                    key={espacio}
+                    espacio={espacio}
+                    conversation={current.conversacion.id}
+                    rev={state.knowledgeRev[espacio] ?? 0}
+                    agentName={(id) => state.providers.find((provider) => provider.id === id)?.nombre ?? id}
                   />
                 );
               }
@@ -1483,6 +1511,7 @@ export function App() {
           distros={state.distrosWsl}
           auxiliar={state.auxiliar}
           avisos={state.avisos}
+          knowledgeTool={state.knowledgeTool}
           roles={state.roles}
           orchestratorInstructions={state.orchestratorInstructions}
           savedTexts={state.savedTexts}

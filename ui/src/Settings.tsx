@@ -413,6 +413,7 @@ export function Settings({
   distros,
   auxiliar,
   avisos,
+  knowledgeTool,
   roles,
   orchestratorInstructions,
   savedTexts,
@@ -431,6 +432,8 @@ export function Settings({
   /** El modelo auxiliar elegido, para Ajustes → Proveedores. */
   auxiliar: ModeloAuxiliar | null;
   avisos: Avisos;
+  /** Si los agentes reciben las herramientas de las notas, todos y planes del proyecto. */
+  knowledgeTool: boolean;
   roles: Rol[];
   orchestratorInstructions: string;
   /** Los comandos y los snippets, para Ajustes → Comandos y snippets. */
@@ -492,6 +495,22 @@ export function Settings({
                 {MODES.map((mode) => (
                   <Row key={mode.value} label={mode.label} description={mode.description} />
                 ))}
+              </Group>
+              <Group title="Notas del proyecto">
+                <Row
+                  id="knowledge-tool-label"
+                  label="Los agentes pueden leer y escribir las notas del proyecto"
+                  description="Añade cuatro herramientas a cada turno. Apagado, las notas son solo tuyas."
+                  control={
+                    <Switch
+                      data-testid="knowledge-tool"
+                      aria-labelledby="knowledge-tool-label"
+                      disabled={disabled}
+                      checked={knowledgeTool}
+                      onChange={(checked) => run({ type: "set_knowledge_tool", activa: checked })}
+                    />
+                  }
+                />
               </Group>
               <Coverage providers={providers} />
             </>

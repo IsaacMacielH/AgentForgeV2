@@ -84,6 +84,7 @@ const ICONS = {
   Badge: "badge",
   Bolt: "bolt",
   Target: "target",
+  Notes: "sticky_note_2",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;
