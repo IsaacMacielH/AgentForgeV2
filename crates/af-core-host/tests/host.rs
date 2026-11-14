@@ -4443,6 +4443,13 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
     let core = Core::start();
     let folder = project(&core);
     let mut client = core.client().await;
+    // Con las notas del proyecto encendidas, Codex en Directo también lleva el servidor (OC-33).
+    assert_eq!(
+        client
+            .call(Command::SetKnowledgeTool { activa: false })
+            .await,
+        CommandResult::Done
+    );
     let direct = client.conversation_with(&folder, "claude").await;
     client
         .say(
@@ -7058,4 +7065,102 @@ async fn changes_are_announced() {
         )
         .await;
     client.wait_knowledge_changed(&espacio).await;
+}
+
+/// La última respuesta tras pedir `text` y esperar a que acabe el turno.
+async fn reply_to(client: &mut Client, id: &ConversacionId, text: &str) -> String {
+    client.say(id, text).await;
+    assert_eq!(client.wait_turn(id).await, TurnState::Idle);
+    client.last_text(id).await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_writes_a_note_the_user_can_see() {
+    use af_core::model::TipoConocimiento;
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    let reply = reply_to(&mut client, &id, "anota").await;
+    assert!(
+        reply.starts_with("knowledge_write: ") && reply.contains("updated_ms"),
+        "{reply}"
+    );
+    let entradas = client.knowledge(&espacio).await;
+    assert_eq!(entradas.len(), 1, "{entradas:?}");
+    let nota = &entradas[0];
+    assert_eq!(nota.tipo, TipoConocimiento::Nota);
+    assert_eq!(nota.titulo, "Nota del agente");
+    assert_eq!(nota.texto, "hecha por fake-agent");
+    assert_eq!(nota.agente.as_deref(), Some("claude"));
+    assert!(reply.contains(&nota.id.0), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_read_only_conversation_cannot_write_notes() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    client.set_mode(&id, ModoPermisos::SoloLectura).await;
+    let reply = reply_to(&mut client, &id, "anota").await;
+    assert!(
+        reply.contains("(error)") && reply.contains("solo lectura"),
+        "{reply}"
+    );
+    assert!(client.knowledge(&espacio).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_the_tool_off_no_agent_gets_it() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert!(client.snapshot().await.herramienta_conocimiento);
+    assert_eq!(
+        client
+            .call(Command::SetKnowledgeTool { activa: false })
+            .await,
+        CommandResult::Done
+    );
+    let off = CoreEvent::KnowledgeToolChanged { activa: false };
+    if !client.events.iter().any(|(_, event)| *event == off) {
+        loop {
+            match client.next().await.expect("el núcleo sigue conectado") {
+                ServerMessage::Event { event, .. } if event == off => break,
+                _ => {}
+            }
+        }
+    }
+    assert!(!client.snapshot().await.herramienta_conocimiento);
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+    // Claude sigue con el puente, para preguntar, pero sin las herramientas de las notas.
+    let reply = reply_to(&mut client, &id, "anota").await;
+    assert!(reply.contains("(error)"), "{reply}");
+    assert!(client.knowledge(&espacio).await.is_empty());
+    // Codex en Directo vuelve a no tener servidor.
+    let codex = client.conversation_with(&folder, "codex").await;
+    let args = reply_to(&mut client, &codex, "args").await;
+    assert!(!args.contains("mcp_servers"), "{args}");
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert!(!client.snapshot().await.herramienta_conocimiento);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn every_cli_gets_the_bridge_while_the_tool_is_on() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let codex = client.conversation_with(&folder, "codex").await;
+    let args = reply_to(&mut client, &codex, "args").await;
+    assert!(
+        args.contains("mcp_servers") && args.contains("agentforge"),
+        "{args}"
+    );
+    assert!(args.contains("conocimiento"), "{args}");
 }

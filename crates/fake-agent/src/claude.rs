@@ -14,6 +14,7 @@
 //! | `cut` | pide permiso y mata el servidor MCP, como si la CLI cortara | 1 |
 //! | `mention` | lee `nota.txt`, que cita una ruta, e intenta escribir en esa ruta | 0 |
 //! | `context` | repite el bloque de contexto y el `CLAUDE.md` que carga por su cuenta | 0 |
+//! | `anota` | con servidor MCP, llama a `knowledge_write` con una nota «Nota del agente» («hecha por fake-agent») y responde con lo que devolvió (OC-33) | 0 |
 //! | `args` | repite su argv | 0 |
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `plan` | dos `TodoWrite` seguidos: el plan con el primer paso en curso, y después hecho y el segundo en curso. Y texto | 0 |
@@ -626,6 +627,11 @@ pub fn run(args: &[String]) -> io::Result<u8> {
             String::new()
         };
         let reply = format!("{context}\nNativo: {native}");
+        stream.text(&reply, 64)?;
+        stream.result(&reply, &json!([]))?;
+        Ok(0)
+    } else if has("anota") {
+        let reply = orquesta::annotate(server.as_ref())?;
         stream.text(&reply, 64)?;
         stream.result(&reply, &json!([]))?;
         Ok(0)

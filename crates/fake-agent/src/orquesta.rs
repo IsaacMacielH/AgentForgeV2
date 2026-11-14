@@ -146,6 +146,22 @@ fn delegate_directly(server: &Value) -> io::Result<String> {
         .to_owned())
 }
 
+/// Escribe una nota en el proyecto con `knowledge_write` (OC-33) y devuelve lo que respondió.
+pub fn annotate(server: Option<&Value>) -> io::Result<String> {
+    let Some(server) = server.filter(|server| !server.is_null()) else {
+        return Ok("Sin el servidor agentforge.".to_owned());
+    };
+    let mut mcp = Mcp::spawn(server)?;
+    let (text, failed) = mcp.call(
+        "knowledge_write",
+        &json!({"type": "note", "title": "Nota del agente", "text": "hecha por fake-agent"}),
+    )?;
+    Ok(format!(
+        "knowledge_write{}: {text}",
+        if failed { " (error)" } else { "" }
+    ))
+}
+
 /// Lo que hace un worker antes de su encargo. Devuelve lo que anota.
 fn work(server: Option<&Value>, brief: &str) -> io::Result<String> {
     let Some(server) = server.filter(|server| !server.is_null()) else {
