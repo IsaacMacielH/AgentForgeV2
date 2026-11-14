@@ -6850,3 +6850,212 @@ async fn a_multirun_survives_a_restart() {
         );
     }
 }
+
+fn knowledge_entry(
+    espacio: &af_core::model::EspacioId,
+    tipo: af_core::model::TipoConocimiento,
+    titulo: &str,
+) -> af_core::model::Conocimiento {
+    af_core::model::Conocimiento {
+        id: af_core::model::ConocimientoId(String::new()),
+        espacio: espacio.clone(),
+        tipo,
+        titulo: titulo.to_owned(),
+        texto: String::new(),
+        hecho: false,
+        agente: None,
+        creado_ms: 0,
+        actualizado_ms: 0,
+    }
+}
+
+impl Client {
+    async fn save_knowledge(
+        &mut self,
+        entrada: af_core::model::Conocimiento,
+        esperado_ms: Option<u64>,
+    ) -> CommandResult {
+        self.call(Command::SaveKnowledge {
+            entrada,
+            esperado_ms,
+        })
+        .await
+    }
+
+    /// Guarda una entrada y devuelve cómo quedó.
+    async fn saved_knowledge(
+        &mut self,
+        entrada: af_core::model::Conocimiento,
+        esperado_ms: Option<u64>,
+    ) -> af_core::model::Conocimiento {
+        match self.save_knowledge(entrada, esperado_ms).await {
+            CommandResult::KnowledgeSaved { entrada } => entrada,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn knowledge(
+        &mut self,
+        espacio: &af_core::model::EspacioId,
+    ) -> Vec<af_core::model::Conocimiento> {
+        match self
+            .call(Command::ListKnowledge {
+                espacio: espacio.clone(),
+            })
+            .await
+        {
+            CommandResult::Knowledge { entradas } => entradas,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Espera a que llegue `KnowledgeChanged` de ese proyecto.
+    async fn wait_knowledge_changed(&mut self, espacio: &af_core::model::EspacioId) {
+        let found = |event: &CoreEvent| matches!(event, CoreEvent::KnowledgeChanged { espacio: e } if e == espacio);
+        if self.events.iter().any(|(_, event)| found(event)) {
+            return;
+        }
+        loop {
+            match self.next().await.expect("el núcleo sigue conectado") {
+                ServerMessage::Event { event, .. } if found(&event) => return,
+                _ => {}
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn knowledge_is_kept_per_project() {
+    use af_core::model::TipoConocimiento;
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    // Se crean al revés del orden en que se listan.
+    let mut plan = knowledge_entry(&espacio, TipoConocimiento::Plan, "Migrar");
+    plan.texto = "## Steps\n- [ ] Uno".into();
+    let plan = client.saved_knowledge(plan, None).await;
+    let todo = client
+        .saved_knowledge(
+            knowledge_entry(&espacio, TipoConocimiento::Todo, "Revisar"),
+            None,
+        )
+        .await;
+    let mut nota = knowledge_entry(&espacio, TipoConocimiento::Nota, "Arquitectura");
+    nota.texto = "El núcleo decide.".into();
+    let nota = client.saved_knowledge(nota, None).await;
+    let listed = client.knowledge(&espacio).await;
+    assert_eq!(listed, vec![nota.clone(), todo.clone(), plan.clone()]);
+    assert!(listed.iter().all(|entrada| !entrada.id.0.is_empty()));
+    assert!(listed.iter().all(|entrada| entrada.espacio == espacio));
+    assert!(listed.iter().all(|entrada| entrada.agente.is_none()));
+
+    let otra = core.dir.path().join("otro-proyecto");
+    std::fs::create_dir_all(&otra).unwrap();
+    let other = client.new_conversation(&otra).await;
+    let other_espacio = client.espacio_of(&other).await;
+    assert_ne!(other_espacio, espacio);
+    assert!(client.knowledge(&other_espacio).await.is_empty());
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    assert_eq!(client.knowledge(&espacio).await, listed);
+    assert!(client.knowledge(&other_espacio).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stale_edit_is_refused() {
+    use af_core::model::TipoConocimiento;
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    let first = client
+        .saved_knowledge(
+            knowledge_entry(&espacio, TipoConocimiento::Nota, "Primera"),
+            None,
+        )
+        .await;
+    let mut change = first.clone();
+    change.titulo = "Segunda".into();
+    let second = client
+        .saved_knowledge(change, Some(first.actualizado_ms))
+        .await;
+    assert!(second.actualizado_ms > first.actualizado_ms);
+    assert_eq!(second.creado_ms, first.creado_ms);
+
+    let mut stale = second.clone();
+    stale.titulo = "Tercera".into();
+    let refused = client
+        .save_knowledge(stale.clone(), Some(first.actualizado_ms))
+        .await;
+    assert_eq!(
+        refused,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            message: "La entrada cambió mientras la editabas: vuelve a leerla.".to_owned(),
+        }
+    );
+    assert_eq!(client.knowledge(&espacio).await, vec![second.clone()]);
+
+    let third = client
+        .saved_knowledge(stale, Some(second.actualizado_ms))
+        .await;
+    assert_eq!(third.titulo, "Tercera");
+    assert_eq!(client.knowledge(&espacio).await, vec![third]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_todo_is_checked_and_removed() {
+    use af_core::model::TipoConocimiento;
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    let mut todo = knowledge_entry(&espacio, TipoConocimiento::Todo, "Escribir los tests");
+    todo.texto = "Un todo no lleva texto".into();
+    let todo = client.saved_knowledge(todo, None).await;
+    assert!(todo.texto.is_empty());
+    assert!(!todo.hecho);
+
+    let mut checked = todo.clone();
+    checked.hecho = true;
+    let checked = client.saved_knowledge(checked, None).await;
+    assert!(checked.hecho);
+    assert_eq!(client.knowledge(&espacio).await, vec![checked.clone()]);
+
+    assert_eq!(
+        client
+            .call(Command::RemoveKnowledge {
+                id: checked.id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(client.knowledge(&espacio).await.is_empty());
+    let again = client
+        .call(Command::RemoveKnowledge {
+            id: checked.id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&again), Some(ErrorCode::NotFound));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changes_are_announced() {
+    use af_core::model::TipoConocimiento;
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(&project(&core)).await;
+    let espacio = client.espacio_of(&id).await;
+    client.events.clear();
+    client
+        .saved_knowledge(
+            knowledge_entry(&espacio, TipoConocimiento::Plan, "Plan"),
+            None,
+        )
+        .await;
+    client.wait_knowledge_changed(&espacio).await;
+}
