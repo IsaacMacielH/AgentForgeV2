@@ -1,6 +1,14 @@
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { addVisit, loadVisits, saveVisits, stepZoom } from "./browserHistory";
+import {
+  addVisit,
+  loadVisits,
+  removeVisit,
+  saveVisits,
+  stepZoom,
+  suggestVisits,
+  type Visit,
+} from "./browserHistory";
 import {
   type Bounds,
   browserClear,
@@ -15,11 +23,21 @@ import {
 } from "./core";
 import { serverUrl, splitServers } from "./devServers";
 import type { ServidorLocal } from "./generated/ServidorLocal";
-import { IconArrowBack, IconArrowForward, IconMore, IconPlus, IconRefresh, IconRemove, IconSync } from "./icons";
+import {
+  IconArrowBack,
+  IconArrowForward,
+  IconClose,
+  IconMore,
+  IconPlus,
+  IconRefresh,
+  IconRemove,
+  IconSync,
+} from "./icons";
 import type { Panel } from "./layout";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { Menu } from "./ui/Menu";
+import { Popover } from "./ui/Popover";
 import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 
@@ -102,6 +120,10 @@ export function BrowserPanel({
   const [zoom, setZoom] = useState(100);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreTrigger = useRef<HTMLButtonElement>(null);
+  const addressInput = useRef<HTMLInputElement>(null);
+  const [suggesting, setSuggesting] = useState(false);
+  const [visits, setVisits] = useState<Visit[]>([]);
+  const [active, setActive] = useState(-1);
   const toast = useToast();
   const espacioRef = useRef(espacio);
   espacioRef.current = espacio;
@@ -231,6 +253,28 @@ export function BrowserPanel({
       .catch((reason) => setError(String(reason)));
   };
 
+  // Sugerencias: con el foco en la dirección, las visitas que coinciden con lo escrito.
+  const openSuggestions = () => {
+    setVisits(loadVisits(espacio));
+    setActive(-1);
+    setSuggesting(true);
+  };
+  const suggestions = suggesting ? suggestVisits(visits, address) : [];
+  const suggestionsOpen = suggestions.length > 0;
+  const activeRow = active < suggestions.length ? active : -1;
+  const pick = (url: string) => {
+    setSuggesting(false);
+    editing.current = false;
+    setAddress(url);
+    go(url);
+  };
+  const forget = (url: string) => {
+    const next = removeVisit(loadVisits(espacio), url);
+    saveVisits(espacio, next);
+    setVisits(next);
+    setActive(-1);
+  };
+
   const hardReload = () => {
     setError(null);
     void browserHardReload(panel.id).catch((reason) => setError(String(reason)));
@@ -256,6 +300,7 @@ export function BrowserPanel({
         onSubmit={(event) => {
           event.preventDefault();
           editing.current = false;
+          setSuggesting(false);
           go(address);
         }}
       >
@@ -275,20 +320,94 @@ export function BrowserPanel({
           Dirección
         </label>
         <input
+          ref={addressInput}
           id={`address-${panel.id}`}
           data-testid="browser-address"
           value={address}
           placeholder="Escribe una dirección"
           spellCheck={false}
+          autoComplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestionsOpen}
+          aria-controls={suggestionsOpen ? `suggestions-${panel.id}` : undefined}
+          aria-activedescendant={activeRow >= 0 ? `suggestion-${panel.id}-${activeRow}` : undefined}
           onFocus={() => {
             editing.current = true;
+            openSuggestions();
           }}
           onBlur={() => {
             editing.current = false;
           }}
-          onChange={(event) => setAddress(event.target.value)}
+          onChange={(event) => {
+            setAddress(event.target.value);
+            setActive(-1);
+            if (!suggesting) openSuggestions();
+          }}
+          onKeyDown={(event) => {
+            if (!suggestionsOpen) return;
+            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const last = suggestions.length - 1;
+              if (event.key === "ArrowDown") setActive(activeRow < last ? activeRow + 1 : 0);
+              else setActive(activeRow > 0 ? activeRow - 1 : last);
+            } else if (event.key === "Enter" && activeRow >= 0) {
+              event.preventDefault();
+              pick(suggestions[activeRow].url);
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setSuggesting(false);
+            }
+          }}
           className="mx-1 h-7 min-w-0 flex-1 rounded-full bg-muted px-3 text-base text-foreground outline-none placeholder:text-placeholder focus-visible:bg-secondary"
         />
+        {suggestionsOpen && (
+          <Popover
+            label="Direcciones visitadas"
+            anchorRef={addressInput}
+            onClose={() => setSuggesting(false)}
+            width={addressInput.current?.offsetWidth}
+            focusFirst={false}
+            testId="browser-suggestions"
+            className="p-1"
+          >
+            <ul id={`suggestions-${panel.id}`} role="listbox" aria-label="Direcciones visitadas" className="flex flex-col">
+              {suggestions.map((visit, index) => (
+                <li
+                  key={visit.url}
+                  id={`suggestion-${panel.id}-${index}`}
+                  role="option"
+                  aria-selected={index === activeRow}
+                  data-testid="browser-suggestion"
+                  data-active={index === activeRow ? "" : undefined}
+                  // El foco se queda en la dirección: pulsar una fila no la desenfoca.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => pick(visit.url)}
+                  onMouseEnter={() => setActive(index)}
+                  className="flex h-10 cursor-default items-center gap-2 rounded-(--nux-radius-menu-item) pr-1 pl-2 data-active:bg-secondary"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-compact text-foreground">{visit.title}</span>
+                    <span className="truncate text-sm text-muted-foreground">{visit.url}</span>
+                  </span>
+                  <IconButton
+                    label="Quitar"
+                    size={24}
+                    tabIndex={-1}
+                    data-testid="browser-suggestion-remove"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      forget(visit.url);
+                    }}
+                  >
+                    <IconClose />
+                  </IconButton>
+                </li>
+              ))}
+            </ul>
+          </Popover>
+        )}
         <IconButton
           label="Reducir"
           data-testid="browser-zoom-out"
