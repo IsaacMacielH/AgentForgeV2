@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { formatComment, formatQuote, type LineRange, pickLine } from "./comments";
+import { insertIntoComposer } from "./composerBus";
 import { send } from "./core";
 import { DiffFileView } from "./DiffFileView";
 import { parseUnifiedDiff } from "./diff";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
 import { IconArrowBack, IconFile, IconFolder, IconRefresh } from "./icons";
+import { LineComment } from "./LineComment";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Select } from "./ui/Select";
+import { useToast } from "./ui/Toast";
 
 /** La cabecera de un panel: 40 px, como la franja de pestañas. */
 const header = "flex h-10 shrink-0 items-center gap-2 border-b border-border px-1.5";
@@ -111,10 +115,22 @@ function join(folder: string, name: string): string {
   return folder ? `${folder}/${name}` : name;
 }
 
+/** Un archivo con más líneas que estas se pinta entero, sin números que se pulsen. */
+const MAX_COMMENTABLE_LINES = 5000;
+
+/** Las líneas de un texto; el salto final no abre otra línea. */
+function splitLines(text: string): string[] {
+  if (text === "") return [];
+  const lines = text.split(/\r?\n/);
+  if (lines.at(-1) === "") lines.pop();
+  return lines;
+}
+
 /** Abrir el panel de archivos ya en este archivo (lo pide el buscador). */
 export type FileRequest = { conversation: string; root: string; path: string };
 
-/** Las carpetas y archivos de una raíz, de solo lectura. */
+/** Las carpetas y archivos de una raíz, de solo lectura. Los números de línea del archivo abierto eligen un
+ * rango (con Mayús lo extienden) que se comenta o se cita hacia el compositor (fase OC-19). */
 export function FilesPanel({
   conversation,
   request,
@@ -131,7 +147,21 @@ export function FilesPanel({
   const [file, setFile] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const [range, setRange] = useState<LineRange | null>(null);
+  const toast = useToast();
   const id = conversation.conversacion.id;
+  const lines = useMemo(() => splitLines(text), [text]);
+  const commentable = lines.length <= MAX_COMMENTABLE_LINES;
+
+  /** Lleva el rango al compositor (con nota o sin ella) y lo quita. */
+  const deliver = (note: string | null) => {
+    if (!range) return;
+    const quoted = lines.slice(range.from - 1, range.to);
+    const message = note === null ? formatQuote(range, quoted) : formatComment(range, quoted, note);
+    insertIntoComposer({ conversation: id, text: message });
+    setRange(null);
+    toast({ title: "Añadido al mensaje" });
+  };
 
   useEffect(() => {
     void send({ type: "list_dir", conversation: id, root, path: folder }).then((result) => {
@@ -148,6 +178,7 @@ export function FilesPanel({
   const open = async (path: string, inRoot = root) => {
     setFile(path);
     setText("");
+    setRange(null);
     const result = await send({ type: "read_file", conversation: id, root: inRoot, path });
     if (result.type === "file_text") {
       setText(result.texto);
@@ -179,6 +210,7 @@ export function FilesPanel({
             choose(next);
             setFolder("");
             setFile(null);
+            setRange(null);
           }}
         />
         {file && (
@@ -190,6 +222,7 @@ export function FilesPanel({
             onClick={() => {
               setFile(null);
               setProblem(null);
+              setRange(null);
             }}
           >
             Volver a la lista
@@ -205,9 +238,67 @@ export function FilesPanel({
         {file ? (
           <>
             <p className="px-1 pb-2 font-mono text-sm text-muted-foreground">{file}</p>
-            <pre className="px-1 font-mono text-sm leading-[1.5]" data-testid="file-text">
-              {text}
-            </pre>
+            {commentable ? (
+              // Las líneas largas se desplazan en horizontal aquí dentro; el campo de comentario se queda a la
+              // vista con el ancho de esta zona (`100cqw`).
+              <div className="@container overflow-x-auto">
+                <div
+                  className="grid w-max min-w-full grid-cols-[auto_1fr] font-mono text-sm leading-[1.5]"
+                  data-testid="file-text"
+                >
+                  {lines.map((line, index) => {
+                    const number = index + 1;
+                    const picked = range !== null && number >= range.from && number <= range.to;
+                    return (
+                      // biome-ignore lint: las líneas de un archivo abierto no cambian de sitio.
+                      <Fragment key={index}>
+                        <div
+                          data-testid="file-line"
+                          data-picked={picked || undefined}
+                          className={`col-span-full grid grid-cols-subgrid ${picked ? "bg-secondary" : ""}`}
+                        >
+                          {/* El número se pinta con `::before`: así no entra en el texto del archivo ni al copiarlo. */}
+                          <button
+                            type="button"
+                            data-testid="file-line-number"
+                            data-line={number}
+                            aria-label={`Comentar la línea ${number}`}
+                            // Con Mayús, el clic no debe extender también la selección de texto.
+                            onMouseDown={(event) => {
+                              if (event.shiftKey) event.preventDefault();
+                            }}
+                            onClick={(event) => setRange(pickLine(range, file, "new", number, event.shiftKey))}
+                            className="cursor-default px-2 text-right text-muted-foreground tabular-nums select-none before:content-[attr(data-line)] hover:text-foreground"
+                          />
+                          <span className="pr-3 whitespace-pre">{line || " "}</span>
+                        </div>
+                        {range && number === range.to && (
+                          <div className="col-span-full">
+                            <div className="sticky left-0 w-[100cqw]">
+                              <LineComment
+                                range={range}
+                                onSubmit={(note) => deliver(note)}
+                                onCancel={() => setRange(null)}
+                                onQuote={() => deliver(null)}
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="px-1 pb-2 text-sm text-muted-foreground" data-testid="file-too-long">
+                  Archivo muy largo: sin comentarios por línea
+                </p>
+                <pre className="px-1 font-mono text-sm leading-[1.5]" data-testid="file-text">
+                  {text}
+                </pre>
+              </>
+            )}
           </>
         ) : (
           <ul className="flex flex-col gap-px">
