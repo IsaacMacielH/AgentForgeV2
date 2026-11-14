@@ -15,6 +15,7 @@ mod dev_servers;
 mod goals;
 mod message_queue;
 mod message_search;
+mod multirun;
 mod orchestration;
 mod organize;
 mod providers;
@@ -218,6 +219,7 @@ impl Engine {
         };
         actor.load_providers();
         actor.load_roles();
+        actor.load_multiruns();
         actor.load_auxiliary();
         actor.pause_goals_at_start();
         actor.load_saved_texts();
@@ -788,8 +790,16 @@ impl Actor {
             Command::PauseGoal { conversation } => self.pause_goal(&conversation),
             Command::ResumeGoal { conversation } => self.resume_goal(&conversation),
             Command::ClearGoal { conversation } => self.clear_goal(&conversation),
-            Command::StartMultiRun { .. }
-            | Command::KeepLane { .. }
+            Command::StartMultiRun {
+                conversation,
+                text,
+                carriles,
+                aislar,
+            } => {
+                self.start_multirun(&conversation, text, carriles, aislar)
+                    .await
+            }
+            Command::KeepLane { .. }
             | Command::DiscardMultiRun { .. } => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "el multi-run todavía no está disponible".to_owned(),
