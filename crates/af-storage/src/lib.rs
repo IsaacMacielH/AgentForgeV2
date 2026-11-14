@@ -1481,7 +1481,11 @@ mod tests {
         let hits = storage.search_messages("gurid", 50).unwrap();
         assert_eq!(hits[0].conversation.0, "a");
         assert!(hits[0].del_usuario);
-        assert!(hits[0].fragmento.contains("seguridad"), "{}", hits[0].fragmento);
+        assert!(
+            hits[0].fragmento.contains("seguridad"),
+            "{}",
+            hits[0].fragmento
+        );
     }
 
     #[test]
@@ -1595,7 +1599,10 @@ mod tests {
                 .unwrap();
             for n in 1..=5 {
                 storage
-                    .save_message(&id, &message(&format!("m{n}"), &format!("texto número {n}")))
+                    .save_message(
+                        &id,
+                        &message(&format!("m{n}"), &format!("texto número {n}")),
+                    )
                     .unwrap();
             }
             assert!(!storage.backfill_index(2).unwrap());

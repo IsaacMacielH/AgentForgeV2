@@ -73,9 +73,12 @@ impl Actor {
     fn family_blocked(&self, family: &[ConversacionId]) -> Option<CommandResult> {
         family.iter().find_map(|member| {
             self.activity_blocking(member).map(|why| {
-                let title = self.conversations.get(member).map_or("La conversación", |state| {
-                    state.info.conversacion.titulo.as_str()
-                });
+                let title = self
+                    .conversations
+                    .get(member)
+                    .map_or("La conversación", |state| {
+                        state.info.conversacion.titulo.as_str()
+                    });
                 error(
                     ErrorCode::TurnInProgress,
                     &format!("«{title}» {why}: espera a que termine o detenla antes"),

@@ -26,12 +26,10 @@ impl Actor {
             return;
         }
         let texto = af_storage::indexable_text(message);
-        if let Err(error) = self.storage.index_message(
-            id,
-            &message.id,
-            message.autor == Autor::Usuario,
-            &texto,
-        ) {
+        if let Err(error) =
+            self.storage
+                .index_message(id, &message.id, message.autor == Autor::Usuario, &texto)
+        {
             tracing::warn!(%error, "no se pudo indexar el mensaje");
         }
     }
