@@ -1010,6 +1010,45 @@ pub struct Conocimiento {
     pub actualizado_ms: u64,
 }
 
+/// Una rama de un repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RamaGit {
+    /// El nombre corto: `main`, `origin/main`.
+    pub nombre: String,
+    /// Es la rama en la que está la carpeta.
+    pub actual: bool,
+    /// Es de un remoto.
+    pub remota: bool,
+}
+
+/// Un worktree de un repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct WorktreeGit {
+    /// Su carpeta.
+    pub ruta: String,
+    /// Su rama. Sin valor si está en un commit suelto.
+    pub rama: Option<String>,
+    /// Es la carpeta principal del repositorio.
+    pub principal: bool,
+}
+
+/// Un commit, lo justo para listarlo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CommitGit {
+    /// El hash completo.
+    pub hash: String,
+    /// La primera línea del mensaje.
+    pub asunto: String,
+    /// El autor.
+    pub autor: String,
+    /// Cuándo, en milisegundos.
+    #[ts(type = "number")]
+    pub fecha_ms: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

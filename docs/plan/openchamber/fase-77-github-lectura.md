@@ -27,7 +27,7 @@ Lee estos archivos antes de escribir nada. La columna dice qué buscar en cada u
 | `crates/af-workspace/src/git.rs` | `Git::new`, `command`, `execute`, `GitError` y `windowless_job`: el patrón que se copia |
 | `crates/af-process/src/env.rs` | `EnvSpec::allowlist` y `TargetOs`: el entorno que sí recibe `gh` |
 | `crates/af-core/src/model.rs` | Los tipos que viajan a la interfaz |
-| `crates/af-workspace/Cargo.toml` | Hay que añadir `af-core` (el plan ya lo pone debajo de `core`) |
+| `crates/af-workspace/Cargo.toml` | Ya depende de `af-core`: se adelantó a OC-35 (2026-11-14) |
 | `crates/fake-agent/src/main.rs` | Cómo se construye una CLI falsa y cómo se anota su argv |
 | `crates/af-core-host/tests/host.rs` | `fake_agent()` y `Core::launch`: el patrón para el `gh` falso |
 
@@ -109,7 +109,7 @@ pub struct DetalleGitHub {
 }
 ```
 
-**`crates/af-workspace/Cargo.toml`:** añade `af-core = { path = "../af-core" }`.
+**`crates/af-workspace/Cargo.toml`:** ya tiene `af-core = { path = "../af-core" }` desde OC-35 (2026-11-14); no hay que tocarlo.
 
 **Módulo nuevo `crates/af-workspace/src/github.rs`** (decláralo en `lib.rs`):
 
@@ -222,7 +222,7 @@ Hazlas en orden. Tras cada una, ejecuta su verificación y no sigas si falla.
 
 ### Tarea 1. Los tipos y el cliente
 
-- **Archivos:** `crates/af-core/src/model.rs`, `crates/af-workspace/Cargo.toml`, `crates/af-workspace/src/lib.rs`, crea `crates/af-workspace/src/github.rs`.
+- **Archivos:** `crates/af-core/src/model.rs`, `crates/af-workspace/src/lib.rs`, crea `crates/af-workspace/src/github.rs`.
 - **Pasos:** los tres tipos; `Gh` con `new`, `with_executable`, `logged_in`, `repository`, `issues`, `pulls`, `issue` y `pull`; el ejecutor con su plazo y su entorno.
 - **Aceptación:** `cargo build --workspace` compila; `cargo test -p af-core` genera `ui/src/generated/RepositorioGitHub.ts`, `ItemGitHub.ts` y `DetalleGitHub.ts`.
 - **Verificación:** `cargo test -p af-core` y `cargo build -p af-workspace`

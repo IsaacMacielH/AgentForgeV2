@@ -107,7 +107,7 @@ El orden es el de dependencias: una fase solo depende de fases con número menor
 - **Formatos sin medir con las CLIs reales** (gastan tokens; los comprueba el dueño): el plan de tareas de cada CLI (OC-16), los servidores MCP adicionales (OC-42) y las herramientas de notas (OC-33).
 - **Turno auxiliar (OC-13):** gasta de la cuota del usuario. Nace apagado, y de él dependen títulos, objetivos, mensaje de commit, resumen y recorrido.
 - **Memoria (Q21):** el mini chat (OC-62) es una segunda WebView, y Mermaid (OC-57) una biblioteca pesada; los dos se cargan solo al usarse.
-- **Dependencias nuevas:** `mermaid` 12.3.0 (OC-57), `tauri-plugin-global-shortcut` 2.x (OC-62), `cpal` 0.18.2 (OC-69) y `af-core` en `af-workspace` (OC-77, sin crate nuevo). Ninguna otra fase añade dependencias.
+- **Dependencias nuevas:** `mermaid` 12.3.0 (OC-57), `tauri-plugin-global-shortcut` 2.x (OC-62), `cpal` 0.18.2 (OC-69) y `af-core` en `af-workspace` (OC-35, sin crate nuevo; el dueño lo adelantó desde OC-77 el 2026-11-14). Ninguna otra fase añade dependencias.
 - **Protocolo:** casi todas las fases de núcleo suben `PROTOCOL_VERSION` en 1. Si dos se hacen en paralelo, la segunda en fusionarse debe volver a subirlo tras el rebase.
 - **Publicar en los repositorios del usuario:** OC-80 está `bloqueada` hasta que el dueño decida si AgentForge puede hacer `push`, `pull` y pull requests. `CLAUDE.md` hoy lo prohíbe a los agentes.
 - **Skills y GitHub escriben y leen fuera de la app:** OC-73 crea `<proyecto>/.agentforge/skills`, OC-76 clona repositorios ajenos y OC-77 usa la sesión de `gh` del dueño. Cada una lo dice y ninguna guarda credenciales.

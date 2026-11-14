@@ -130,6 +130,7 @@ dependencies = [
 name = "af-workspace"
 version = "0.1.0"
 dependencies = [
+ "af-core",
  "af-process",
  "process-wrap",
  "serde_json",
