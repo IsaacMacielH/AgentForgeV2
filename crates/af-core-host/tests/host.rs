@@ -10644,7 +10644,12 @@ async fn the_github_list_comes_from_the_fake_cli() {
     repository(&folder);
     git(
         &folder,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
 
     let mut client = core.client().await;
@@ -10709,7 +10714,12 @@ async fn reading_an_issue_brings_its_body_and_comments() {
     repository(&folder);
     git(
         &folder,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
 
     let mut client = core.client().await;
@@ -10748,7 +10758,12 @@ async fn github_without_session_says_how_to_log_in() {
     repository(&folder);
     git(
         &folder,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
 
     let mut client = core.client().await;
@@ -10825,7 +10840,12 @@ async fn github_without_gh_is_provider_missing() {
     repository(&folder);
     git(
         &folder,
-        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/widgets.git",
+        ],
     );
 
     let mut client = core.client().await;

@@ -79,10 +79,7 @@ pub(crate) fn map_gh_error(err: GhError) -> (ErrorCode, String) {
                 (ErrorCode::Internal, m)
             }
         }
-        GhError::Timeout => (
-            ErrorCode::Internal,
-            "GitHub tardó demasiado.".to_owned(),
-        ),
+        GhError::Timeout => (ErrorCode::Internal, "GitHub tardó demasiado.".to_owned()),
         GhError::Parse(m) => (
             ErrorCode::Internal,
             format!("No se pudo leer la respuesta de gh: {m}"),
@@ -253,8 +250,9 @@ mod tests {
         assert_eq!(code, ErrorCode::ProviderMissing);
         assert!(msg.contains("gh auth login"));
 
-        let (code, msg) =
-            map_gh_error(GhError::Failed("Esta carpeta no está en un repositorio de GitHub.".into()));
+        let (code, msg) = map_gh_error(GhError::Failed(
+            "Esta carpeta no está en un repositorio de GitHub.".into(),
+        ));
         assert_eq!(code, ErrorCode::BadRequest);
         assert!(msg.contains("no está en un repositorio"));
 
