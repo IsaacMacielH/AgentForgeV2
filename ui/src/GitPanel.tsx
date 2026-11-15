@@ -6,11 +6,23 @@ import { type DiffFile, parseUnifiedDiff } from "./diff";
 import type { ArchivoGit } from "./generated/ArchivoGit";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { EstadoGit } from "./generated/EstadoGit";
-import { branchLine, changeLabel, changeLetter, commitProblem, splitChanges } from "./git";
+import type { RamaGit } from "./generated/RamaGit";
+import {
+  branchLine,
+  changeLabel,
+  changeLetter,
+  commitProblem,
+  localBranches,
+  newBranchProblem,
+  splitChanges,
+} from "./git";
 import { IconPlus, IconRefresh, IconRemove } from "./icons";
 import { isBusy } from "./store";
 import { Button } from "./ui/Button";
+import { Dialog } from "./ui/Dialog";
+import { Field, TextInput } from "./ui/Field";
 import { IconButton } from "./ui/IconButton";
+import { Menu, type MenuItem } from "./ui/Menu";
 import { ScrollArea } from "./ui/ScrollArea";
 import { useToast } from "./ui/Toast";
 import { RootSelect, useRoot } from "./ViewerPanels";
@@ -101,6 +113,11 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
   const [selected, setSelected] = useState<{ ruta: string; preparado: boolean } | null>(null);
   const [diffFile, setDiffFile] = useState<DiffFile | null>(null);
   const [message, setMessage] = useState("");
+  const [ramas, setRamas] = useState<RamaGit[]>([]);
+  const [branchMenuOpen, setBranchMenuOpen] = useState(false);
+  const [newBranchOpen, setNewBranchOpen] = useState(false);
+  const [newBranchName, setNewBranchName] = useState("");
+  const branchButtonRef = useRef<HTMLButtonElement>(null);
 
   const id = conversation.conversacion.id;
   const roots = conversation.conversacion.raices;
@@ -260,6 +277,96 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
     }
   };
 
+  const refreshAfterChange = useCallback(async () => {
+    await load();
+  }, [load]);
+
+  const openBranchMenu = async () => {
+    if (!chosen) return;
+    const result = await send({
+      type: "git",
+      conversation: id,
+      root: chosen,
+      op: { op: "branches" },
+    });
+    if (result.type === "git_result" && result.resultado.tipo === "branches") {
+      setRamas(result.resultado.ramas);
+      setBranchMenuOpen(true);
+      setError(null);
+    } else if (result.type === "error") {
+      setError(result.message);
+    }
+  };
+
+  const doSwitch = async (branchName: string) => {
+    if (!chosen) return;
+    const result = await send({
+      type: "git",
+      conversation: id,
+      root: chosen,
+      op: { op: "switch", rama: branchName },
+    });
+    if (result.type === "error") {
+      setError(result.message);
+    } else {
+      setError(null);
+      setSelected(null);
+      setDiffFile(null);
+      await refreshAfterChange();
+    }
+  };
+
+  const newProblem = newBranchProblem(newBranchName, ramas);
+
+  const doCreateBranch = async () => {
+    if (!chosen || newProblem !== null || busy) return;
+    const result = await send({
+      type: "git",
+      conversation: id,
+      root: chosen,
+      op: { op: "create_branch", nombre: newBranchName },
+    });
+    if (result.type === "error") {
+      setError(result.message);
+    } else {
+      setError(null);
+      setNewBranchOpen(false);
+      setNewBranchName("");
+      setSelected(null);
+      setDiffFile(null);
+      await refreshAfterChange();
+    }
+  };
+
+  const branchesList = localBranches(ramas);
+  const branchMenuItems: MenuItem[] = [
+    ...branchesList.map((rama) => ({
+      kind: "radio" as const,
+      label: rama.nombre,
+      testId: `git-branch-${rama.nombre}`,
+      checked: rama.actual,
+      disabled: busy || rama.actual,
+      onSelect: () => void doSwitch(rama.nombre),
+    })),
+    { kind: "separator" as const },
+    {
+      kind: "action" as const,
+      label: "Nueva rama…",
+      testId: "git-menu-new-branch",
+      disabled: busy,
+      onAction: () => {
+        setNewBranchName("");
+        setNewBranchOpen(true);
+      },
+    },
+    {
+      kind: "action" as const,
+      label: "Stashes…",
+      testId: "git-menu-stashes",
+      onAction: () => {},
+    },
+  ];
+
   const { staged, unstaged } = useMemo(
     () => (estado ? splitChanges(estado) : { staged: [], unstaged: [] }),
     [estado],
@@ -279,9 +386,21 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
           <RootSelect conversation={conversation} root={chosen} onChange={choose} />
         )}
         {estado && (
-          <span data-testid="git-branch" className="text-sm text-muted-foreground">
-            {branchLine(estado)}
-          </span>
+          <button
+            type="button"
+            ref={branchButtonRef}
+            data-testid="git-branch"
+            onClick={() => {
+              if (branchMenuOpen) {
+                setBranchMenuOpen(false);
+              } else {
+                void openBranchMenu();
+              }
+            }}
+            className="flex items-center gap-1 rounded px-1.5 py-0.5 text-sm text-muted-foreground hover:bg-secondary/60 hover:text-foreground cursor-pointer outline-none"
+          >
+            <span>{branchLine(estado)}</span>
+          </button>
         )}
         <IconButton
           label="Actualizar"
@@ -435,6 +554,64 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
             </p>
           </div>
         </>
+      )}
+
+      {branchMenuOpen && (
+        <Menu
+          label="Ramas"
+          anchorRef={branchButtonRef}
+          items={branchMenuItems}
+          onClose={() => setBranchMenuOpen(false)}
+        />
+      )}
+
+      {newBranchOpen && (
+        <Dialog
+          title="Nueva rama"
+          testId="git-new-branch-dialog"
+          onClose={() => setNewBranchOpen(false)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setNewBranchOpen(false)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="git-create-branch"
+                disabled={newProblem !== null || busy}
+                onClick={() => void doCreateBranch()}
+              >
+                Crear
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Se crea desde donde estás y cambias a ella.
+            </p>
+            <Field
+              label="Nombre de la rama"
+              error={newBranchName !== "" && newProblem !== null ? newProblem : undefined}
+            >
+              <TextInput
+                data-testid="git-new-branch"
+                data-autofocus=""
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="tarea/algo"
+                value={newBranchName}
+                onChange={(e) => setNewBranchName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void doCreateBranch();
+                  }
+                }}
+              />
+            </Field>
+          </div>
+        </Dialog>
       )}
     </div>
   );
