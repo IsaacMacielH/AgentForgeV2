@@ -2,10 +2,16 @@
 // de opciones de radio. Con el teclado, Intro, Espacio o ↓ lo abren.
 import { type ReactNode, useRef, useState } from "react";
 import { IconChevronDown } from "../icons";
-import { Menu } from "./Menu";
+import { Menu, type MenuItem } from "./Menu";
 import type { Side } from "./position";
 
-export type SelectOption<T extends string> = { value: T; label: string; icon?: ReactNode };
+export type SelectOption<T extends string> = {
+  value: T;
+  label: string;
+  icon?: ReactNode;
+  /** Rótulo que titula esta opción y las siguientes en el menú. */
+  heading?: string;
+};
 
 export function Select<T extends string>({
   label,
@@ -60,14 +66,17 @@ export function Select<T extends string>({
           anchorRef={trigger}
           side={side}
           onClose={() => setOpen(false)}
-          items={options.map((option) => ({
-            kind: "radio",
-            label: option.label,
-            icon: option.icon,
-            testId: testId ? `${testId}-${option.value}` : option.value,
-            checked: option.value === value,
-            onSelect: () => onChange(option.value),
-          }))}
+          items={options.flatMap((option) => {
+            const item: MenuItem = {
+              kind: "radio",
+              label: option.label,
+              icon: option.icon,
+              testId: testId ? `${testId}-${option.value}` : option.value,
+              checked: option.value === value,
+              onSelect: () => onChange(option.value),
+            };
+            return option.heading ? [{ kind: "heading", label: option.heading }, item] : [item];
+          })}
         />
       )}
     </>

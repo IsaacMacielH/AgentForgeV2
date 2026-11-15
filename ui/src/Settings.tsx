@@ -1,6 +1,6 @@
 // Ajustes (inventory.md, 11): un diálogo de 1024 px, como mucho el 80 % del alto, con la navegación de 200 px
 // a la izquierda (la que mide 30-settings-appearance.png; inventory.md dice 240), el cierre arriba a la derecha y cada sección en tarjetas de filas con separadores.
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
@@ -15,7 +15,7 @@ import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Sujeto } from "./generated/Sujeto";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import { miniSetShortcut, miniToggle, send } from "./core";
-import { IconClose } from "./icons";
+import { IconClose, IconTrash } from "./icons";
 import { MINI_SHORTCUT_KEY } from "./miniChatView";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
@@ -35,7 +35,15 @@ import { SavedTextsSettings } from "./SavedTextsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { UsageSettings } from "./UsageSettings";
 import { saveMotion, useMotion } from "./theme/motion";
-import { type Mode, type Preset, presetsFor } from "./theme/presets";
+import {
+  DEFAULT_PRESET,
+  importedPresets,
+  type Mode,
+  type Preset,
+  presetsFor,
+  saveImportedPresets,
+} from "./theme/presets";
+import { importVsCodeTheme } from "./theme/importTheme";
 import { saveTheme, type ThemeMode, useTheme } from "./theme/theme";
 import type { Versions } from "./store";
 import { Button } from "./ui/Button";
@@ -110,7 +118,19 @@ export function Group({ title, children, testId }: { title?: string; children: R
 
 /** Las opciones de preset de un modo, con una muestra de su fondo y su acento. */
 function presetOptions(mode: Mode) {
-  return presetsFor(mode).map((preset) => ({ value: preset.id, label: preset.label, icon: <Swatch preset={preset} /> }));
+  const base = presetsFor(mode).map((preset) => ({
+    value: preset.id,
+    label: preset.label,
+    icon: <Swatch preset={preset} />,
+  }));
+  const imported = importedPresets().filter((preset) => preset.mode === mode);
+  const importedOptions = imported.map((preset, index) => ({
+    value: preset.id,
+    label: preset.label,
+    icon: <Swatch preset={preset} />,
+    heading: index === 0 ? "Importados" : undefined,
+  }));
+  return [...base, ...importedOptions];
 }
 
 function Swatch({ preset }: { preset: Preset }) {
@@ -630,6 +650,44 @@ export function Settings({
   const motion = useMotion();
   const theme = useTheme();
   const current = SECTIONS.find((candidate) => candidate.id === section) ?? SECTIONS[0];
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+
+  const handleDeleteTheme = (id: string) => {
+    const remaining = importedPresets().filter((p) => p.id !== id);
+    saveImportedPresets(remaining);
+    saveTheme({
+      ...theme.choice,
+      dark: theme.choice.dark === id ? DEFAULT_PRESET : theme.choice.dark,
+      light: theme.choice.light === id ? DEFAULT_PRESET : theme.choice.light,
+    });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    setImportError(null);
+    try {
+      const text = await file.text();
+      const result = importVsCodeTheme(text, file.name);
+      if (!result.ok) {
+        setImportError(result.error);
+        return;
+      }
+      const preset = result.preset;
+      const currentImported = importedPresets();
+      const nextImported = [...currentImported.filter((p) => p.id !== preset.id), preset];
+      saveImportedPresets(nextImported);
+      saveTheme({
+        ...theme.choice,
+        mode: preset.mode,
+        [preset.mode]: preset.id,
+      });
+    } catch {
+      setImportError("No es un archivo JSON de tema.");
+    }
+  };
 
   return (
     <Dialog
@@ -800,22 +858,63 @@ export function Settings({
                     />
                   }
                 />
-                {(["dark", "light"] as const).map((mode) => (
-                  <Row
-                    key={mode}
-                    label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
-                    description={mode === theme.mode ? "Los que ves ahora." : undefined}
-                    control={
-                      <Select
-                        label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
-                        testId={`settings-preset-${mode}`}
-                        value={theme.choice[mode]}
-                        onChange={(id) => saveTheme({ ...theme.choice, [mode]: id })}
-                        options={presetOptions(mode)}
+                {(["dark", "light"] as const).map((mode) => {
+                  const isImported = importedPresets().some((p) => p.id === theme.choice[mode]);
+                  return (
+                    <Row
+                      key={mode}
+                      label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
+                      description={mode === theme.mode ? "Los que ves ahora." : undefined}
+                      control={
+                        <div className="flex items-center gap-2">
+                          <Select
+                            label={mode === "dark" ? "Colores del tema oscuro" : "Colores del tema claro"}
+                            testId={`settings-preset-${mode}`}
+                            value={theme.choice[mode]}
+                            onChange={(id) => saveTheme({ ...theme.choice, [mode]: id })}
+                            options={presetOptions(mode)}
+                          />
+                          {isImported && (
+                            <IconButton
+                              label="Borrar este tema"
+                              data-testid="theme-delete"
+                              onClick={() => handleDeleteTheme(theme.choice[mode])}
+                            >
+                              <IconTrash />
+                            </IconButton>
+                          )}
+                        </div>
+                      }
+                    />
+                  );
+                })}
+                <Row
+                  label="Importar tema"
+                  description="Se convierten el fondo, el texto, el acento y los colores del código. El resto se deriva, como en los demás presets."
+                  control={
+                    <div className="flex flex-col items-end gap-1">
+                      <Button
+                        variant="secondary"
+                        data-testid="theme-import"
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        Importar un tema de VS Code…
+                      </Button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".json,.jsonc"
+                        className="hidden"
+                        onChange={handleImportFile}
                       />
-                    }
-                  />
-                ))}
+                      {importError && (
+                        <p className="text-compact text-destructive" data-testid="theme-import-error">
+                          {importError}
+                        </p>
+                      )}
+                    </div>
+                  }
+                />
                 <Row
                   id="reduce-motion-label"
                   label="Reducir movimiento"
