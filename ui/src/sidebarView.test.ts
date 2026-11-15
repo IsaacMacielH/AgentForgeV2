@@ -11,10 +11,13 @@ import {
   buildProjectTree,
   isWorker,
   orchestratorIdOf,
+  inWorkOf,
+  foldersOf,
   ATTENTION_LABEL,
   type ListEntry,
   withMultiRuns,
 } from "./sidebarView";
+import type { CarpetaConversaciones } from "./generated/CarpetaConversaciones";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
@@ -25,8 +28,8 @@ import type { PendingApproval } from "./generated/PendingApproval";
 // Helpers de construcción de datos de prueba
 // ---------------------------------------------------------------------------
 
-function mkEspacio(id: string, nombre: string): Espacio {
-  return { id, nombre, carpeta_identidad: null, diseno_paneles: null, equipo: null, acciones: [], chats: false, worktree_de: null, rama: null, retirado: false, preparacion: [], carpetas: [] };
+function mkEspacio(id: string, nombre: string, carpetas: CarpetaConversaciones[] = []): Espacio {
+  return { id, nombre, carpeta_identidad: null, diseno_paneles: null, equipo: null, acciones: [], chats: false, worktree_de: null, rama: null, retirado: false, preparacion: [], carpetas };
 }
 
 function mkTurnState(state: "idle" | "running" | "failed" | "waiting_decision" | "queued" | "interrupted"): ConversationInfo["turn"] {
@@ -50,6 +53,8 @@ function mkInfo(
     tarea?: string | null;
     fijada?: boolean;
     archivada?: boolean;
+    en_curso?: boolean;
+    carpeta?: string | null;
   } = {},
 ): ConversationInfo {
   return {
@@ -74,8 +79,8 @@ function mkInfo(
       grupo: null,
       resumen: null,
       sugerencia: null,
-      en_curso: false,
-      carpeta: null,
+      en_curso: opts.en_curso ?? false,
+      carpeta: opts.carpeta ?? null,
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
@@ -159,9 +164,32 @@ describe("loadView / saveView", () => {
     expect(loadView().groupBy).toBe(DEFAULT_VIEW.groupBy);
   });
 
+  it("una vista guardada sin showInWork se lee como true", () => {
+    localStorage.setItem("af.sidebar.vista", JSON.stringify({ groupBy: "none" }));
+    expect(loadView().showInWork).toBe(true);
+  });
+
   it("JSON corrupto vuelve a los por defecto", () => {
     localStorage.setItem("af.sidebar.vista", "{ corrupto");
     expect(loadView()).toEqual(DEFAULT_VIEW);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tests de inWorkOf
+// ---------------------------------------------------------------------------
+
+describe("inWorkOf", () => {
+  it("deja fuera workers y archivadas, y ordena de más reciente a más antigua", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true, updated_at_ms: 1000 }),
+      mkInfo("c2", "e1", { en_curso: true, updated_at_ms: 3000 }),
+      mkInfo("worker", "e1", { en_curso: true, tarea: "t1", updated_at_ms: 4000 }),
+      mkInfo("archivada", "e1", { en_curso: true, archivada: true, updated_at_ms: 5000 }),
+      mkInfo("hecha", "e1", { en_curso: false, updated_at_ms: 2000 }),
+    ];
+    const result = inWorkOf(convs);
+    expect(result.map((c) => c.conversacion.id)).toEqual(["c2", "c1"]);
   });
 });
 
@@ -344,6 +372,45 @@ describe("groupByProject", () => {
     ];
     const groups = groupByProject(convs, [e1, e2, wt("w1", "uno", "e1")], "activity", "activity");
     expect(groups.map((g) => g.espacio.id)).toEqual(["e1", "e2"]);
+  });
+
+  it("con showInWork, una conversación en curso no sale bajo su proyecto y sin él sí", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true }),
+      mkInfo("c2", "e1", { en_curso: false }),
+    ];
+    const withShow = groupByProject(convs, [e1], "name", "activity", true);
+    expect(withShow[0].conversations.map((c) => c.conversacion.id)).toEqual(["c2"]);
+
+    const withoutShow = groupByProject(convs, [e1], "name", "activity", false);
+    expect(withoutShow[0].conversations.map((c) => c.conversacion.id)).toEqual(
+      expect.arrayContaining(["c1", "c2"]),
+    );
+    expect(withoutShow[0].conversations).toHaveLength(2);
+  });
+});
+
+describe("foldersOf", () => {
+  it("foldersOf agrupa y ordena", () => {
+    const carpetas: CarpetaConversaciones[] = [
+      { id: "f2", nombre: "Zeta" },
+      { id: "f1", nombre: "Alpha" },
+    ];
+    const espacio = mkEspacio("e1", "Proyecto", carpetas);
+    const convs = [
+      mkInfo("c1", "e1", { carpeta: "f1" }),
+      mkInfo("c2", "e1", { carpeta: "f2" }),
+      mkInfo("c3", "e1", { carpeta: "f1" }),
+      mkInfo("c4", "e1", { carpeta: null }),
+    ];
+
+    const result = foldersOf({ espacio }, convs);
+    expect(result).toHaveLength(2);
+    // Orden alfabético: Alpha antes que Zeta
+    expect(result[0].folder.nombre).toBe("Alpha");
+    expect(result[0].conversations.map((c) => c.conversacion.id)).toEqual(["c1", "c3"]);
+    expect(result[1].folder.nombre).toBe("Zeta");
+    expect(result[1].conversations.map((c) => c.conversacion.id)).toEqual(["c2"]);
   });
 });
 

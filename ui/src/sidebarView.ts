@@ -1,12 +1,14 @@
 // Lógica pura de agrupación, ordenación, filtrado y persistencia de la vista de la barra lateral.
 // Sidebar.tsx solo pinta: todo lo que se puede probar sin el DOM vive aquí.
 import { type Attention, attentionOf } from "./attention";
+import type { CarpetaConversaciones } from "./generated/CarpetaConversaciones";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Tarea } from "./generated/Tarea";
 import { groupOf } from "./multirun";
+import type { Project } from "./projects";
 
 // ---------------------------------------------------------------------------
 // Tipos de la vista
@@ -26,6 +28,8 @@ export type SidebarView = {
   showProject: boolean;
   /** Solo las archivadas, en vez de las demás. */
   onlyArchived: boolean;
+  /** Mostrar la sección En curso arriba de la barra lateral. */
+  showInWork: boolean;
 };
 
 const LS_KEY = "af.sidebar.vista";
@@ -39,6 +43,7 @@ export const DEFAULT_VIEW: SidebarView = {
   filterHideWorkers: false,
   showProject: true,
   onlyArchived: false,
+  showInWork: true,
 };
 
 // ---------------------------------------------------------------------------
@@ -66,6 +71,7 @@ export function loadView(): SidebarView {
           : DEFAULT_VIEW.filterHideWorkers,
       showProject: typeof parsed.showProject === "boolean" ? parsed.showProject : DEFAULT_VIEW.showProject,
       onlyArchived: typeof parsed.onlyArchived === "boolean" ? parsed.onlyArchived : DEFAULT_VIEW.onlyArchived,
+      showInWork: typeof parsed.showInWork === "boolean" ? parsed.showInWork : DEFAULT_VIEW.showInWork,
     };
   } catch {
     return { ...DEFAULT_VIEW };
@@ -91,7 +97,7 @@ function isSortProjects(v: unknown): v is SortProjects {
 }
 
 // ---------------------------------------------------------------------------
-// Helpers de worker
+// Helpers de worker y conversaciones en curso
 // ---------------------------------------------------------------------------
 
 /** Devuelve el id del orquestador de una conversación, si es un worker. */
@@ -102,6 +108,21 @@ export function orchestratorIdOf(info: ConversationInfo, tareas: Tarea[]): strin
 /** Cierto si la conversación es el hilo de un worker. */
 export function isWorker(info: ConversationInfo, tareas: Tarea[]): boolean {
   return orchestratorIdOf(info, tareas) !== undefined;
+}
+
+/**
+ * Las conversaciones que tienen `en_curso`, no son workers ni están archivadas, de la más reciente a
+ * la más antigua.
+ */
+export function inWorkOf(conversations: readonly ConversationInfo[]): ConversationInfo[] {
+  return conversations
+    .filter(
+      (info) =>
+        info.conversacion.en_curso &&
+        info.conversacion.tarea === null &&
+        !info.conversacion.archivada,
+    )
+    .sort((a, b) => b.updated_at_ms - a.updated_at_ms);
 }
 
 // ---------------------------------------------------------------------------
@@ -175,17 +196,24 @@ function sortGroups(groups: ProjectGroup[], sortProjects: SortProjects): void {
 
 /**
  * Ordena proyectos y construye grupos por proyecto. Un worktree va dentro del grupo de su principal; si el
- * principal ya no existe, es un proyecto más.
+ * principal ya no existe, es un proyecto más. Con `showInWork`, una conversación en curso no sale bajo su
+ * proyecto.
  */
 export function groupByProject(
   conversations: ConversationInfo[],
   espacios: Espacio[],
   sortProjects: SortProjects,
   sortConvs: SortConversations,
+  showInWork: boolean = false,
 ): ProjectGroup[] {
   const known = new Set(espacios.map((espacio) => espacio.id));
   const nested = (espacio: Espacio) => espacio.worktree_de !== null && known.has(espacio.worktree_de);
-  const own = (espacio: Espacio) => conversations.filter((c) => c.conversacion.espacio === espacio.id);
+  const own = (espacio: Espacio) =>
+    conversations.filter(
+      (c) =>
+        c.conversacion.espacio === espacio.id &&
+        (!showInWork || !c.conversacion.en_curso || c.conversacion.tarea !== null || c.conversacion.archivada),
+    );
   // Recopilar espacios que tienen conversaciones visibles, o algún worktree con ellas
   const groups: ProjectGroup[] = [];
   for (const espacio of espacios) {
@@ -209,6 +237,21 @@ export function groupByProject(
   }
   sortGroups(groups, sortProjects);
   return groups;
+}
+
+/**
+ * Agrupa las conversaciones de un proyecto por sus carpetas, en orden alfabético por nombre de carpeta.
+ */
+export function foldersOf(
+  project: Project | { espacio: Espacio },
+  conversations: readonly ConversationInfo[],
+): { folder: CarpetaConversaciones; conversations: ConversationInfo[] }[] {
+  const folders = project.espacio.carpetas ?? [];
+  const sorted = [...folders].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  return sorted.map((folder) => ({
+    folder,
+    conversations: conversations.filter((c) => c.conversacion.carpeta === folder.id),
+  }));
 }
 
 /** Si el proyecto es un repositorio Git, según las carpetas de sus conversaciones. */
