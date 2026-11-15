@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconSplit, IconTerminal } from "./icons";
+import { IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconRoute, IconSplit, IconTerminal } from "./icons";
 import { IconButton } from "./ui/IconButton";
 import { Sash } from "./ui/Sash";
 import { Tabs } from "./ui/Tabs";
@@ -22,6 +22,7 @@ const KIND_ICON: Record<PanelKind, ReactNode> = {
   chat: undefined,
   terminal: <IconTerminal />,
   diff: <IconDiff />,
+  walkthrough: <IconRoute />,
   files: <IconFile />,
   browser: <IconLanguage />,
   knowledge: <IconNotes />,

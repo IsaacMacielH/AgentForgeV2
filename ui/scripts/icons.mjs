@@ -91,6 +91,7 @@ const ICONS = {
   Commit: "commit",
   ForkRight: "fork_right",
   VolumeUp: "volume_up",
+  Route: "route",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;

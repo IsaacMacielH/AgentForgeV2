@@ -62,7 +62,7 @@ import { IntegrateDialog } from "./IntegrateDialog";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
 import { GitPanel } from "./GitPanel";
-import { IconBolt, IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconStop, IconTerminal } from "./icons";
+import { IconBolt, IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconRoute, IconStop, IconTerminal } from "./icons";
 import { Toolbar } from "./Toolbar";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -96,6 +96,7 @@ import { shortcutLabel, useShortcut } from "./shortcuts";
 import { disposeTerminal, TerminalPanel, writeTerminal } from "./TerminalPanel";
 import { DiffPanel, FilesPanel, type FileRequest } from "./ViewerPanels";
 import { KnowledgePanel } from "./KnowledgePanel";
+import { WalkthroughPanel } from "./WalkthroughPanel";
 
 /** Dónde se recuerda si la barra lateral está desplegada. */
 const SIDEBAR_KEY = "af.sidebar.abierta";
@@ -136,6 +137,8 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return chat;
     case "diff":
       return "Cambios";
+    case "walkthrough":
+      return "Recorrido";
     case "files":
       return "Archivos";
     case "browser":
@@ -985,6 +988,14 @@ export function App() {
         },
       },
       {
+        id: "walkthrough",
+        label: "Ver el recorrido de los cambios",
+        run: () => {
+          showCanvas();
+          openPanel("walkthrough");
+        },
+      },
+      {
         id: "files",
         label: "Ver archivos",
         run: () => {
@@ -1210,6 +1221,13 @@ export function App() {
       >
         <IconDiff />
       </IconButton>
+      <IconButton
+        data-testid="open-walkthrough"
+        label="Recorrido"
+        onClick={() => openPanel("walkthrough")}
+      >
+        <IconRoute />
+      </IconButton>
       {current.conversacion.raices.some((raiz) => raiz.es_git) && (
         <IconButton
           data-testid="open-git"
@@ -1416,6 +1434,7 @@ export function App() {
                 );
               }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
+              if (panel.kind === "walkthrough") return <WalkthroughPanel conversation={current} />;
               if (panel.kind === "git") {
                 return (
                   <GitPanel
