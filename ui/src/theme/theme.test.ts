@@ -1,5 +1,13 @@
-import { describe, expect, it } from "vitest";
-import { findPreset, PRESETS, presetsFor } from "./presets";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  allPresets,
+  findPreset,
+  importedPresets,
+  PRESETS,
+  presetsFor,
+  saveImportedPresets,
+  type Preset,
+} from "./presets";
 import {
   applyTheme,
   contrast,
@@ -63,6 +71,65 @@ describe("guardado", () => {
     expect(parseTheme('{"mode":"system","dark":"vesper","light":"no-existe"}')).toEqual({
       mode: "system",
       dark: "vesper",
+      light: "default",
+    });
+  });
+});
+
+describe("presets importados", () => {
+  const store: Record<string, string> = {};
+
+  beforeEach(() => {
+    for (const key of Object.keys(store)) delete store[key];
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store[key] ?? null,
+      setItem: (key: string, value: string) => {
+        store[key] = value;
+      },
+      removeItem: (key: string) => {
+        delete store[key];
+      },
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("un preset importado guardado se encuentra por su id", () => {
+    const miTema: Preset = {
+      id: "importado-mi-tema",
+      label: "Mi tema",
+      mode: "dark",
+      background: "#101418",
+      foreground: "#e6e6e6",
+      primary: "#3b82f6",
+    };
+    saveImportedPresets([miTema]);
+    expect(importedPresets()).toEqual([miTema]);
+    expect(allPresets()).toContainEqual(miTema);
+    const encontrado = findPreset("dark", "importado-mi-tema");
+    expect(encontrado).toEqual(miTema);
+  });
+
+  it("uno borrado hace caer al predeterminado", () => {
+    const miTema: Preset = {
+      id: "importado-mi-tema",
+      label: "Mi tema",
+      mode: "dark",
+      background: "#101418",
+      foreground: "#e6e6e6",
+      primary: "#3b82f6",
+    };
+    saveImportedPresets([miTema]);
+    expect(findPreset("dark", "importado-mi-tema").id).toBe("importado-mi-tema");
+
+    // Borrado de los importados
+    saveImportedPresets([]);
+    expect(findPreset("dark", "importado-mi-tema").id).toBe("default");
+    expect(parseTheme('{"mode":"dark","dark":"importado-mi-tema","light":"default"}')).toEqual({
+      mode: "dark",
+      dark: "default",
       light: "default",
     });
   });

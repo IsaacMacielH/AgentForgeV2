@@ -165,8 +165,48 @@ export function presetsFor(mode: Mode): Preset[] {
   return PRESETS.filter((preset) => preset.mode === mode);
 }
 
+const IMPORTED_KEY = "af.temas.importados";
+
+/** Lista de presets importados desde archivos de temas de VS Code. */
+export function importedPresets(): Preset[] {
+  try {
+    const raw = localStorage.getItem(IMPORTED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (p): p is Preset =>
+        Boolean(p) &&
+        typeof p === "object" &&
+        typeof p.id === "string" &&
+        typeof p.label === "string" &&
+        (p.mode === "dark" || p.mode === "light") &&
+        typeof p.background === "string" &&
+        typeof p.foreground === "string" &&
+        typeof p.primary === "string",
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Guarda la lista de presets importados en el almacenamiento local. */
+export function saveImportedPresets(list: Preset[]): void {
+  try {
+    localStorage.setItem(IMPORTED_KEY, JSON.stringify(list));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+/** Todos los presets disponibles: los integrados seguidos de los importados. */
+export function allPresets(): Preset[] {
+  return [...PRESETS, ...importedPresets()];
+}
+
 /** El preset con ese id en ese modo; si no existe, el predeterminado. */
 export function findPreset(mode: Mode, id: string | null | undefined): Preset {
-  const list = presetsFor(mode);
-  return list.find((preset) => preset.id === id) ?? list[0];
+  const defaults = presetsFor(mode);
+  const all = allPresets().filter((preset) => preset.mode === mode);
+  return all.find((preset) => preset.id === id) ?? defaults[0];
 }
