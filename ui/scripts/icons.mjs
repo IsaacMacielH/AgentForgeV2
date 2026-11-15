@@ -88,6 +88,7 @@ const ICONS = {
   Branch: "account_tree",
   AdsClick: "ads_click",
   Schedule: "schedule",
+  Commit: "commit",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;

@@ -55,7 +55,8 @@ import { NewWorktreeDialog } from "./NewWorktreeDialog";
 import { IntegrateDialog } from "./IntegrateDialog";
 import { loadWidth, saveWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN, SIDEBAR_STEP, clampWidth, shownWidth } from "./sidebarWidth";
 import { back as historyBack, current as historyCurrent, emptyHistory, forward as historyForward, visit } from "./history";
-import { IconBolt, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconStop, IconTerminal } from "./icons";
+import { GitPanel } from "./GitPanel";
+import { IconBolt, IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconOpenInNew, IconStop, IconTerminal } from "./icons";
 import { Toolbar } from "./Toolbar";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -138,6 +139,8 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return "Navegador";
     case "knowledge":
       return "Proyecto";
+    case "git":
+      return "Git";
     case "terminal":
       return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
   }
@@ -1007,6 +1010,14 @@ export function App() {
           changeLayout(openBeside(layout, { id: newId("web"), kind: "browser" }));
         },
       },
+      {
+        id: "git",
+        label: "Abrir Git",
+        run: () => {
+          showCanvas();
+          openPanel("git");
+        },
+      },
     );
     if (connected) {
       const id = current.conversacion.id;
@@ -1178,6 +1189,15 @@ export function App() {
       >
         <IconDiff />
       </IconButton>
+      {current.conversacion.raices.some((raiz) => raiz.es_git) && (
+        <IconButton
+          data-testid="open-git"
+          label="Git"
+          onClick={() => openPanel("git")}
+        >
+          <IconCommit />
+        </IconButton>
+      )}
       <IconButton
         data-testid="open-files"
         label="Archivos"
@@ -1373,6 +1393,7 @@ export function App() {
                 );
               }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
+              if (panel.kind === "git") return <GitPanel conversation={current} />;
               if (panel.kind === "files") {
                 return (
                   <FilesPanel
