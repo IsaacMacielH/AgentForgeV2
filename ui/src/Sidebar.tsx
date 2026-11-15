@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
+import type { CarpetaConversaciones } from "./generated/CarpetaConversaciones";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
@@ -38,6 +39,7 @@ import { Inbox } from "./Inbox";
 import { chatsOf } from "./projects";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
+import { Field, TextInput } from "./ui/Field";
 import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
 import { useToast } from "./ui/Toast";
@@ -47,6 +49,7 @@ import {
   ATTENTION_LABEL,
   buildProjectTree,
   espacioName,
+  foldersOf,
   groupByProject,
   groupByStatus,
   hasGit,
@@ -77,10 +80,21 @@ const CHATS_COLLAPSED_KEY = "af.sidebar.chatsPlegados";
 const CHATS_LIMIT = 5;
 /** La sección «En curso» plegada (se recuerda). */
 const IN_WORK_COLLAPSED_KEY = "af.sidebar.enCursoPlegado";
+/** Las carpetas plegadas una a una (se recuerda). */
+const CLOSED_FOLDERS_KEY = "af.sidebar.carpetasPlegadas";
 
 function loadClosed(): Set<string> {
   try {
     const saved = JSON.parse(localStorage.getItem(CLOSED_PROJECTS_KEY) ?? "[]");
+    return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function loadClosedFolders(): Set<string> {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CLOSED_FOLDERS_KEY) ?? "[]");
     return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []);
   } catch {
     return new Set();
@@ -531,6 +545,107 @@ export function Sidebar({
     }
   };
   const [showAll, setShowAll] = useState<Set<string>>(() => new Set());
+  // Carpetas plegadas una a una (se recuerda).
+  const [closedFolders, setClosedFolders] = useState<Set<string>>(loadClosedFolders);
+  const toggleFolder = (id: string) => {
+    const next = new Set(closedFolders);
+    if (!next.delete(id)) next.add(id);
+    setClosedFolders(next);
+    try {
+      localStorage.setItem(CLOSED_FOLDERS_KEY, JSON.stringify([...next]));
+    } catch {
+      /* sin almacenamiento: no se recuerda */
+    }
+  };
+
+  // Diálogos de carpetas
+  const [newFolderState, setNewFolderState] = useState<{ espacio: string; conversation: string } | null>(null);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renamingFolder, setRenamingFolder] = useState<{ espacio: Espacio; folder: CarpetaConversaciones } | null>(null);
+  const [renameFolderName, setRenameFolderName] = useState("");
+  const [deletingFolder, setDeletingFolder] = useState<{ espacio: Espacio; folder: CarpetaConversaciones } | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+  const [busyFolder, setBusyFolder] = useState(false);
+
+  const moveConversation = async (id: string, carpeta: string | null) => {
+    const result = await send({ type: "move_conversation", conversation: id, carpeta });
+    if (result.type === "error") {
+      toast({ tone: "error", title: "No se pudo mover la conversación", description: result.message });
+    }
+  };
+
+  const handleCreateFolder = async () => {
+    if (!newFolderState || !newFolderName.trim()) return;
+    setBusyFolder(true);
+    setFolderError(null);
+    const nombre = newFolderName.trim();
+    const result = await send({
+      type: "save_conversation_folder",
+      espacio: newFolderState.espacio,
+      id: "",
+      nombre,
+    });
+    if (result.type === "error") {
+      setFolderError(result.message);
+      setBusyFolder(false);
+      return;
+    }
+    const snapRes = await send({ type: "get_snapshot" });
+    if (snapRes.type === "snapshot") {
+      const updatedEspacio = snapRes.snapshot.espacios.find((e) => e.id === newFolderState.espacio);
+      const created = updatedEspacio?.carpetas.find(
+        (c) => c.nombre.toLowerCase() === nombre.toLowerCase(),
+      );
+      if (created && newFolderState.conversation) {
+        await send({
+          type: "move_conversation",
+          conversation: newFolderState.conversation,
+          carpeta: created.id,
+        });
+      }
+    }
+    setBusyFolder(false);
+    setNewFolderState(null);
+    setNewFolderName("");
+  };
+
+  const handleRenameFolder = async () => {
+    if (!renamingFolder || !renameFolderName.trim()) return;
+    setBusyFolder(true);
+    setFolderError(null);
+    const result = await send({
+      type: "save_conversation_folder",
+      espacio: renamingFolder.espacio.id,
+      id: renamingFolder.folder.id,
+      nombre: renameFolderName.trim(),
+    });
+    if (result.type === "error") {
+      setFolderError(result.message);
+      setBusyFolder(false);
+      return;
+    }
+    setBusyFolder(false);
+    setRenamingFolder(null);
+    setRenameFolderName("");
+  };
+
+  const handleDeleteFolder = async () => {
+    if (!deletingFolder) return;
+    setBusyFolder(true);
+    setFolderError(null);
+    const result = await send({
+      type: "remove_conversation_folder",
+      espacio: deletingFolder.espacio.id,
+      id: deletingFolder.folder.id,
+    });
+    if (result.type === "error") {
+      setFolderError(result.message);
+      setBusyFolder(false);
+      return;
+    }
+    setBusyFolder(false);
+    setDeletingFolder(null);
+  };
   // Los multi-runs plegados (no se recuerda): de entrada, cada uno enseña sus carriles.
   const [closedGroups, setClosedGroups] = useState<Set<string>>(() => new Set());
   const toggleGroup = (id: string) => {
@@ -783,6 +898,7 @@ export function Sidebar({
   const conversationMenu = (info: ConversationInfo): MenuItem[] => {
     const conversation = info.conversacion;
     const id = conversation.id;
+    const espacio = state.espacios.find((e) => e.id === conversation.espacio);
     const attention = attentionOf(info, state.approvals);
     const busy = attention === "working" || attention === "blocked";
     const remove: MenuItem = {
@@ -875,6 +991,41 @@ export function Sidebar({
               testId: conversation.en_curso ? "conversation-mark-done" : "conversation-mark-in-work",
               icon: <IconCheck />,
               onAction: () => void setInWork(id, !conversation.en_curso),
+            },
+          ] satisfies MenuItem[])),
+      ...(isWorker || !espacio || espacio.chats
+        ? []
+        : ([
+            {
+              kind: "submenu",
+              label: "Mover a carpeta",
+              testId: "conversation-move-folder",
+              options: [
+                ...[...espacio.carpetas]
+                  .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+                  .map((folder) => ({
+                    label: folder.nombre,
+                    value: folder.id,
+                    checked: conversation.carpeta === folder.id,
+                    onSelect: () => void moveConversation(id, folder.id),
+                  })),
+                {
+                  label: "Sin carpeta",
+                  value: "none",
+                  checked: conversation.carpeta === null,
+                  onSelect: () => void moveConversation(id, null),
+                },
+                {
+                  label: "Nueva carpeta…",
+                  value: "new",
+                  checked: false,
+                  onSelect: () => {
+                    setNewFolderState({ espacio: espacio.id, conversation: id });
+                    setNewFolderName("");
+                    setFolderError(null);
+                  },
+                },
+              ],
             },
           ] satisfies MenuItem[])),
       { kind: "separator" },
@@ -1025,6 +1176,72 @@ export function Sidebar({
     );
   };
 
+  /** Una carpeta bajo su proyecto: su nombre, número, plegable, con renombrar y borrar, y sus conversaciones debajo. */
+  const folderRows = (
+    espacio: Espacio,
+    { folder, conversations: folderConvs }: { folder: CarpetaConversaciones; conversations: ConversationInfo[] },
+  ) => {
+    const closed = closedFolders.has(folder.id);
+    const shown = "opacity-0 group-hover/folder:opacity-100 group-focus-within/folder:opacity-100";
+    return (
+      <div key={folder.id} data-testid="folder-row" data-folder={folder.id}>
+        <div className="group/folder relative">
+          <button
+            type="button"
+            data-testid="folder-toggle"
+            aria-expanded={!closed}
+            onClick={() => toggleFolder(folder.id)}
+            className="sidebar-row flex h-8 w-full min-w-0 items-center gap-2 rounded-lg pr-[60px] pl-[30px] text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground"
+          >
+            {closed ? (
+              <IconFolder className="shrink-0 text-muted-foreground" />
+            ) : (
+              <IconFolderOpen className="shrink-0 text-muted-foreground" />
+            )}
+            <span data-testid="folder-name-label" className="min-w-0 flex-1 truncate">
+              {folder.nombre}
+            </span>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+              {folderConvs.length}
+            </span>
+            <span className="shrink-0 text-muted-foreground">
+              <IconChevronDown
+                className="chevron"
+                style={{ transform: closed ? "rotate(-90deg)" : undefined }}
+              />
+            </span>
+          </button>
+          <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
+            <IconButton
+              size={24}
+              label="Renombrar"
+              data-testid="folder-rename"
+              onClick={() => {
+                setRenamingFolder({ espacio, folder });
+                setRenameFolderName(folder.nombre);
+                setFolderError(null);
+              }}
+            >
+              <IconEdit />
+            </IconButton>
+            <IconButton
+              size={24}
+              label="Borrar la carpeta"
+              data-testid="folder-delete"
+              onClick={() => {
+                setDeletingFolder({ espacio, folder });
+                setFolderError(null);
+              }}
+            >
+              <IconTrash />
+            </IconButton>
+          </span>
+        </div>
+        {!closed && <div className="pl-[16px]">{groupRows(espacio, folderConvs)}</div>}
+      </div>
+    );
+  };
+
   /** Un worktree bajo su proyecto: su rama, plegable, con su «+», su menú y sus conversaciones debajo. */
   const worktreeRows = ({ espacio, conversations }: ProjectGroup) => {
     const closed = closedProjects.has(espacio.id);
@@ -1080,7 +1297,19 @@ export function Sidebar({
             </Tooltip>
           </span>
         </div>
-        {!closed && <div className="pl-[22px]">{groupRows(espacio, conversations)}</div>}
+        {!closed && (
+          <div className="pl-[22px]">
+            {foldersOf({ espacio }, conversations).map((fg) => folderRows(espacio, fg))}
+            {groupRows(
+              espacio,
+              conversations.filter(
+                (c) =>
+                  !c.conversacion.carpeta ||
+                  !espacio.carpetas.some((f) => f.id === c.conversacion.carpeta),
+              ),
+            )}
+          </div>
+        )}
       </div>
     );
   };
@@ -1173,8 +1402,20 @@ export function Sidebar({
                 </button>
               </Tooltip>
             </div>
-            {!closed && groupRows(espacio, conversations)}
-            {!closed && worktrees.map(worktreeRows)}
+            {!closed && (
+              <>
+                {foldersOf({ espacio }, conversations).map((fg) => folderRows(espacio, fg))}
+                {groupRows(
+                  espacio,
+                  conversations.filter(
+                    (c) =>
+                      !c.conversacion.carpeta ||
+                      !espacio.carpetas.some((f) => f.id === c.conversacion.carpeta),
+                  ),
+                )}
+                {worktrees.map(worktreeRows)}
+              </>
+            )}
           </section>
         );
       },
@@ -1559,6 +1800,148 @@ export function Sidebar({
             </div>
           </div>
         </div>
+      )}
+      {newFolderState && (
+        <Dialog
+          testId="new-folder-dialog"
+          title="Nueva carpeta"
+          onClose={() => {
+            setNewFolderState(null);
+            setFolderError(null);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setNewFolderState(null);
+                  setFolderError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                data-testid="folder-submit"
+                disabled={!newFolderName.trim() || busyFolder}
+                onClick={() => void handleCreateFolder()}
+              >
+                Crear
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <Field label="Nombre" error={folderError ?? undefined}>
+              <TextInput
+                data-testid="folder-name"
+                data-autofocus=""
+                value={newFolderName}
+                onChange={(e) => {
+                  setNewFolderName(e.target.value);
+                  setFolderError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && newFolderName.trim() && !busyFolder) {
+                    e.preventDefault();
+                    void handleCreateFolder();
+                  }
+                }}
+              />
+            </Field>
+          </div>
+        </Dialog>
+      )}
+      {renamingFolder && (
+        <Dialog
+          testId="rename-folder-dialog"
+          title="Renombrar carpeta"
+          onClose={() => {
+            setRenamingFolder(null);
+            setFolderError(null);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setRenamingFolder(null);
+                  setFolderError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                data-testid="folder-rename-submit"
+                disabled={
+                  !renameFolderName.trim() ||
+                  renameFolderName.trim() === renamingFolder.folder.nombre ||
+                  busyFolder
+                }
+                onClick={() => void handleRenameFolder()}
+              >
+                Guardar
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <Field label="Nombre" error={folderError ?? undefined}>
+              <TextInput
+                data-testid="folder-rename-input"
+                data-autofocus=""
+                value={renameFolderName}
+                onChange={(e) => {
+                  setRenameFolderName(e.target.value);
+                  setFolderError(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && renameFolderName.trim() && !busyFolder) {
+                    e.preventDefault();
+                    void handleRenameFolder();
+                  }
+                }}
+              />
+            </Field>
+          </div>
+        </Dialog>
+      )}
+      {deletingFolder && (
+        <Dialog
+          testId="delete-folder-dialog"
+          title={`¿Borrar la carpeta ${deletingFolder.folder.nombre}?`}
+          description="Las conversaciones vuelven al proyecto."
+          onClose={() => {
+            setDeletingFolder(null);
+            setFolderError(null);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setDeletingFolder(null);
+                  setFolderError(null);
+                }}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="destructive"
+                data-testid="folder-delete-confirm"
+                disabled={busyFolder}
+                onClick={() => void handleDeleteFolder()}
+              >
+                Borrar
+              </Button>
+            </>
+          }
+        >
+          {folderError && (
+            <p role="alert" className="text-sm text-error">
+              {folderError}
+            </p>
+          )}
+        </Dialog>
       )}
     </aside>
   );

@@ -208,11 +208,10 @@ export function groupByProject(
 ): ProjectGroup[] {
   const known = new Set(espacios.map((espacio) => espacio.id));
   const nested = (espacio: Espacio) => espacio.worktree_de !== null && known.has(espacio.worktree_de);
+  const allOwn = (espacio: Espacio) => conversations.filter((c) => c.conversacion.espacio === espacio.id);
   const own = (espacio: Espacio) =>
-    conversations.filter(
-      (c) =>
-        c.conversacion.espacio === espacio.id &&
-        (!showInWork || !c.conversacion.en_curso || c.conversacion.tarea !== null || c.conversacion.archivada),
+    allOwn(espacio).filter(
+      (c) => !showInWork || !c.conversacion.en_curso || c.conversacion.tarea !== null || c.conversacion.archivada,
     );
   // Recopilar espacios que tienen conversaciones visibles, o algún worktree con ellas
   const groups: ProjectGroup[] = [];
@@ -222,7 +221,7 @@ export function groupByProject(
     for (const worktree of espacios) {
       if (worktree.worktree_de !== espacio.id) continue;
       const convs = own(worktree);
-      if (convs.length === 0) continue;
+      if (allOwn(worktree).length === 0) continue;
       worktrees.push({
         kind: "project",
         espacio: worktree,
@@ -231,7 +230,7 @@ export function groupByProject(
       });
     }
     const convs = own(espacio);
-    if (convs.length === 0 && worktrees.length === 0) continue;
+    if (allOwn(espacio).length === 0 && worktrees.length === 0) continue;
     sortGroups(worktrees, sortProjects);
     groups.push({ kind: "project", espacio, conversations: sortConversations(convs, sortConvs), worktrees });
   }
