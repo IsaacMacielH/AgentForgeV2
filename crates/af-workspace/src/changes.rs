@@ -326,6 +326,21 @@ impl Git {
         Ok(diff)
     }
 
+    /// El diff de todo lo preparado, cortado a `max_bytes`.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla.
+    pub async fn staged_diff(&self, max_bytes: usize) -> Result<(Vec<u8>, bool)> {
+        let mut diff = self.run(&["diff", "--no-color", "--cached"], None).await?;
+        if diff.len() > max_bytes {
+            diff.truncate(max_bytes);
+            Ok((diff, true))
+        } else {
+            Ok((diff, false))
+        }
+    }
+
     /// El historial de la rama actual, del más reciente al más antiguo.
     ///
     /// # Errors
@@ -911,5 +926,33 @@ mod tests {
                 .replace("\r\n", "\n"),
             "nuevo archivo\n"
         );
+    }
+
+    #[tokio::test]
+    async fn staged_diff_cases() {
+        let repo = Repo::committed();
+        let git = repo.git();
+
+        // 1. Nada preparado da vacío y no recortado
+        let (empty_diff, trunc) = git.staged_diff(1000).await.unwrap();
+        assert!(empty_diff.is_empty());
+        assert!(!trunc);
+
+        // 2. Algo preparado
+        let file_path = repo.dir.path().join("nuevo.txt");
+        fs::write(&file_path, "primera linea\nsegunda linea\n").unwrap();
+        git.stage(&["nuevo.txt".to_string()]).await.unwrap();
+
+        let (full_diff, trunc) = git.staged_diff(10000).await.unwrap();
+        assert!(!full_diff.is_empty());
+        assert!(!trunc);
+        let text = String::from_utf8_lossy(&full_diff);
+        assert!(text.contains("nuevo.txt"));
+        assert!(text.contains("+primera linea"));
+
+        // 3. Corte cuando max_bytes es menor que la longitud del diff
+        let (cut_diff, trunc) = git.staged_diff(20).await.unwrap();
+        assert_eq!(cut_diff.len(), 20);
+        assert!(trunc);
     }
 }
