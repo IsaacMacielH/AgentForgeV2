@@ -12,6 +12,7 @@ import type { PendingApproval } from "./generated/PendingApproval";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
+import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Tarea } from "./generated/Tarea";
@@ -69,6 +70,8 @@ export type State = {
   knowledgeTool: boolean;
   /** Un contador por proyecto que sube con cada cambio en sus notas, todos y planes. */
   knowledgeRev: Record<string, number>;
+  /** Los servidores MCP del usuario, globales y de proyecto. */
+  mcpServers: ServidorMcp[];
   needsSnapshot: boolean;
 };
 
@@ -110,6 +113,7 @@ export const initialState: State = {
   multiRuns: [],
   knowledgeTool: true,
   knowledgeRev: {},
+  mcpServers: [],
   needsSnapshot: false,
 };
 
@@ -157,9 +161,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       };
     case "knowledge_tool_changed":
       return { ...state, seq, knowledgeTool: event.activa };
-    // La interfaz aún no los muestra: llegan con su pantalla de Ajustes (OC-43).
     case "mcp_servers_changed":
-      return { ...state, seq };
+      return { ...state, seq, mcpServers: event.servidores };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -296,6 +299,7 @@ export function reducer(state: State, action: Action): State {
         auxiliar: action.snapshot.auxiliar,
         multiRuns: action.snapshot.grupos,
         knowledgeTool: action.snapshot.herramienta_conocimiento,
+        mcpServers: action.snapshot.servidores_mcp,
         needsSnapshot: false,
       };
     case "events": {

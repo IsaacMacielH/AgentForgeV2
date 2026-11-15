@@ -6,6 +6,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
 import type { PendingApproval } from "./generated/PendingApproval";
+import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Tarea } from "./generated/Tarea";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import { approvalsOf, hasActiveWork, initialState, reducer, type State } from "./store";
@@ -417,5 +418,35 @@ describe("notas, todos y planes", () => {
     state = events(state, [4, { type: "knowledge_changed", espacio: "e1" }]);
     expect(state.knowledgeRev.e1).toBe(2);
     expect(state.seq).toBe(4);
+  });
+});
+
+describe("servidores mcp del usuario", () => {
+  const servidor = (id: string, nombre: string): ServidorMcp => ({
+    id,
+    nombre,
+    transporte: { tipo: "local", comando: "node", args: [], env: {} },
+    activo: true,
+    espacio: null,
+  });
+
+  it("llegan en la instantánea y cada cambio los sustituye enteros", () => {
+    expect(initialState.mcpServers).toEqual([]);
+    let state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1), servidores_mcp: [servidor("s1", "uno")] },
+    });
+    expect(state.mcpServers.map((s) => s.nombre)).toEqual(["uno"]);
+    state = events(state, [
+      2,
+      {
+        type: "mcp_servers_changed",
+        servidores: [servidor("s2", "dos"), servidor("s3", "tres")],
+      },
+    ]);
+    expect(state.mcpServers.map((s) => s.id)).toEqual(["s2", "s3"]);
+    state = events(state, [3, { type: "mcp_servers_changed", servidores: [] }]);
+    expect(state.mcpServers).toEqual([]);
+    expect(state.seq).toBe(3);
   });
 });
