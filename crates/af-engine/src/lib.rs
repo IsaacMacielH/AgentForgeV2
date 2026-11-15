@@ -12,6 +12,7 @@ mod auxiliary;
 mod browser;
 mod context;
 mod dev_servers;
+pub(crate) mod fallback;
 mod goals;
 mod knowledge;
 mod message_queue;
@@ -179,6 +180,8 @@ impl Engine {
                     info,
                     provider_session,
                     last_message: last.into_iter().next().map(|message| message.id),
+                    retry: None,
+                    fallback_used: false,
                 },
             );
         }
@@ -218,6 +221,7 @@ impl Engine {
             browser: browser::Jobs::default(),
             auxiliary: auxiliary::Auxiliary::default(),
             multiruns: Vec::new(),
+            fallback: None,
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -226,6 +230,7 @@ impl Engine {
         actor.load_roles();
         actor.load_multiruns();
         actor.load_auxiliary();
+        actor.load_fallback();
         actor.pause_goals_at_start();
         actor.load_saved_texts();
         actor.load_user_mcp();
@@ -385,6 +390,8 @@ struct ConversationState {
     info: ConversationInfo,
     provider_session: Option<String>,
     last_message: Option<MensajeId>,
+    retry: Option<fallback::RetryTurn>,
+    fallback_used: bool,
 }
 
 /// Un turno en curso. Soltar el `handle` mata su árbol de procesos.
@@ -471,6 +478,8 @@ struct Actor {
     auxiliary: auxiliary::Auxiliary,
     /// Los multi-runs vivos.
     multiruns: Vec<af_core::model::GrupoParalelo>,
+    /// A qué pasar cuando una CLI llega a su límite de uso.
+    fallback: Option<af_core::model::ModeloReserva>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -856,6 +865,7 @@ impl Actor {
             }
             Command::WorktreeStatus { espacio } => self.worktree_status(&espacio).await,
             Command::IntegrateWorktree { espacio } => self.integrate_worktree(&espacio).await,
+            Command::SetFallbackModel { reserva } => self.set_fallback_model(reserva),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -922,6 +932,7 @@ impl Actor {
                 grupos: self.multiruns.clone(),
                 herramienta_conocimiento: self.knowledge_tool_on(),
                 servidores_mcp: self.user_mcp.clone(),
+                reserva: self.fallback.clone(),
             })
         };
         match read() {
@@ -2101,6 +2112,8 @@ impl Actor {
                 info: info.clone(),
                 provider_session: None,
                 last_message: None,
+                retry: None,
+                fallback_used: false,
             },
         );
         self.save_conversation(&id);

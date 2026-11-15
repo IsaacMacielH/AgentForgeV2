@@ -1106,6 +1106,16 @@ pub struct ServidorMcp {
     pub espacio: Option<EspacioId>,
 }
 
+/// A qué pasar cuando una CLI llega a su límite de uso.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModeloReserva {
+    /// La CLI.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1276,5 +1286,16 @@ mod tests {
             creada_ms: 1,
         };
         assert_eq!(ida_y_vuelta(&tarea)["resultado"]["declarado"], "listo");
+    }
+
+    #[test]
+    fn a_fallback_model_round_trips() {
+        let reserva = ModeloReserva {
+            agente: "codex".into(),
+            modelo: Some("gpt-4".into()),
+        };
+        let json = ida_y_vuelta(&reserva);
+        assert_eq!(json["agente"], "codex");
+        assert_eq!(json["modelo"], "gpt-4");
     }
 }

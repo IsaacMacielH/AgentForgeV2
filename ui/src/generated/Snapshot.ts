@@ -6,6 +6,7 @@ import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
 import type { GrupoParalelo } from "./GrupoParalelo";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
+import type { ModeloReserva } from "./ModeloReserva";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
@@ -103,4 +104,8 @@ herramienta_conocimiento: boolean,
 /**
  * Los servidores MCP del usuario, globales y de proyecto.
  */
-servidores_mcp: Array<ServidorMcp>, };
+servidores_mcp: Array<ServidorMcp>, 
+/**
+ * A qué pasar cuando una CLI llega a su límite de uso. Sin valor, el turno falla.
+ */
+reserva: ModeloReserva | null, };

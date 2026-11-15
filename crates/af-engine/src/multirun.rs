@@ -143,6 +143,8 @@ impl Actor {
                     info: info.clone(),
                     provider_session: None,
                     last_message: None,
+                    retry: None,
+                    fallback_used: false,
                 },
             );
             self.save_conversation(&id);

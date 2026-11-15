@@ -19,6 +19,7 @@ import type { FormaTrabajo } from "./FormaTrabajo";
 import type { GrupoId } from "./GrupoId";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
+import type { ModeloReserva } from "./ModeloReserva";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
 import type { RaizId } from "./RaizId";
@@ -656,4 +657,8 @@ espacio: EspacioId, } | { "type": "integrate_worktree",
 /**
  * El espacio del worktree.
  */
-espacio: EspacioId, };
+espacio: EspacioId, } | { "type": "set_fallback_model", 
+/**
+ * La elección. Sin valor, no se repite ningún turno.
+ */
+reserva: ModeloReserva | null, };

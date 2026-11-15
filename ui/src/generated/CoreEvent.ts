@@ -12,6 +12,7 @@ import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
+import type { ModeloReserva } from "./ModeloReserva";
 import type { OutputLine } from "./OutputLine";
 import type { PendingApproval } from "./PendingApproval";
 import type { Preset } from "./Preset";
@@ -176,4 +177,8 @@ espacio: EspacioId, } | { "type": "knowledge_tool_changed",
 /**
  * Si los agentes las reciben.
  */
-activa: boolean, } | { "type": "resync" } | { "type": "shutting_down" };
+activa: boolean, } | { "type": "fallback_changed", 
+/**
+ * La elección. Sin valor, no se repite ningún turno.
+ */
+reserva: ModeloReserva | null, } | { "type": "resync" } | { "type": "shutting_down" };

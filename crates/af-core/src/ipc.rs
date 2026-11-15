@@ -14,13 +14,13 @@ use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
-    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModoPermisos, OrigenModelos, Preset,
-    PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Sujeto, Tarea,
-    TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos, OrigenModelos,
+    Preset, PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Sujeto,
+    Tarea, TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 34;
+pub const PROTOCOL_VERSION: u32 = 35;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -634,6 +634,11 @@ pub enum Command {
         /// El espacio del worktree.
         espacio: EspacioId,
     },
+    /// Elige con qué CLI y qué modelo se repite un turno que falló por límite de uso.
+    SetFallbackModel {
+        /// La elección. Sin valor, no se repite ningún turno.
+        reserva: Option<ModeloReserva>,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -892,6 +897,8 @@ pub struct Snapshot {
     pub herramienta_conocimiento: bool,
     /// Los servidores MCP del usuario, globales y de proyecto.
     pub servidores_mcp: Vec<ServidorMcp>,
+    /// A qué pasar cuando una CLI llega a su límite de uso. Sin valor, el turno falla.
+    pub reserva: Option<ModeloReserva>,
 }
 
 /// Cómo se quieren los avisos.
@@ -1458,6 +1465,11 @@ pub enum CoreEvent {
         /// Si los agentes las reciben.
         activa: bool,
     },
+    /// Cambió el modelo de reserva.
+    FallbackChanged {
+        /// La elección. Sin valor, no se repite ningún turno.
+        reserva: Option<ModeloReserva>,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1894,6 +1906,13 @@ mod tests {
             Command::IntegrateWorktree {
                 espacio: EspacioId("e".into()),
             },
+            Command::SetFallbackModel {
+                reserva: Some(ModeloReserva {
+                    agente: "codex".into(),
+                    modelo: Some("gpt-4".into()),
+                }),
+            },
+            Command::SetFallbackModel { reserva: None },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -1928,6 +1947,7 @@ mod tests {
                         grupos: vec![],
                         herramienta_conocimiento: true,
                         servidores_mcp: vec![],
+                        reserva: None,
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),
@@ -1967,6 +1987,15 @@ mod tests {
                     message: MensajeId("m".into()),
                     part: 0,
                     text: "hola".into(),
+                },
+            },
+            ServerMessage::Event {
+                seq: 12,
+                event: CoreEvent::FallbackChanged {
+                    reserva: Some(ModeloReserva {
+                        agente: "codex".into(),
+                        modelo: None,
+                    }),
                 },
             },
         ];
