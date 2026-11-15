@@ -142,7 +142,7 @@ impl Actor {
     /// Avisa por el escritorio si ninguna ventana tiene el foco.
     pub(crate) fn notify(&mut self, id: &ConversacionId, kind: &'static str, cuerpo: String) {
         let avisos = self.attention.avisos;
-        if !avisos.escritorio || self.window_focused() {
+        if !avisos.escritorio || self.window_focused() || !kind_enabled(&avisos, kind) {
             return;
         }
         let Some(sender) = self.config.notices.clone() else {
@@ -172,5 +172,66 @@ impl Actor {
             cuerpo,
             sonido: avisos.sonido,
         });
+    }
+}
+
+/// Si ese tipo de aviso está encendido. Un tipo desconocido siempre avisa.
+pub(crate) fn kind_enabled(avisos: &Avisos, kind: &str) -> bool {
+    match kind {
+        "terminado" => avisos.al_terminar,
+        "fallo" => avisos.al_fallar,
+        "peticion" => avisos.al_pedir_permiso,
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kind_filter_respects_settings() {
+        let mut avisos = Avisos {
+            escritorio: true,
+            sonido: false,
+            al_terminar: true,
+            al_fallar: true,
+            al_pedir_permiso: true,
+        };
+
+        // Todos encendidos
+        assert!(kind_enabled(&avisos, "terminado"));
+        assert!(kind_enabled(&avisos, "fallo"));
+        assert!(kind_enabled(&avisos, "peticion"));
+        assert!(kind_enabled(&avisos, "desconocido"));
+        assert!(kind_enabled(&avisos, "objetivo"));
+
+        // Al terminar
+        avisos.al_terminar = false;
+        assert!(!kind_enabled(&avisos, "terminado"));
+        assert!(kind_enabled(&avisos, "fallo"));
+        assert!(kind_enabled(&avisos, "peticion"));
+
+        // Al fallar
+        avisos.al_terminar = true;
+        avisos.al_fallar = false;
+        assert!(kind_enabled(&avisos, "terminado"));
+        assert!(!kind_enabled(&avisos, "fallo"));
+        assert!(kind_enabled(&avisos, "peticion"));
+
+        // Al pedir permiso
+        avisos.al_fallar = true;
+        avisos.al_pedir_permiso = false;
+        assert!(kind_enabled(&avisos, "terminado"));
+        assert!(kind_enabled(&avisos, "fallo"));
+        assert!(!kind_enabled(&avisos, "peticion"));
+
+        // Tipo desconocido siempre avisa aunque todo esté apagado
+        avisos.al_terminar = false;
+        avisos.al_fallar = false;
+        avisos.al_pedir_permiso = false;
+        assert!(kind_enabled(&avisos, "desconocido"));
+        assert!(kind_enabled(&avisos, "objetivo"));
+        assert!(kind_enabled(&avisos, "cualquier_otro"));
     }
 }

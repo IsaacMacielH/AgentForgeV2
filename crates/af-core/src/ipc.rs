@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 38;
+pub const PROTOCOL_VERSION: u32 = 39;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -1043,6 +1043,10 @@ pub struct Snapshot {
     pub programadas: Vec<TareaProgramada>,
 }
 
+fn si() -> bool {
+    true
+}
+
 /// Cómo se quieren los avisos.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1051,6 +1055,15 @@ pub struct Avisos {
     pub escritorio: bool,
     /// Con sonido.
     pub sonido: bool,
+    /// Avisar cuando un turno termina bien.
+    #[serde(default = "si")]
+    pub al_terminar: bool,
+    /// Avisar cuando un turno falla.
+    #[serde(default = "si")]
+    pub al_fallar: bool,
+    /// Avisar cuando hace falta un permiso.
+    #[serde(default = "si")]
+    pub al_pedir_permiso: bool,
 }
 
 impl Default for Avisos {
@@ -1058,6 +1071,9 @@ impl Default for Avisos {
         Self {
             escritorio: true,
             sonido: false,
+            al_terminar: true,
+            al_fallar: true,
+            al_pedir_permiso: true,
         }
     }
 }
@@ -2244,5 +2260,21 @@ mod tests {
     fn only_running_is_running() {
         assert!(SessionState::Running.is_running());
         assert!(!SessionState::Interrupted.is_running());
+    }
+
+    #[test]
+    fn an_old_notices_json_reads_with_all_kinds_enabled() {
+        let json = r#"{"escritorio":true,"sonido":false}"#;
+        let avisos: Avisos = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            avisos,
+            Avisos {
+                escritorio: true,
+                sonido: false,
+                al_terminar: true,
+                al_fallar: true,
+                al_pedir_permiso: true,
+            }
+        );
     }
 }

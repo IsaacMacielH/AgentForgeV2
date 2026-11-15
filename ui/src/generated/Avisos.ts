@@ -11,4 +11,16 @@ escritorio: boolean,
 /**
  * Con sonido.
  */
-sonido: boolean, };
+sonido: boolean, 
+/**
+ * Avisar cuando un turno termina bien.
+ */
+al_terminar: boolean, 
+/**
+ * Avisar cuando un turno falla.
+ */
+al_fallar: boolean, 
+/**
+ * Avisar cuando hace falta un permiso.
+ */
+al_pedir_permiso: boolean, };

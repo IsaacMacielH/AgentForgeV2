@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { chromium, expect, test } from "@playwright/test";
 import { clickClosing, Entorno, newConversation, openConversation, openSettings, requestClose, say, target, waitDead } from "../harness.js";
 
-const PROTOCOL = 15;
+const PROTOCOL = 39;
 let entorno;
 
 test.beforeEach(() => {
@@ -235,4 +235,24 @@ test("con una ventana abierta, el enlace la lleva a esa conversación y no abre 
   const code = await new Promise((done) => child.on("exit", done));
   expect(code).toBe(0);
   await expect(page.getByTestId("approval-card")).toBeVisible({ timeout: 10_000 });
+});
+
+test("los avisos se eligen por tipo", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  await openSettings(page, "avisos");
+  await expect(page.getByTestId("notice-done")).toBeChecked();
+  await expect(page.getByTestId("notice-failed")).toBeChecked();
+  await expect(page.getByTestId("notice-permission")).toBeChecked();
+
+  await page.getByTestId("notice-done").click();
+  await expect(page.getByTestId("notice-done")).not.toBeChecked();
+
+  await page.getByTestId("close-settings").click();
+  await expect(page.getByTestId("settings")).toHaveCount(0);
+
+  await openSettings(page, "avisos");
+  await expect(page.getByTestId("notice-done")).not.toBeChecked();
+  await expect(page.getByTestId("notice-failed")).toBeChecked();
+  await expect(page.getByTestId("notice-permission")).toBeChecked();
 });

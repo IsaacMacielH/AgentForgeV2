@@ -3840,6 +3840,9 @@ async fn notices_can_be_turned_off_and_that_is_remembered() {
     let off = af_core::ipc::Avisos {
         escritorio: false,
         sonido: true,
+        al_terminar: true,
+        al_fallar: true,
+        al_pedir_permiso: true,
     };
     assert_eq!(
         client.call(Command::SetNotices { avisos: off }).await,
@@ -3853,6 +3856,38 @@ async fn notices_can_be_turned_off_and_that_is_remembered() {
     core.restart();
     let mut client = core.client().await;
     assert_eq!(client.snapshot().await.avisos, off);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_chosen_kinds_notify() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let avisos = af_core::ipc::Avisos {
+        escritorio: true,
+        sonido: false,
+        al_terminar: false,
+        al_fallar: true,
+        al_pedir_permiso: true,
+    };
+    assert_eq!(
+        client.call(Command::SetNotices { avisos }).await,
+        CommandResult::Done
+    );
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(core.notices().is_empty());
+
+    client.say(&id, "crash").await;
+    assert!(matches!(
+        client.wait_turn(&id).await,
+        TurnState::Failed { .. }
+    ));
+    let list = core.wait_notice("falló").await;
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].conversation, id);
+    assert!(list[0].cuerpo.contains("falló"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

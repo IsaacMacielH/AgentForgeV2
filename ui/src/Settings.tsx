@@ -611,6 +611,45 @@ export function Settings({
                 }
               />
               <Row
+                id="notice-done-label"
+                label="Cuando un turno termina"
+                control={
+                  <Switch
+                    data-testid="notice-done"
+                    aria-labelledby="notice-done-label"
+                    disabled={disabled || !avisos.escritorio}
+                    checked={avisos.al_terminar}
+                    onChange={(checked) => run({ type: "set_notices", avisos: { ...avisos, al_terminar: checked } })}
+                  />
+                }
+              />
+              <Row
+                id="notice-failed-label"
+                label="Cuando un turno falla"
+                control={
+                  <Switch
+                    data-testid="notice-failed"
+                    aria-labelledby="notice-failed-label"
+                    disabled={disabled || !avisos.escritorio}
+                    checked={avisos.al_fallar}
+                    onChange={(checked) => run({ type: "set_notices", avisos: { ...avisos, al_fallar: checked } })}
+                  />
+                }
+              />
+              <Row
+                id="notice-permission-label"
+                label="Cuando hace falta tu permiso"
+                control={
+                  <Switch
+                    data-testid="notice-permission"
+                    aria-labelledby="notice-permission-label"
+                    disabled={disabled || !avisos.escritorio}
+                    checked={avisos.al_pedir_permiso}
+                    onChange={(checked) => run({ type: "set_notices", avisos: { ...avisos, al_pedir_permiso: checked } })}
+                  />
+                }
+              />
+              <Row
                 id="notices-sound-label"
                 label="Con sonido"
                 control={
