@@ -4,6 +4,7 @@ import {
   autoEffortHint,
   effortLabel,
   effortLevels,
+  isFallback,
   keptEffort,
   limitsLine,
   modelName,
@@ -247,5 +248,27 @@ describe("dónde se ejecuta una CLI", () => {
     ]) {
       expect(placeOf(placeValue(donde))).toEqual(donde);
     }
+  });
+});
+
+describe("isFallback", () => {
+  it("da false sin reserva", () => {
+    expect(isFallback(null, "claude", "sonnet")).toBe(false);
+    expect(isFallback(null, "claude", null)).toBe(false);
+  });
+
+  it("coincide con la misma CLI y el mismo modelo", () => {
+    expect(isFallback({ agente: "claude", modelo: "sonnet" }, "claude", "sonnet")).toBe(true);
+  });
+
+  it("no coincide con la misma CLI y otro modelo, ni con otra CLI", () => {
+    expect(isFallback({ agente: "claude", modelo: "sonnet" }, "claude", "haiku")).toBe(false);
+    expect(isFallback({ agente: "claude", modelo: "sonnet" }, "codex", "sonnet")).toBe(false);
+  });
+
+  it("la reserva sin modelo coincide con el predeterminado de la CLI y no con otro modelo", () => {
+    expect(isFallback({ agente: "claude", modelo: null }, "claude", null)).toBe(true);
+    expect(isFallback({ agente: "claude", modelo: null }, "claude", "sonnet")).toBe(false);
+    expect(isFallback({ agente: "claude", modelo: "sonnet" }, "claude", null)).toBe(false);
   });
 });

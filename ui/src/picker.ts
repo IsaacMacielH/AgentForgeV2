@@ -2,6 +2,7 @@
 import type { DondeEjecutar } from "./generated/DondeEjecutar";
 import type { LimiteUso } from "./generated/LimiteUso";
 import type { ModeloInfo } from "./generated/ModeloInfo";
+import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { OrigenModelos } from "./generated/OrigenModelos";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
@@ -212,4 +213,10 @@ export function limitsLine(provider: ProviderInfo | undefined, now = new Date())
   const vigentes = provider.limites.filter((limit) => stillValid(limit, now));
   if (vigentes.length === 0) return `${provider.nombre}: aún no hay datos de uso.`;
   return `${provider.nombre}. ${vigentes.map((limit) => limitText(limit, now)).join(" · ")}`;
+}
+
+/** Si esta fila del selector coincide con el modelo de reserva guardado. */
+export function isFallback(reserva: ModeloReserva | null, agente: string, modelo: string | null): boolean {
+  if (!reserva) return false;
+  return reserva.agente === agente && reserva.modelo === modelo;
 }

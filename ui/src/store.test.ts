@@ -368,6 +368,20 @@ describe("modelo auxiliar", () => {
     expect(state.seq).toBe(3);
   });
 });
+
+describe("modelo de reserva", () => {
+  it("llega en la instantánea y cada cambio lo sustituye", () => {
+    expect(initialState.fallback).toBeNull();
+    const elegido = { agente: "claude", modelo: "haiku" };
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), reserva: elegido } });
+    expect(state.fallback).toEqual(elegido);
+    state = events(state, [2, { type: "fallback_changed", reserva: { agente: "codex", modelo: null } }]);
+    expect(state.fallback).toEqual({ agente: "codex", modelo: null });
+    state = events(state, [3, { type: "fallback_changed", reserva: null }]);
+    expect(state.fallback).toBeNull();
+    expect(state.seq).toBe(3);
+  });
+});
 describe("multi-runs", () => {
   const grupo = (id: string, titulo: string): GrupoParalelo => ({
     id,

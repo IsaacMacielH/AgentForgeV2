@@ -8,6 +8,7 @@ import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
+import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
@@ -64,6 +65,8 @@ export type State = {
   closeBehavior: CloseBehavior | null;
   /** Con qué CLI y modelo se hacen los turnos auxiliares. Sin valor, no hay ninguno. */
   auxiliar: ModeloAuxiliar | null;
+  /** A qué pasar cuando una CLI llega a su límite de uso. Sin valor, el turno falla. */
+  fallback: ModeloReserva | null;
   /** Los multi-runs: el mismo encargo lanzado a varios agentes. */
   multiRuns: GrupoParalelo[];
   /** Si los agentes reciben las herramientas de las notas, todos y planes. */
@@ -110,6 +113,7 @@ export const initialState: State = {
   selected: null,
   closeBehavior: null,
   auxiliar: null,
+  fallback: null,
   multiRuns: [],
   knowledgeTool: true,
   knowledgeRev: {},
@@ -164,7 +168,7 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     case "mcp_servers_changed":
       return { ...state, seq, mcpServers: event.servidores };
     case "fallback_changed":
-      return { ...state, seq };
+      return { ...state, seq, fallback: event.reserva };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -299,6 +303,7 @@ export function reducer(state: State, action: Action): State {
         tareas: action.snapshot.tareas,
         closeBehavior: action.snapshot.close_behavior,
         auxiliar: action.snapshot.auxiliar,
+        fallback: action.snapshot.reserva,
         multiRuns: action.snapshot.grupos,
         knowledgeTool: action.snapshot.herramienta_conocimiento,
         mcpServers: action.snapshot.servidores_mcp,
