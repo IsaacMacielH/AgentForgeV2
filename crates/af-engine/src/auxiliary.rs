@@ -51,7 +51,6 @@ pub(crate) enum AuxPurpose {
         message: MensajeId,
     },
     /// Recorrido guiado de cambios de una raíz.
-    #[expect(dead_code, reason = "lo usa OC-71")]
     Walkthrough {
         conversation: ConversacionId,
         root: RaizId,
@@ -504,18 +503,49 @@ impl Actor {
                 message,
             } => self.apply_recap(&conversation, &message, result),
             AuxPurpose::Walkthrough {
-                conversation: _,
-                root: _,
-                huella: _,
-                longitud: _,
+                conversation,
+                root,
+                huella,
+                longitud,
                 diff,
                 reply,
             } => {
                 let _ = reply.send(match result {
                     Ok(text) => match crate::walkthrough::parse_walkthrough(&text, &diff) {
-                        Ok(recorrido) => CommandResult::Walkthrough {
-                            recorrido: Some(recorrido),
-                        },
+                        Ok(recorrido) => {
+                            match serde_json::to_string(&recorrido) {
+                                Ok(serialized) => {
+                                    let (agente, modelo) = self
+                                        .auxiliary
+                                        .modelo
+                                        .as_ref()
+                                        .map(|m| (m.agente.clone(), m.modelo.clone()))
+                                        .unwrap_or_else(|| (String::new(), None));
+                                    let guardado = af_storage::RecorridoGuardado {
+                                        huella,
+                                        longitud,
+                                        agente,
+                                        modelo,
+                                        recorrido: serialized,
+                                        generado_ms: crate::now_ms(),
+                                    };
+                                    if let Err(error) =
+                                        self.storage.save_walkthrough(&conversation, &root, &guardado)
+                                    {
+                                        tracing::error!(%error, "error al guardar el recorrido");
+                                    }
+                                    if let Err(error) = self.storage.prune_walkthroughs(50) {
+                                        tracing::error!(%error, "error al podar recorridos viejos");
+                                    }
+                                }
+                                Err(error) => {
+                                    tracing::error!(%error, "error al serializar el recorrido");
+                                }
+                            }
+                            CommandResult::Walkthrough {
+                                recorrido: Some(recorrido),
+                            }
+                        }
                         Err(motivo) => CommandResult::Error {
                             code: ErrorCode::Internal,
                             message: format!("El modelo no devolvió un recorrido válido: {motivo}"),
