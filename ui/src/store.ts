@@ -17,6 +17,7 @@ import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { SessionInfo } from "./generated/SessionInfo";
 import type { Snapshot } from "./generated/Snapshot";
 import type { Tarea } from "./generated/Tarea";
+import type { TareaProgramada } from "./generated/TareaProgramada";
 import type { TerminalInfo } from "./generated/TerminalInfo";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import type { TurnState } from "./generated/TurnState";
@@ -75,6 +76,8 @@ export type State = {
   knowledgeRev: Record<string, number>;
   /** Los servidores MCP del usuario, globales y de proyecto. */
   mcpServers: ServidorMcp[];
+  /** Las tareas programadas. */
+  scheduled: TareaProgramada[];
   needsSnapshot: boolean;
 };
 
@@ -118,6 +121,7 @@ export const initialState: State = {
   knowledgeTool: true,
   knowledgeRev: {},
   mcpServers: [],
+  scheduled: [],
   needsSnapshot: false,
 };
 
@@ -170,7 +174,7 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
     case "fallback_changed":
       return { ...state, seq, fallback: event.reserva };
     case "scheduled_tasks_changed":
-      return { ...state, seq };
+      return { ...state, seq, scheduled: event.tareas };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };
@@ -309,6 +313,7 @@ export function reducer(state: State, action: Action): State {
         multiRuns: action.snapshot.grupos,
         knowledgeTool: action.snapshot.herramienta_conocimiento,
         mcpServers: action.snapshot.servidores_mcp,
+        scheduled: action.snapshot.programadas,
         needsSnapshot: false,
       };
     case "events": {

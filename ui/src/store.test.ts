@@ -8,6 +8,7 @@ import type { TurnState } from "./generated/TurnState";
 import type { PendingApproval } from "./generated/PendingApproval";
 import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Tarea } from "./generated/Tarea";
+import type { TareaProgramada } from "./generated/TareaProgramada";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import { approvalsOf, hasActiveWork, initialState, reducer, type State } from "./store";
 
@@ -466,3 +467,40 @@ describe("servidores mcp del usuario", () => {
     expect(state.seq).toBe(3);
   });
 });
+
+describe("tareas programadas", () => {
+  const tarea = (id: string, nombre: string): TareaProgramada => ({
+    id,
+    nombre,
+    espacio: "e1",
+    texto: "prompt",
+    agente: "claude",
+    modelo: null,
+    modo: "preguntar",
+    horario: { tipo: "diario", horas: [{ hora: 9, minuto: 0 }] },
+    activa: true,
+    proxima_ms: 1000,
+    ultima: null,
+  });
+
+  it("llegan en la instantánea y cada cambio las sustituye", () => {
+    expect(initialState.scheduled).toEqual([]);
+    let state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1), programadas: [tarea("t1", "primera")] },
+    });
+    expect(state.scheduled.map((t) => t.nombre)).toEqual(["primera"]);
+    state = events(state, [
+      2,
+      {
+        type: "scheduled_tasks_changed",
+        tareas: [tarea("t2", "segunda"), tarea("t3", "tercera")],
+      },
+    ]);
+    expect(state.scheduled.map((t) => t.id)).toEqual(["t2", "t3"]);
+    state = events(state, [3, { type: "scheduled_tasks_changed", tareas: [] }]);
+    expect(state.scheduled).toEqual([]);
+    expect(state.seq).toBe(3);
+  });
+});
+
