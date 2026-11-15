@@ -4,8 +4,8 @@
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Carril, CarrilPedido, Conversacion, ConversacionId, Equipo, FormaTrabajo, GrupoId,
-    GrupoParalelo, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, UsoConversacion,
+    Acceso, Autor, Carril, CarrilPedido, Conversacion, ConversacionId, Equipo, FormaTrabajo,
+    GrupoId, GrupoParalelo, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, UsoConversacion,
 };
 
 use crate::{Actor, ConversationState, Message, now_ms, title_from};
@@ -472,11 +472,134 @@ impl Actor {
     /// Lanza una conversación de fusión que combina lo mejor de cada carril.
     pub(crate) async fn fuse_multirun(
         &mut self,
-        _grupo: &GrupoId,
-        _agente: String,
-        _modelo: Option<String>,
+        grupo: &GrupoId,
+        agente: String,
+        modelo: Option<String>,
     ) -> CommandResult {
-        CommandResult::Done
+        let Some(group) = self.multiruns.iter().find(|g| g.id == *grupo).cloned() else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "el multi-run no existe".to_owned(),
+            };
+        };
+        if self.registry.get(&agente).is_none() {
+            return bad_request(format!("{agente} no existe."));
+        }
+        let busy = group.carriles.iter().any(|lane| {
+            self.conversations
+                .get(&lane.conversacion)
+                .is_some_and(|state| state.info.turn.is_busy())
+                || self.turns.contains_key(&lane.conversacion)
+        });
+        if busy {
+            return bad_request("Espera a que terminen todos los carriles.".to_owned());
+        }
+        let espacio = match self.storage.espacios() {
+            Ok(list) => list.into_iter().find(|known| known.id == group.espacio),
+            Err(error) => return crate::internal(&error.to_string()),
+        };
+        let Some(espacio) = espacio else {
+            return CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "el proyecto no existe".to_owned(),
+            };
+        };
+        let Some(carpeta_del_proyecto) = espacio.carpeta_identidad else {
+            return bad_request("El proyecto del grupo no tiene carpeta.".to_owned());
+        };
+
+        let mut lane_outputs = Vec::new();
+        for lane in &group.carriles {
+            let cli = self.agent_name(&lane.agente);
+            let nombre = match &lane.modelo {
+                Some(modelo) => format!("{cli} · {modelo}"),
+                None => cli,
+            };
+            let carpeta = if group.aislado {
+                self.conversations
+                    .get(&lane.conversacion)
+                    .and_then(|state| state.info.conversacion.raices.first())
+                    .map(|r| r.ruta.clone())
+            } else {
+                None
+            };
+            let (messages, _) = self
+                .storage
+                .messages_page(&lane.conversacion, None, 50, usize::MAX)
+                .unwrap_or_default();
+            let last_agent_message = messages
+                .iter()
+                .rev()
+                .find(|m| matches!(m.autor, Autor::Agente { .. }));
+            let raw_text = match last_agent_message {
+                Some(msg) => {
+                    let text = crate::orchestration::last_text(msg);
+                    if text.trim().is_empty() {
+                        "(no llegó a responder)".to_owned()
+                    } else {
+                        text
+                    }
+                }
+                None => "(no llegó a responder)".to_owned(),
+            };
+            lane_outputs.push(LaneOutput {
+                nombre,
+                carpeta,
+                texto: raw_text,
+            });
+        }
+
+        let created = self.create_conversation(&carpeta_del_proyecto).await;
+        let id = match created {
+            CommandResult::Conversation { info } => info.conversacion.id,
+            other => return other,
+        };
+        if let Some(state) = self.conversations.get_mut(&id) {
+            state.info.conversacion.titulo = format!("Fusión: {}", group.titulo);
+            state.info.conversacion.titulo_manual = true;
+        }
+        self.save_conversation(&id);
+        if let Some(state) = self.conversations.get(&id) {
+            self.emit(CoreEvent::ConversationChanged {
+                info: state.info.clone(),
+            });
+        }
+        let agent_result = self.set_agent(&id, agente, modelo, None);
+        if matches!(agent_result, CommandResult::Error { .. }) {
+            return agent_result;
+        }
+
+        if group.aislado {
+            for lane in &group.carriles {
+                let lane_folder = self
+                    .conversations
+                    .get(&lane.conversacion)
+                    .and_then(|state| state.info.conversacion.raices.first())
+                    .map(|r| r.ruta.clone());
+                if let Some(folder) = lane_folder {
+                    self.add_root_with_access(
+                        &id,
+                        &folder,
+                        OrigenRaiz::Concesion,
+                        Acceso::Lectura,
+                    )
+                    .await;
+                }
+            }
+        }
+
+        let prompt = fusion_prompt(&group.encargo, &lane_outputs);
+        let send_result = self.send_message(id.clone(), prompt, Vec::new()).await;
+        if matches!(send_result, CommandResult::Error { .. }) {
+            return send_result;
+        }
+
+        match self.conversations.get(&id) {
+            Some(state) => CommandResult::Conversation {
+                info: state.info.clone(),
+            },
+            None => crate::internal("la conversación de fusión desapareció"),
+        }
     }
 }
 

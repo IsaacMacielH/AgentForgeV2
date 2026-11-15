@@ -56,6 +56,18 @@ impl Actor {
         ruta: &str,
         origen: OrigenRaiz,
     ) -> Option<Raiz> {
+        self.add_root_with_access(id, ruta, origen, Acceso::LecturaEscritura)
+            .await
+    }
+
+    /// Añade una raíz con un acceso y origen específicos.
+    pub(crate) async fn add_root_with_access(
+        &mut self,
+        id: &ConversacionId,
+        ruta: &str,
+        origen: OrigenRaiz,
+        acceso: Acceso,
+    ) -> Option<Raiz> {
         let covered = self
             .conversations
             .get(id)?
@@ -71,13 +83,13 @@ impl Actor {
             id: RaizId(self.next_id("r")),
             ruta: ruta.to_owned(),
             es_git: folder_is_git(self.git_at(ruta)).await,
-            acceso: Acceso::LecturaEscritura,
+            acceso,
             origen,
             // Una carpeta añadida es solo acceso a archivos: su configuración no se carga nunca.
             estado_config: EstadoConfig::SinConfiguracion,
             elementos_config: Vec::new(),
         };
-        self.grant_root(id, ruta);
+        self.grant_root_with_access(id, ruta, acceso);
         let state = self.conversations.get_mut(id)?;
         state.info.conversacion.raices.push(root.clone());
         let info = state.info.clone();
@@ -89,12 +101,22 @@ impl Actor {
     /// `--add-dir` no basta: en `manual`, escribir ahí sigue llamando a `approve` (medido en H0). Esta
     /// concesión hace que no llegue a salir una tarjeta. Se ve en Ajustes, y `deny` sigue ganando.
     pub(crate) fn grant_root(&mut self, id: &ConversacionId, ruta: &str) {
+        self.grant_root_with_access(id, ruta, Acceso::LecturaEscritura);
+    }
+
+    /// Concede acceso a una raíz con un nivel de acceso específico.
+    pub(crate) fn grant_root_with_access(
+        &mut self,
+        id: &ConversacionId,
+        ruta: &str,
+        acceso: Acceso,
+    ) {
         let grant = Concesion {
             id: ConcesionId(self.next_id("g")),
             efecto: Efecto::Allow,
             sujeto: Sujeto::Ruta {
                 ruta: ruta.to_owned(),
-                acceso: Acceso::LecturaEscritura,
+                acceso,
             },
             alcance: Alcance::Conversacion,
             ambito: Ambito::Todas,
