@@ -111,7 +111,7 @@ export function isWorker(info: ConversationInfo, tareas: Tarea[]): boolean {
 }
 
 /**
- * Las conversaciones que tienen `en_curso`, no son workers ni están archivadas, de la más reciente a
+ * Las conversaciones que tienen `en_curso`, no son workers ni carriles de un multi-run ni están archivadas, de la más reciente a
  * la más antigua.
  */
 export function inWorkOf(conversations: readonly ConversationInfo[]): ConversationInfo[] {
@@ -120,6 +120,7 @@ export function inWorkOf(conversations: readonly ConversationInfo[]): Conversati
       (info) =>
         info.conversacion.en_curso &&
         info.conversacion.tarea === null &&
+        info.conversacion.grupo === null &&
         !info.conversacion.archivada,
     )
     .sort(
@@ -215,7 +216,12 @@ export function groupByProject(
   const allOwn = (espacio: Espacio) => conversations.filter((c) => c.conversacion.espacio === espacio.id);
   const own = (espacio: Espacio) =>
     allOwn(espacio).filter(
-      (c) => !showInWork || !c.conversacion.en_curso || c.conversacion.tarea !== null || c.conversacion.archivada,
+      (c) =>
+        !showInWork ||
+        !c.conversacion.en_curso ||
+        c.conversacion.tarea !== null ||
+        c.conversacion.grupo !== null ||
+        c.conversacion.archivada,
     );
   // Recopilar espacios que tienen conversaciones visibles, o algún worktree con ellas
   const groups: ProjectGroup[] = [];

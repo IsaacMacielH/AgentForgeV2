@@ -55,6 +55,7 @@ function mkInfo(
     archivada?: boolean;
     en_curso?: boolean;
     carpeta?: string | null;
+    grupo?: string | null;
   } = {},
 ): ConversationInfo {
   return {
@@ -76,7 +77,7 @@ function mkInfo(
       equipo: { apagados: [], modelos: [] },
       uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
       objetivo: null,
-      grupo: null,
+      grupo: opts.grupo ?? null,
       resumen: null,
       sugerencia: null,
       en_curso: opts.en_curso ?? false,
@@ -180,16 +181,26 @@ describe("loadView / saveView", () => {
 // ---------------------------------------------------------------------------
 
 describe("inWorkOf", () => {
-  it("deja fuera workers y archivadas, y ordena de más reciente a más antigua", () => {
+  it("deja fuera workers, carriles de multi-run y archivadas, y ordena de más reciente a más antigua", () => {
     const convs = [
       mkInfo("c1", "e1", { en_curso: true, updated_at_ms: 1000 }),
       mkInfo("c2", "e1", { en_curso: true, updated_at_ms: 3000 }),
       mkInfo("worker", "e1", { en_curso: true, tarea: "t1", updated_at_ms: 4000 }),
+      mkInfo("carril", "e1", { en_curso: true, grupo: "g1", updated_at_ms: 4500 }),
       mkInfo("archivada", "e1", { en_curso: true, archivada: true, updated_at_ms: 5000 }),
       mkInfo("hecha", "e1", { en_curso: false, updated_at_ms: 2000 }),
     ];
     const result = inWorkOf(convs);
     expect(result.map((c) => c.conversacion.id)).toEqual(["c2", "c1"]);
+  });
+
+  it("un carril de multi-run en curso no está en inWorkOf", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true }),
+      mkInfo("carril", "e1", { en_curso: true, grupo: "g1" }),
+    ];
+    const result = inWorkOf(convs);
+    expect(result.map((c) => c.conversacion.id)).toEqual(["c1"]);
   });
 
   it("las fijadas van arriba, y entre ellas de más reciente a más antigua", () => {
@@ -397,6 +408,18 @@ describe("groupByProject", () => {
       expect.arrayContaining(["c1", "c2"]),
     );
     expect(withoutShow[0].conversations).toHaveLength(2);
+  });
+
+  it("un carril de multi-run en curso sigue en su proyecto con showInWork encendido", () => {
+    const convs = [
+      mkInfo("carril", "e1", { en_curso: true, grupo: "g1" }),
+      mkInfo("c2", "e1", { en_curso: false }),
+    ];
+    const withShow = groupByProject(convs, [e1], "name", "activity", true);
+    expect(withShow[0].conversations.map((c) => c.conversacion.id)).toEqual(
+      expect.arrayContaining(["carril", "c2"]),
+    );
+    expect(withShow[0].conversations).toHaveLength(2);
   });
 });
 
