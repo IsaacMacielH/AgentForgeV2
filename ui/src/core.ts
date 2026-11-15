@@ -40,6 +40,11 @@ export function closeWindow(): Promise<void> {
   return invoke("window_close");
 }
 
+/** Abre o cierra la ventana del mini chat. */
+export function miniToggle(): Promise<void> {
+  return invoke("mini_toggle");
+}
+
 /** Dónde va una pestaña del navegador, en píxeles lógicos. */
 export type Bounds = { x: number; y: number; w: number; h: number };
 

@@ -32,6 +32,7 @@ fn main() {
             "list_editors",
             "open_in_explorer",
             "open_in_editor",
+            "mini_toggle",
         ]),
     ))
     .expect("error al preparar Tauri");

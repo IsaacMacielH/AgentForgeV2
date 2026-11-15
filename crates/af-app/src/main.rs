@@ -74,6 +74,34 @@ async fn core_replace() -> Result<(), String> {
     bridge::replace_core().await
 }
 
+/// Abre el mini chat, o lo cierra si ya está abierto.
+#[tauri::command]
+async fn mini_toggle(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(mini) = app.get_webview_window("mini") {
+        mini.destroy().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    let data_dir = bridge::webview_data_dir()?;
+    let builder =
+        WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("index.html?mini=1".into()))
+            .title("AgentForge")
+            .inner_size(420.0, 600.0)
+            .min_inner_size(360.0, 400.0)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .maximized(false)
+            .data_directory(data_dir);
+    #[cfg(feature = "e2e")]
+    let builder = match std::env::var("AF_CDP_PORT") {
+        Ok(port) if !port.is_empty() => builder.additional_browser_args(&format!(
+            "{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"
+        )),
+        _ => builder,
+    };
+    builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 async fn core_send(
     window: tauri::Window,
@@ -260,7 +288,8 @@ fn main() {
             browser::browser_annotate_stop,
             open::list_editors,
             open::open_in_explorer,
-            open::open_in_editor
+            open::open_in_editor,
+            mini_toggle
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| match event {
