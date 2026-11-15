@@ -4,6 +4,7 @@ import type { Conocimiento } from "./Conocimiento";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { DirEntry } from "./DirEntry";
 import type { ErrorCode } from "./ErrorCode";
+import type { GitAnswer } from "./GitAnswer";
 import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
@@ -153,7 +154,11 @@ commits: Array<CommitGit>,
 /**
  * Por qué no se puede integrar ahora, si no se puede.
  */
-impedimento: string | null, } | { "type": "done" } | { "type": "error", 
+impedimento: string | null, } | { "type": "done" } | { "type": "git_result", 
+/**
+ * El resultado de la operación.
+ */
+resultado: GitAnswer, } | { "type": "error", 
 /**
  * Tipo de error.
  */

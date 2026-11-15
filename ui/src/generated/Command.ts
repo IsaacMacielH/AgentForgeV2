@@ -16,6 +16,7 @@ import type { Efecto } from "./Efecto";
 import type { Equipo } from "./Equipo";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
+import type { GitOp } from "./GitOp";
 import type { GrupoId } from "./GrupoId";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
@@ -675,4 +676,16 @@ id: ProgramadaId, } | { "type": "run_scheduled_task",
 /**
  * Su identificador.
  */
-id: ProgramadaId, };
+id: ProgramadaId, } | { "type": "git", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz sobre la que se opera.
+ */
+root: RaizId, 
+/**
+ * La operación.
+ */
+op: GitOp, };

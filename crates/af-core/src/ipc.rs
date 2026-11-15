@@ -13,15 +13,15 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
-    Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
+    Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
     MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
     OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Rol, RolId, ServidorMcp,
-    ServidorMcpId, SessionId, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado,
+    ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado,
     TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 36;
+pub const PROTOCOL_VERSION: u32 = 37;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -655,6 +655,77 @@ pub enum Command {
         /// Su identificador.
         id: ProgramadaId,
     },
+    /// Una operación de Git sobre una carpeta de una conversación.
+    Git {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz sobre la que se opera.
+        root: RaizId,
+        /// La operación.
+        op: GitOp,
+    },
+}
+
+/// Qué se le pide a Git.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "op", rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitOp {
+    /// El estado del repositorio.
+    Status,
+    /// Las ramas.
+    Branches,
+    /// Prepara esos archivos.
+    Stage {
+        /// Las rutas relativas a preparar.
+        rutas: Vec<String>,
+    },
+    /// Los quita de lo preparado.
+    Unstage {
+        /// Las rutas relativas a desmarcar.
+        rutas: Vec<String>,
+    },
+    /// Confirma lo preparado.
+    Commit {
+        /// El mensaje del commit.
+        mensaje: String,
+    },
+    /// El diff de un archivo.
+    FileDiff {
+        /// La ruta relativa del archivo.
+        ruta: String,
+        /// Si se pide el diff de lo preparado (`true`) o de los cambios de trabajo (`false`).
+        preparado: bool,
+    },
+    /// El historial.
+    Log {
+        /// Cuántos commits traer como máximo.
+        limite: u32,
+        /// Cuántos commits saltarse.
+        saltar: u32,
+    },
+    /// Cambia de rama.
+    Switch {
+        /// La rama a la que cambiar.
+        rama: String,
+    },
+    /// Crea una rama y cambia a ella.
+    CreateBranch {
+        /// El nombre de la rama nueva.
+        nombre: String,
+    },
+    /// Los stashes.
+    Stashes,
+    /// Guarda un stash.
+    StashPush {
+        /// El mensaje descriptivo del stash.
+        mensaje: String,
+    },
+    /// Recupera un stash.
+    StashPop {
+        /// El índice del stash a recuperar.
+        indice: u32,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -819,6 +890,11 @@ pub enum CommandResult {
     },
     /// Hecho.
     Done,
+    /// Lo que respondió Git.
+    GitResult {
+        /// El resultado de la operación.
+        resultado: GitAnswer,
+    },
     /// Falló.
     Error {
         /// Tipo de error.
@@ -826,6 +902,47 @@ pub enum CommandResult {
         /// Descripción para mostrar.
         message: String,
     },
+}
+
+/// La respuesta a una `GitOp`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+#[ts(export)]
+pub enum GitAnswer {
+    /// El estado del repositorio.
+    Status {
+        /// El estado.
+        estado: EstadoGit,
+    },
+    /// Las ramas.
+    Branches {
+        /// Las ramas.
+        ramas: Vec<RamaGit>,
+    },
+    /// Hash del commit creado.
+    Committed {
+        /// El hash.
+        hash: String,
+    },
+    /// El diff de un archivo.
+    FileDiff {
+        /// El texto del parche.
+        texto: String,
+        /// Si se recortó al llegar al tope de 1 MB.
+        recortado: bool,
+    },
+    /// El historial.
+    Log {
+        /// Los commits.
+        commits: Vec<CommitGit>,
+    },
+    /// Los stashes.
+    Stashes {
+        /// Los stashes.
+        stashes: Vec<StashGit>,
+    },
+    /// Hecho, sin nada que devolver.
+    Done,
 }
 
 /// Tipos de error del protocolo.
@@ -1956,6 +2073,23 @@ mod tests {
             },
             Command::RunScheduledTask {
                 id: ProgramadaId("p1".into()),
+            },
+            Command::Git {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+                op: GitOp::Status,
+            },
+            Command::Git {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+                op: GitOp::Commit {
+                    mensaje: "feat: algo".into(),
+                },
+            },
+            Command::Git {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+                op: GitOp::StashPop { indice: 0 },
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

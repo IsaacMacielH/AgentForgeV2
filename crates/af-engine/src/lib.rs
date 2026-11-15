@@ -880,6 +880,7 @@ impl Actor {
             Command::SaveScheduledTask { tarea } => self.save_scheduled_task(tarea),
             Command::RemoveScheduledTask { id } => self.remove_scheduled_task(&id),
             Command::RunScheduledTask { id } => self.run_scheduled_task(&id).await,
+            Command::Git { .. } => CommandResult::Done,
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
