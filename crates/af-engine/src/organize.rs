@@ -276,6 +276,20 @@ impl Actor {
 
     /// Suelta lo que el núcleo guarda en memoria de una conversación eliminada.
     fn forget_conversation(&mut self, id: &ConversacionId) {
+        if let Some(revisada_id) = self
+            .conversations
+            .get(id)
+            .and_then(|s| s.info.conversacion.revisa_a.clone())
+        {
+            if let Some(revisada) = self.conversations.get_mut(&revisada_id)
+                && let Some(ref mut rev) = revisada.info.conversacion.revision
+                && rev.conversacion == *id
+                && rev.estado == af_core::model::EstadoRevision::EnCurso
+            {
+                rev.estado = af_core::model::EstadoRevision::Fallida;
+            }
+            self.announce(&revisada_id);
+        }
         if let Err(error) = self.storage.unindex_conversation(id) {
             tracing::warn!(%error, "no se pudo quitar la conversación del índice de mensajes");
         }

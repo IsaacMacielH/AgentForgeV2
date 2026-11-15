@@ -823,6 +823,7 @@ impl Actor {
         state: &TurnState,
         message: Option<&Mensaje>,
     ) {
+        self.after_review_turn(id, state, message);
         if let Some(task_id) = self.task_of(id) {
             self.finish_task(&task_id, state, message);
         }

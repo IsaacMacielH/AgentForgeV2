@@ -1981,12 +1981,12 @@ impl Actor {
             .map_or_else(|| agent.to_owned(), |manifest| manifest.nombre.clone())
     }
 
-    fn next_id(&mut self, prefix: &str) -> String {
+    pub(crate) fn next_id(&mut self, prefix: &str) -> String {
         self.counter += 1;
         format!("{prefix}-{}-{}", now_ms(), self.counter)
     }
 
-    fn save_conversation(&self, id: &ConversacionId) {
+    pub(crate) fn save_conversation(&self, id: &ConversacionId) {
         if let Some(state) = self.conversations.get(id)
             && let Err(error) = self
                 .storage
@@ -2202,7 +2202,7 @@ impl Actor {
         }
     }
 
-    async fn send_message(
+    pub(crate) async fn send_message(
         &mut self,
         id: ConversacionId,
         text: String,
