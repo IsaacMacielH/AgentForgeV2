@@ -928,6 +928,18 @@ impl Actor {
             } => self.start_review(&conversation, agente, modelo).await,
             Command::SendReviewBack { conversation } => self.send_review_back(&conversation).await,
             Command::DismissReview { conversation } => self.dismiss_review(&conversation),
+            Command::ForkConversation {
+                conversation,
+                message,
+                agente,
+                modelo,
+            } => {
+                let _ = (conversation, message, agente, modelo);
+                CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: "pendiente de implementar".to_owned(),
+                }
+            }
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -2173,6 +2185,7 @@ impl Actor {
                 carpeta: None,
                 revision: None,
                 revisa_a: None,
+                bifurcada_de: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

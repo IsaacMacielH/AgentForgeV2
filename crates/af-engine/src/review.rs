@@ -179,6 +179,7 @@ impl Actor {
             carpeta: None,
             revision: None,
             revisa_a: Some(id.clone()),
+            bifurcada_de: None,
         };
 
         let revisor_info = ConversationInfo {

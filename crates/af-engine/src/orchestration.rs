@@ -594,6 +594,7 @@ impl Actor {
                 carpeta: None,
                 revision: None,
                 revisa_a: None,
+                bifurcada_de: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

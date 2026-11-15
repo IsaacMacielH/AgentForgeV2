@@ -75,6 +75,7 @@ function info(
       carpeta: null,
       revision: null,
       revisa_a: null,
+      bifurcada_de: null,
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },
     updated_at_ms: opts.ms ?? 1000,

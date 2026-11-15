@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 43;
+pub const PROTOCOL_VERSION: u32 = 44;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -733,6 +733,17 @@ pub enum Command {
     DismissReview {
         /// La conversación cuya revisión se olvida.
         conversation: ConversacionId,
+    },
+    /// Bifurca una conversación a partir de un mensaje.
+    ForkConversation {
+        /// La conversación original.
+        conversation: ConversacionId,
+        /// El mensaje desde el que se bifurca, en la original.
+        message: MensajeId,
+        /// Agente que llevará la conversación bifurcada. Si no se indica, usa el de la original.
+        agente: Option<String>,
+        /// Modelo para el agente. Si no se indica, usa el de la original.
+        modelo: Option<String>,
     },
 }
 
@@ -2222,6 +2233,12 @@ mod tests {
             },
             Command::DismissReview {
                 conversation: ConversacionId("c".into()),
+            },
+            Command::ForkConversation {
+                conversation: ConversacionId("c".into()),
+                message: MensajeId("m".into()),
+                agente: Some("codex".into()),
+                modelo: None,
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

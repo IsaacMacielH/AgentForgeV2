@@ -40,6 +40,7 @@ const info: ConversationInfo = {
     carpeta: null,
     revision: null,
     revisa_a: null,
+    bifurcada_de: null,
   },
   turn: { state: "idle" },
   updated_at_ms: 1000,

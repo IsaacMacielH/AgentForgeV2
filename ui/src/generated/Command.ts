@@ -768,4 +768,20 @@ conversation: ConversacionId, } | { "type": "dismiss_review",
 /**
  * La conversación cuya revisión se olvida.
  */
-conversation: ConversacionId, };
+conversation: ConversacionId, } | { "type": "fork_conversation", 
+/**
+ * La conversación original.
+ */
+conversation: ConversacionId, 
+/**
+ * El mensaje desde el que se bifurca, en la original.
+ */
+message: MensajeId, 
+/**
+ * Agente que llevará la conversación bifurcada. Si no se indica, usa el de la original.
+ */
+agente: string | null, 
+/**
+ * Modelo para el agente. Si no se indica, usa el de la original.
+ */
+modelo: string | null, };

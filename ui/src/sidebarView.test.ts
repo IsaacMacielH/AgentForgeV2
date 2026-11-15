@@ -86,6 +86,7 @@ function mkInfo(
       carpeta: opts.carpeta ?? null,
       revision: null,
       revisa_a: opts.revisa_a ?? null,
+      bifurcada_de: null,
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,

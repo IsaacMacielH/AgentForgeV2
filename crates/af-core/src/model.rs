@@ -385,6 +385,9 @@ pub struct Conversacion {
     /// Si esta conversación es una revisión, cuál es la revisada.
     #[serde(default)]
     pub revisa_a: Option<ConversacionId>,
+    /// De dónde salió la conversación si se creó bifurcando otra.
+    #[serde(default)]
+    pub bifurcada_de: Option<Bifurcacion>,
 }
 
 /// En qué punto está la revisión de una conversación.
@@ -412,6 +415,16 @@ pub struct Revision {
     pub texto: Option<String>,
     /// Ya se le devolvió al agente.
     pub enviada: bool,
+}
+
+/// De dónde salió una conversación bifurcada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Bifurcacion {
+    /// La conversación original.
+    pub conversacion: ConversacionId,
+    /// El mensaje desde el que se bifurcó, en la original.
+    pub mensaje: MensajeId,
 }
 
 id!(
@@ -1399,6 +1412,7 @@ mod tests {
             carpeta: None,
             revision: None,
             revisa_a: None,
+            bifurcada_de: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");
@@ -1491,5 +1505,16 @@ mod tests {
         let json = ida_y_vuelta(&tarea);
         assert_eq!(json["nombre"], "Revisar");
         assert_eq!(json["activa"], true);
+    }
+
+    #[test]
+    fn a_fork_reference_round_trips() {
+        let bifurcacion = Bifurcacion {
+            conversacion: ConversacionId("c1".into()),
+            mensaje: MensajeId("m1".into()),
+        };
+        let json = ida_y_vuelta(&bifurcacion);
+        assert_eq!(json["conversacion"], "c1");
+        assert_eq!(json["mensaje"], "m1");
     }
 }

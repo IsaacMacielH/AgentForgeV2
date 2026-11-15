@@ -623,6 +623,41 @@ impl Storage {
         Ok((page, has_more))
     }
 
+    /// Todos los mensajes de una conversación, del más antiguo al más reciente, hasta ese mensaje
+    /// incluido. Devuelve una lista vacía si el mensaje no pertenece a esa conversación.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn messages_until(
+        &self,
+        conversation: &ConversacionId,
+        message: &MensajeId,
+    ) -> Result<Vec<Mensaje>> {
+        let until_n: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT n FROM mensajes WHERE id = ?1 AND conversacion = ?2",
+                params![message.0, conversation.0],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(until_n) = until_n else {
+            return Ok(Vec::new());
+        };
+        let mut statement = self.connection.prepare(
+            "SELECT data FROM mensajes WHERE conversacion = ?1 AND n <= ?2 ORDER BY n ASC",
+        )?;
+        let rows = statement.query_map(params![conversation.0, until_n], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut messages = Vec::new();
+        for data in rows {
+            messages.push(serde_json::from_str::<Mensaje>(&data?)?);
+        }
+        Ok(messages)
+    }
+
     /// El texto (su primera parte de texto) del mensaje más antiguo del usuario en una conversación.
     /// `None` si el usuario no escribió nada o ese mensaje no lleva texto.
     ///
@@ -1154,6 +1189,7 @@ mod tests {
                 carpeta: None,
                 revision: None,
                 revisa_a: None,
+                bifurcada_de: None,
             },
             turn,
             updated_at_ms: updated,
@@ -1552,6 +1588,48 @@ mod tests {
                 texto: "cambiado".into()
             }]
         );
+    }
+
+    #[test]
+    fn messages_until_returns_messages_up_to_the_target_in_order_and_rejects_foreign_or_missing() {
+        let (_dir, storage) = open();
+        let c1 = ConversacionId("c1".into());
+        let c2 = ConversacionId("c2".into());
+        storage.save_espacio(&espacio()).unwrap();
+        storage
+            .save_conversation(&conversation("c1", TurnState::Idle, 1), None)
+            .unwrap();
+        storage
+            .save_conversation(&conversation("c2", TurnState::Idle, 1), None)
+            .unwrap();
+
+        for n in 1..=4 {
+            storage
+                .save_message(&c1, &message(&format!("m{n}"), &format!("t{n}")))
+                .unwrap();
+        }
+        storage
+            .save_message(&c2, &message("foreign", "f"))
+            .unwrap();
+
+        // Hasta el segundo de cuatro
+        let until_m2 = storage
+            .messages_until(&c1, &MensajeId("m2".into()))
+            .unwrap();
+        let ids: Vec<String> = until_m2.into_iter().map(|m| m.id.0).collect();
+        assert_eq!(ids, ["m1", "m2"]);
+
+        // Un mensaje de otra conversación da vacío
+        let foreign = storage
+            .messages_until(&c1, &MensajeId("foreign".into()))
+            .unwrap();
+        assert!(foreign.is_empty());
+
+        // Un mensaje que no existe da vacío
+        let missing = storage
+            .messages_until(&c1, &MensajeId("no_existe".into()))
+            .unwrap();
+        assert!(missing.is_empty());
     }
 
     #[test]
