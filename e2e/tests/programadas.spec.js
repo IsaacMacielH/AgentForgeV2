@@ -77,6 +77,7 @@ test("Acceso total no se ofrece", async () => {
   await expect(page.getByTestId("scheduled-dialog")).toBeVisible();
 
   await page.getByTestId("scheduled-mode").click();
+  await expect(page.getByTestId("scheduled-mode-preguntar")).toBeVisible();
   await expect(page.getByTestId("scheduled-mode-acceso_total")).toHaveCount(0);
   await page.keyboard.press("Escape");
 });
