@@ -220,33 +220,21 @@ mod tests {
             vec![r"C:\repo\main.rs:42"]
         );
         // Una carpeta (sin línea)
-        assert_eq!(
-            editor_args("vscode", r"C:\repo", None),
-            vec![r"C:\repo"]
-        );
-        assert_eq!(
-            editor_args("zed", r"C:\repo", None),
-            vec![r"C:\repo"]
-        );
+        assert_eq!(editor_args("vscode", r"C:\repo", None), vec![r"C:\repo"]);
+        assert_eq!(editor_args("zed", r"C:\repo", None), vec![r"C:\repo"]);
     }
 
     #[test]
     fn explorer_args_formatting() {
         // Carpeta
-        assert_eq!(
-            explorer_args(r"C:\repo", true),
-            vec![r"C:\repo"]
-        );
+        assert_eq!(explorer_args(r"C:\repo", true), vec![r"C:\repo"]);
         // Archivo
         assert_eq!(
             explorer_args(r"C:\repo\main.rs", false),
             vec![r"/select,C:\repo\main.rs"]
         );
         // Normalización de barras hacia adelante
-        assert_eq!(
-            explorer_args("C:/repo/sub", true),
-            vec![r"C:\repo\sub"]
-        );
+        assert_eq!(explorer_args("C:/repo/sub", true), vec![r"C:\repo\sub"]);
         assert_eq!(
             explorer_args("C:/repo/sub/file.txt", false),
             vec![r"/select,C:\repo\sub\file.txt"]
@@ -269,7 +257,11 @@ mod tests {
         assert_eq!(result, Err("editor no reconocido".to_owned()));
 
         // Ruta inexistente
-        let result = open_in_editor("vscode".to_owned(), r"C:\no\existe\jamas\12345".to_owned(), None);
+        let result = open_in_editor(
+            "vscode".to_owned(),
+            r"C:\no\existe\jamas\12345".to_owned(),
+            None,
+        );
         assert_eq!(result, Err("esa ruta no existe".to_owned()));
     }
 }
