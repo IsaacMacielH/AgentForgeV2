@@ -15,13 +15,13 @@ use crate::model::{
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
     LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
-    ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Rol, RolId,
-    ServidorMcp, ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId, TareaProgramada,
-    TextoGuardado, TextoGuardadoId, WorktreeGit,
+    ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido, Rol,
+    RolId, ServidorMcp, ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId,
+    TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 44;
+pub const PROTOCOL_VERSION: u32 = 45;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -745,6 +745,20 @@ pub enum Command {
         /// Modelo para el agente. Si no se indica, usa el de la original.
         modelo: Option<String>,
     },
+    /// Genera el recorrido del diff del último turno de una raíz, con el modelo auxiliar.
+    GenerateWalkthrough {
+        /// La conversación cuyos cambios se recorren.
+        conversation: ConversacionId,
+        /// La raíz cuyos cambios se recorren.
+        root: RaizId,
+    },
+    /// Devuelve el recorrido guardado de esa raíz, si lo hay.
+    GetWalkthrough {
+        /// La conversación cuyos cambios se recorren.
+        conversation: ConversacionId,
+        /// La raíz cuyos cambios se recorren.
+        root: RaizId,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -976,6 +990,11 @@ pub enum CommandResult {
     GitResult {
         /// El resultado de la operación.
         resultado: GitAnswer,
+    },
+    /// El recorrido de los cambios de una raíz, si existe.
+    Walkthrough {
+        /// El recorrido generado o guardado, si lo hay.
+        recorrido: Option<Recorrido>,
     },
     /// Falló.
     Error {
@@ -2241,6 +2260,14 @@ mod tests {
                 agente: Some("codex".into()),
                 modelo: None,
             },
+            Command::GenerateWalkthrough {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+            },
+            Command::GetWalkthrough {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2301,6 +2328,10 @@ mod tests {
                     code: ErrorCode::Unauthorized,
                     message: "no".into(),
                 },
+            },
+            ServerMessage::Response {
+                id: 9,
+                result: CommandResult::Walkthrough { recorrido: None },
             },
             ServerMessage::Event {
                 seq: 0,

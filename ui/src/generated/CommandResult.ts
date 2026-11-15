@@ -9,6 +9,7 @@ import type { GrupoParalelo } from "./GrupoParalelo";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
 import type { RamaGit } from "./RamaGit";
+import type { Recorrido } from "./Recorrido";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Snapshot } from "./Snapshot";
@@ -158,7 +159,11 @@ impedimento: string | null, } | { "type": "done" } | { "type": "git_result",
 /**
  * El resultado de la operación.
  */
-resultado: GitAnswer, } | { "type": "error", 
+resultado: GitAnswer, } | { "type": "walkthrough", 
+/**
+ * El recorrido generado o guardado, si lo hay.
+ */
+recorrido: Recorrido | null, } | { "type": "error", 
 /**
  * Tipo de error.
  */

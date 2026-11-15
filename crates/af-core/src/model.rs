@@ -1293,6 +1293,56 @@ pub struct TareaProgramada {
     pub ultima: Option<EjecucionProgramada>,
 }
 
+/// Si una parada es lo que hay que entender primero o solo contexto.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EtiquetaParada {
+    /// Lo que hay que entender primero.
+    Clave,
+    /// Solo contexto.
+    Contexto,
+}
+
+/// El trozo de un archivo que enseña una parada. Las líneas son del archivo de después.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct FragmentoParada {
+    /// Relativa a la raíz, con `/`.
+    pub ruta: String,
+    /// Primera línea, desde 1.
+    pub desde: u32,
+    /// Última línea, incluida.
+    pub hasta: u32,
+}
+
+/// Un paso del recorrido.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Parada {
+    /// Título corto.
+    pub titulo: String,
+    /// Qué pasa en este paso.
+    pub explicacion: String,
+    /// Clave o contexto.
+    pub etiqueta: EtiquetaParada,
+    /// Los fragmentos que enseña.
+    pub fragmentos: Vec<FragmentoParada>,
+}
+
+/// La explicación ordenada de un diff.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Recorrido {
+    /// Las paradas, en el orden en que se leen.
+    pub paradas: Vec<Parada>,
+    /// Archivos del diff que ninguna parada cubre. Los calcula el núcleo, no el modelo.
+    pub sin_cubrir: Vec<String>,
+    /// El diff ha cambiado desde que se generó. Lo pone la fase OC-71.
+    #[serde(default)]
+    pub desactualizado: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1516,5 +1566,27 @@ mod tests {
         let json = ida_y_vuelta(&bifurcacion);
         assert_eq!(json["conversacion"], "c1");
         assert_eq!(json["mensaje"], "m1");
+    }
+
+    #[test]
+    fn a_walkthrough_round_trips() {
+        let recorrido = Recorrido {
+            paradas: vec![Parada {
+                titulo: "Inicio".into(),
+                explicacion: "Punto de entrada".into(),
+                etiqueta: EtiquetaParada::Clave,
+                fragmentos: vec![FragmentoParada {
+                    ruta: "src/main.rs".into(),
+                    desde: 1,
+                    hasta: 10,
+                }],
+            }],
+            sin_cubrir: vec!["README.md".into()],
+            desactualizado: false,
+        };
+        let json = ida_y_vuelta(&recorrido);
+        assert_eq!(json["paradas"][0]["titulo"], "Inicio");
+        assert_eq!(json["paradas"][0]["etiqueta"], "clave");
+        assert_eq!(json["sin_cubrir"][0], "README.md");
     }
 }

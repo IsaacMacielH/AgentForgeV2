@@ -784,4 +784,20 @@ agente: string | null,
 /**
  * Modelo para el agente. Si no se indica, usa el de la original.
  */
-modelo: string | null, };
+modelo: string | null, } | { "type": "generate_walkthrough", 
+/**
+ * La conversación cuyos cambios se recorren.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz cuyos cambios se recorren.
+ */
+root: RaizId, } | { "type": "get_walkthrough", 
+/**
+ * La conversación cuyos cambios se recorren.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz cuyos cambios se recorren.
+ */
+root: RaizId, };
