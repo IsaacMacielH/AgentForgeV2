@@ -183,14 +183,25 @@ impl Engine {
         for (info, provider_session) in storage.conversations()? {
             let id = info.conversacion.id.clone();
             let (last, _) = storage.messages_page(&id, None, 1, usize::MAX)?;
+            let last_message = last.into_iter().next().map(|message| message.id);
+            let pending_history = if info.conversacion.bifurcada_de.is_some()
+                && provider_session.is_none()
+                && let Some(ref last_id) = last_message
+            {
+                let messages = storage.messages_until(&id, last_id)?;
+                Some(fork::history_block(&messages))
+            } else {
+                None
+            };
             conversations.insert(
                 id,
                 ConversationState {
                     info,
                     provider_session,
-                    last_message: last.into_iter().next().map(|message| message.id),
+                    last_message,
                     retry: None,
                     fallback_used: false,
+                    pending_history,
                 },
             );
         }
@@ -405,6 +416,7 @@ pub(crate) struct ConversationState {
     pub(crate) last_message: Option<MensajeId>,
     pub(crate) retry: Option<fallback::RetryTurn>,
     pub(crate) fallback_used: bool,
+    pub(crate) pending_history: Option<String>,
 }
 
 /// Un turno en curso. Soltar el `handle` mata su árbol de procesos.
@@ -934,13 +946,7 @@ impl Actor {
                 message,
                 agente,
                 modelo,
-            } => {
-                let _ = (conversation, message, agente, modelo);
-                CommandResult::Error {
-                    code: ErrorCode::Internal,
-                    message: "pendiente de implementar".to_owned(),
-                }
-            }
+            } => self.fork_conversation(&conversation, &message, agente, modelo),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -2007,7 +2013,7 @@ impl Actor {
         }
     }
 
-    fn save_message(&self, id: &ConversacionId, message: &Mensaje) {
+    pub(crate) fn save_message(&self, id: &ConversacionId, message: &Mensaje) {
         if let Err(error) = self.storage.save_message(id, message) {
             tracing::error!(%error, "no se pudo guardar el mensaje");
         }
@@ -2201,6 +2207,7 @@ impl Actor {
                 last_message: None,
                 retry: None,
                 fallback_used: false,
+                pending_history: None,
             },
         );
         self.save_conversation(&id);
@@ -2245,6 +2252,7 @@ impl Actor {
                 message: "ya hay un turno en curso en esta conversación".to_owned(),
             };
         }
+        let pending_history = state.pending_history.take();
         let espacio = state.info.conversacion.espacio.clone();
         let read = match self.registry.get(&state.info.conversacion.agente) {
             Some(manifest) if !attachments.is_empty() => {
@@ -2310,7 +2318,10 @@ impl Actor {
         let expanded = saved_texts::expand_command(&self.saved_texts, &espacio, &text);
         let sent = expanded.unwrap_or_else(|| text.clone());
         let parts = self.add_mentioned_roots(&id, &sent, &attachments).await;
-        let prompt = sent + &af_core::attachments::texto_para_prompt(&read);
+        let mut prompt = sent + &af_core::attachments::texto_para_prompt(&read);
+        if let Some(history) = pending_history {
+            prompt = format!("{history}{prompt}");
+        }
         let binaries = read
             .into_iter()
             .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)

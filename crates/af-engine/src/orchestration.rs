@@ -608,6 +608,7 @@ impl Actor {
                 last_message: None,
                 retry: None,
                 fallback_used: false,
+                pending_history: None,
             },
         );
         self.save_conversation(&worker_id);
