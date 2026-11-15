@@ -7946,6 +7946,68 @@ async fn a_usage_limit_moves_the_turn_to_another_cli() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fallback_to_another_cli_does_not_keep_full_access() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        client
+            .call(Command::SetFallbackModel {
+                reserva: Some(ModeloReserva {
+                    agente: "codex".into(),
+                    modelo: None,
+                }),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(&folder).await;
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+
+    client.say(&id, "usage-limit").await;
+    let turn = client.wait_turn(&id).await;
+    assert_eq!(turn, TurnState::Idle);
+
+    let snap = client.snapshot().await;
+    let info = snap
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == id)
+        .unwrap();
+    assert_eq!(info.conversacion.agente, "codex");
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::Preguntar);
+
+    let msgs = client.messages(&id).await;
+    let agent_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent_msgs.len(), 2);
+
+    let Parte::Notice {
+        texto: aviso_limite,
+    } = &agent_msgs[1].partes[0]
+    else {
+        panic!("el segundo mensaje debe empezar con el aviso de límite de uso");
+    };
+    assert!(
+        aviso_limite.contains("llegó a su límite de uso"),
+        "aviso inesperado: {aviso_limite}"
+    );
+
+    let Parte::Notice {
+        texto: aviso_acceso,
+    } = &agent_msgs[1].partes[1]
+    else {
+        panic!("la segunda parte debe ser el aviso de acceso total");
+    };
+    assert!(
+        aviso_acceso.contains("Acceso total se confirma para cada CLI"),
+        "aviso inesperado: {aviso_acceso}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_same_cli_only_changes_model() {
     let core = Core::start();
     let folder = project(&core);

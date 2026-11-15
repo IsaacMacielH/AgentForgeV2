@@ -1,7 +1,7 @@
 //! Modelo de reserva: cuando un turno falla por límite de uso, el núcleo lo repite con la reserva.
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, TurnState};
-use af_core::model::{Autor, ConversacionId, Mensaje, ModeloReserva, Parte};
+use af_core::model::{Autor, ConversacionId, Mensaje, ModeloReserva, ModoPermisos, Parte};
 
 use crate::{Actor, internal};
 
@@ -145,6 +145,8 @@ impl Actor {
             None => format!("{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva}."),
         };
 
+        let mut notices = vec![Parte::Notice { texto }];
+
         let (prompt, attachments) = if same_cli {
             let Some(conv_state) = self.conversations.get_mut(id) else {
                 return false;
@@ -158,6 +160,7 @@ impl Actor {
             conv_state.info.conversacion.esfuerzo = None;
             (retry.prompt, retry.attachments)
         } else {
+            let manifest = self.registry.get(&fallback.agente).cloned();
             let messages = self
                 .storage
                 .messages_page(id, None, 40, usize::MAX)
@@ -181,6 +184,24 @@ impl Actor {
             conversation.uso.contexto_tokens = None;
             conversation.uso.contexto_ventana = None;
 
+            if let Some(manifest) = manifest {
+                if manifest.mode(conversation.modo_permisos).is_none() {
+                    conversation.modo_permisos = ModoPermisos::Preguntar;
+                    notices.push(Parte::Notice {
+                        texto: format!(
+                            "{} no tiene ese modo: la conversación pasa a Preguntar.",
+                            manifest.nombre
+                        ),
+                    });
+                } else if conversation.modo_permisos == ModoPermisos::AccesoTotal {
+                    conversation.modo_permisos = ModoPermisos::Preguntar;
+                    notices.push(Parte::Notice {
+                        texto: "Acceso total se confirma para cada CLI: la conversación pasa a Preguntar."
+                            .to_owned(),
+                    });
+                }
+            }
+
             (prompt, retry.attachments)
         };
 
@@ -191,12 +212,7 @@ impl Actor {
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
 
-        self.request_turn_with(
-            id.clone(),
-            vec![Parte::Notice { texto }],
-            prompt,
-            attachments,
-        );
+        self.request_turn_with(id.clone(), notices, prompt, attachments);
         true
     }
 }
