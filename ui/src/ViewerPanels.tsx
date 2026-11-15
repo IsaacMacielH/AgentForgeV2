@@ -1,15 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { formatComment, formatQuote, type LineRange, pickLine } from "./comments";
 import { insertIntoComposer } from "./composerBus";
-import { send } from "./core";
+import { type Editor, listEditors, send } from "./core";
 import { DiffFileView } from "./DiffFileView";
 import { parseUnifiedDiff } from "./diff";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { DirEntry } from "./generated/DirEntry";
-import { IconArrowBack, IconFile, IconFolder, IconRefresh } from "./icons";
+import { IconArrowBack, IconFile, IconFolder, IconOpenInNew, IconRefresh } from "./icons";
 import { LineComment } from "./LineComment";
+import { joinRoot, openInMenuItems } from "./openIn";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
+import { Menu } from "./ui/Menu";
 import { ScrollArea } from "./ui/ScrollArea";
 import { Select } from "./ui/Select";
 import { useToast } from "./ui/Toast";
@@ -135,11 +137,23 @@ export function FilesPanel({
   conversation,
   request,
   onHandled,
+  editors: propEditors,
 }: {
   conversation: ConversationInfo;
   request?: FileRequest | null;
   onHandled?: () => void;
+  editors?: Editor[];
 }) {
+  const [loadedEditors, setLoadedEditors] = useState<Editor[]>(propEditors ?? []);
+  useEffect(() => {
+    if (propEditors) {
+      setLoadedEditors(propEditors);
+      return;
+    }
+    void listEditors().then(setLoadedEditors, () => setLoadedEditors([]));
+  }, [propEditors]);
+  const editors = propEditors ?? loadedEditors;
+
   const [root, choose] = useRoot(conversation);
   const [folder, setFolder] = useState("");
   const [entries, setEntries] = useState<DirEntry[]>([]);
@@ -148,10 +162,15 @@ export function FilesPanel({
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [range, setRange] = useState<LineRange | null>(null);
+  const openInTrigger = useRef<HTMLButtonElement>(null);
+  const [openInOpen, setOpenInOpen] = useState(false);
   const toast = useToast();
   const id = conversation.conversacion.id;
   const lines = useMemo(() => splitLines(text), [text]);
   const commentable = lines.length <= MAX_COMMENTABLE_LINES;
+
+  const rootPath = conversation.conversacion.raices.find((candidate) => candidate.id === root)?.ruta ?? "";
+  const targetPath = file ? joinRoot(rootPath, file) : "";
 
   /** Lleva el rango al compositor (con nota o sin ella) y lo quita. */
   const deliver = (note: string | null) => {
@@ -214,19 +233,39 @@ export function FilesPanel({
           }}
         />
         {file && (
-          <Button
-            variant="ghost"
-            className="ml-auto"
-            data-testid="files-back"
-            icon={<IconArrowBack />}
-            onClick={() => {
-              setFile(null);
-              setProblem(null);
-              setRange(null);
-            }}
-          >
-            Volver a la lista
-          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <IconButton
+              ref={openInTrigger}
+              data-testid="open-file-in"
+              label="Abrir en…"
+              aria-haspopup="menu"
+              aria-expanded={openInOpen}
+              onClick={() => setOpenInOpen((open) => !open)}
+            >
+              <IconOpenInNew />
+            </IconButton>
+            {openInOpen && (
+              <Menu
+                label="Abrir en…"
+                anchorRef={openInTrigger}
+                align="end"
+                onClose={() => setOpenInOpen(false)}
+                items={openInMenuItems(targetPath, editors, toast, range ? range.from : undefined)}
+              />
+            )}
+            <Button
+              variant="ghost"
+              data-testid="files-back"
+              icon={<IconArrowBack />}
+              onClick={() => {
+                setFile(null);
+                setProblem(null);
+                setRange(null);
+              }}
+            >
+              Volver a la lista
+            </Button>
+          </div>
         )}
       </header>
       <div className="min-h-0 flex-1 overflow-auto p-2 text-base">

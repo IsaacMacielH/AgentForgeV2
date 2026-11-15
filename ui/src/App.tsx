@@ -13,16 +13,21 @@ import type { AccionProyecto } from "./generated/AccionProyecto";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import {
   type ConnectError,
+  type Editor,
   browserClose,
   closeWindow,
   connect,
   focusWindow,
   initialLink,
+  listEditors,
+  openInEditor,
+  openInExplorer,
   pickFolder,
   replaceCore,
   saveTextFile,
   send,
 } from "./core";
+import { openInMenuItems } from "./openIn";
 import { conversationToMarkdown, exportFileName } from "./exportMarkdown";
 import type { Mensaje } from "./generated/Mensaje";
 import {
@@ -197,6 +202,13 @@ export function App() {
   /** El botón de las acciones del proyecto y si su menú está abierto. */
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
+  /** Los editores conocidos instalados en el sistema. */
+  const [editors, setEditors] = useState<Editor[]>([]);
+  useEffect(() => {
+    void listEditors().then(setEditors, () => setEditors([]));
+  }, []);
+  const openInTrigger = useRef<HTMLButtonElement>(null);
+  const [openInOpen, setOpenInOpen] = useState(false);
 
   /** Barra lateral desplegada (se recuerda). La franja de herramientas no depende de ella. */
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
@@ -952,6 +964,31 @@ export function App() {
     });
   }
   if (current) {
+    const firstRoot = current.conversacion.raices[0]?.ruta;
+    if (firstRoot) {
+      paletteCommands.push({
+        id: "open-folder-explorer",
+        label: "Abrir la carpeta en el Explorador",
+        run: () => {
+          showCanvas();
+          void openInExplorer(firstRoot).catch((err) => {
+            toast({ tone: "error", title: String(err) });
+          });
+        },
+      });
+      for (const editor of editors) {
+        paletteCommands.push({
+          id: `open-folder-${editor.id}`,
+          label: `Abrir la carpeta en ${editor.nombre}`,
+          run: () => {
+            showCanvas();
+            void openInEditor(editor.id, firstRoot).catch((err) => {
+              toast({ tone: "error", title: String(err) });
+            });
+          },
+        });
+      }
+    }
     if (connected) {
       paletteCommands.push(
         {
@@ -1161,6 +1198,29 @@ export function App() {
               align="end"
               onClose={() => setActionsOpen(false)}
               items={actionItems}
+            />
+          )}
+        </>
+      )}
+      {current && current.conversacion.raices[0]?.ruta && (
+        <>
+          <IconButton
+            ref={openInTrigger}
+            data-testid="open-in"
+            label="Abrir en…"
+            aria-haspopup="menu"
+            aria-expanded={openInOpen}
+            onClick={() => setOpenInOpen((open) => !open)}
+          >
+            <IconOpenInNew />
+          </IconButton>
+          {openInOpen && (
+            <Menu
+              label="Abrir en…"
+              anchorRef={openInTrigger}
+              align="end"
+              onClose={() => setOpenInOpen(false)}
+              items={openInMenuItems(current.conversacion.raices[0].ruta, editors, toast)}
             />
           )}
         </>
@@ -1407,6 +1467,7 @@ export function App() {
                     conversation={current}
                     request={fileRequest}
                     onHandled={() => setFileRequest(null)}
+                    editors={editors}
                   />
                 );
               }
