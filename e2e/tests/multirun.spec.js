@@ -167,3 +167,33 @@ test("la vista compara y conserva", async () => {
   // Se abre la conservada.
   await expect(page.locator('[data-testid="conversation"][aria-current="true"]')).toContainText("compara esto");
 });
+
+test("la vista permite fusionar los resultados en una conversación nueva", async () => {
+  const { page } = await entorno.open();
+  await lanzarDos(page);
+
+  await page.getByTestId("multirun-open").click();
+  await expect(page.getByTestId("multirun-view")).toBeVisible();
+  const tarjetas = page.getByTestId("lane-card");
+  await expect(tarjetas).toHaveCount(2);
+  for (const tarjeta of await tarjetas.all()) {
+    await expect(tarjeta.getByTestId("lane-state")).toHaveText("Terminó");
+  }
+
+  const fuseButton = page.getByTestId("multirun-fuse");
+  await expect(fuseButton).toBeEnabled();
+  await fuseButton.click();
+
+  const fuseDialog = page.getByTestId("fuse-multirun-dialog");
+  await expect(fuseDialog).toBeVisible();
+  await expect(fuseDialog).toContainText(
+    "Se abre una conversación nueva en la carpeta del proyecto. Recibe lo que respondió cada agente y, si trabajaron en worktrees, puede leerlos.",
+  );
+
+  await page.getByTestId("multirun-fuse-run").click();
+  await expect(fuseDialog).toHaveCount(0);
+  await expect(page.getByTestId("multirun-view")).toHaveCount(0);
+
+  // Se abre una conversación cuyo título empieza por «Fusión:»
+  await expect(page.locator('[data-testid="conversation"][aria-current="true"]')).toContainText("Fusión:");
+});

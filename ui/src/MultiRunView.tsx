@@ -3,10 +3,12 @@
 import { type JSX, useLayoutEffect, useRef, useState } from "react";
 import { type Attention, dotClass } from "./attention";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
-import type { LaneSummary } from "./multirun";
+import type { ProviderInfo } from "./generated/ProviderInfo";
+import { groupSettled, type LaneSummary } from "./multirun";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { ScrollArea } from "./ui/ScrollArea";
+import { Select } from "./ui/Select";
 
 /** Lo que dice la tarjeta de su estado. Un carril que ya miraste y terminó también dice «Terminó». */
 const STATE_LABEL: Record<Attention, string> = {
@@ -77,14 +79,29 @@ function LaneCard({
 export function MultiRunView(props: {
   group: GrupoParalelo;
   summaries: LaneSummary[];
+  providers?: ProviderInfo[];
   onOpen: (conversation: string) => void;
   onKeep: (conversation: string) => void;
   onDiscard: () => void;
+  onFuse?: (agente: string, modelo: string | null) => Promise<void> | void;
 }): JSX.Element {
-  const { group, summaries, onOpen, onKeep, onDiscard } = props;
+  const { group, summaries, providers = [], onOpen, onKeep, onDiscard, onFuse } = props;
   // Qué carril se va a conservar, mientras se confirma.
   const [keeping, setKeeping] = useState<LaneSummary | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const [fusing, setFusing] = useState(false);
+
+  const usable = providers.filter((p) => p.estado !== "sin_instalar" && p.estado !== "sin_sesion");
+  const defaultAgent = usable[0]?.id ?? providers[0]?.id ?? "claude";
+  const [fuseAgent, setFuseAgent] = useState(defaultAgent);
+  const [fuseModel, setFuseModel] = useState<string | null>(null);
+
+  const selectedProvider = providers.find((known) => known.id === fuseAgent);
+  const agentOptions = providers.map((provider) => ({ value: provider.id, label: provider.nombre }));
+  const modelOptions = [
+    { value: "", label: "El predeterminado" },
+    ...(selectedProvider?.modelos ?? []).map((model) => ({ value: model.id, label: model.nombre })),
+  ];
 
   // El encargo se pliega a 4 líneas; el botón solo sale si de verdad no cabe.
   const [briefOpen, setBriefOpen] = useState(false);
@@ -140,12 +157,69 @@ export function MultiRunView(props: {
             />
           ))}
         </section>
-        <footer className="mx-auto mt-5 flex max-w-5xl justify-end">
+        <footer className="mx-auto mt-5 flex max-w-5xl justify-end gap-2">
+          <Button
+            variant="secondary"
+            data-testid="multirun-fuse"
+            disabled={!groupSettled(summaries)}
+            onClick={() => setFusing(true)}
+          >
+            Fusionar…
+          </Button>
           <Button variant="ghost" data-testid="multirun-discard" onClick={() => setDiscarding(true)}>
             Descartar todos
           </Button>
         </footer>
       </ScrollArea>
+
+      {fusing && (
+        <Dialog
+          testId="fuse-multirun-dialog"
+          title="Fusionar multi-run"
+          description="Se abre una conversación nueva en la carpeta del proyecto. Recibe lo que respondió cada agente y, si trabajaron en worktrees, puede leerlos."
+          onClose={() => setFusing(false)}
+          footer={
+            <>
+              <Button size="md" data-autofocus="" data-testid="fuse-cancel" onClick={() => setFusing(false)}>
+                Cancelar
+              </Button>
+              <Button
+                size="md"
+                variant="primary"
+                data-testid="multirun-fuse-run"
+                onClick={async () => {
+                  setFusing(false);
+                  if (onFuse) {
+                    await onFuse(fuseAgent, fuseModel);
+                  }
+                }}
+              >
+                Fusionar
+              </Button>
+            </>
+          }
+        >
+          <div className="flex items-center gap-1 rounded-xl border border-card-border px-2 py-1">
+            <Select
+              label="Agente"
+              testId="multirun-fuse-agent"
+              options={agentOptions}
+              value={fuseAgent}
+              onChange={(agente) => {
+                setFuseAgent(agente);
+                setFuseModel(null);
+              }}
+            />
+            <Select
+              label="Modelo"
+              testId="multirun-fuse-model"
+              options={modelOptions}
+              value={fuseModel ?? ""}
+              onChange={(value) => setFuseModel(value === "" ? null : value)}
+            />
+          </div>
+        </Dialog>
+      )}
 
       {keeping && (
         <Dialog

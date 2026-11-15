@@ -613,6 +613,14 @@ export function App() {
     const result = await run({ type: "discard_multi_run", grupo });
     if (result.type !== "error") setOpenGroup(null);
   };
+  const fuseMultiRun = async (agente: string, modelo: string | null) => {
+    if (!openGroup) return;
+    const result = await run({ type: "fuse_multi_run", grupo: openGroup, agente, modelo });
+    if (result.type === "conversation") {
+      setOpenGroup(null);
+      select(result.info.conversacion.id);
+    }
+  };
 
   const createIn = async (folder: string) => {
     const result = await run({ type: "create_conversation", folder });
@@ -1440,9 +1448,11 @@ export function App() {
             key={group.id}
             group={group}
             summaries={summaries}
+            providers={state.providers}
             onOpen={select}
             onKeep={(conversation) => void keepLane(group.id, conversation)}
             onDiscard={() => void discardGroup(group.id)}
+            onFuse={fuseMultiRun}
           />
         ) : current && !choosing ? (
           <Canvas
