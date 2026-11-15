@@ -45,6 +45,11 @@ export function miniToggle(): Promise<void> {
   return invoke("mini_toggle");
 }
 
+/** Registra o quita el atajo global del mini chat. */
+export function miniSetShortcut(keys: string | null): Promise<void> {
+  return invoke("mini_set_shortcut", { keys });
+}
+
 /** Dónde va una pestaña del navegador, en píxeles lógicos. */
 export type Bounds = { x: number; y: number; w: number; h: number };
 

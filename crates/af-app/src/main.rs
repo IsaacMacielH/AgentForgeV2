@@ -16,6 +16,7 @@ use tauri::ipc::Channel;
 use tauri::utils::config::WindowEffectsConfig;
 use tauri::utils::{WindowEffect, config::Color};
 use tauri::{Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tokio::sync::Mutex;
 
 /// Argumentos que Tauri pone por defecto: pasar otros los sustituye.
@@ -99,6 +100,32 @@ async fn mini_toggle(app: tauri::AppHandle) -> Result<(), String> {
         _ => builder,
     };
     builder.build().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Registra o quita el atajo global del mini chat. `keys` es algo como "Ctrl+Alt+Space".
+#[tauri::command]
+fn mini_set_shortcut(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    keys: Option<String>,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("solo la ventana principal puede configurar el atajo".to_owned());
+    }
+    let _ = app.global_shortcut().unregister_all();
+    if let Some(keys) = keys {
+        app.global_shortcut()
+            .on_shortcut(keys.as_str(), |app, _shortcut, event| {
+                if event.state == ShortcutState::Pressed {
+                    let app = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = mini_toggle(app).await;
+                    });
+                }
+            })
+            .map_err(|_| "Ese atajo ya lo usa otra aplicación.".to_owned())?;
+    }
     Ok(())
 }
 
@@ -253,6 +280,7 @@ fn main() {
     }
     // Cerrar la ventana termina este proceso, no el núcleo.
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(Bridges::default())
         .manage(browser::Browser::default())
         .manage(WindowState {
@@ -289,7 +317,8 @@ fn main() {
             open::list_editors,
             open::open_in_explorer,
             open::open_in_editor,
-            mini_toggle
+            mini_toggle,
+            mini_set_shortcut
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| match event {
