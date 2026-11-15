@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect as base, test } from "@playwright/test";
-import { Entorno, openConversation, startSlowTurn } from "../harness.js";
+import { choose, Entorno, openConversation, openSettings, startSlowTurn } from "../harness.js";
 
 const expect = base.configure({ timeout: 30_000 });
 
@@ -183,4 +183,69 @@ test("un stash guarda y recupera", async () => {
   const archivo = page.locator('[data-testid="git-file"]');
   await expect(archivo).toContainText("nuevo.txt");
   await expect(archivo).not.toHaveAttribute("data-staged", "true");
+});
+
+/** Elige Claude como modelo auxiliar y cierra Ajustes. */
+async function chooseClaude(page) {
+  await openSettings(page, "proveedores");
+  await choose(page, "aux-agent", "claude");
+  await expect(page.getByTestId("aux-agent")).toHaveAttribute("data-value", "claude");
+  await page.getByTestId("close-settings").click();
+  await expect(page.getByTestId("settings")).toHaveCount(0);
+}
+
+test("el mensaje se genera con el modelo auxiliar", async () => {
+  repositorio(entorno.carpeta);
+  writeFileSync(
+    join(entorno.carpeta, "nuevo.txt"),
+    "contenido\nFAKE-RESPUESTA: añade el archivo de prueba\n",
+  );
+
+  const { page } = await entorno.open();
+  await chooseClaude(page);
+  await openConversation(page);
+
+  await page.getByTestId("open-git").click();
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+
+  // preparar nuevo.txt
+  const archivo = page.locator('[data-testid="git-file"]');
+  await expect(archivo).toContainText("nuevo.txt");
+  await archivo.getByTestId("git-stage").click();
+  await expect(archivo).toHaveAttribute("data-staged", "true");
+
+  // git-generate está visible y habilitado
+  const generate = page.getByTestId("git-generate");
+  await expect(generate).toBeVisible();
+  await expect(generate).toBeEnabled();
+
+  // pulsa git-generate
+  await generate.click();
+
+  // git-message acaba valiendo ese texto
+  const mensaje = page.getByTestId("git-message");
+  await expect(mensaje).toHaveValue("añade el archivo de prueba");
+
+  // y NO se ha hecho ningún commit (el archivo sigue en «Preparado»)
+  await expect(archivo).toHaveAttribute("data-staged", "true");
+  await expect(panel).not.toContainText("No hay cambios.");
+});
+
+test("sin modelo auxiliar no hay botón de generar", async () => {
+  repositorio(entorno.carpeta);
+  const { page } = await entorno.open();
+  await openConversation(page);
+
+  await page.getByTestId("open-git").click();
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+
+  // preparar nuevo.txt
+  const archivo = page.locator('[data-testid="git-file"]');
+  await archivo.getByTestId("git-stage").click();
+  await expect(archivo).toHaveAttribute("data-staged", "true");
+
+  // sin modelo auxiliar, git-generate no existe
+  await expect(page.getByTestId("git-generate")).toHaveCount(0);
 });
