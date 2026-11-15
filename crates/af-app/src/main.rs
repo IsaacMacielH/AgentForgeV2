@@ -22,6 +22,27 @@ use tokio::sync::Mutex;
 #[cfg(feature = "e2e")]
 const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
+/// Colección de puentes con el núcleo, uno por cada ventana.
+#[derive(Default)]
+pub struct Bridges(std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Bridge>>>);
+
+impl Bridges {
+    /// Devuelve el puente asociado a la etiqueta de la ventana, creándolo si todavía no existe.
+    pub fn of(&self, label: &str) -> std::sync::Arc<Bridge> {
+        let mut map = self.0.lock().expect("bloqueo de puentes");
+        map.entry(label.to_owned())
+            .or_insert_with(|| std::sync::Arc::new(Bridge::default()))
+            .clone()
+    }
+
+    /// Quita el puente de una ventana cuando se destruye.
+    pub fn remove(&self, label: &str) {
+        if let Ok(mut map) = self.0.lock() {
+            map.remove(label);
+        }
+    }
+}
+
 #[derive(Default)]
 struct WindowState {
     /// Canal abierto con la interfaz. Sin él, nadie puede responder a la petición de cierre.
@@ -35,11 +56,15 @@ struct WindowState {
 #[tauri::command]
 async fn core_connect(
     app: tauri::AppHandle,
+    window: tauri::Window,
     channel: Channel<BridgeEvent>,
-    bridge: State<'_, Bridge>,
-    window: State<'_, WindowState>,
+    bridges: State<'_, Bridges>,
+    window_state: State<'_, WindowState>,
 ) -> Result<bridge::Connected, bridge::ConnectError> {
-    *window.channel.lock().await = Some(channel.clone());
+    if window.label() == "main" {
+        *window_state.channel.lock().await = Some(channel.clone());
+    }
+    let bridge = bridges.of(window.label());
     bridge.connect(channel, app).await
 }
 
@@ -50,7 +75,12 @@ async fn core_replace() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn core_send(command: Command, bridge: State<'_, Bridge>) -> Result<CommandResult, String> {
+async fn core_send(
+    window: tauri::Window,
+    command: Command,
+    bridges: State<'_, Bridges>,
+) -> Result<CommandResult, String> {
+    let bridge = bridges.of(window.label());
     Ok(bridge.send(command).await)
 }
 
@@ -144,6 +174,9 @@ async fn save_text_file(
 
 /// Pasa la petición de cierre a la interfaz, que decide (Q9). Sin interfaz conectada, cierra.
 fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
+    if window.label() != "main" {
+        return;
+    }
     let state = window.state::<WindowState>();
     if state.closing.load(Ordering::SeqCst) {
         return;
@@ -192,7 +225,7 @@ fn main() {
     }
     // Cerrar la ventana termina este proceso, no el núcleo.
     tauri::Builder::default()
-        .manage(Bridge::default())
+        .manage(Bridges::default())
         .manage(browser::Browser::default())
         .manage(WindowState {
             initial: std::sync::Mutex::new(requested),
@@ -230,10 +263,14 @@ fn main() {
             open::open_in_editor
         ])
         .setup(|app| open_window(app))
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } if window.label() == "main" => {
                 on_close_requested(window, api);
             }
+            WindowEvent::Destroyed if window.label() == "mini" => {
+                window.state::<Bridges>().remove("mini");
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("error al arrancar la ventana");

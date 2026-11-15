@@ -256,7 +256,8 @@ async fn read_loop(
                 tauri::async_runtime::spawn(async move {
                     let reply = crate::browser::run(&app, action).await;
                     let _ = app
-                        .state::<Bridge>()
+                        .state::<crate::Bridges>()
+                        .of("main")
                         .send(Command::BrowserReply { id, reply })
                         .await;
                 });
