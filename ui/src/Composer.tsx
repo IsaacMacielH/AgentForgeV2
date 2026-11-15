@@ -10,7 +10,7 @@ import { AgentPicker } from "./AgentPicker";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
 import { mergeText, onComposerInsert } from "./composerBus";
-import { inspectAttachment, pasteAttachment, pickFiles } from "./core";
+import { inspectAttachment, pasteAttachment, pickFiles, send } from "./core";
 import {
   caretOnFirstLine,
   caretOnLastLine,
@@ -33,6 +33,7 @@ import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
 import type { Rol } from "./generated/Rol";
+import type { Skill } from "./generated/Skill";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import type { UsoTurno } from "./generated/UsoTurno";
 import {
@@ -50,6 +51,7 @@ import {
   IconLockOpen,
   IconMic,
   IconPlus,
+  IconSchool,
   IconShield,
   IconStop,
   IconTarget,
@@ -86,7 +88,47 @@ import { Tooltip } from "./ui/Tooltip";
 import { UsageMeter } from "./UsageMeter";
 
 /** Los disparadores que abren un selector en el campo. Las fases de comandos, snippets y skills añaden el suyo. */
-const TRIGGERS: TriggerChar[] = ["@", "/", "#"];
+const TRIGGERS: TriggerChar[] = ["@", "/", "#", "$"];
+
+function skillItems(skills: Skill[], query: string): PickerItem[] {
+  const projectSkills: Skill[] = [];
+  const globalSkills: Skill[] = [];
+  const seenNames = new Set<string>();
+
+  for (const skill of skills) {
+    if (skill.ambito === "proyecto") {
+      if (!seenNames.has(skill.nombre)) {
+        seenNames.add(skill.nombre);
+        projectSkills.push(skill);
+      }
+    }
+  }
+
+  for (const skill of skills) {
+    if (skill.ambito === "global") {
+      if (!seenNames.has(skill.nombre)) {
+        seenNames.add(skill.nombre);
+        globalSkills.push(skill);
+      }
+    }
+  }
+
+  const combined = [...projectSkills, ...globalSkills];
+  const needle = query.toLowerCase();
+  const filtered =
+    needle === ""
+      ? combined
+      : combined.filter(
+          (s) => s.nombre.toLowerCase().includes(needle) || s.descripcion.toLowerCase().includes(needle),
+        );
+
+  return filtered.map((skill) => ({
+    id: skill.nombre,
+    label: skill.nombre,
+    detail: skill.descripcion,
+    icon: <IconSchool />,
+  }));
+}
 
 /** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
 type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
@@ -812,6 +854,23 @@ export function Composer({
       setPicker({ trigger, items: toPickerItems(filterTexts(snippets, trigger.query), "#"), active: 0, loading: false });
       return;
     }
+    if (trigger.char === "$") {
+      setPicker((old) => ({ trigger, items: old?.items ?? [], active: 0, loading: true }));
+      void send({ type: "list_skills", espacio: conversationRef.current.conversacion.espacio }).then(
+        (res) => {
+          if (pickerTrigger.current !== trigger) return;
+          if (res.type !== "skills") {
+            setPicker({ trigger, items: [], active: 0, loading: false });
+            return;
+          }
+          setPicker({ trigger, items: skillItems(res.skills, trigger.query), active: 0, loading: false });
+        },
+        () => {
+          if (pickerTrigger.current === trigger) setPicker({ trigger, items: [], active: 0, loading: false });
+        },
+      );
+      return;
+    }
     setPicker((old) => ({ trigger, items: old?.items ?? [], active: 0, loading: true }));
     void fileIndexFor(conversationRef.current).then(
       (index) => {
@@ -847,6 +906,9 @@ export function Composer({
       if (!texto) return;
       // `applyTrigger` conserva la barra: se pone solo el nombre.
       replacement = texto.nombre;
+    } else if (trigger.char === "$") {
+      // `applyTrigger` conserva el $: se pone solo el nombre.
+      replacement = item.id;
     } else {
       const file = pickerFiles.current.get(item.id);
       if (!file) return;
@@ -864,6 +926,7 @@ export function Composer({
   const blocked = disabled || locked || isActive(dictation);
   const submit = () => {
     if (blocked || !hasContent) return;
+    closePicker();
     const shellCmd = attachments.length === 0 ? shellCommand(text) : null;
     if (shellCmd !== null) {
       void onShell(shellCmd).then((ok) => {
@@ -1251,7 +1314,15 @@ export function Composer({
           <InlinePicker
             anchorRef={frame}
             id={pickerId}
-            label={picker.trigger.char === "/" ? "Comandos" : picker.trigger.char === "#" ? "Snippets" : "Archivos"}
+            label={
+              picker.trigger.char === "/"
+                ? "Comandos"
+                : picker.trigger.char === "#"
+                  ? "Snippets"
+                  : picker.trigger.char === "$"
+                    ? "Skills"
+                    : "Archivos"
+            }
             items={picker.items}
             active={picker.active}
             onActive={(index) => setPicker((old) => (old ? { ...old, active: index } : old))}
@@ -1261,7 +1332,9 @@ export function Composer({
                 ? "Ningún comando con ese nombre. Créalos en Ajustes → Comandos."
                 : picker.trigger.char === "#"
                   ? "Ningún snippet con ese nombre."
-                  : "Ningún archivo coincide"
+                  : picker.trigger.char === "$"
+                    ? "Ninguna skill con ese nombre."
+                    : "Ningún archivo coincide"
             }
             loading={picker.loading}
           />

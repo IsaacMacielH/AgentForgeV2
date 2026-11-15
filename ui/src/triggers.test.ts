@@ -46,6 +46,23 @@ describe("findTrigger", () => {
     expect(atEnd("$5")).toEqual({ char: "$", start: 0, query: "5" });
   });
 
+  it("un dólar al principio abre con la consulta", () => {
+    expect(atEnd("$revision")).toEqual({ char: "$", start: 0, query: "revision" });
+  });
+
+  it("un dólar tras un espacio abre", () => {
+    expect(atEnd("hola $rev")).toEqual({ char: "$", start: 5, query: "rev" });
+  });
+
+  it("un dólar dentro de una palabra no cuenta", () => {
+    expect(atEnd("correo$no")).toBeNull();
+  });
+
+  it("un dólar con consulta de más de 64 caracteres no abre nada", () => {
+    expect(atEnd(`$${"a".repeat(64)}`)).toEqual({ char: "$", start: 0, query: "a".repeat(64) });
+    expect(atEnd(`$${"a".repeat(65)}`)).toBeNull();
+  });
+
   it("una consulta de más de 64 caracteres no abre nada", () => {
     expect(atEnd(`@${"a".repeat(64)}`)).toEqual({ char: "@", start: 0, query: "a".repeat(64) });
     expect(atEnd(`@${"a".repeat(65)}`)).toBeNull();
