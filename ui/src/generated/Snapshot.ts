@@ -14,6 +14,7 @@ import type { Rol } from "./Rol";
 import type { ServidorMcp } from "./ServidorMcp";
 import type { SessionSnapshot } from "./SessionSnapshot";
 import type { Tarea } from "./Tarea";
+import type { TareaProgramada } from "./TareaProgramada";
 import type { TerminalInfo } from "./TerminalInfo";
 import type { TextoGuardado } from "./TextoGuardado";
 
@@ -108,4 +109,8 @@ servidores_mcp: Array<ServidorMcp>,
 /**
  * A qué pasar cuando una CLI llega a su límite de uso. Sin valor, el turno falla.
  */
-reserva: ModeloReserva | null, };
+reserva: ModeloReserva | null, 
+/**
+ * Las tareas programadas.
+ */
+programadas: Array<TareaProgramada>, };

@@ -222,6 +222,7 @@ impl Engine {
             auxiliary: auxiliary::Auxiliary::default(),
             multiruns: Vec::new(),
             fallback: None,
+            scheduled: Vec::new(),
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -480,6 +481,8 @@ struct Actor {
     multiruns: Vec<af_core::model::GrupoParalelo>,
     /// A qué pasar cuando una CLI llega a su límite de uso.
     pub(crate) fallback: Option<af_core::model::ModeloReserva>,
+    /// Las tareas programadas.
+    scheduled: Vec<af_core::model::TareaProgramada>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -866,6 +869,9 @@ impl Actor {
             Command::WorktreeStatus { espacio } => self.worktree_status(&espacio).await,
             Command::IntegrateWorktree { espacio } => self.integrate_worktree(&espacio).await,
             Command::SetFallbackModel { reserva } => self.set_fallback_model(reserva),
+            Command::SaveScheduledTask { .. }
+            | Command::RemoveScheduledTask { .. }
+            | Command::RunScheduledTask { .. } => CommandResult::Done,
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -933,6 +939,7 @@ impl Actor {
                 herramienta_conocimiento: self.knowledge_tool_on(),
                 servidores_mcp: self.user_mcp.clone(),
                 reserva: self.fallback.clone(),
+                programadas: self.scheduled.clone(),
             })
         };
         match read() {

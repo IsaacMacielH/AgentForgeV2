@@ -59,6 +59,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   herramienta_conocimiento: true,
   servidores_mcp: [],
   reserva: null,
+  programadas: [],
 });
 const task =(id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,

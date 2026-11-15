@@ -22,6 +22,7 @@ import type { ServidorMcp } from "./ServidorMcp";
 import type { SessionId } from "./SessionId";
 import type { SessionInfo } from "./SessionInfo";
 import type { Tarea } from "./Tarea";
+import type { TareaProgramada } from "./TareaProgramada";
 import type { TerminalId } from "./TerminalId";
 import type { TerminalInfo } from "./TerminalInfo";
 import type { TextoGuardado } from "./TextoGuardado";
@@ -181,4 +182,8 @@ activa: boolean, } | { "type": "fallback_changed",
 /**
  * La elección. Sin valor, no se repite ningún turno.
  */
-reserva: ModeloReserva | null, } | { "type": "resync" } | { "type": "shutting_down" };
+reserva: ModeloReserva | null, } | { "type": "scheduled_tasks_changed", 
+/**
+ * Todas.
+ */
+tareas: Array<TareaProgramada>, } | { "type": "resync" } | { "type": "shutting_down" };

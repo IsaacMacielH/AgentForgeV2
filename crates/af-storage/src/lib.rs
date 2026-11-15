@@ -8,8 +8,8 @@ use af_core::ipc::{
 };
 use af_core::model::{
     AprobacionId, Autor, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion,
-    ConversacionId, Espacio, EspacioId, Mensaje, MensajeEnCola, MensajeId, Parte, SessionId, Tarea,
-    TareaId,
+    ConversacionId, Espacio, EspacioId, Mensaje, MensajeEnCola, MensajeId, Parte, ProgramadaId,
+    SessionId, Tarea, TareaId, TareaProgramada,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -102,6 +102,12 @@ const MIGRATIONS: &[M<'_>] = &[
         data TEXT NOT NULL
     ) STRICT;
     CREATE INDEX conocimiento_por_espacio ON conocimiento(espacio);",
+    ),
+    M::up(
+        "CREATE TABLE tareas_programadas (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    ) STRICT;",
     ),
 ];
 
@@ -818,6 +824,49 @@ impl Storage {
             > 0)
     }
 
+    /// Guarda una tarea programada.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_scheduled(&self, tarea: &TareaProgramada) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO tareas_programadas (id, data) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![tarea.id.0, serde_json::to_string(tarea)?],
+        )?;
+        Ok(())
+    }
+
+    /// Las tareas programadas guardadas.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn scheduled(&self) -> Result<Vec<TareaProgramada>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM tareas_programadas ORDER BY id")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        let mut tareas = Vec::new();
+        for row in rows {
+            tareas.push(serde_json::from_str(&row?)?);
+        }
+        Ok(tareas)
+    }
+
+    /// Borra una tarea programada. Devuelve si existía.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn remove_scheduled(&self, id: &ProgramadaId) -> Result<bool> {
+        Ok(self
+            .connection
+            .execute("DELETE FROM tareas_programadas WHERE id = ?1", [&id.0])?
+            > 0)
+    }
+
     /// Guarda una petición sin responder, con la entrada original de la herramienta.
     ///
     /// # Errors
@@ -1294,6 +1343,65 @@ mod tests {
             Some(plan.clone())
         );
         assert_eq!(storage.knowledge(&EspacioId("e1".into())).unwrap(), [plan]);
+    }
+
+    #[test]
+    fn scheduled_tasks_save_list_remove_and_survive_reopening() {
+        use af_core::model::{EjecucionProgramada, ModoPermisos, ProgramadaId, TareaProgramada};
+        use af_core::schedule::Horario;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let tarea1 = TareaProgramada {
+            id: ProgramadaId("p1".into()),
+            nombre: "Tarea 1".into(),
+            espacio: EspacioId("e1".into()),
+            texto: "echo 1".into(),
+            agente: "claude".into(),
+            modelo: None,
+            modo: ModoPermisos::Preguntar,
+            horario: Horario::Una { cuando_ms: 100 },
+            activa: true,
+            proxima_ms: Some(100),
+            ultima: None,
+        };
+        let tarea2 = TareaProgramada {
+            id: ProgramadaId("p2".into()),
+            nombre: "Tarea 2".into(),
+            espacio: EspacioId("e1".into()),
+            texto: "echo 2".into(),
+            agente: "codex".into(),
+            modelo: Some("gpt-4".into()),
+            modo: ModoPermisos::Preguntar,
+            horario: Horario::Diario {
+                horas: vec![af_core::schedule::HoraDia {
+                    hora: 10,
+                    minuto: 0,
+                }],
+            },
+            activa: false,
+            proxima_ms: None,
+            ultima: Some(EjecucionProgramada {
+                cuando_ms: 50,
+                conversacion: Some(ConversacionId("c1".into())),
+                error: None,
+            }),
+        };
+
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_scheduled(&tarea1).unwrap();
+            storage.save_scheduled(&tarea2).unwrap();
+            let all = storage.scheduled().unwrap();
+            assert_eq!(all, vec![tarea1.clone(), tarea2.clone()]);
+
+            assert!(storage.remove_scheduled(&tarea1.id).unwrap());
+            assert!(!storage.remove_scheduled(&tarea1.id).unwrap());
+            assert_eq!(storage.scheduled().unwrap(), vec![tarea2.clone()]);
+        }
+
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.scheduled().unwrap(), vec![tarea2]);
     }
 
     #[test]

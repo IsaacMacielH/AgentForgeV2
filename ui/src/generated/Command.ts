@@ -22,6 +22,7 @@ import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModeloReserva } from "./ModeloReserva";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { PresetId } from "./PresetId";
+import type { ProgramadaId } from "./ProgramadaId";
 import type { RaizId } from "./RaizId";
 import type { Rol } from "./Rol";
 import type { RolId } from "./RolId";
@@ -30,6 +31,7 @@ import type { ServidorMcpId } from "./ServidorMcpId";
 import type { SessionId } from "./SessionId";
 import type { Sujeto } from "./Sujeto";
 import type { TareaId } from "./TareaId";
+import type { TareaProgramada } from "./TareaProgramada";
 import type { TerminalId } from "./TerminalId";
 import type { TextoGuardado } from "./TextoGuardado";
 import type { TextoGuardadoId } from "./TextoGuardadoId";
@@ -661,4 +663,16 @@ espacio: EspacioId, } | { "type": "set_fallback_model",
 /**
  * La elección. Sin valor, no se repite ningún turno.
  */
-reserva: ModeloReserva | null, };
+reserva: ModeloReserva | null, } | { "type": "save_scheduled_task", 
+/**
+ * La tarea.
+ */
+tarea: TareaProgramada, } | { "type": "remove_scheduled_task", 
+/**
+ * Su identificador.
+ */
+id: ProgramadaId, } | { "type": "run_scheduled_task", 
+/**
+ * Su identificador.
+ */
+id: ProgramadaId, };

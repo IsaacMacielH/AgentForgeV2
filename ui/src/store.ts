@@ -169,6 +169,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, mcpServers: event.servidores };
     case "fallback_changed":
       return { ...state, seq, fallback: event.reserva };
+    case "scheduled_tasks_changed":
+      return { ...state, seq };
     case "session_changed": {
       const others = state.sessions.filter((s) => s.id !== event.info.id);
       return { ...state, seq, sessions: [event.info, ...others] };

@@ -15,12 +15,13 @@ use crate::model::{
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
     MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
-    OrigenModelos, Preset, PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId,
-    SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Rol, RolId, ServidorMcp,
+    ServidorMcpId, SessionId, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado,
+    TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 35;
+pub const PROTOCOL_VERSION: u32 = 36;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -639,6 +640,21 @@ pub enum Command {
         /// La elección. Sin valor, no se repite ningún turno.
         reserva: Option<ModeloReserva>,
     },
+    /// Guarda o actualiza una tarea programada.
+    SaveScheduledTask {
+        /// La tarea.
+        tarea: TareaProgramada,
+    },
+    /// Borra una tarea programada.
+    RemoveScheduledTask {
+        /// Su identificador.
+        id: ProgramadaId,
+    },
+    /// Ejecuta una tarea programada ahora mismo.
+    RunScheduledTask {
+        /// Su identificador.
+        id: ProgramadaId,
+    },
 }
 
 /// Un mensaje del núcleo.
@@ -899,6 +915,8 @@ pub struct Snapshot {
     pub servidores_mcp: Vec<ServidorMcp>,
     /// A qué pasar cuando una CLI llega a su límite de uso. Sin valor, el turno falla.
     pub reserva: Option<ModeloReserva>,
+    /// Las tareas programadas.
+    pub programadas: Vec<TareaProgramada>,
 }
 
 /// Cómo se quieren los avisos.
@@ -1470,6 +1488,11 @@ pub enum CoreEvent {
         /// La elección. Sin valor, no se repite ningún turno.
         reserva: Option<ModeloReserva>,
     },
+    /// Cambiaron las tareas programadas.
+    ScheduledTasksChanged {
+        /// Todas.
+        tareas: Vec<TareaProgramada>,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -1913,6 +1936,27 @@ mod tests {
                 }),
             },
             Command::SetFallbackModel { reserva: None },
+            Command::SaveScheduledTask {
+                tarea: TareaProgramada {
+                    id: ProgramadaId("p1".into()),
+                    nombre: "Revisión diaria".into(),
+                    espacio: EspacioId("e".into()),
+                    texto: "npm test".into(),
+                    agente: "claude".into(),
+                    modelo: None,
+                    modo: ModoPermisos::Preguntar,
+                    horario: crate::schedule::Horario::Una { cuando_ms: 50000 },
+                    activa: true,
+                    proxima_ms: Some(100),
+                    ultima: None,
+                },
+            },
+            Command::RemoveScheduledTask {
+                id: ProgramadaId("p1".into()),
+            },
+            Command::RunScheduledTask {
+                id: ProgramadaId("p1".into()),
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -1948,6 +1992,7 @@ mod tests {
                         herramienta_conocimiento: true,
                         servidores_mcp: vec![],
                         reserva: None,
+                        programadas: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),
@@ -1996,6 +2041,12 @@ mod tests {
                         agente: "codex".into(),
                         modelo: None,
                     }),
+                },
+            },
+            ServerMessage::Event {
+                seq: 13,
+                event: CoreEvent::ScheduledTasksChanged {
+                    tareas: vec![],
                 },
             },
         ];

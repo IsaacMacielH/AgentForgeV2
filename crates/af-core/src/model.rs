@@ -1116,6 +1116,55 @@ pub struct ModeloReserva {
     pub modelo: Option<String>,
 }
 
+id!(
+    /// Identificador de una tarea programada.
+    ProgramadaId,
+);
+
+/// Lo que pasó la última vez que se ejecutó una tarea programada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EjecucionProgramada {
+    /// Cuándo.
+    #[ts(type = "number")]
+    pub cuando_ms: u64,
+    /// La conversación que abrió, si llegó a abrirla.
+    pub conversacion: Option<ConversacionId>,
+    /// Por qué no se pudo lanzar, si falló.
+    pub error: Option<String>,
+}
+
+/// Un encargo que se ejecuta solo, según un horario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TareaProgramada {
+    /// Vacío al crearla: lo pone el núcleo.
+    pub id: ProgramadaId,
+    /// Su nombre.
+    pub nombre: String,
+    /// El proyecto en cuya carpeta se ejecuta.
+    pub espacio: EspacioId,
+    /// El encargo.
+    pub texto: String,
+    /// La CLI.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado.
+    pub modelo: Option<String>,
+    /// El modo de permisos de la conversación que abre. Nunca Acceso total.
+    pub modo: ModoPermisos,
+    /// Cuándo.
+    pub horario: crate::schedule::Horario,
+    /// Si está encendida.
+    pub activa: bool,
+    /// La próxima ejecución. La calcula el núcleo.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub proxima_ms: Option<u64>,
+    /// La última ejecución.
+    #[serde(default)]
+    pub ultima: Option<EjecucionProgramada>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1297,5 +1346,29 @@ mod tests {
         let json = ida_y_vuelta(&reserva);
         assert_eq!(json["agente"], "codex");
         assert_eq!(json["modelo"], "gpt-4");
+    }
+
+    #[test]
+    fn a_scheduled_task_round_trips() {
+        let tarea = TareaProgramada {
+            id: ProgramadaId("p1".into()),
+            nombre: "Revisar".into(),
+            espacio: EspacioId("e1".into()),
+            texto: "Revisa los logs".into(),
+            agente: "codex".into(),
+            modelo: None,
+            modo: ModoPermisos::Preguntar,
+            horario: crate::schedule::Horario::Una { cuando_ms: 50000 },
+            activa: true,
+            proxima_ms: Some(12345),
+            ultima: Some(EjecucionProgramada {
+                cuando_ms: 10000,
+                conversacion: Some(ConversacionId("c1".into())),
+                error: None,
+            }),
+        };
+        let json = ida_y_vuelta(&tarea);
+        assert_eq!(json["nombre"], "Revisar");
+        assert_eq!(json["activa"], true);
     }
 }
