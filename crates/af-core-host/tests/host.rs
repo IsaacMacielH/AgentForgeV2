@@ -14,12 +14,12 @@ use af_core::ipc::{
     ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, Aprobacion, Autor, Bifurcacion, CambioArchivo, CarrilPedido,
-    ConversacionId, DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso,
-    EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar,
+    Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
+    CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo,
+    EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar,
     ModeloReserva, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz,
-    RaizId, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TareaProgramada, TextoGuardado,
-    TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea,
+    TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -10056,4 +10056,254 @@ async fn without_a_saved_walkthrough_the_get_is_empty() {
         })
         .await;
     assert_eq!(res, CommandResult::Walkthrough { recorrido: None });
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_global_skill_is_saved_listed_read_and_deleted() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    // 1. Guardar skill global
+    let save_res = client
+        .call(Command::SaveSkill {
+            espacio: None,
+            skill: SkillDraft {
+                nombre: "revision".into(),
+                descripcion: "Revisa cambios con ojo crítico".into(),
+                instrucciones: "Instrucciones de revisión".into(),
+                ambito: AmbitoSkill::Global,
+            },
+        })
+        .await;
+    assert_eq!(save_res, CommandResult::Done);
+
+    // 2. ListSkills sin espacio la trae
+    let list_res = client.call(Command::ListSkills { espacio: None }).await;
+    let CommandResult::Skills { skills } = list_res else {
+        panic!("esperaba Skills, obtuve {list_res:?}");
+    };
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].nombre, "revision");
+    assert_eq!(skills[0].descripcion, "Revisa cambios con ojo crítico");
+    assert_eq!(skills[0].ambito, AmbitoSkill::Global);
+
+    // 3. ReadSkill devuelve el cuerpo
+    let read_res = client
+        .call(Command::ReadSkill {
+            espacio: None,
+            nombre: "revision".into(),
+            ambito: AmbitoSkill::Global,
+        })
+        .await;
+    let CommandResult::SkillText { texto } = read_res else {
+        panic!("esperaba SkillText, obtuve {read_res:?}");
+    };
+    assert_eq!(texto, "Instrucciones de revisión");
+
+    // 4. DeleteSkill la quita y la lista queda vacía
+    let del_res = client
+        .call(Command::DeleteSkill {
+            espacio: None,
+            nombre: "revision".into(),
+            ambito: AmbitoSkill::Global,
+        })
+        .await;
+    assert_eq!(del_res, CommandResult::Done);
+
+    let list_after = client.call(Command::ListSkills { espacio: None }).await;
+    let CommandResult::Skills { skills: remaining } = list_after else {
+        panic!("esperaba Skills, obtuve {list_after:?}");
+    };
+    assert!(remaining.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_skill_lives_in_the_project_and_is_listed_with_the_globals() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+
+    // Crea una conversación y saca su espacio de la instantánea
+    let (id, _root) = client.new_conversation_with_root(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == id)
+        .expect("la conversación debe existir en la instantánea");
+    let espacio = conv.conversacion.espacio.clone();
+
+    // Guarda una global y una del proyecto
+    assert_eq!(
+        client
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: SkillDraft {
+                    nombre: "global-skill".into(),
+                    descripcion: "Skill global".into(),
+                    instrucciones: "Instrucciones globales".into(),
+                    ambito: AmbitoSkill::Global,
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    assert_eq!(
+        client
+            .call(Command::SaveSkill {
+                espacio: Some(espacio.clone()),
+                skill: SkillDraft {
+                    nombre: "project-skill".into(),
+                    descripcion: "Skill del proyecto".into(),
+                    instrucciones: "Instrucciones del proyecto".into(),
+                    ambito: AmbitoSkill::Proyecto,
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    // El archivo está en <proyecto>/.agentforge/skills/<nombre>/SKILL.md
+    let skill_file = folder
+        .join(".agentforge")
+        .join("skills")
+        .join("project-skill")
+        .join("SKILL.md");
+    assert!(skill_file.is_file(), "El archivo SKILL.md debe existir en el proyecto");
+
+    // ListSkills { espacio } trae las dos
+    let list_with_espacio = client
+        .call(Command::ListSkills {
+            espacio: Some(espacio),
+        })
+        .await;
+    let CommandResult::Skills { skills: all_skills } = list_with_espacio else {
+        panic!("esperaba Skills, obtuve {list_with_espacio:?}");
+    };
+    assert_eq!(all_skills.len(), 2);
+    let names: Vec<_> = all_skills.iter().map(|s| s.nombre.as_str()).collect();
+    assert!(names.contains(&"global-skill"));
+    assert!(names.contains(&"project-skill"));
+
+    // ListSkills sin espacio solo trae la global
+    let list_without = client.call(Command::ListSkills { espacio: None }).await;
+    let CommandResult::Skills { skills: global_only } = list_without else {
+        panic!("esperaba Skills, obtuve {list_without:?}");
+    };
+    assert_eq!(global_only.len(), 1);
+    assert_eq!(global_only[0].nombre, "global-skill");
+    assert_eq!(global_only[0].ambito, AmbitoSkill::Global);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skill_with_a_bad_name_or_a_project_without_a_folder_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    // "../fuera" da BadRequest
+    let bad_name_res = client
+        .call(Command::SaveSkill {
+            espacio: None,
+            skill: SkillDraft {
+                nombre: "../fuera".into(),
+                descripcion: "Invalida".into(),
+                instrucciones: "Instrucciones".into(),
+                ambito: AmbitoSkill::Global,
+            },
+        })
+        .await;
+    assert!(
+        matches!(
+            bad_name_res,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ),
+        "../fuera debe ser rechazado con BadRequest: {bad_name_res:?}"
+    );
+
+    // Proyecto sin espacio da BadRequest
+    let no_espacio_res = client
+        .call(Command::SaveSkill {
+            espacio: None,
+            skill: SkillDraft {
+                nombre: "valido".into(),
+                descripcion: "Valida".into(),
+                instrucciones: "Instrucciones".into(),
+                ambito: AmbitoSkill::Proyecto,
+            },
+        })
+        .await;
+    assert!(
+        matches!(
+            no_espacio_res,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ),
+        "Proyecto sin espacio debe ser rechazado con BadRequest: {no_espacio_res:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn saving_the_same_skill_twice_keeps_one() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    // Guarda una primera vez
+    assert_eq!(
+        client
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: SkillDraft {
+                    nombre: "repetida".into(),
+                    descripcion: "Primera versión".into(),
+                    instrucciones: "Instrucciones v1".into(),
+                    ambito: AmbitoSkill::Global,
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    // Cambia las instrucciones y vuelve a guardar
+    assert_eq!(
+        client
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: SkillDraft {
+                    nombre: "repetida".into(),
+                    descripcion: "Segunda versión".into(),
+                    instrucciones: "Instrucciones v2".into(),
+                    ambito: AmbitoSkill::Global,
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    // ListSkills tiene una
+    let list_res = client.call(Command::ListSkills { espacio: None }).await;
+    let CommandResult::Skills { skills } = list_res else {
+        panic!("esperaba Skills, obtuve {list_res:?}");
+    };
+    assert_eq!(skills.len(), 1);
+    assert_eq!(skills[0].nombre, "repetida");
+    assert_eq!(skills[0].descripcion, "Segunda versión");
+
+    // ReadSkill devuelve las nuevas
+    let read_res = client
+        .call(Command::ReadSkill {
+            espacio: None,
+            nombre: "repetida".into(),
+            ambito: AmbitoSkill::Global,
+        })
+        .await;
+    let CommandResult::SkillText { texto } = read_res else {
+        panic!("esperaba SkillText, obtuve {read_res:?}");
+    };
+    assert_eq!(texto, "Instrucciones v2");
 }
