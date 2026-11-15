@@ -9,7 +9,7 @@ use af_core::ipc::{
 use af_core::model::{
     AprobacionId, Autor, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion,
     ConversacionId, Espacio, EspacioId, Mensaje, MensajeEnCola, MensajeId, Parte, ProgramadaId,
-    SessionId, Tarea, TareaId, TareaProgramada,
+    RaizId, SessionId, Tarea, TareaId, TareaProgramada,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -107,6 +107,19 @@ const MIGRATIONS: &[M<'_>] = &[
         "CREATE TABLE tareas_programadas (
         id TEXT PRIMARY KEY,
         data TEXT NOT NULL
+    ) STRICT;",
+    ),
+    M::up(
+        "CREATE TABLE recorridos (
+        conversacion TEXT NOT NULL REFERENCES conversaciones(id) ON DELETE CASCADE,
+        raiz TEXT NOT NULL,
+        huella TEXT NOT NULL,
+        longitud INTEGER NOT NULL,
+        agente TEXT NOT NULL,
+        modelo TEXT,
+        recorrido TEXT NOT NULL,
+        generado_ms INTEGER NOT NULL,
+        PRIMARY KEY (conversacion, raiz)
     ) STRICT;",
     ),
 ];
@@ -226,6 +239,23 @@ pub enum StorageError {
 
 /// El resultado de una operación del almacenamiento.
 pub type Result<T> = std::result::Result<T, StorageError>;
+
+/// Un recorrido guardado, tal cual se generó.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecorridoGuardado {
+    /// La huella del diff con el que se generó.
+    pub huella: String,
+    /// Su longitud en caracteres.
+    pub longitud: u32,
+    /// La CLI auxiliar.
+    pub agente: String,
+    /// Su modelo, si lo tenía.
+    pub modelo: Option<String>,
+    /// El recorrido, en JSON.
+    pub recorrido: String,
+    /// Cuándo se generó.
+    pub generado_ms: u64,
+}
 
 /// La base de datos.
 #[derive(Debug)]
@@ -1086,6 +1116,86 @@ impl Storage {
         }
         transaction.commit()?;
         Ok(leidos < max)
+    }
+
+    /// Guarda el recorrido de esa conversación y raíz, y borra los más viejos hasta dejar 50.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_walkthrough(
+        &mut self,
+        conversacion: &ConversacionId,
+        raiz: &RaizId,
+        guardado: &RecorridoGuardado,
+    ) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO recorridos (conversacion, raiz, huella, longitud, agente, modelo, recorrido, generado_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+             ON CONFLICT(conversacion, raiz) DO UPDATE SET
+                 huella = excluded.huella,
+                 longitud = excluded.longitud,
+                 agente = excluded.agente,
+                 modelo = excluded.modelo,
+                 recorrido = excluded.recorrido,
+                 generado_ms = excluded.generado_ms",
+            params![
+                conversacion.0,
+                raiz.0,
+                guardado.huella,
+                guardado.longitud,
+                guardado.agente,
+                guardado.modelo,
+                guardado.recorrido,
+                to_i64(guardado.generado_ms),
+            ],
+        )?;
+        self.prune_walkthroughs(50)?;
+        Ok(())
+    }
+
+    /// El recorrido guardado de esa conversación y raíz.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn walkthrough(
+        &self,
+        conversacion: &ConversacionId,
+        raiz: &RaizId,
+    ) -> Result<Option<RecorridoGuardado>> {
+        let mut statement = self.connection.prepare(
+            "SELECT huella, longitud, agente, modelo, recorrido, generado_ms
+             FROM recorridos
+             WHERE conversacion = ?1 AND raiz = ?2",
+        )?;
+        let row = statement
+            .query_row(params![conversacion.0, raiz.0], |row| {
+                let generado_ms: i64 = row.get(5)?;
+                Ok(RecorridoGuardado {
+                    huella: row.get(0)?,
+                    longitud: row.get(1)?,
+                    agente: row.get(2)?,
+                    modelo: row.get(3)?,
+                    recorrido: row.get(4)?,
+                    generado_ms: to_u64(generado_ms),
+                })
+            })
+            .optional()?;
+        Ok(row)
+    }
+
+    /// Deja como mucho `keep` recorridos, los más recientes.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn prune_walkthroughs(&mut self, keep: usize) -> Result<usize> {
+        let deleted = self.connection.execute(
+            "DELETE FROM recorridos WHERE rowid NOT IN (SELECT rowid FROM recorridos ORDER BY generado_ms DESC LIMIT ?1)",
+            params![keep as i64],
+        )?;
+        Ok(deleted)
     }
 }
 
@@ -2137,5 +2247,122 @@ mod tests {
             .unwrap();
         assert!(storage.backfill_index(10).unwrap());
         assert!(found(&storage, "zanahoria").is_empty());
+    }
+
+    #[test]
+    fn walkthrough_crud_reopening_and_cascade_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let conv_id = ConversacionId("c1".into());
+        let root_id = RaizId("r1".into());
+
+        let guardado1 = RecorridoGuardado {
+            huella: "huella_1".to_string(),
+            longitud: 1234,
+            agente: "claude".to_string(),
+            modelo: Some("claude-sonnet".to_string()),
+            recorrido: r#"{"paradas":[]}"#.to_string(),
+            generado_ms: 1000,
+        };
+
+        let guardado2 = RecorridoGuardado {
+            huella: "huella_2".to_string(),
+            longitud: 5678,
+            agente: "codex".to_string(),
+            modelo: None,
+            recorrido: r#"{"paradas":[{"titulo":"p1"}]}"#.to_string(),
+            generado_ms: 2000,
+        };
+
+        {
+            let mut storage = Storage::open(&path).unwrap();
+            storage.save_espacio(&espacio()).unwrap();
+            storage
+                .save_conversation(&conversation("c1", TurnState::Idle, 1), None)
+                .unwrap();
+
+            // Al inicio no hay nada guardado
+            assert_eq!(storage.walkthrough(&conv_id, &root_id).unwrap(), None);
+
+            // Guardar
+            storage
+                .save_walkthrough(&conv_id, &root_id, &guardado1)
+                .unwrap();
+            assert_eq!(
+                storage.walkthrough(&conv_id, &root_id).unwrap(),
+                Some(guardado1.clone())
+            );
+
+            // Reemplazar (ON CONFLICT DO UPDATE)
+            storage
+                .save_walkthrough(&conv_id, &root_id, &guardado2)
+                .unwrap();
+            assert_eq!(
+                storage.walkthrough(&conv_id, &root_id).unwrap(),
+                Some(guardado2.clone())
+            );
+        }
+
+        // Reabrir la base conserva el recorrido guardado
+        {
+            let storage = Storage::open(&path).unwrap();
+            assert_eq!(
+                storage.walkthrough(&conv_id, &root_id).unwrap(),
+                Some(guardado2)
+            );
+
+            // Borrar la conversación borra su recorrido por clave foránea (ON DELETE CASCADE)
+            assert!(storage.delete_conversation(&conv_id).unwrap());
+            assert_eq!(storage.walkthrough(&conv_id, &root_id).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn walkthrough_pruning_keeps_at_most_50_most_recent() {
+        let (_dir, mut storage) = open();
+        storage.save_espacio(&espacio()).unwrap();
+        storage
+            .save_conversation(&conversation("c1", TurnState::Idle, 1), None)
+            .unwrap();
+
+        let conv_id = ConversacionId("c1".into());
+
+        // Guardamos 55 recorridos en diferentes raíces con generado_ms de 1 a 55
+        for i in 1..=55 {
+            let root = RaizId(format!("r{i}"));
+            let guardado = RecorridoGuardado {
+                huella: format!("h_{i}"),
+                longitud: i as u32,
+                agente: "claude".to_string(),
+                modelo: None,
+                recorrido: format!(r#"{{"paradas":[{i}]}}"#),
+                generado_ms: i as u64,
+            };
+            storage.save_walkthrough(&conv_id, &root, &guardado).unwrap();
+        }
+
+        // Deben quedar exactamente 50 recorridos, y los 5 más viejos (1..=5) se han ido
+        for i in 1..=5 {
+            let root = RaizId(format!("r{i}"));
+            assert_eq!(storage.walkthrough(&conv_id, &root).unwrap(), None);
+        }
+        for i in 6..=55 {
+            let root = RaizId(format!("r{i}"));
+            assert!(storage.walkthrough(&conv_id, &root).unwrap().is_some());
+        }
+
+        // Probar prune_walkthroughs explícitamente a un keep menor (ej. 10)
+        let deleted = storage.prune_walkthroughs(10).unwrap();
+        assert_eq!(deleted, 40);
+
+        // Ahora solo quedan los 10 más recientes (46..=55)
+        for i in 6..=45 {
+            let root = RaizId(format!("r{i}"));
+            assert_eq!(storage.walkthrough(&conv_id, &root).unwrap(), None);
+        }
+        for i in 46..=55 {
+            let root = RaizId(format!("r{i}"));
+            assert!(storage.walkthrough(&conv_id, &root).unwrap().is_some());
+        }
     }
 }
