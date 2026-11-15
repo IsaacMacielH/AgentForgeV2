@@ -74,10 +74,11 @@ fn parse_git_config(content: &str) -> Option<(String, String)> {
 }
 
 fn find_git_remote(cwd: &Path) -> Option<(String, String)> {
-    if let Ok(var) = std::env::var("AF_FAKE_GH_REPO") {
-        if !var.is_empty() {
-            return parse_repo_string(&var);
-        }
+    if let Some(var) = std::env::var("AF_FAKE_GH_REPO")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
+        return parse_repo_string(&var);
     }
 
     let mut dir = cwd.to_path_buf();
@@ -85,35 +86,37 @@ fn find_git_remote(cwd: &Path) -> Option<(String, String)> {
         let git_entry = dir.join(".git");
         if git_entry.is_dir() {
             let config_path = git_entry.join("config");
-            if let Ok(content) = std::fs::read_to_string(&config_path) {
-                if let Some(repo) = parse_git_config(&content) {
-                    return Some(repo);
-                }
+            if let Some(repo) = std::fs::read_to_string(&config_path)
+                .ok()
+                .and_then(|c| parse_git_config(&c))
+            {
+                return Some(repo);
             }
         } else if git_entry.is_file() {
-            if let Ok(content) = std::fs::read_to_string(&git_entry) {
-                for line in content.lines() {
-                    if let Some(rest) = line.strip_prefix("gitdir:") {
-                        let gitdir_path = rest.trim();
-                        let target = if Path::new(gitdir_path).is_absolute() {
-                            PathBuf::from(gitdir_path)
-                        } else {
-                            dir.join(gitdir_path)
-                        };
-                        let config_path = target.join("config");
-                        if let Ok(cfg) = std::fs::read_to_string(&config_path) {
-                            if let Some(repo) = parse_git_config(&cfg) {
-                                return Some(repo);
-                            }
-                        }
-                        let common_config = target.join("commondir");
-                        if let Ok(common) = std::fs::read_to_string(&common_config) {
-                            let common_dir = target.join(common.trim()).join("config");
-                            if let Ok(cfg) = std::fs::read_to_string(&common_dir) {
-                                if let Some(repo) = parse_git_config(&cfg) {
-                                    return Some(repo);
-                                }
-                            }
+            let content = std::fs::read_to_string(&git_entry).unwrap_or_default();
+            for line in content.lines() {
+                if let Some(rest) = line.strip_prefix("gitdir:") {
+                    let gitdir_path = rest.trim();
+                    let target = if Path::new(gitdir_path).is_absolute() {
+                        PathBuf::from(gitdir_path)
+                    } else {
+                        dir.join(gitdir_path)
+                    };
+                    let config_path = target.join("config");
+                    if let Some(repo) = std::fs::read_to_string(&config_path)
+                        .ok()
+                        .and_then(|c| parse_git_config(&c))
+                    {
+                        return Some(repo);
+                    }
+                    let common_config = target.join("commondir");
+                    if let Ok(common) = std::fs::read_to_string(&common_config) {
+                        let common_dir = target.join(common.trim()).join("config");
+                        if let Some(repo) = std::fs::read_to_string(&common_dir)
+                            .ok()
+                            .and_then(|c| parse_git_config(&c))
+                        {
+                            return Some(repo);
                         }
                     }
                 }
@@ -130,10 +133,8 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
 
-    if let Some(record_path) = std::env::var_os("AF_FAKE_GH_RECORD") {
-        if !record_path.is_empty() {
-            record(&PathBuf::from(record_path), &args, &cwd);
-        }
+    if let Some(record_path) = std::env::var_os("AF_FAKE_GH_RECORD").filter(|p| !p.is_empty()) {
+        record(&PathBuf::from(record_path), &args, &cwd);
     }
 
     let cmd1 = args.first().map(String::as_str).unwrap_or("");
@@ -141,13 +142,11 @@ fn main() {
 
     match (cmd1, cmd2) {
         ("auth", "status") => {
-            if let Ok(val) = std::env::var("AF_FAKE_GH_AUTH") {
-                if val == "0" {
-                    eprintln!(
-                        "You are not logged in to any GitHub hosts. Run gh auth login to authenticate."
-                    );
-                    std::process::exit(1);
-                }
+            if std::env::var("AF_FAKE_GH_AUTH").as_deref() == Ok("0") {
+                eprintln!(
+                    "You are not logged in to any GitHub hosts. Run gh auth login to authenticate."
+                );
+                std::process::exit(1);
             }
             println!("Logged in to github.com account octocat");
             std::process::exit(0);
