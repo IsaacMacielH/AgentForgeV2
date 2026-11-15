@@ -9752,3 +9752,142 @@ async fn a_fork_made_before_a_restart_still_gets_its_history() {
     assert!(reply.contains("<historia>"));
     assert!(reply.contains("historia previa"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walkthrough_explains_the_last_turn() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec),
+    } = res
+    else {
+        panic!("se esperaba Walkthrough con recorrido: {res:?}");
+    };
+    assert_eq!(rec.paradas.len(), 1);
+    assert_eq!(rec.paradas[0].fragmentos[0].ruta, "a.txt");
+    assert!(rec.sin_cubrir.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_huge_diff_is_refused_not_cut() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "bigedit grande.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+    let CommandResult::Error { message, .. } = res else {
+        panic!("se esperaba Error: {res:?}");
+    };
+    assert!(message.contains("demasiado grandes"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walkthrough_needs_an_auxiliary_model() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::ProviderMissing));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walkthrough_needs_changes() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+    let CommandResult::Error { message, .. } = res else {
+        panic!("se esperaba Error: {res:?}");
+    };
+    assert!(message.contains("No hay cambios"), "{message}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walkthrough_without_valid_stops_is_an_error() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt recorrido-vacio").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::Internal));
+    let CommandResult::Error { message, .. } = res else {
+        panic!("se esperaba Error: {res:?}");
+    };
+    assert!(
+        message.contains("El modelo no devolvió un recorrido válido"),
+        "{message}"
+    );
+}

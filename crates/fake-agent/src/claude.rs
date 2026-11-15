@@ -7,7 +7,10 @@
 //! |---|---|---|
 //! | `AUDITORÍA DE OBJETIVO` | una línea que empiece así (el encargo del auditor de objetivos, OC-27, detrás del preámbulo auxiliar): hace de auditor y responde un veredicto en JSON, según las marcas que traiga el texto del objetivo. Va antes que todo lo demás. Ver la tabla de abajo | 0 |
 //! | `FAKE-RESPUESTA: <texto>` | una línea que empiece así (o con `+` delante en un diff), en cualquier sitio del prompt: responde `<texto>` recortado y nada más. Va antes que las demás | 0 |
+//! | `<rutas>` | bloque `<rutas>` y `</rutas>`: responde con JSON de recorrido de cambios sobre la primera ruta (`{"paradas":[...]}`), o `{"paradas":[]}` si no hay rutas o incluye `recorrido-vacio` | 0 |
 //! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
+//! | `bigedit <archivo>` | un `Write` que escribe 70 000 `x` en ese archivo y lo declara | 0 |
+//! | `recorrido-vacio` | con `<rutas>`, fuerza respuesta `{"paradas":[]}` para probar error de paradas | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
 //! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
 //! | `empuja` | un `Bash` con `git push origin main`, sin que el prompt diga «push» | 0 |
@@ -340,12 +343,16 @@ fn run_tools(
     Ok(0)
 }
 
-fn write_tool(id: &str, path: &str) -> (String, &'static str, Value) {
+fn write_tool_content(id: &str, path: &str, content: &str) -> (String, &'static str, Value) {
     (
         id.to_owned(),
         "Write",
-        json!({"file_path": path, "content": "hola"}),
+        json!({"file_path": path, "content": content}),
     )
+}
+
+fn write_tool(id: &str, path: &str) -> (String, &'static str, Value) {
+    write_tool_content(id, path, "hola")
 }
 
 /// El plan que lleva el agente: dos `TodoWrite`, el segundo con un paso más avanzado.
@@ -599,12 +606,49 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     };
     let words: Vec<&str> = prompt.split_whitespace().collect();
     let has = |word: &str| words.contains(&word);
+    let edit_content = if has("recorrido-vacio") {
+        "recorrido-vacio"
+    } else {
+        "hola"
+    };
     let edits: Vec<_> = words
         .windows(2)
         .filter(|pair| pair[0] == "edit")
         .enumerate()
-        .map(|(index, pair)| write_tool(&format!("toolu_edit{index}"), pair[1]))
+        .map(|(index, pair)| {
+            write_tool_content(&format!("toolu_edit{index}"), pair[1], edit_content)
+        })
         .collect();
+    let bigedits: Vec<_> = words
+        .windows(2)
+        .filter(|pair| pair[0] == "bigedit")
+        .enumerate()
+        .map(|(index, pair)| {
+            write_tool_content(
+                &format!("toolu_bigedit{index}"),
+                pair[1],
+                &"x".repeat(70_000),
+            )
+        })
+        .collect();
+    if let (Some(start), Some(end)) = (prompt.find("<rutas>"), prompt.find("</rutas>"))
+        && start < end
+    {
+        let block = &prompt[start + "<rutas>".len()..end];
+        let first_route = block.lines().map(str::trim).find(|l| !l.is_empty());
+        let reply = if prompt.contains("recorrido-vacio") || first_route.is_none() {
+            r#"{"paradas":[]}"#.to_string()
+        } else if let Some(route) = first_route {
+            format!(
+                r#"{{"paradas":[{{"titulo":"El cambio","explicacion":"Toca ese archivo.","etiqueta":"clave","fragmentos":[{{"ruta":"{route}","desde":1,"hasta":2}}]}}]}}"#
+            )
+        } else {
+            r#"{"paradas":[]}"#.to_string()
+        };
+        stream.text(&reply, 64)?;
+        stream.result(&reply, &json!([]))?;
+        return Ok(0);
+    }
     // Los turnos auxiliares llevan un preámbulo delante: se busca en todas las líneas (incluso con '+' en un diff).
     let fixed = prompt
         .lines()
@@ -623,6 +667,8 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         Ok(0)
     } else if let Some(path) = quoted_path(prompt) {
         run_tools(&mut stream, args, &[write_tool("toolu_retry", &path)])
+    } else if !bigedits.is_empty() {
+        run_tools(&mut stream, args, &bigedits)
     } else if !edits.is_empty() {
         run_tools(&mut stream, args, &edits)
     } else if has("mention") {

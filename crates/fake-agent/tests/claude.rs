@@ -233,3 +233,21 @@ fn diagram_words_produce_mermaid_blocks() {
     assert_eq!(code, Some(0));
     assert_eq!(text_of(&events), "```mermaid\nesto no es mermaid ((\n```");
 }
+
+#[test]
+fn routes_block_responds_with_walkthrough_json() {
+    let (_, events, code) = turn("Prompt con <rutas>\nsrc/main.rs\nsrc/lib.rs\n</rutas>", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(
+        text_of(&events),
+        r#"{"paradas":[{"titulo":"El cambio","explicacion":"Toca ese archivo.","etiqueta":"clave","fragmentos":[{"ruta":"src/main.rs","desde":1,"hasta":2}]}]}"#
+    );
+
+    let (_, events, code) = turn("Prompt con <rutas>\nsrc/main.rs\n</rutas> y recorrido-vacio", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(text_of(&events), r#"{"paradas":[]}"#);
+
+    let (_, events, code) = turn("Prompt con <rutas>\n\n</rutas>", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(text_of(&events), r#"{"paradas":[]}"#);
+}
