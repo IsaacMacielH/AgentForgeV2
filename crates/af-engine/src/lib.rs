@@ -24,6 +24,7 @@ mod orchestration;
 mod organize;
 mod providers;
 mod results;
+mod review;
 mod roles;
 mod roots;
 mod saved_texts;
@@ -920,12 +921,15 @@ impl Actor {
                 conversation,
                 carpeta,
             } => self.move_conversation(&conversation, carpeta.as_deref()),
-            Command::StartReview { .. }
-            | Command::SendReviewBack { .. }
-            | Command::DismissReview { .. } => CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: "no implementado".to_owned(),
-            },
+            Command::StartReview {
+                conversation,
+                agente,
+                modelo,
+            } => self.start_review(&conversation, agente, modelo).await,
+            Command::SendReviewBack { conversation } => {
+                self.send_review_back(&conversation).await
+            }
+            Command::DismissReview { conversation } => self.dismiss_review(&conversation),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
