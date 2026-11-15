@@ -10510,7 +10510,11 @@ async fn installing_copies_the_files_and_refuses_to_overwrite_without_asking() {
     let CommandResult::Skills { skills } = list_res else {
         panic!("esperaba Skills, obtuve {list_res:?}");
     };
-    assert!(skills.iter().any(|s| s.nombre == "uno" && s.ambito == AmbitoSkill::Global));
+    assert!(
+        skills
+            .iter()
+            .any(|s| s.nombre == "uno" && s.ambito == AmbitoSkill::Global)
+    );
 
     // 4. Instalar otra vez sin sobrescribir da BadRequest
     let repeat_err = client

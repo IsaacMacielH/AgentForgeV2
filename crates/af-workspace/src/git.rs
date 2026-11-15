@@ -271,7 +271,9 @@ impl Git {
             || url.contains(char::is_whitespace)
             || url.starts_with('-')
         {
-            return Err(GitError::Failed("dirección de repositorio no válida".into()));
+            return Err(GitError::Failed(
+                "dirección de repositorio no válida".into(),
+            ));
         }
 
         let output = self
@@ -431,10 +433,17 @@ mod tests {
         let datos = tempfile::tempdir().unwrap();
         let git = Git::new(target.path(), datos.path()).unwrap();
 
-        assert!(matches!(git.clone_shallow("").await, Err(GitError::Failed(_))));
-        assert!(matches!(git.clone_shallow("   ").await, Err(GitError::Failed(_))));
         assert!(matches!(
-            git.clone_shallow("https://example.com/repo with space").await,
+            git.clone_shallow("").await,
+            Err(GitError::Failed(_))
+        ));
+        assert!(matches!(
+            git.clone_shallow("   ").await,
+            Err(GitError::Failed(_))
+        ));
+        assert!(matches!(
+            git.clone_shallow("https://example.com/repo with space")
+                .await,
             Err(GitError::Failed(_))
         ));
         assert!(matches!(

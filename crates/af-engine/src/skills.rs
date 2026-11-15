@@ -499,7 +499,9 @@ impl Actor {
         let id = self.next_id("cat");
         let clone_dir = catalogs_root.join(&id);
         if let Err(err) = std::fs::create_dir_all(&clone_dir) {
-            let _ = reply.send(internal(format!("no se pudo crear la carpeta temporal: {err}")));
+            let _ = reply.send(internal(format!(
+                "no se pudo crear la carpeta temporal: {err}"
+            )));
             return;
         }
 
@@ -511,7 +513,10 @@ impl Actor {
 
         tokio::spawn(async move {
             let res = match af_workspace::git::Git::new(&clone_dir, &data_dir) {
-                Ok(git) => git.clone_shallow(&url_owned).await.map_err(|e| e.to_string()),
+                Ok(git) => git
+                    .clone_shallow(&url_owned)
+                    .await
+                    .map_err(|e| e.to_string()),
                 Err(e) => Err(e.to_string()),
             };
 
@@ -616,7 +621,10 @@ impl Actor {
 
             let dest_dir = global_skills_dir.join(&item.nombre);
             if let Err(err) = copy_skill_folder(&source_dir, &dest_dir) {
-                return internal(format!("no se pudo instalar la skill '{}': {err}", item.nombre));
+                return internal(format!(
+                    "no se pudo instalar la skill '{}': {err}",
+                    item.nombre
+                ));
             }
         }
 
@@ -705,28 +713,28 @@ fn collect_catalog_skills_recursive(
         && let Ok(entries) = std::fs::read_dir(current)
     {
         let mut subdirs = Vec::new();
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    let name = path
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .to_string();
-                    if !name.starts_with('.') && name != "node_modules" {
-                        subdirs.push(path);
-                    }
-                }
-            }
-            subdirs.sort();
-            for subdir in subdirs {
-                collect_catalog_skills_recursive(&subdir, root, depth + 1, skills);
-                if skills.len() >= MAX_CATALOG_SKILLS {
-                    break;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                let name = path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .to_string();
+                if !name.starts_with('.') && name != "node_modules" {
+                    subdirs.push(path);
                 }
             }
         }
+        subdirs.sort();
+        for subdir in subdirs {
+            collect_catalog_skills_recursive(&subdir, root, depth + 1, skills);
+            if skills.len() >= MAX_CATALOG_SKILLS {
+                break;
+            }
+        }
     }
+}
 
 fn clean_old_catalogs(catalogs_root: &Path) {
     let Ok(entries) = std::fs::read_dir(catalogs_root) else {
