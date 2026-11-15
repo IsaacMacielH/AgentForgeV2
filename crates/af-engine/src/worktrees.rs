@@ -134,7 +134,10 @@ fn free_folder(carpeta: &str, nombre: &str) -> PathBuf {
 
 impl Actor {
     /// El espacio guardado con ese id.
-    fn stored_espacio(&self, espacio: &EspacioId) -> Result<Espacio, Box<CommandResult>> {
+    pub(crate) fn stored_espacio(
+        &self,
+        espacio: &EspacioId,
+    ) -> Result<Espacio, Box<CommandResult>> {
         match self.storage.espacios() {
             Ok(list) => list
                 .into_iter()

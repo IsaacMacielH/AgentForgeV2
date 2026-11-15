@@ -2268,6 +2268,9 @@ impl Actor {
         state.fallback_used = false;
         state.info.conversacion.resumen = None;
         state.info.conversacion.sugerencia = None;
+        if state.info.conversacion.tarea.is_none() {
+            state.info.conversacion.en_curso = true;
+        }
         self.announce(&id);
         // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
         self.drop_pending(&id, "El usuario siguió con otra cosa.");

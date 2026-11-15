@@ -2,7 +2,7 @@
 
 use af_core::grants::path_within;
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, TurnState};
-use af_core::model::{ConversacionId, EspacioId};
+use af_core::model::{CarpetaConversaciones, ConversacionId, EspacioId};
 
 use crate::orchestration::finished;
 use crate::{Actor, CHATS_DIR_NAME, internal};
@@ -174,6 +174,7 @@ impl Actor {
             // Al archivar se suelta la fijación: al restaurar vuelve como una más.
             if archived {
                 conversation.fijada = false;
+                conversation.en_curso = false;
             }
             self.announce(&member);
         }
@@ -288,32 +289,166 @@ impl Actor {
         self.forget_lane(id);
     }
 
-    pub(crate) fn set_in_work(&mut self, _id: &ConversacionId, _en_curso: bool) -> CommandResult {
+    pub(crate) fn set_in_work(&mut self, id: &ConversacionId, en_curso: bool) -> CommandResult {
+        let Some(state) = self.conversations.get_mut(id) else {
+            return not_found();
+        };
+        if state.info.conversacion.tarea.is_some() {
+            return error(
+                ErrorCode::BadRequest,
+                "un worker no se marca en curso ni hecho: depende de su orquestador",
+            );
+        }
+        if state.info.conversacion.en_curso == en_curso {
+            return CommandResult::Done;
+        }
+        state.info.conversacion.en_curso = en_curso;
+        self.announce(id);
         CommandResult::Done
     }
 
     pub(crate) fn save_conversation_folder(
         &mut self,
-        _espacio: &EspacioId,
-        _id: &str,
-        _nombre: &str,
+        espacio: &EspacioId,
+        id: &str,
+        nombre: &str,
     ) -> CommandResult {
+        let nombre = nombre.trim();
+        if nombre.is_empty() {
+            return error(
+                ErrorCode::BadRequest,
+                "el nombre de la carpeta no puede quedar vacío",
+            );
+        }
+        if nombre.chars().count() > 60 {
+            return error(
+                ErrorCode::BadRequest,
+                "el nombre de la carpeta admite 60 caracteres como máximo",
+            );
+        }
+        let mut espacio_data = match self.stored_espacio(espacio) {
+            Ok(e) => e,
+            Err(err) => return *err,
+        };
+        let lower = nombre.to_lowercase();
+        if id.is_empty() {
+            if espacio_data.carpetas.len() >= 50 {
+                return error(
+                    ErrorCode::BadRequest,
+                    "el proyecto ya tiene el máximo de 50 carpetas",
+                );
+            }
+            if espacio_data
+                .carpetas
+                .iter()
+                .any(|c| c.nombre.to_lowercase() == lower)
+            {
+                return error(
+                    ErrorCode::BadRequest,
+                    "ya existe una carpeta con ese nombre en el proyecto",
+                );
+            }
+            let new_id = self.next_id("f");
+            espacio_data.carpetas.push(CarpetaConversaciones {
+                id: new_id,
+                nombre: nombre.to_owned(),
+            });
+        } else {
+            let Some(pos) = espacio_data.carpetas.iter().position(|c| c.id == id) else {
+                return error(ErrorCode::NotFound, "la carpeta no existe");
+            };
+            if espacio_data
+                .carpetas
+                .iter()
+                .any(|c| c.id != id && c.nombre.to_lowercase() == lower)
+            {
+                return error(
+                    ErrorCode::BadRequest,
+                    "ya existe una carpeta con ese nombre en el proyecto",
+                );
+            }
+            espacio_data.carpetas[pos].nombre = nombre.to_owned();
+        }
+        if let Err(error) = self.storage.save_espacio(&espacio_data) {
+            return internal(&error.to_string());
+        }
+        self.emit(CoreEvent::EspacioChanged {
+            espacio: espacio_data,
+        });
         CommandResult::Done
     }
 
     pub(crate) fn remove_conversation_folder(
         &mut self,
-        _espacio: &EspacioId,
-        _id: &str,
+        espacio: &EspacioId,
+        id: &str,
     ) -> CommandResult {
+        let mut espacio_data = match self.stored_espacio(espacio) {
+            Ok(e) => e,
+            Err(err) => return *err,
+        };
+        let Some(pos) = espacio_data.carpetas.iter().position(|c| c.id == id) else {
+            return error(ErrorCode::NotFound, "la carpeta no existe");
+        };
+        espacio_data.carpetas.remove(pos);
+        if let Err(error) = self.storage.save_espacio(&espacio_data) {
+            return internal(&error.to_string());
+        }
+        self.emit(CoreEvent::EspacioChanged {
+            espacio: espacio_data,
+        });
+        let affected: Vec<ConversacionId> = self
+            .conversations
+            .values()
+            .filter(|state| {
+                state.info.conversacion.espacio == *espacio
+                    && state.info.conversacion.carpeta.as_deref() == Some(id)
+            })
+            .map(|state| state.info.conversacion.id.clone())
+            .collect();
+        for conv_id in affected {
+            if let Some(state) = self.conversations.get_mut(&conv_id) {
+                state.info.conversacion.carpeta = None;
+            }
+            self.announce(&conv_id);
+        }
         CommandResult::Done
     }
 
     pub(crate) fn move_conversation(
         &mut self,
-        _id: &ConversacionId,
-        _carpeta: Option<&str>,
+        id: &ConversacionId,
+        carpeta: Option<&str>,
     ) -> CommandResult {
+        let Some(state) = self.conversations.get(id) else {
+            return not_found();
+        };
+        if state.info.conversacion.tarea.is_some() {
+            return error(
+                ErrorCode::BadRequest,
+                "un worker no tiene carpeta propia: va con su orquestador",
+            );
+        }
+        if let Some(folder_id) = carpeta {
+            let espacio_data = match self.stored_espacio(&state.info.conversacion.espacio) {
+                Ok(e) => e,
+                Err(err) => return *err,
+            };
+            if !espacio_data.carpetas.iter().any(|c| c.id == folder_id) {
+                return error(
+                    ErrorCode::BadRequest,
+                    "la carpeta no pertenece a ese proyecto",
+                );
+            }
+        }
+        let Some(state) = self.conversations.get_mut(id) else {
+            return not_found();
+        };
+        if state.info.conversacion.carpeta.as_deref() == carpeta {
+            return CommandResult::Done;
+        }
+        state.info.conversacion.carpeta = carpeta.map(str::to_owned);
+        self.announce(id);
         CommandResult::Done
     }
 }
