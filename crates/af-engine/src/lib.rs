@@ -853,6 +853,11 @@ impl Actor {
                 conversation,
             } => self.keep_lane(&grupo, &conversation),
             Command::DiscardMultiRun { grupo } => self.discard_multirun(&grupo),
+            Command::FuseMultiRun {
+                grupo,
+                agente,
+                modelo,
+            } => self.fuse_multirun(&grupo, agente, modelo).await,
             Command::ListKnowledge { espacio } => self.list_knowledge(&espacio),
             Command::SaveKnowledge {
                 entrada,

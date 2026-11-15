@@ -588,7 +588,19 @@ conversation: ConversacionId, } | { "type": "discard_multi_run",
 /**
  * El grupo.
  */
-grupo: GrupoId, } | { "type": "list_knowledge", 
+grupo: GrupoId, } | { "type": "fuse_multi_run", 
+/**
+ * El grupo cuyos carriles se fusionan.
+ */
+grupo: GrupoId, 
+/**
+ * El agente que lidera la conversación de fusión.
+ */
+agente: string, 
+/**
+ * El modelo elegido para el agente, o el predeterminado si es `None`.
+ */
+modelo: string | null, } | { "type": "list_knowledge", 
 /**
  * El proyecto.
  */

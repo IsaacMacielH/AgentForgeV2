@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 40;
+pub const PROTOCOL_VERSION: u32 = 41;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -566,6 +566,15 @@ pub enum Command {
     DiscardMultiRun {
         /// El grupo.
         grupo: GrupoId,
+    },
+    /// Lanza una conversación de fusión que combina lo mejor de cada carril de un multi-run.
+    FuseMultiRun {
+        /// El grupo cuyos carriles se fusionan.
+        grupo: GrupoId,
+        /// El agente que lidera la conversación de fusión.
+        agente: String,
+        /// El modelo elegido para el agente, o el predeterminado si es `None`.
+        modelo: Option<String>,
     },
     /// Las notas, todos y planes de un proyecto.
     ListKnowledge {
@@ -2032,6 +2041,11 @@ mod tests {
             },
             Command::DiscardMultiRun {
                 grupo: GrupoId("g".into()),
+            },
+            Command::FuseMultiRun {
+                grupo: GrupoId("g".into()),
+                agente: "claude".into(),
+                modelo: Some("sonnet".into()),
             },
             Command::ListKnowledge {
                 espacio: EspacioId("e".into()),
