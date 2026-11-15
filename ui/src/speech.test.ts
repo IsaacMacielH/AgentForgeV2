@@ -195,3 +195,45 @@ describe("síntesis en entorno sin speechSynthesis", () => {
     expect(speak("1", "Hola mundo")).toBe("sin-voces");
   });
 });
+
+describe("síntesis con speechSynthesis simulado", () => {
+  it("speak devuelve vacio si el texto limpiado queda vacío", () => {
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        getVoices: () => [{ name: "Helena", lang: "es-ES", voiceURI: "helena", default: true } as SpeechSynthesisVoice],
+        cancel: vi.fn(),
+        speak: vi.fn(),
+      },
+    });
+    expect(speak("1", "```ts\nconst x = 1;\n```")).toBe("vacio");
+  });
+
+  it("speak recorta a 20.000 caracteres si excede el límite", () => {
+    const speakMock = vi.fn();
+    vi.stubGlobal("window", {
+      speechSynthesis: {
+        getVoices: () => [{ name: "Helena", lang: "es-ES", voiceURI: "helena", default: true } as SpeechSynthesisVoice],
+        cancel: vi.fn(),
+        speak: speakMock,
+      },
+    });
+    // Simular SpeechSynthesisUtterance en global
+    vi.stubGlobal("SpeechSynthesisUtterance", class {
+      text: string;
+      lang = "";
+      rate = 1;
+      voice: SpeechSynthesisVoice | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    });
+
+    const longText = ("Esta es una frase normal. " as string).repeat(1000);
+    expect(longText.length).toBeGreaterThan(20_000);
+    const res = speak("2", longText);
+    expect(res).toBe("recortado");
+    expect(speakMock).toHaveBeenCalled();
+  });
+});

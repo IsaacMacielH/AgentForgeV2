@@ -1,6 +1,6 @@
 // Ajustes (inventory.md, 11): un diálogo de 1024 px, como mucho el 80 % del alto, con la navegación de 200 px
 // a la izquierda (la que mide 30-settings-appearance.png; inventory.md dice 240), el cierre arriba a la derecha y cada sección en tarjetas de filas con separadores.
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
@@ -28,6 +28,7 @@ import {
   stateLabel,
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
+import { saveSpeech, speak, useSpeechPrefs, voices } from "./speech";
 import { McpSettings } from "./McpSettings";
 import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
@@ -53,6 +54,7 @@ import { IconButton } from "./ui/IconButton";
 import { Segmented } from "./ui/Segmented";
 import { Select } from "./ui/Select";
 import { Switch } from "./ui/Switch";
+import { useToast } from "./ui/Toast";
 
 const cell = "border-b border-border px-3 py-2 text-left align-top text-base";
 
@@ -62,6 +64,7 @@ export type SettingsSection =
   | "permisos"
   | "avisos"
   | "apariencia"
+  | "voz"
   | "atajos"
   | "roles"
   | "proyectos"
@@ -79,6 +82,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   },
   { id: "avisos", label: "Notificaciones", description: "Cuándo te avisa AgentForge con la ventana sin foco o cerrada." },
   { id: "apariencia", label: "Apariencia", description: "Cómo se ve la ventana." },
+  { id: "voz", label: "Voz", description: "Cómo se leen en voz alta las respuestas." },
   { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
   {
@@ -592,6 +596,93 @@ function MiniChatSetting() {
   );
 }
 
+function SpeechSection() {
+  const prefs = useSpeechPrefs();
+  const toast = useToast();
+  const [, setVersion] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const update = () => setVersion((v) => v + 1);
+    window.speechSynthesis.addEventListener("voiceschanged", update);
+    return () => window.speechSynthesis.removeEventListener("voiceschanged", update);
+  }, []);
+
+  const voiceList = voices();
+  const hasVoices = voiceList.length > 0;
+
+  type RateValue = "0.75" | "1" | "1.25" | "1.5";
+  const rateValue: RateValue = (["0.75", "1", "1.25", "1.5"].includes(String(prefs.rate))
+    ? String(prefs.rate)
+    : "1") as RateValue;
+
+  return (
+    <Group title="Lectura en voz alta">
+      <Row
+        label="Voz"
+        description={
+          hasVoices
+            ? undefined
+            : "Windows no tiene voces instaladas. Añádelas en Configuración → Hora e idioma → Voz."
+        }
+        control={
+          <Select
+            label="Voz"
+            testId="settings-voice"
+            disabled={!hasVoices}
+            value={prefs.voice ?? ""}
+            onChange={(value) => saveSpeech({ ...prefs, voice: value || null })}
+            options={[
+              { value: "", label: "Predeterminada" },
+              ...voiceList.map((v) => ({
+                value: v.voiceURI,
+                label: `${v.name} (${v.lang})`,
+              })),
+            ]}
+          />
+        }
+      />
+      <Row
+        label="Velocidad"
+        control={
+          <Segmented<RateValue>
+            label="Velocidad"
+            testId="settings-rate"
+            value={rateValue}
+            onChange={(value) => saveSpeech({ ...prefs, rate: Number(value) })}
+            options={[
+              { value: "0.75", label: "0,75×" },
+              { value: "1", label: "1×" },
+              { value: "1.25", label: "1,25×" },
+              { value: "1.5", label: "1,5×" },
+            ]}
+          />
+        }
+      />
+      <Row
+        label="Probar"
+        control={
+          <Button
+            variant="secondary"
+            data-testid="settings-speak-sample"
+            onClick={() => {
+              const result = speak("muestra", "Así se leerán las respuestas de tus agentes.");
+              if (result === "sin-voces") {
+                toast({
+                  title:
+                    "Windows no tiene voces instaladas: añádelas en Configuración → Hora e idioma → Voz.",
+                });
+              }
+            }}
+          >
+            Leer una muestra
+          </Button>
+        }
+      />
+    </Group>
+  );
+}
+
 export function Settings({
   versions,
   grants,
@@ -936,6 +1027,8 @@ export function Settings({
               </Group>
             </>
           )}
+
+          {section === "voz" && <SpeechSection />}
 
           {section === "roles" && (
             <RolesSettings
