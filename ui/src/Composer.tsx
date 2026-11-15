@@ -56,6 +56,16 @@ import {
   IconVisibility,
 } from "./icons";
 import { InlinePicker, type PickerItem } from "./InlinePicker";
+import {
+  dictationCancel,
+  dictationLabel,
+  dictationStart,
+  dictationStatus,
+  dictationStop,
+  type DictationState,
+  isActive,
+  mergeDictation,
+} from "./dictation";
 import { fileIndexFor, mentionText, rankMentions } from "./mentions";
 import { filterTexts, findText, textsFor, toPickerItems } from "./savedTexts";
 import { inShellMode, shellCommand } from "./shellMode";
@@ -539,6 +549,8 @@ export function Composer({
   const [text, setText] = useState(() => loadDraft(id));
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [attachError, setAttachError] = useState<string | null>(null);
+  const [dictation, setDictation] = useState<DictationState>("idle");
+  const [dictationError, setDictationError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
   // El próximo mensaje será el objetivo de la conversación.
   const [armed, setArmed] = useState(false);
@@ -556,6 +568,11 @@ export function Composer({
     if (firstRender.current) {
       firstRender.current = false;
       return;
+    }
+    if (isActive(dictation)) {
+      void dictationCancel();
+      setDictation("idle");
+      setDictationError(null);
     }
     textFor.current = id;
     setText(loadDraft(id));
@@ -581,6 +598,61 @@ export function Composer({
   const latest = useRef({ owner: id, text });
   latest.current = { owner: textFor.current, text };
   useEffect(() => () => saveDraft(latest.current.owner, latest.current.text), []);
+
+  useEffect(() => {
+    if (!isActive(dictation)) return;
+    const timer = setInterval(() => {
+      void dictationStatus().then((status) => {
+        setDictation(status.state);
+        if (status.state === "error") {
+          setDictationError(status.error ?? null);
+        }
+      });
+    }, 250);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [dictation]);
+
+  useEffect(() => {
+    return () => {
+      void dictationCancel();
+    };
+  }, []);
+
+  const handleDictate = async () => {
+    if (dictation === "transcribing") return;
+    if (dictation === "starting" || dictation === "listening" || dictation === "stopping") {
+      setDictation("stopping");
+      try {
+        const text = await dictationStop();
+        setText((t) => mergeDictation(t, text));
+        setDictation("idle");
+        input.current?.focus();
+      } catch (err) {
+        setDictationError(typeof err === "string" ? err : String(err));
+        setDictation("error");
+      }
+    } else {
+      setDictationError(null);
+      setDictation("starting");
+      try {
+        await dictationStart();
+      } catch (err) {
+        setDictationError(typeof err === "string" ? err : String(err));
+        setDictation("error");
+      }
+    }
+  };
+
+  const handleDictateCancel = async () => {
+    try {
+      await dictationCancel();
+    } finally {
+      setDictation("cancelled");
+      input.current?.focus();
+    }
+  };
 
   // Ctrl+L o Ctrl+I: al campo de escribir (con el chat dividido, el del panel enfocado).
   useShortcut("focus-composer", () => {
@@ -789,7 +861,7 @@ export function Composer({
 
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
-  const blocked = disabled || locked;
+  const blocked = disabled || locked || isActive(dictation);
   const submit = () => {
     if (blocked || !hasContent) return;
     const shellCmd = attachments.length === 0 ? shellCommand(text) : null;
@@ -1051,6 +1123,11 @@ export function Composer({
               Este mensaje será el objetivo: descríbelo de forma que se entienda sin la conversación.
             </p>
           )}
+          {dictationError && (
+            <p role="alert" data-testid="dictation-error" className="px-2 pb-1 text-sm text-warning">
+              {dictationError}
+            </p>
+          )}
           <div className="flex items-center gap-1 p-0.5">
             <IconButton
               data-testid="add-files"
@@ -1064,6 +1141,28 @@ export function Composer({
             >
               <IconPlus />
             </IconButton>
+            <IconButton
+              data-testid="dictate"
+              label={dictationLabel(dictation)}
+              disabled={disabled || locked || running || dictation === "transcribing"}
+              onClick={() => {
+                void handleDictate();
+              }}
+            >
+              <IconMic />
+            </IconButton>
+            {isActive(dictation) && (
+              <IconButton
+                data-testid="dictate-cancel"
+                label="Cancelar el dictado"
+                disabled={disabled || locked}
+                onClick={() => {
+                  void handleDictateCancel();
+                }}
+              >
+                <IconClose />
+              </IconButton>
+            )}
             {!isWorker && (
               <IconButton
                 data-testid="goal-arm"

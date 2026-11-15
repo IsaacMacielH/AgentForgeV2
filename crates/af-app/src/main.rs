@@ -5,6 +5,7 @@
 mod attachments;
 mod bridge;
 mod browser;
+mod dictation;
 mod link;
 mod open;
 
@@ -287,6 +288,9 @@ fn main() {
             initial: std::sync::Mutex::new(requested),
             ..WindowState::default()
         })
+        .manage(dictation::Handle::new(
+            bridge::data_dir().unwrap_or_default(),
+        ))
         .invoke_handler(tauri::generate_handler![
             core_connect,
             core_replace,
@@ -318,7 +322,11 @@ fn main() {
             open::open_in_explorer,
             open::open_in_editor,
             mini_toggle,
-            mini_set_shortcut
+            mini_set_shortcut,
+            dictation::dictation_status,
+            dictation::dictation_start,
+            dictation::dictation_stop,
+            dictation::dictation_cancel
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| match event {

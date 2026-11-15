@@ -34,6 +34,10 @@ fn main() {
             "open_in_editor",
             "mini_toggle",
             "mini_set_shortcut",
+            "dictation_status",
+            "dictation_start",
+            "dictation_stop",
+            "dictation_cancel",
         ]),
     ))
     .expect("error al preparar Tauri");

@@ -201,3 +201,11 @@ export function openInEditor(editor: string, path: string, line?: number): Promi
   return invoke("open_in_editor", { editor, path, line: line ?? null });
 }
 
+export {
+  dictationStatus,
+  dictationStart,
+  dictationStop,
+  dictationCancel,
+} from "./dictation";
+export type { DictationState, DictationStatus } from "./dictation";
+
