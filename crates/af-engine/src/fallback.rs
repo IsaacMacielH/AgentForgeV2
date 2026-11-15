@@ -36,10 +36,10 @@ pub(crate) fn handoff(messages: &[Mensaje]) -> String {
             Autor::Agente { .. } => "Agente: ",
         };
         for part in &message.partes {
-            if let Parte::Text { texto } = part {
-                if !texto.is_empty() {
-                    lines.push(format!("{prefix}{}", sanitized(texto)));
-                }
+            if let Parte::Text { texto } = part
+                && !texto.is_empty()
+            {
+                lines.push(format!("{prefix}{}", sanitized(texto)));
             }
         }
     }
@@ -96,8 +96,105 @@ impl Actor {
     }
 
     /// Tras un turno fallido: decide si se repite con la reserva. Devuelve `true` si ha pedido el turno.
-    pub(crate) fn try_fallback(&mut self, _id: &ConversacionId, _state: &TurnState) -> bool {
-        false
+    pub(crate) fn try_fallback(&mut self, id: &ConversacionId, state: &TurnState) -> bool {
+        let is_rate_limit = matches!(
+            state,
+            TurnState::Failed {
+                kind: af_core::agent::ProviderErrorKind::RateLimit,
+                ..
+            }
+        );
+        if !is_rate_limit {
+            return false;
+        }
+
+        let Some(fallback) = self.fallback.clone() else {
+            return false;
+        };
+        if self.registry.get(&fallback.agente).is_none() {
+            return false;
+        }
+
+        if self.role_of(id) != crate::orchestration::Role::Direct {
+            return false;
+        }
+
+        let Some(conv_state) = self.conversations.get(id) else {
+            return false;
+        };
+        if conv_state.fallback_used {
+            return false;
+        }
+        let Some(retry) = conv_state.retry.clone() else {
+            return false;
+        };
+
+        let prev_agent_id = conv_state.info.conversacion.agente.clone();
+        let prev_model = conv_state.info.conversacion.modelo.clone();
+        if prev_agent_id == fallback.agente && prev_model == fallback.modelo {
+            return false;
+        }
+
+        let same_cli = prev_agent_id == fallback.agente;
+
+        let cli_anterior = self.agent_name(&prev_agent_id);
+        let cli_reserva = self.agent_name(&fallback.agente);
+        let texto = match &fallback.modelo {
+            Some(modelo) => {
+                format!("{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva} · {modelo}.")
+            }
+            None => format!("{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva}."),
+        };
+
+        let (prompt, attachments) = if same_cli {
+            let Some(conv_state) = self.conversations.get_mut(id) else {
+                return false;
+            };
+            conv_state.fallback_used = true;
+            conv_state.info.conversacion.modelo.clone_from(&fallback.modelo);
+            conv_state.info.conversacion.esfuerzo = None;
+            (retry.prompt, retry.attachments)
+        } else {
+            let messages = self
+                .storage
+                .messages_page(id, None, 40, usize::MAX)
+                .map(|(page, _)| page)
+                .unwrap_or_default();
+            let handoff_text = handoff(&messages);
+            let prompt = format!("{handoff_text}{}", retry.prompt);
+
+            self.instructions_sent.remove(id);
+            self.session_place.remove(id);
+
+            let Some(conv_state) = self.conversations.get_mut(id) else {
+                return false;
+            };
+            conv_state.fallback_used = true;
+            conv_state.provider_session = None;
+            let conversation = &mut conv_state.info.conversacion;
+            conversation.agente.clone_from(&fallback.agente);
+            conversation.modelo.clone_from(&fallback.modelo);
+            conversation.esfuerzo = None;
+            conversation.uso.contexto_tokens = None;
+            conversation.uso.contexto_ventana = None;
+
+            (prompt, retry.attachments)
+        };
+
+        let Some(conv_state) = self.conversations.get(id) else {
+            return false;
+        };
+        let info = conv_state.info.clone();
+        self.save_conversation(id);
+        self.emit(CoreEvent::ConversationChanged { info });
+
+        self.request_turn_with(
+            id.clone(),
+            vec![Parte::Notice { texto }],
+            prompt,
+            attachments,
+        );
+        true
     }
 }
 

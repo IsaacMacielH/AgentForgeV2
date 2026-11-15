@@ -305,7 +305,6 @@ impl Actor {
         } else {
             TurnState::WaitingDecision
         };
-        self.note_turn_end(id, &state);
         if let Some(uso) = message.as_ref().and_then(|message| message.uso.as_ref())
             && let Some(conversation) = self.conversations.get_mut(id)
         {
@@ -332,6 +331,10 @@ impl Actor {
         self.set_turn(id, state.clone());
         self.release_writers(id);
         self.after_turn(id, &state, message.as_ref());
+        if self.try_fallback(id, &state) {
+            return;
+        }
+        self.note_turn_end(id, &state);
         match state {
             TurnState::Idle => {
                 // Si el objetivo sigue vivo, la auditoría decide qué viene después.

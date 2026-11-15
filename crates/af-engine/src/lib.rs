@@ -386,12 +386,12 @@ enum Message {
     IndexBackfill,
 }
 
-struct ConversationState {
-    info: ConversationInfo,
-    provider_session: Option<String>,
-    last_message: Option<MensajeId>,
-    retry: Option<fallback::RetryTurn>,
-    fallback_used: bool,
+pub(crate) struct ConversationState {
+    pub(crate) info: ConversationInfo,
+    pub(crate) provider_session: Option<String>,
+    pub(crate) last_message: Option<MensajeId>,
+    pub(crate) retry: Option<fallback::RetryTurn>,
+    pub(crate) fallback_used: bool,
 }
 
 /// Un turno en curso. Soltar el `handle` mata su árbol de procesos.
@@ -440,7 +440,7 @@ struct Actor {
     counter: u64,
     pending: Vec<(SessionId, OutputLine)>,
     live: HashMap<SessionId, Live>,
-    conversations: HashMap<ConversacionId, ConversationState>,
+    pub(crate) conversations: HashMap<ConversacionId, ConversationState>,
     turns: HashMap<ConversacionId, LiveTurn>,
     grants: Vec<Concesion>,
     approvals: HashMap<AprobacionId, PendingEntry>,
@@ -448,9 +448,9 @@ struct Actor {
     turn_tokens: HashMap<String, ConversacionId>,
     resume_prompts: HashMap<ConversacionId, Vec<String>>,
     /// La huella de las instrucciones que ya recibió cada conversación.
-    instructions_sent: HashMap<ConversacionId, u64>,
+    pub(crate) instructions_sent: HashMap<ConversacionId, u64>,
     /// Dónde se usó por última vez la sesión de Claude de cada conversación.
-    session_place: HashMap<ConversacionId, String>,
+    pub(crate) session_place: HashMap<ConversacionId, String>,
     /// Quién escribe en cada carpeta, con su ruta canónica (Q18).
     writers: Vec<(String, ConversacionId)>,
     queue: VecDeque<writers::QueuedTurn>,
@@ -479,7 +479,7 @@ struct Actor {
     /// Los multi-runs vivos.
     multiruns: Vec<af_core::model::GrupoParalelo>,
     /// A qué pasar cuando una CLI llega a su límite de uso.
-    fallback: Option<af_core::model::ModeloReserva>,
+    pub(crate) fallback: Option<af_core::model::ModeloReserva>,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -1908,7 +1908,7 @@ impl Actor {
     }
 
     /// Cómo se llama una CLI. Si ya no hay manifiesto, su identificador.
-    fn agent_name(&self, agent: &str) -> String {
+    pub(crate) fn agent_name(&self, agent: &str) -> String {
         self.registry
             .get(agent)
             .map_or_else(|| agent.to_owned(), |manifest| manifest.nombre.clone())
@@ -2202,6 +2202,7 @@ impl Actor {
             uso: None,
         };
         state.last_message = Some(new_id);
+        state.fallback_used = false;
         // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
         self.drop_pending(&id, "El usuario siguió con otra cosa.");
         self.seen_by_writing(&id);
@@ -2240,6 +2241,10 @@ impl Actor {
         let Some(state) = self.conversations.get_mut(&id) else {
             return;
         };
+        state.retry = self.fallback.is_some().then(|| fallback::RetryTurn {
+            prompt: text.clone(),
+            attachments: attachments.clone(),
+        });
         let parent = state.last_message.replace(agent_id.clone());
         let watched_roots = if state.info.conversacion.modo_permisos == ModoPermisos::SoloLectura {
             Vec::new()
