@@ -14,8 +14,9 @@ import type { Rol } from "./generated/Rol";
 import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Sujeto } from "./generated/Sujeto";
 import type { TextoGuardado } from "./generated/TextoGuardado";
-import { send } from "./core";
+import { miniSetShortcut, miniToggle, send } from "./core";
 import { IconClose } from "./icons";
+import { MINI_SHORTCUT_KEY } from "./miniChatView";
 import { grantScope, grantSubject, MODES } from "./permissions";
 import {
   limitsLine,
@@ -494,6 +495,83 @@ function Coverage({ providers }: { providers: ProviderInfo[] }) {
   );
 }
 
+function MiniChatSetting() {
+  const [active, setActive] = useState(() => {
+    try {
+      return localStorage.getItem(MINI_SHORTCUT_KEY) !== null;
+    } catch {
+      return false;
+    }
+  });
+  const [error, setError] = useState<string | null>(null);
+
+  const handleToggle = async (checked: boolean) => {
+    setError(null);
+    if (checked) {
+      try {
+        await miniSetShortcut("Ctrl+Alt+Space");
+        try {
+          localStorage.setItem(MINI_SHORTCUT_KEY, "Ctrl+Alt+Space");
+        } catch {
+          /* sin almacenamiento */
+        }
+        setActive(true);
+      } catch (err) {
+        const message =
+          typeof err === "string" ? err : (err as { message?: string })?.message ?? String(err);
+        setError(message);
+        try {
+          localStorage.removeItem(MINI_SHORTCUT_KEY);
+        } catch {
+          /* sin almacenamiento */
+        }
+        setActive(false);
+      }
+    } else {
+      try {
+        await miniSetShortcut(null);
+      } catch {
+        /* ignorar fallo al quitar */
+      }
+      try {
+        localStorage.removeItem(MINI_SHORTCUT_KEY);
+      } catch {
+        /* sin almacenamiento */
+      }
+      setActive(false);
+    }
+  };
+
+  return (
+    <Group title="Mini chat">
+      <Row
+        label="Mini chat"
+        description="Abrir con Ctrl + Alt + Espacio desde cualquier aplicación"
+        control={
+          <div className="flex items-center gap-3">
+            <Button variant="secondary" data-testid="mini-open" onClick={() => void miniToggle()}>
+              Abrir ahora
+            </Button>
+            <div className="flex flex-col items-end">
+              <Switch
+                data-testid="mini-shortcut"
+                aria-label="Abrir con Ctrl + Alt + Espacio desde cualquier aplicación"
+                checked={active}
+                onChange={handleToggle}
+              />
+              {error && (
+                <span className="mt-1 text-xs text-destructive" data-testid="mini-shortcut-error">
+                  {error}
+                </span>
+              )}
+            </div>
+          </div>
+        }
+      />
+    </Group>
+  );
+}
+
 export function Settings({
   versions,
   grants,
@@ -822,7 +900,12 @@ export function Settings({
 
           {section === "uso" && <UsageSettings providers={providers} onRefresh={() => run({ type: "refresh_providers" })} />}
 
-          {section === "atajos" && <ShortcutsSettings />}
+          {section === "atajos" && (
+            <>
+              <MiniChatSetting />
+              <ShortcutsSettings />
+            </>
+          )}
 
           {section === "version" && (
             <Group>

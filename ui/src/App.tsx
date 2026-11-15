@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas } from "./Canvas";
 import { ChatSplit } from "./ChatSplit";
 import { ConversationPane } from "./ConversationPane";
@@ -12,21 +12,22 @@ import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserT
 import type { AccionProyecto } from "./generated/AccionProyecto";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import {
-  type ConnectError,
   type Editor,
   browserClose,
   closeWindow,
-  connect,
   focusWindow,
   initialLink,
   listEditors,
+  miniSetShortcut,
+  miniToggle,
   openInEditor,
   openInExplorer,
   pickFolder,
-  replaceCore,
   saveTextFile,
   send,
 } from "./core";
+import { MINI_SHORTCUT_KEY } from "./miniChatView";
+import { useCore } from "./useCore";
 import { openInMenuItems } from "./openIn";
 import { shellTerminal } from "./shellMode";
 import { conversationToMarkdown, exportFileName } from "./exportMarkdown";
@@ -47,7 +48,6 @@ import {
 import { NewConversation } from "./NewConversation";
 import { ScheduledTasks } from "./ScheduledTasks";
 import { projectsOf } from "./projects";
-import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Command } from "./generated/Command";
 import type { ModoPermisos } from "./generated/ModoPermisos";
@@ -88,9 +88,8 @@ import {
   initialState,
   isBusy,
   providerOf,
-  reducer,
-  type SeqEvent,
   selectedConversation,
+  type State,
 } from "./store";
 import { BrowserPanel } from "./BrowserPanel";
 import { shortcutLabel, useShortcut } from "./shortcuts";
@@ -106,8 +105,6 @@ const PAGE = 100;
 const LANE_MESSAGES = 5;
 /** Exportar pide la conversación entera por páginas, como mucho estas. */
 const EXPORT_MAX_REQUESTS = 200;
-/** Las deltas se agrupan: un render por tanda, no uno por trozo. */
-const BATCH_MS = 16;
 
 /** Lo que tarda en asomar la barra plegada al acercar el ratón al borde (motion.md: retardo de 330 ms). */
 const PEEK_DELAY_MS = 330;
@@ -153,7 +150,21 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
 }
 
 export function App() {
-  const [state, dispatch] = useReducer(reducer, initialState);
+  const onCloseRequestedRef = useRef<() => void>(() => {});
+  const latest = useRef<State>(initialState);
+
+  const { state, dispatch, loadThread, start, replaceAndStart } = useCore({
+    onCloseRequested: () => onCloseRequestedRef.current(),
+    onTerminalOutput: writeTerminal,
+    onConnected: async () => {
+      const link = await initialLink();
+      if (link) dispatch({ type: "select", conversation: link });
+      const selected = link ?? latest.current.selected;
+      if (selected) await loadThread(selected);
+      performance.mark("core-connected");
+    },
+  });
+  latest.current = state;
   const [closing, setClosing] = useState(false);
   const [remember, setRemember] = useState(false);
   const [commandError, setCommandError] = useState<Problem | null>(null);
@@ -271,32 +282,12 @@ export function App() {
   /** El archivo que el buscador pidió abrir en el panel de archivos, hasta que el panel lo atiende. */
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
 
-  // La petición de cierre llega por un canal que se crea una vez: lee siempre el estado actual.
-  const latest = useRef(state);
-  latest.current = state;
   const toast = useToast();
 
   const run = useCallback(async (command: Command) => {
     const result = await send(command);
     setCommandError(commandProblem(result));
     return result;
-  }, []);
-
-  const refresh = useCallback(async () => {
-    const result = await send({ type: "get_snapshot" });
-    if (result.type === "snapshot") dispatch({ type: "snapshot", snapshot: result.snapshot });
-  }, []);
-
-  const loadThread = useCallback(async (conversation: string) => {
-    const result = await send({ type: "get_messages", conversation, before: null, limit: PAGE });
-    if (result.type === "messages") {
-      dispatch({
-        type: "messages",
-        conversation,
-        messages: result.messages,
-        hasMore: result.has_more,
-      });
-    }
   }, []);
 
   const closeAccordingTo = useCallback(async (behavior: CloseBehavior) => {
@@ -316,89 +307,24 @@ export function App() {
       setClosing(true);
     }
   }, [closeAccordingTo]);
+  onCloseRequestedRef.current = onCloseRequested;
 
-  const pending = useRef<SeqEvent[]>([]);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const flushEvents = useCallback(() => {
-    timer.current = null;
-    const events = pending.current;
-    pending.current = [];
-    if (events.length > 0) dispatch({ type: "events", events });
-  }, []);
-
-  const onEvent = useCallback(
-    (event: BridgeEvent) => {
-      switch (event.type) {
-        case "server":
-          if (event.message.kind === "event" && event.message.event.type === "terminal_output") {
-            writeTerminal(event.message.event.terminal, event.message.event.data);
-          } else if (event.message.kind === "event") {
-            pending.current.push({ seq: event.message.seq, event: event.message.event });
-            timer.current ??= setTimeout(flushEvents, BATCH_MS);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(MINI_SHORTCUT_KEY);
+      if (saved) {
+        void miniSetShortcut(saved).catch(() => {
+          try {
+            localStorage.removeItem(MINI_SHORTCUT_KEY);
+          } catch {
+            /* sin almacenamiento */
           }
-          break;
-        case "core_lost":
-          flushEvents();
-          dispatch({ type: "lost", reason: event.reason });
-          break;
-        case "close_requested":
-          onCloseRequested();
-          break;
+        });
       }
-    },
-    [flushEvents, onCloseRequested],
-  );
-
-  const start = useCallback(async () => {
-    dispatch({ type: "connecting" });
-    try {
-      const connected = await connect(onEvent);
-      dispatch({
-        type: "connected",
-        corePid: connected.core_pid,
-        versions: { app: connected.app_version, core: connected.core_version },
-      });
-      await refresh();
-      const link = await initialLink();
-      if (link) dispatch({ type: "select", conversation: link });
-      const selected = link ?? latest.current.selected;
-      if (selected) await loadThread(selected);
-      performance.mark("core-connected");
-    } catch (error) {
-      const failure = error as Partial<ConnectError> | string;
-      if (typeof failure === "object" && failure && typeof failure.message === "string") {
-        dispatch({ type: "lost", reason: failure.message, mismatch: failure.mismatch === true });
-      } else {
-        dispatch({ type: "lost", reason: String(error) });
-      }
+    } catch {
+      /* sin almacenamiento */
     }
-  }, [loadThread, onEvent, refresh]);
-
-  // Un núcleo de otra versión no acepta esta ventana: se apaga y se arranca el de la instalación.
-  const replaceAndStart = async () => {
-    dispatch({ type: "connecting" });
-    try {
-      await replaceCore();
-    } catch (error) {
-      dispatch({ type: "lost", reason: String(error), mismatch: true });
-      return;
-    }
-    await start();
-  };
-
-  const started = useRef(false);
-  useEffect(() => {
-    // StrictMode ejecuta los efectos dos veces en desarrollo: solo debe haber una conexión.
-    if (started.current) return;
-    started.current = true;
-    void start();
-  }, [start]);
-
-  useEffect(() => {
-    if (!state.needsSnapshot) return;
-    void refresh();
-    if (state.selected) void loadThread(state.selected);
-  }, [state.needsSnapshot, state.selected, refresh, loadThread]);
+  }, []);
 
   const current = selectedConversation(state);
   const selectedId = current?.conversacion.id;
@@ -982,6 +908,7 @@ export function App() {
       shortcut: shortcutLabel("toggle-sidebar"),
       run: () => setSidebarOpen((open) => !open),
     },
+    { id: "mini", label: "Abrir o cerrar el mini chat", run: () => void miniToggle() },
     { id: "settings", label: "Ajustes", shortcut: shortcutLabel("settings"), run: () => setSettings(true) },
     { id: "shortcuts", label: "Atajos de teclado", shortcut: shortcutLabel("shortcuts"), run: () => setSettings("atajos") },
     { id: "commands-settings", label: "Gestionar comandos", run: () => setSettings("comandos") },

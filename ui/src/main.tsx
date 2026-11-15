@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { MiniChat } from "./MiniChat";
 import "./index.css";
 import { startMotion } from "./theme/motion";
 import { startShortcuts } from "./shortcuts";
@@ -21,12 +22,14 @@ startTheme(document.documentElement);
 startShortcuts();
 startMotion(document.documentElement);
 
+const isMini = new URLSearchParams(location.search).has("mini");
+
 const root = document.getElementById("root");
 if (!root) throw new Error("falta #root");
 createRoot(root).render(
   <StrictMode>
     <ToastProvider>
-      <App />
+      {isMini ? <MiniChat /> : <App />}
     </ToastProvider>
   </StrictMode>,
 );
