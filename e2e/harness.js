@@ -85,6 +85,7 @@ export class Entorno {
       // Ningún entorno de prueba muestra avisos en el escritorio ni registra nada en Windows.
       AF_NOTIFY_LOG: join(this.dir, "avisos.log"),
       AF_MCP: join(target(this.perfil), "af-mcp.exe"),
+      AF_GH: join(target(this.perfil), "fake-gh.exe"),
       AF_E2E_FOLDER: this.carpeta,
       FAKE_AGENT_DELTA_MS: "5",
     };
