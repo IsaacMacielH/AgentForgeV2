@@ -36,6 +36,8 @@ mod titles;
 mod transcript;
 mod user_mcp;
 mod viewer;
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa OC-70"))]
+pub(crate) mod walkthrough;
 mod worktrees;
 mod writers;
 
@@ -953,6 +955,8 @@ impl Actor {
             | Command::Orchestrate { .. }
             | Command::AskAuxiliary { .. }
             | Command::SuggestCommitMessage { .. }
+            | Command::GenerateWalkthrough { .. }
+            | Command::GetWalkthrough { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
