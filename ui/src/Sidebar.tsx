@@ -17,6 +17,7 @@ import {
   IconFolder,
   IconFolderOpen,
   IconFolderPlus,
+  IconForkRight,
   IconGroup,
   IconMarkRead,
   IconMarkUnread,
@@ -288,6 +289,11 @@ function ConversationButton({
               className={`shrink-0 ${GOAL_TONE_CLASS[goalTone(conversation.objetivo)]}`}
             >
               <IconTarget size={14} />
+            </span>
+          )}
+          {conversation.bifurcada_de && (
+            <span data-testid="fork-mark" role="img" aria-label="Bifurcada" className="shrink-0 text-muted-foreground">
+              <IconForkRight size={14} />
             </span>
           )}
           {lane === undefined ? (
