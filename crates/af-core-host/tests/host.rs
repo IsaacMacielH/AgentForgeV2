@@ -98,6 +98,8 @@ impl Core {
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
             )
             .env("AF_MCP", af_mcp())
+            .env("AF_SCHEDULE_TICK_MS", "200")
+            .env("AF_TZ_OFFSET_MIN", "0")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

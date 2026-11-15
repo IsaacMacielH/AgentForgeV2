@@ -116,6 +116,10 @@ pub struct EngineConfig {
     pub shell: Option<(PathBuf, Vec<String>)>,
     /// A dónde van los avisos de escritorio.
     pub notices: Option<mpsc::UnboundedSender<af_core::ipc::Aviso>>,
+    /// Cada cuánto se miran las tareas programadas.
+    pub schedule_tick: Duration,
+    /// Los minutos que el reloj local lleva de adelanto sobre UTC, ahora.
+    pub local_offset_min: fn() -> i32,
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -3329,6 +3333,8 @@ mod tests {
             discover: false,
             shell: None,
             notices: None,
+            schedule_tick: Duration::from_secs(30),
+            local_offset_min: || 0,
         })
         .unwrap();
         let session = SessionId("no".into());

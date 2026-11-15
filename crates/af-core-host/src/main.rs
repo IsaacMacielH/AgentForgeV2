@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod apagar;
+mod clock;
 mod connection;
 mod pipe;
 mod toast;
@@ -69,6 +70,11 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
             pipe: pipe_name.clone(),
             turn_dir: dir.join("turns"),
         });
+    let schedule_tick = env::var("AF_SCHEDULE_TICK_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .map(Duration::from_millis)
+        .unwrap_or_else(|| Duration::from_secs(30));
     let engine = Engine::start(EngineConfig {
         database: dir.join("agentforge.db"),
         data_dir: dir.clone(),
@@ -84,6 +90,8 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
             .map(PathBuf::from),
         discover: env::var_os("AF_NO_DISCOVERY").is_none(),
         notices: Some(toast::spawn()),
+        schedule_tick,
+        local_offset_min: clock::local_offset_min,
         shell: env::var_os("AF_SHELL")
             .filter(|path| !path.is_empty())
             .map(|path| {
