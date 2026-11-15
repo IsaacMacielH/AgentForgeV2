@@ -25,6 +25,7 @@ mod results;
 mod roles;
 mod roots;
 mod saved_texts;
+mod scheduled;
 mod session_files;
 mod terminals;
 mod titles;
@@ -239,6 +240,7 @@ impl Engine {
         actor.pause_goals_at_start();
         actor.load_saved_texts();
         actor.load_user_mcp();
+        actor.load_scheduled();
         actor.load_attention();
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
@@ -873,9 +875,9 @@ impl Actor {
             Command::WorktreeStatus { espacio } => self.worktree_status(&espacio).await,
             Command::IntegrateWorktree { espacio } => self.integrate_worktree(&espacio).await,
             Command::SetFallbackModel { reserva } => self.set_fallback_model(reserva),
-            Command::SaveScheduledTask { .. }
-            | Command::RemoveScheduledTask { .. }
-            | Command::RunScheduledTask { .. } => CommandResult::Done,
+            Command::SaveScheduledTask { tarea } => self.save_scheduled_task(tarea),
+            Command::RemoveScheduledTask { id } => self.remove_scheduled_task(&id),
+            Command::RunScheduledTask { id } => self.run_scheduled_task(&id).await,
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -3192,7 +3194,7 @@ fn newest_within_budget(mut lines: Vec<OutputLine>) -> Vec<OutputLine> {
     lines
 }
 
-fn internal(message: &str) -> CommandResult {
+pub(crate) fn internal(message: &str) -> CommandResult {
     CommandResult::Error {
         code: ErrorCode::Internal,
         message: message.to_owned(),
@@ -3206,7 +3208,7 @@ fn not_running(session: &SessionId) -> CommandResult {
     }
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
