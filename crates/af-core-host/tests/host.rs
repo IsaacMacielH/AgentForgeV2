@@ -59,6 +59,23 @@ fn af_mcp() -> PathBuf {
     exe
 }
 
+/// `fake-gh`, junto a `fake-agent`.
+fn fake_gh() -> PathBuf {
+    let exe = fake_agent().with_file_name(if cfg!(windows) {
+        "fake-gh.exe"
+    } else {
+        "fake-gh"
+    });
+    if !exe.is_file() {
+        let status = Process::new(env!("CARGO"))
+            .args(["build", "--quiet", "--package", "fake-agent"])
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    exe
+}
+
 struct Core {
     child: Child,
     dir: tempfile::TempDir,
@@ -67,6 +84,10 @@ struct Core {
 
 impl Core {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(vars: &[(&str, &str)]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let pipe = format!(
             r"\\.\pipe\af-test-{}-{:?}",
@@ -74,12 +95,17 @@ impl Core {
             std::thread::current().id()
         )
         .replace(['(', ')'], "");
-        let child = Self::launch(dir.path(), &pipe);
+        let child = Self::launch_with(dir.path(), &pipe, vars);
         Self { child, dir, pipe }
     }
 
     fn launch(dir: &Path, pipe: &str) -> Child {
-        Process::new(env!("CARGO_BIN_EXE_af-core-host"))
+        Self::launch_with(dir, pipe, &[])
+    }
+
+    fn launch_with(dir: &Path, pipe: &str, vars: &[(&str, &str)]) -> Child {
+        let mut process = Process::new(env!("CARGO_BIN_EXE_af-core-host"));
+        process
             .env("AF_DATA_DIR", dir)
             .env("AF_PIPE", pipe)
             .env("AF_FAKE_AGENT", fake_agent())
@@ -100,8 +126,13 @@ impl Core {
                 Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/manifiestos"),
             )
             .env("AF_MCP", af_mcp())
+            .env("AF_GH", fake_gh())
             .env("AF_SCHEDULE_TICK_MS", "200")
-            .env("AF_TZ_OFFSET_MIN", "0")
+            .env("AF_TZ_OFFSET_MIN", "0");
+        for (k, v) in vars {
+            process.env(k, v);
+        }
+        process
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
@@ -10603,5 +10634,224 @@ async fn a_catalog_without_skills_or_a_bad_folder_is_refused() {
     match bad_name {
         CommandResult::Error { code, .. } => assert_eq!(code, af_core::ipc::ErrorCode::BadRequest),
         other => panic!("esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_github_list_comes_from_the_fake_cli() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    git(
+        &folder,
+        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+    );
+
+    let mut client = core.client().await;
+    let conv_id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == conv_id)
+        .unwrap();
+    let espacio = conv.conversacion.espacio.clone();
+
+    // ListGithub { pulls: false }
+    let res = client
+        .call(Command::ListGithub {
+            espacio: espacio.clone(),
+            pulls: false,
+        })
+        .await;
+    match res {
+        CommandResult::GithubList { repositorio, items } => {
+            let repo = repositorio.expect("se esperaba repositorio");
+            assert_eq!(repo.nombre, "acme/widgets");
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[0].numero, 12);
+            assert_eq!(items[0].autor, "alice");
+            assert_eq!(items[0].actualizado, "2026-11-15T10:00:00Z");
+            assert_eq!(items[1].numero, 13);
+            assert_eq!(items[1].autor, "bob");
+            assert_eq!(items[1].actualizado, "2026-11-15T11:00:00Z");
+        }
+        other => panic!("Esperaba GithubList, obtuve {other:?}"),
+    }
+
+    // ListGithub { pulls: true }
+    let res = client
+        .call(Command::ListGithub {
+            espacio,
+            pulls: true,
+        })
+        .await;
+    match res {
+        CommandResult::GithubList { repositorio, items } => {
+            let repo = repositorio.expect("se esperaba repositorio");
+            assert_eq!(repo.nombre, "acme/widgets");
+            assert_eq!(items.len(), 2);
+            assert_eq!(items[0].numero, 8);
+            assert_eq!(items[0].rama.as_deref(), Some("feature-8"));
+            assert_eq!(items[0].base.as_deref(), Some("main"));
+            assert_eq!(items[1].numero, 9);
+            assert_eq!(items[1].rama.as_deref(), Some("feature-9"));
+            assert_eq!(items[1].base.as_deref(), Some("main"));
+        }
+        other => panic!("Esperaba GithubList, obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_an_issue_brings_its_body_and_comments() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    git(
+        &folder,
+        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+    );
+
+    let mut client = core.client().await;
+    let conv_id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == conv_id)
+        .unwrap();
+    let espacio = conv.conversacion.espacio.clone();
+
+    let res = client
+        .call(Command::ReadGithub {
+            espacio,
+            pulls: false,
+            numero: 12,
+        })
+        .await;
+    match res {
+        CommandResult::GithubDetail { detalle } => {
+            assert_eq!(detalle.numero, 12);
+            assert_eq!(detalle.titulo, "Issue doce");
+            assert_eq!(detalle.cuerpo, "Cuerpo del issue doce");
+            assert_eq!(detalle.comentarios, 2);
+            assert_eq!(detalle.autor, "alice");
+        }
+        other => panic!("Esperaba GithubDetail, obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_without_session_says_how_to_log_in() {
+    let core = Core::start_with(&[("AF_FAKE_GH_AUTH", "0")]);
+    let folder = project(&core);
+    repository(&folder);
+    git(
+        &folder,
+        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+    );
+
+    let mut client = core.client().await;
+    let conv_id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == conv_id)
+        .unwrap();
+    let espacio = conv.conversacion.espacio.clone();
+
+    let res = client
+        .call(Command::ListGithub {
+            espacio,
+            pulls: false,
+        })
+        .await;
+    match res {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::ProviderMissing);
+            assert!(
+                message.contains("gh auth login"),
+                "esperaba 'gh auth login' en {message}"
+            );
+        }
+        other => panic!("Esperaba Error(ProviderMissing), obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_without_a_github_remote_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+
+    let mut client = core.client().await;
+    let conv_id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == conv_id)
+        .unwrap();
+    let espacio = conv.conversacion.espacio.clone();
+
+    let res = client
+        .call(Command::ListGithub {
+            espacio,
+            pulls: false,
+        })
+        .await;
+    match res {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::BadRequest);
+            assert!(
+                message.contains("no está en un repositorio de GitHub"),
+                "esperaba 'no está en un repositorio de GitHub' en {message}"
+            );
+        }
+        other => panic!("Esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn github_without_gh_is_provider_missing() {
+    let missing_path = if cfg!(windows) {
+        r"C:\ruta\inexistente\gh.exe"
+    } else {
+        "/ruta/inexistente/gh"
+    };
+    let core = Core::start_with(&[("AF_GH", missing_path)]);
+    let folder = project(&core);
+    repository(&folder);
+    git(
+        &folder,
+        &["remote", "add", "origin", "https://github.com/acme/widgets.git"],
+    );
+
+    let mut client = core.client().await;
+    let conv_id = client.new_conversation(&folder).await;
+    let snapshot = client.snapshot().await;
+    let conv = snapshot
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == conv_id)
+        .unwrap();
+    let espacio = conv.conversacion.espacio.clone();
+
+    let res = client
+        .call(Command::ListGithub {
+            espacio,
+            pulls: false,
+        })
+        .await;
+    match res {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::ProviderMissing);
+            assert!(
+                message.contains("No se encontró la CLI de GitHub (gh)"),
+                "esperaba mensaje sobre gh no encontrado en {message}"
+            );
+        }
+        other => panic!("Esperaba Error(ProviderMissing), obtuve {other:?}"),
     }
 }
