@@ -10,15 +10,16 @@ use std::time::{Duration, Instant};
 use af_core::attachments::TipoAdjunto;
 use af_core::ipc::{
     ApprovalDecision, BrowserAction, BrowserReply, BrowserTarget, ClientMessage, Command,
-    CommandResult, CoreEvent, ErrorCode, PROTOCOL_VERSION, PendingApproval, ServerMessage,
-    SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
+    CommandResult, CoreEvent, ErrorCode, GitAnswer, GitOp, PROTOCOL_VERSION, PendingApproval,
+    ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
     DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea,
     FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol, ModoPermisos,
-    Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto,
-    Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId,
+    Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion,
+    UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -8500,4 +8501,373 @@ async fn a_missing_folder_is_reported() {
         .as_deref()
         .expect("debe tener mensaje de error");
     assert!(!err.is_empty(), "el error no debe estar vacío");
+}
+
+fn git_panel_repository(core: &Core) -> PathBuf {
+    let folder = project(core);
+    git(&folder, &["init", "-q"]);
+    git(&folder, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+    git(&folder, &["config", "user.name", "Prueba"]);
+    git(&folder, &["config", "user.email", "prueba@example.com"]);
+    git(&folder, &["config", "core.autocrlf", "false"]);
+    std::fs::write(folder.join("base.txt"), "inicio\n").unwrap();
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "inicio"]);
+    folder
+}
+
+impl Client {
+    async fn new_conversation_with_root(&mut self, folder: &Path) -> (ConversacionId, RaizId) {
+        match self
+            .call(Command::CreateConversation {
+                folder: folder.to_string_lossy().into_owned(),
+            })
+            .await
+        {
+            CommandResult::Conversation { info } => {
+                let id = info.conversacion.id;
+                let root = info.conversacion.raices[0].id.clone();
+                (id, root)
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    async fn git(&mut self, id: &ConversacionId, root: &RaizId, op: GitOp) -> CommandResult {
+        self.call(Command::Git {
+            conversation: id.clone(),
+            root: root.clone(),
+            op,
+        })
+        .await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_git_panel_reads_stages_and_commits() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    std::fs::write(folder.join("nuevo.txt"), "hola\n").unwrap();
+
+    let res = client.git(&id, &root, GitOp::Status).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Status { estado },
+    } = res
+    else {
+        panic!("esperaba Status, obtuve {res:?}");
+    };
+    assert_eq!(estado.archivos.len(), 1);
+    assert_eq!(estado.archivos[0].ruta, "nuevo.txt");
+    assert_eq!(
+        estado.archivos[0].sin_preparar,
+        Some(af_core::model::CambioGit::SinSeguir)
+    );
+    assert_eq!(estado.archivos[0].preparado, None);
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Stage {
+                rutas: vec!["nuevo.txt".into()],
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    let res = client.git(&id, &root, GitOp::Status).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Status { estado },
+    } = res
+    else {
+        panic!("esperaba Status, obtuve {res:?}");
+    };
+    assert_eq!(estado.archivos.len(), 1);
+    assert_eq!(estado.archivos[0].ruta, "nuevo.txt");
+    assert_eq!(
+        estado.archivos[0].preparado,
+        Some(af_core::model::CambioGit::Anadido)
+    );
+    assert_eq!(estado.archivos[0].sin_preparar, None);
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Commit {
+                mensaje: "añade nuevo.txt".into(),
+            },
+        )
+        .await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Committed { hash },
+    } = res
+    else {
+        panic!("esperaba Committed, obtuve {res:?}");
+    };
+    assert!(!hash.is_empty());
+
+    let res = client.git(&id, &root, GitOp::Status).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Status { estado },
+    } = res
+    else {
+        panic!("esperaba Status, obtuve {res:?}");
+    };
+    assert!(estado.archivos.is_empty(), "quedan archivos: {:?}", estado.archivos);
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Log {
+                limite: 10,
+                saltar: 0,
+            },
+        )
+        .await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Log { commits },
+    } = res
+    else {
+        panic!("esperaba Log, obtuve {res:?}");
+    };
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0].hash, hash);
+    assert_eq!(commits[0].asunto, "añade nuevo.txt");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_diff_is_returned() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    std::fs::write(folder.join("base.txt"), "inicio\nlinea nueva\n").unwrap();
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::FileDiff {
+                ruta: "base.txt".into(),
+                preparado: false,
+            },
+        )
+        .await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::FileDiff { texto, recortado },
+    } = res
+    else {
+        panic!("esperaba FileDiff, obtuve {res:?}");
+    };
+    assert!(!recortado);
+    assert!(texto.contains("+linea nueva"), "texto diff: {texto}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn branches_and_stash_work() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::CreateBranch {
+                nombre: "feature".into(),
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    let res = client.git(&id, &root, GitOp::Branches).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Branches { ramas },
+    } = res
+    else {
+        panic!("esperaba Branches, obtuve {res:?}");
+    };
+    let current = ramas.iter().find(|r| r.actual).expect("debe haber rama actual");
+    assert_eq!(current.nombre, "feature");
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Switch {
+                rama: "main".into(),
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    let res = client.git(&id, &root, GitOp::Branches).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Branches { ramas },
+    } = res
+    else {
+        panic!("esperaba Branches, obtuve {res:?}");
+    };
+    let current = ramas.iter().find(|r| r.actual).expect("debe haber rama actual");
+    assert_eq!(current.nombre, "main");
+
+    std::fs::write(folder.join("base.txt"), "cambio para stash\n").unwrap();
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::StashPush {
+                mensaje: "stash temporal".into(),
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(folder.join("base.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "inicio\n"
+    );
+
+    let res = client.git(&id, &root, GitOp::Stashes).await;
+    let CommandResult::GitResult {
+        resultado: GitAnswer::Stashes { stashes },
+    } = res
+    else {
+        panic!("esperaba Stashes, obtuve {res:?}");
+    };
+    assert_eq!(stashes.len(), 1);
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::StashPop {
+                indice: 0,
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    assert_eq!(
+        std::fs::read_to_string(folder.join("base.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "cambio para stash\n"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_is_not_changed_while_an_agent_writes_there() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.say(&id, "slow").await;
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Stage {
+                rutas: vec!["base.txt".into()],
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::Error {
+            code: ErrorCode::TurnInProgress,
+            message: "Un agente está trabajando en esta carpeta: espera a que termine.".to_owned(),
+        }
+    );
+
+    let res = client.git(&id, &root, GitOp::Status).await;
+    assert!(
+        matches!(
+            res,
+            CommandResult::GitResult {
+                resultado: GitAnswer::Status { .. }
+            }
+        ),
+        "Status debe funcionar, obtuve: {res:?}"
+    );
+
+    client.cancel(&id).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_folder_without_git_is_refused() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    let res = client.git(&id, &root, GitOp::Status).await;
+    assert_eq!(
+        res,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            message: "Esta carpeta no tiene Git.".to_owned(),
+        }
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_git_error_reaches_the_user() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Commit {
+                mensaje: "commit sin cambios".into(),
+            },
+        )
+        .await;
+    let CommandResult::Error { code, message } = res else {
+        panic!("esperaba Error, obtuve {res:?}");
+    };
+    assert_eq!(code, ErrorCode::Internal);
+    assert!(!message.is_empty(), "el mensaje de Git no debe estar vacío");
 }
