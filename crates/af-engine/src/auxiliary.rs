@@ -529,9 +529,11 @@ impl Actor {
                                         recorrido: serialized,
                                         generado_ms: crate::now_ms(),
                                     };
-                                    if let Err(error) =
-                                        self.storage.save_walkthrough(&conversation, &root, &guardado)
-                                    {
+                                    if let Err(error) = self.storage.save_walkthrough(
+                                        &conversation,
+                                        &root,
+                                        &guardado,
+                                    ) {
                                         tracing::error!(%error, "error al guardar el recorrido");
                                     }
                                     if let Err(error) = self.storage.prune_walkthroughs(50) {

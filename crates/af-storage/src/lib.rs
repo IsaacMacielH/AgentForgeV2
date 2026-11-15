@@ -2338,7 +2338,9 @@ mod tests {
                 recorrido: format!(r#"{{"paradas":[{i}]}}"#),
                 generado_ms: i as u64,
             };
-            storage.save_walkthrough(&conv_id, &root, &guardado).unwrap();
+            storage
+                .save_walkthrough(&conv_id, &root, &guardado)
+                .unwrap();
         }
 
         // Deben quedar exactamente 50 recorridos, y los 5 más viejos (1..=5) se han ido

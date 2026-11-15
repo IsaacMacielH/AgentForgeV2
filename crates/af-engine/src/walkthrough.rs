@@ -467,11 +467,8 @@ impl Actor {
                 return;
             }
             let guardado = self.storage.walkthrough(id, root).ok().flatten();
-            let recorrido = resolve_walkthrough(
-                guardado.as_ref(),
-                &texto,
-                self.auxiliary.modelo.as_ref(),
-            );
+            let recorrido =
+                resolve_walkthrough(guardado.as_ref(), &texto, self.auxiliary.modelo.as_ref());
             let _ = reply.send(CommandResult::Walkthrough { recorrido });
             return;
         }
@@ -814,7 +811,12 @@ rename to nuevo.rs
             agente: "codex".to_string(),
             modelo: None,
         };
-        assert!(!is_walkthrough_stale(&guardado_none, &fp, len, Some(&aux_none)));
+        assert!(!is_walkthrough_stale(
+            &guardado_none,
+            &fp,
+            len,
+            Some(&aux_none)
+        ));
         let resolved_none =
             resolve_walkthrough(Some(&guardado_none), diff, Some(&aux_none)).unwrap();
         assert!(!resolved_none.desactualizado);
@@ -848,9 +850,19 @@ rename to nuevo.rs
         };
 
         // Otra huella
-        assert!(is_walkthrough_stale(&guardado, "otra_huella", len, Some(&aux)));
+        assert!(is_walkthrough_stale(
+            &guardado,
+            "otra_huella",
+            len,
+            Some(&aux)
+        ));
         // Otra longitud
-        assert!(is_walkthrough_stale(&guardado, &guardado.huella, len + 1, Some(&aux)));
+        assert!(is_walkthrough_stale(
+            &guardado,
+            &guardado.huella,
+            len + 1,
+            Some(&aux)
+        ));
 
         // Probado a través de resolve_walkthrough con otro diff
         let diff_modificado = "--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+cambio\n";
@@ -885,7 +897,12 @@ rename to nuevo.rs
             agente: "codex".to_string(),
             modelo: Some("claude-sonnet".to_string()),
         };
-        assert!(is_walkthrough_stale(&guardado, &fp, len, Some(&aux_otro_agente)));
+        assert!(is_walkthrough_stale(
+            &guardado,
+            &fp,
+            len,
+            Some(&aux_otro_agente)
+        ));
         let resolved = resolve_walkthrough(Some(&guardado), diff, Some(&aux_otro_agente)).unwrap();
         assert!(resolved.desactualizado);
 
@@ -894,14 +911,24 @@ rename to nuevo.rs
             agente: "claude".to_string(),
             modelo: Some("claude-opus".to_string()),
         };
-        assert!(is_walkthrough_stale(&guardado, &fp, len, Some(&aux_otro_modelo)));
+        assert!(is_walkthrough_stale(
+            &guardado,
+            &fp,
+            len,
+            Some(&aux_otro_modelo)
+        ));
 
         // Mismo agente pero modelo None
         let aux_sin_modelo = ModeloAuxiliar {
             agente: "claude".to_string(),
             modelo: None,
         };
-        assert!(is_walkthrough_stale(&guardado, &fp, len, Some(&aux_sin_modelo)));
+        assert!(is_walkthrough_stale(
+            &guardado,
+            &fp,
+            len,
+            Some(&aux_sin_modelo)
+        ));
 
         // Sin modelo auxiliar configurado
         assert!(is_walkthrough_stale(&guardado, &fp, len, None));
