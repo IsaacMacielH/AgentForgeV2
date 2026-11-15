@@ -166,8 +166,8 @@ impl Actor {
         match ambito {
             AmbitoSkill::Global => Ok(self.config.data_dir.join("skills")),
             AmbitoSkill::Proyecto => {
-                let espacio_id = espacio
-                    .ok_or_else(|| "No se indicó el espacio del proyecto.".to_string())?;
+                let espacio_id =
+                    espacio.ok_or_else(|| "No se indicó el espacio del proyecto.".to_string())?;
                 let espacios = self
                     .storage
                     .espacios()
@@ -201,17 +201,13 @@ impl Actor {
             }
         }
 
-        skills.sort_by(|a, b| {
-            match a.nombre.cmp(&b.nombre) {
-                std::cmp::Ordering::Equal => {
-                    match (a.ambito, b.ambito) {
-                        (AmbitoSkill::Proyecto, AmbitoSkill::Global) => std::cmp::Ordering::Less,
-                        (AmbitoSkill::Global, AmbitoSkill::Proyecto) => std::cmp::Ordering::Greater,
-                        _ => std::cmp::Ordering::Equal,
-                    }
-                }
-                other => other,
-            }
+        skills.sort_by(|a, b| match a.nombre.cmp(&b.nombre) {
+            std::cmp::Ordering::Equal => match (a.ambito, b.ambito) {
+                (AmbitoSkill::Proyecto, AmbitoSkill::Global) => std::cmp::Ordering::Less,
+                (AmbitoSkill::Global, AmbitoSkill::Proyecto) => std::cmp::Ordering::Greater,
+                _ => std::cmp::Ordering::Equal,
+            },
+            other => other,
         });
 
         skills.truncate(MAX_SKILLS);
@@ -326,9 +322,9 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-    use af_core::ipc::Command;
     use crate::{Engine, EngineConfig};
+    use af_core::ipc::Command;
+    use std::time::Duration;
 
     #[test]
     fn valid_skill_name_rules() {
@@ -546,8 +542,19 @@ mod tests {
             instrucciones: "Inst".into(),
             ambito: AmbitoSkill::Global,
         };
-        let bad_res = engine.call(Command::SaveSkill { espacio: None, skill: bad_draft }).await;
-        assert!(matches!(bad_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+        let bad_res = engine
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: bad_draft,
+            })
+            .await;
+        assert!(matches!(
+            bad_res,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ));
 
         // 2. Guardar con descripción de más de 200 caracteres da BadRequest
         let long_desc = SkillDraft {
@@ -556,8 +563,19 @@ mod tests {
             instrucciones: "Inst".into(),
             ambito: AmbitoSkill::Global,
         };
-        let long_desc_res = engine.call(Command::SaveSkill { espacio: None, skill: long_desc }).await;
-        assert!(matches!(long_desc_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+        let long_desc_res = engine
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: long_desc,
+            })
+            .await;
+        assert!(matches!(
+            long_desc_res,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ));
 
         // 3. Guardar con instrucciones vacías da BadRequest
         let empty_inst = SkillDraft {
@@ -566,8 +584,19 @@ mod tests {
             instrucciones: "   ".into(),
             ambito: AmbitoSkill::Global,
         };
-        let empty_inst_res = engine.call(Command::SaveSkill { espacio: None, skill: empty_inst }).await;
-        assert!(matches!(empty_inst_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+        let empty_inst_res = engine
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: empty_inst,
+            })
+            .await;
+        assert!(matches!(
+            empty_inst_res,
+            CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                ..
+            }
+        ));
 
         // 4. Guardar una skill global y una de proyecto con el mismo nombre
         let skill_name = "compartida";
@@ -585,16 +614,30 @@ mod tests {
         };
 
         assert!(matches!(
-            engine.call(Command::SaveSkill { espacio: None, skill: global_draft }).await,
+            engine
+                .call(Command::SaveSkill {
+                    espacio: None,
+                    skill: global_draft
+                })
+                .await,
             CommandResult::Done
         ));
         assert!(matches!(
-            engine.call(Command::SaveSkill { espacio: Some(espacio_id.clone()), skill: project_draft }).await,
+            engine
+                .call(Command::SaveSkill {
+                    espacio: Some(espacio_id.clone()),
+                    skill: project_draft
+                })
+                .await,
             CommandResult::Done
         ));
 
         // 5. ListSkills con espacio trae ambas, y proyecto va primero al tener el mismo nombre
-        let list_both = engine.call(Command::ListSkills { espacio: Some(espacio_id.clone()) }).await;
+        let list_both = engine
+            .call(Command::ListSkills {
+                espacio: Some(espacio_id.clone()),
+            })
+            .await;
         match list_both {
             CommandResult::Skills { skills } => {
                 assert_eq!(skills.len(), 2);
@@ -617,27 +660,50 @@ mod tests {
         }
 
         // 7. Borrar con archivo ajeno en la carpeta falla al eliminar el directorio
-        let extra_file = project_dir.join(".agentforge").join("skills").join(skill_name).join("extra.txt");
+        let extra_file = project_dir
+            .join(".agentforge")
+            .join("skills")
+            .join(skill_name)
+            .join("extra.txt");
         std::fs::write(&extra_file, "archivo extra").unwrap();
-        let del_with_extra = engine.call(Command::DeleteSkill {
-            espacio: Some(espacio_id.clone()),
-            nombre: skill_name.into(),
-            ambito: AmbitoSkill::Proyecto,
-        }).await;
-        assert!(matches!(del_with_extra, CommandResult::Error { code: ErrorCode::Internal, .. }));
+        let del_with_extra = engine
+            .call(Command::DeleteSkill {
+                espacio: Some(espacio_id.clone()),
+                nombre: skill_name.into(),
+                ambito: AmbitoSkill::Proyecto,
+            })
+            .await;
+        assert!(matches!(
+            del_with_extra,
+            CommandResult::Error {
+                code: ErrorCode::Internal,
+                ..
+            }
+        ));
 
         // Quitar el archivo extra y borrar la carpeta restante
         let _ = std::fs::remove_file(&extra_file);
-        let project_skill_dir = project_dir.join(".agentforge").join("skills").join(skill_name);
+        let project_skill_dir = project_dir
+            .join(".agentforge")
+            .join("skills")
+            .join(skill_name);
         let _ = std::fs::remove_dir(&project_skill_dir);
 
         // 8. Leer skill no existente da NotFound
-        let not_found_res = engine.call(Command::ReadSkill {
-            espacio: None,
-            nombre: "inexistente".into(),
-            ambito: AmbitoSkill::Global,
-        }).await;
-        assert!(matches!(not_found_res, CommandResult::Error { code: ErrorCode::NotFound, .. }));
+        let not_found_res = engine
+            .call(Command::ReadSkill {
+                espacio: None,
+                nombre: "inexistente".into(),
+                ambito: AmbitoSkill::Global,
+            })
+            .await;
+        assert!(matches!(
+            not_found_res,
+            CommandResult::Error {
+                code: ErrorCode::NotFound,
+                ..
+            }
+        ));
 
         assert!(matches!(
             engine.call(Command::Shutdown).await,

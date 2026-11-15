@@ -18,8 +18,8 @@ use af_core::model::{
     CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo,
     EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar,
     ModeloReserva, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz,
-    RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea,
-    TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
+    TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -10170,7 +10170,10 @@ async fn a_project_skill_lives_in_the_project_and_is_listed_with_the_globals() {
         .join("skills")
         .join("project-skill")
         .join("SKILL.md");
-    assert!(skill_file.is_file(), "El archivo SKILL.md debe existir en el proyecto");
+    assert!(
+        skill_file.is_file(),
+        "El archivo SKILL.md debe existir en el proyecto"
+    );
 
     // ListSkills { espacio } trae las dos
     let list_with_espacio = client
@@ -10188,7 +10191,10 @@ async fn a_project_skill_lives_in_the_project_and_is_listed_with_the_globals() {
 
     // ListSkills sin espacio solo trae la global
     let list_without = client.call(Command::ListSkills { espacio: None }).await;
-    let CommandResult::Skills { skills: global_only } = list_without else {
+    let CommandResult::Skills {
+        skills: global_only,
+    } = list_without
+    else {
         panic!("esperaba Skills, obtuve {list_without:?}");
     };
     assert_eq!(global_only.len(), 1);
