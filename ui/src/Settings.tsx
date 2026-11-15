@@ -10,6 +10,7 @@ import type { Espacio } from "./generated/Espacio";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
+import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Sujeto } from "./generated/Sujeto";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import { send } from "./core";
@@ -25,6 +26,7 @@ import {
   stateLabel,
 } from "./picker";
 import { saveSteps, type Steps, useSteps } from "./prefs";
+import { McpSettings } from "./McpSettings";
 import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
 import { SavedTextsSettings } from "./SavedTextsSettings";
@@ -55,6 +57,7 @@ export type SettingsSection =
   | "proyectos"
   | "comandos"
   | "proveedores"
+  | "mcp"
   | "uso"
   | "version";
 
@@ -75,6 +78,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   },
   { id: "comandos", label: "Comandos y snippets", description: "Mensajes guardados con / y textos que se insertan con #." },
   { id: "proveedores", label: "Proveedores", description: "Cada CLI: si se puede usar, sus límites y dónde se ejecuta." },
+  { id: "mcp", label: "Servidores MCP", description: "Herramientas extra que AgentForge pasa a tus agentes." },
   { id: "uso", label: "Uso", description: "Cuánto llevas gastado de cada CLI y cuándo se reinicia." },
   { id: "version", label: "Versión", description: "Qué versión de AgentForge tienes." },
 ];
@@ -417,6 +421,7 @@ export function Settings({
   roles,
   orchestratorInstructions,
   savedTexts,
+  servidoresMcp = [],
   espacios,
   currentProject = null,
   disabled,
@@ -438,6 +443,8 @@ export function Settings({
   orchestratorInstructions: string;
   /** Los comandos y los snippets, para Ajustes → Comandos y snippets. */
   savedTexts: TextoGuardado[];
+  /** Los servidores MCP del usuario, para Ajustes → Servidores MCP. */
+  servidoresMcp?: ServidorMcp[];
   /** Los proyectos, para el ámbito de un comando. */
   espacios: Espacio[];
   /** El proyecto de la conversación abierta, para Ajustes → Proyectos. */
@@ -680,6 +687,8 @@ export function Settings({
               </Group>
             </>
           )}
+
+          {section === "mcp" && <McpSettings servidores={servidoresMcp} espacios={espacios} />}
 
           {section === "uso" && <UsageSettings providers={providers} onRefresh={() => run({ type: "refresh_providers" })} />}
 

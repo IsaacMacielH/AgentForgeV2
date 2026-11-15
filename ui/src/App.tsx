@@ -921,6 +921,7 @@ export function App() {
     { id: "settings", label: "Ajustes", shortcut: shortcutLabel("settings"), run: () => setSettings(true) },
     { id: "shortcuts", label: "Atajos de teclado", shortcut: shortcutLabel("shortcuts"), run: () => setSettings("atajos") },
     { id: "commands-settings", label: "Gestionar comandos", run: () => setSettings("comandos") },
+    { id: "mcp-settings", label: "Gestionar servidores MCP", run: () => setSettings("mcp") },
     { id: "actions-settings", label: "Configurar acciones del proyecto", run: () => setSettings("proyectos") },
     { id: "usage", label: "Ver el uso de las CLIs", run: () => setSettings("uso") },
   );
@@ -1567,6 +1568,7 @@ export function App() {
           roles={state.roles}
           orchestratorInstructions={state.orchestratorInstructions}
           savedTexts={state.savedTexts}
+          servidoresMcp={state.mcpServers}
           espacios={state.espacios}
           currentProject={espacioId ?? null}
           disabled={!connected}
