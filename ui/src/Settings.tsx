@@ -8,6 +8,7 @@ import type { Concesion } from "./generated/Concesion";
 import type { Efecto } from "./generated/Efecto";
 import type { Espacio } from "./generated/Espacio";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
+import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
 import type { ServidorMcp } from "./generated/ServidorMcp";
@@ -245,6 +246,73 @@ function AuxiliaryModel({
   );
 }
 
+/** Ajustes → Proveedores: con qué CLI y modelo se repite un turno si se llega al límite de uso. */
+function FallbackModel({
+  fallback,
+  providers,
+  disabled,
+  run,
+}: {
+  fallback: ModeloReserva | null;
+  providers: ProviderInfo[];
+  disabled: boolean;
+  run: (command: Command) => void;
+}) {
+  const provider = fallback ? providers.find((candidate) => candidate.id === fallback.agente) : undefined;
+  const models = provider?.modelos ?? [];
+  const chosenModel = fallback?.modelo ?? "";
+  const modelOptions = [
+    { value: "", label: "El predeterminado de la CLI" },
+    ...models.map((model) => ({ value: model.id, label: model.nombre })),
+  ];
+  if (chosenModel && !models.some((model) => model.id === chosenModel)) {
+    modelOptions.push({ value: chosenModel, label: chosenModel });
+  }
+
+  const choose = (agente: string, modelo: string | null) => {
+    run({ type: "set_fallback_model", reserva: agente ? { agente, modelo } : null });
+  };
+
+  return (
+    <Group title="Modelo de reserva" testId="fallback-model">
+      <p className="px-4 py-3 text-compact text-muted-foreground">
+        Si una CLI llega a su límite de uso a mitad de un turno, AgentForge lo repite una vez con este modelo. Al
+        cambiar de CLI, la nueva recibe un resumen del historial, no la sesión entera. Sin elegir ninguno, el turno
+        falla y te lo dice.
+      </p>
+      <Row
+        label="CLI"
+        control={
+          <Select
+            label="CLI del modelo de reserva"
+            testId="fallback-agent"
+            disabled={disabled}
+            value={fallback?.agente ?? ""}
+            onChange={(agente) => choose(agente, null)}
+            options={[
+              { value: "", label: "Ninguno" },
+              ...providers.map((p) => ({ value: p.id, label: p.nombre })),
+            ]}
+          />
+        }
+      />
+      <Row
+        label="Modelo"
+        control={
+          <Select
+            label="Modelo de reserva"
+            testId="fallback-model-select"
+            disabled={disabled || !fallback}
+            value={chosenModel}
+            onChange={(modelo) => fallback && choose(fallback.agente, modelo || null)}
+            options={modelOptions}
+          />
+        }
+      />
+    </Group>
+  );
+}
+
 function Grants({
   grants,
   disabled,
@@ -416,6 +484,7 @@ export function Settings({
   providers,
   distros,
   auxiliar,
+  fallback = null,
   avisos,
   knowledgeTool,
   roles,
@@ -436,6 +505,8 @@ export function Settings({
   distros: string[];
   /** El modelo auxiliar elegido, para Ajustes → Proveedores. */
   auxiliar: ModeloAuxiliar | null;
+  /** El modelo de reserva elegido, para Ajustes → Proveedores. */
+  fallback?: ModeloReserva | null;
   avisos: Avisos;
   /** Si los agentes reciben las herramientas de las notas, todos y planes del proyecto. */
   knowledgeTool: boolean;
@@ -648,6 +719,7 @@ export function Settings({
           {section === "proveedores" && (
             <>
               <AuxiliaryModel auxiliar={auxiliar} providers={providers} disabled={disabled} run={run} />
+              <FallbackModel fallback={fallback} providers={providers} disabled={disabled} run={run} />
               <Group title="Proveedores y límites de uso" testId="providers">
                 {providers.map((provider) => (
                   <div key={provider.id} data-testid="provider-detail" data-provider={provider.id} className="px-4 py-3">

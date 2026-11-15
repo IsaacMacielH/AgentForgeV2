@@ -5,6 +5,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useMemo, useRef, useState } from "react";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
+import type { ModeloReserva } from "./generated/ModeloReserva";
 import { IconCheck, IconChevronUp, IconClose, IconGroup, IconRefresh, IconStar, IconStarFilled } from "./icons";
 import {
   AUTO_EFFORT,
@@ -12,6 +13,7 @@ import {
   DEFAULT_MODEL,
   effortLabel,
   effortLevels,
+  isFallback,
   keptEffort,
   limitsLine,
   modelName,
@@ -55,6 +57,7 @@ export function AgentPicker({
   providers,
   presets,
   favorites,
+  fallback = null,
   disabled,
   onPick,
   onFavorite,
@@ -69,6 +72,8 @@ export function AgentPicker({
   providers: ProviderInfo[];
   presets: Preset[];
   favorites: string[];
+  /** El modelo de reserva guardado, para señalarlo en la lista. */
+  fallback?: ModeloReserva | null;
   disabled: boolean;
   onPick: (agent: string, model: string | null, effort: string | null) => void;
   onFavorite: (agent: string, model: string, favorite: boolean) => void;
@@ -195,6 +200,11 @@ export function AgentPicker({
               onClick={() => pick(row.provider.id, id)}
             >
               <span className="truncate">{row.model?.nombre ?? DEFAULT_MODEL}</span>
+              {isFallback(fallback, row.provider.id, id) && (
+                <span className="shrink-0 text-sm text-muted-foreground" data-testid="fallback-badge">
+                  Reserva
+                </span>
+              )}
               {selected && effort && levels.includes(effort) && (
                 <span className="shrink-0 text-muted-foreground">{effortLabel(effort)}</span>
               )}

@@ -379,6 +379,7 @@ export function ConversationPane({
             providers={state.providers}
             presets={state.presets}
             favorites={state.favorites}
+            fallback={state.fallback}
             projectName={espacioName(current, state.espacios)}
             projects={projects}
             isChat={state.espacios.some((espacio) => espacio.id === current.conversacion.espacio && espacio.chats)}

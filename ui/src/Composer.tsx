@@ -28,6 +28,7 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Equipo } from "./generated/Equipo";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
@@ -443,6 +444,7 @@ export function Composer({
   providers,
   presets,
   favorites,
+  fallback = null,
   projectName,
   projects,
   isChat,
@@ -480,6 +482,8 @@ export function Composer({
   providers: ProviderInfo[];
   presets: Preset[];
   favorites: string[];
+  /** El modelo de reserva guardado, para el selector. */
+  fallback?: ModeloReserva | null;
   /** El nombre de su proyecto. */
   projectName: string;
   /** Los proyectos conocidos, para empezar en otro una conversación nueva. */
@@ -1058,6 +1062,7 @@ export function Composer({
               providers={providers}
               presets={presets}
               favorites={favorites}
+              fallback={fallback}
               disabled={disabled || running}
               onPick={onPick}
               onFavorite={onFavorite}
