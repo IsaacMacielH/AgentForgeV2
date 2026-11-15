@@ -1,5 +1,7 @@
 // OC-74: skills: `$` en el compositor.
 // OC-75: skills: Ajustes.
+// OC-76: skills: catálogo desde Git.
+import { execSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect as base, test } from "@playwright/test";
@@ -122,4 +124,48 @@ test("una_skill_se_borra_con_confirmacion", async () => {
   await expect(
     page.getByText("Todavía no hay skills. Crea una para adjuntarla a un mensaje con $nombre."),
   ).toBeVisible();
+});
+
+test("las skills de un catalogo se previsualizan y se pueden instalar", async () => {
+  const catDir = join(entorno.dir, "catalogo");
+  mkdirSync(join(catDir, "skills", "mi-skill"), { recursive: true });
+  writeFileSync(
+    join(catDir, "skills", "mi-skill", "SKILL.md"),
+    "---\nname: mi-skill\ndescription: Skill del catálogo\n---\nInstrucciones desde Git.\n",
+    "utf8",
+  );
+  execSync("git init -b main", { cwd: catDir, stdio: "ignore" });
+  execSync('git config user.name "Tester"', { cwd: catDir, stdio: "ignore" });
+  execSync('git config user.email "test@example.com"', { cwd: catDir, stdio: "ignore" });
+  execSync("git add .", { cwd: catDir, stdio: "ignore" });
+  execSync('git commit -m "primera"', { cwd: catDir, stdio: "ignore" });
+
+  const catUrl = catDir.replace(/\\/g, "/");
+
+  const { page } = await entorno.open();
+  await openSettings(page, "skills");
+
+  await page.getByTestId("catalog-url").fill(catUrl);
+  await page.getByTestId("catalog-preview").click();
+
+  const warning = page.getByTestId("catalog-warning");
+  await expect(warning).toBeVisible();
+  await expect(warning).toContainText(
+    "Son instrucciones de otra persona: el agente las obedecerá. Revísalas antes de usarlas.",
+  );
+
+  const list = page.getByTestId("catalog-list");
+  await expect(list).toBeVisible();
+  await expect(list).toContainText("mi-skill");
+  await expect(list).toContainText("Skill del catálogo");
+
+  const pick = page.getByTestId("catalog-pick");
+  await expect(pick).toBeChecked();
+
+  await page.getByTestId("catalog-install").click();
+
+  const row = page.getByTestId("skill-row").filter({ hasText: "mi-skill" });
+  await expect(row).toBeVisible();
+  await expect(row).toContainText("mi-skill");
+  await expect(row).toContainText("Global");
 });

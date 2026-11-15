@@ -5,8 +5,10 @@ import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { Espacio } from "./generated/Espacio";
 import type { Skill } from "./generated/Skill";
+import type { SkillCatalogItem } from "./generated/SkillCatalogItem";
 import type { SkillDraft } from "./generated/SkillDraft";
 import { IconEdit, IconPlus, IconTrash } from "./icons";
+import { Group } from "./Settings";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
 import { Field, TextInput } from "./ui/Field";
@@ -16,6 +18,31 @@ import { useToast } from "./ui/Toast";
 
 const areaClass =
   "mt-1 block w-full resize-y rounded-xl border border-card-border bg-onyx-well px-3 py-2 text-base text-foreground placeholder:text-placeholder outline-none enabled:hover:border-glass-border disabled:cursor-not-allowed disabled:opacity-50";
+
+const CATALOG_STORAGE_KEY = "af.skills.catalogo";
+const CATALOG_HISTORY_LIMIT = 5;
+
+function loadCatalogHistory(): string[] {
+  try {
+    if (typeof localStorage === "undefined") return [];
+    const saved = JSON.parse(localStorage.getItem(CATALOG_STORAGE_KEY) ?? "[]");
+    return Array.isArray(saved)
+      ? saved.filter((x): x is string => typeof x === "string" && x.trim() !== "").slice(0, CATALOG_HISTORY_LIMIT)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCatalogHistory(url: string) {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const clean = url.trim();
+    if (!clean) return;
+    const current = loadCatalogHistory().filter((item) => item !== clean);
+    localStorage.setItem(CATALOG_STORAGE_KEY, JSON.stringify([clean, ...current].slice(0, CATALOG_HISTORY_LIMIT)));
+  } catch {}
+}
 
 function SkillEditorForm({
   draft,
@@ -151,6 +178,16 @@ export function SkillsSettings(props: {
   const [confirmReplace, setConfirmReplace] = useState<SkillDraft | null>(null);
   const [version, setVersion] = useState(0);
 
+  const [catalogUrl, setCatalogUrl] = useState("");
+  const [catalogHistory, setCatalogHistory] = useState<string[]>(() => loadCatalogHistory());
+  const [buscando, setBuscando] = useState(false);
+  const [catalogFolder, setCatalogFolder] = useState<string | null>(null);
+  const [catalogSkills, setCatalogSkills] = useState<SkillCatalogItem[] | null>(null);
+  const [selectedSkills, setSelectedSkills] = useState<Set<string>>(new Set());
+  const [catalogProblem, setCatalogProblem] = useState<string | null>(null);
+  const [confirmCatalogReplace, setConfirmCatalogReplace] = useState<string[] | null>(null);
+  const [installing, setInstalling] = useState(false);
+
   useEffect(() => {
     let active = true;
     setLoading(true);
@@ -247,6 +284,65 @@ export function SkillsSettings(props: {
       toast({ title: result.message, tone: "error" });
     } else {
       setVersion((v) => v + 1);
+    }
+  };
+
+  const handlePreview = async () => {
+    const url = catalogUrl.trim();
+    if (!url) return;
+    saveCatalogHistory(url);
+    setCatalogHistory(loadCatalogHistory());
+    setBuscando(true);
+    setCatalogProblem(null);
+    setCatalogSkills(null);
+    setCatalogFolder(null);
+    setSelectedSkills(new Set());
+
+    const result = await send({
+      type: "preview_skill_catalog",
+      url,
+    });
+    setBuscando(false);
+
+    if (result.type === "skill_catalog") {
+      setCatalogFolder(result.carpeta);
+      setCatalogSkills(result.skills);
+      setSelectedSkills(new Set(result.skills.map((s) => s.nombre)));
+    } else if (result.type === "error") {
+      setCatalogProblem(result.message);
+    }
+  };
+
+  const handleInstall = async (sobrescribir = false) => {
+    if (!catalogFolder) return;
+    const elegidas = catalogSkills
+      ? catalogSkills.filter((s) => selectedSkills.has(s.nombre)).map((s) => s.nombre)
+      : [];
+    if (elegidas.length === 0) return;
+
+    setInstalling(true);
+    setCatalogProblem(null);
+    const result = await send({
+      type: "install_skills",
+      carpeta: catalogFolder,
+      nombres: elegidas,
+      sobrescribir,
+    });
+    setInstalling(false);
+
+    if (result.type === "done") {
+      toast({ title: `Instaladas ${elegidas.length} skills.` });
+      setVersion((v) => v + 1);
+      setCatalogSkills(null);
+      setCatalogFolder(null);
+      setSelectedSkills(new Set());
+      setConfirmCatalogReplace(null);
+    } else if (result.type === "error") {
+      if (!sobrescribir && result.message.includes("ya existen")) {
+        setConfirmCatalogReplace(elegidas);
+      } else {
+        setCatalogProblem(result.message);
+      }
     }
   };
 
@@ -377,6 +473,143 @@ export function SkillsSettings(props: {
           </p>
         )}
       </div>
+
+      <Group title="Instalar desde un repositorio">
+        <div className="p-4 space-y-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handlePreview();
+            }}
+            className="flex items-end gap-2"
+          >
+            <div className="flex-1">
+              <Field label="Dirección del repositorio">
+                <TextInput
+                  data-testid="catalog-url"
+                  placeholder="https://github.com/usuario/skills"
+                  value={catalogUrl}
+                  onChange={(e) => setCatalogUrl(e.target.value)}
+                  disabled={disabled || buscando || installing}
+                  list="catalog-urls"
+                />
+              </Field>
+              <datalist id="catalog-urls">
+                {catalogHistory.map((u) => (
+                  <option key={u} value={u} />
+                ))}
+              </datalist>
+            </div>
+            <Button
+              variant="secondary"
+              data-testid="catalog-preview"
+              disabled={disabled || buscando || installing || catalogUrl.trim() === ""}
+              type="submit"
+            >
+              Buscar skills
+            </Button>
+          </form>
+
+          {buscando && (
+            <p className="py-2 text-center text-compact text-muted-foreground shimmer">
+              Clonando y leyendo…
+            </p>
+          )}
+
+          {catalogProblem && (
+            <p role="alert" className="text-sm text-error">
+              {catalogProblem}
+            </p>
+          )}
+
+          {!buscando && catalogSkills !== null && catalogSkills.length === 0 && (
+            <p className="py-2 text-center text-compact text-muted-foreground">
+              Ese repositorio no tiene ninguna carpeta con SKILL.md.
+            </p>
+          )}
+        </div>
+
+        {catalogSkills && catalogSkills.length > 0 && (
+          <div className="p-4 space-y-3">
+            <div
+              data-testid="catalog-warning"
+              role="alert"
+              className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning"
+            >
+              Son instrucciones de otra persona: el agente las obedecerá. Revísalas antes de usarlas.
+            </div>
+
+            <div
+              data-testid="catalog-list"
+              className="divide-y divide-border rounded-xl border border-card-border"
+            >
+              {catalogSkills.map((item) => (
+                <label
+                  key={item.nombre}
+                  className="flex items-center gap-3 px-4 py-3 cursor-pointer select-none"
+                >
+                  <input
+                    type="checkbox"
+                    data-testid="catalog-pick"
+                    checked={selectedSkills.has(item.nombre)}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setSelectedSkills((prev) => {
+                        const next = new Set(prev);
+                        if (checked) {
+                          next.add(item.nombre);
+                        } else {
+                          next.delete(item.nombre);
+                        }
+                        return next;
+                      });
+                    }}
+                    className="size-4 rounded border-card-border"
+                  />
+                  <span className="font-mono font-medium text-foreground">{item.nombre}</span>
+                  <span className="min-w-0 flex-1 truncate text-compact text-muted-foreground">
+                    {item.descripcion}
+                  </span>
+                </label>
+              ))}
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                variant="primary"
+                data-testid="catalog-install"
+                disabled={disabled || installing || selectedSkills.size === 0}
+                onClick={() => void handleInstall(false)}
+              >
+                Instalar las elegidas
+              </Button>
+            </div>
+          </div>
+        )}
+      </Group>
+
+      {confirmCatalogReplace && (
+        <Dialog
+          title="¿Reemplazarla?"
+          description="Ya tienes una skill con ese nombre. ¿Reemplazarla?"
+          onClose={() => setConfirmCatalogReplace(null)}
+          footer={
+            <div className="flex justify-end gap-1">
+              <Button variant="ghost" onClick={() => setConfirmCatalogReplace(null)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  void handleInstall(true);
+                }}
+              >
+                Reemplazar
+              </Button>
+            </div>
+          }
+        />
+      )}
 
       {confirmReplace && (
         <Dialog
