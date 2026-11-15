@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use af_core::agent::AgentEvent;
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{ConversacionId, MensajeId, ModeloAuxiliar, ModoPermisos};
+use af_core::model::{ConversacionId, MensajeId, ModeloAuxiliar, ModoPermisos, RaizId};
 use af_process::{
     EnvSpec, Executable, Labels, ProcessEvent, ProcessHandle, ProcessSpec, StdinMode, TargetOs,
 };
@@ -49,6 +49,16 @@ pub(crate) enum AuxPurpose {
     Recap {
         conversation: ConversacionId,
         message: MensajeId,
+    },
+    /// Recorrido guiado de cambios de una raíz.
+    #[expect(dead_code, reason = "lo usa OC-71")]
+    Walkthrough {
+        conversation: ConversacionId,
+        root: RaizId,
+        huella: String,
+        longitud: u32,
+        diff: String,
+        reply: oneshot::Sender<CommandResult>,
     },
 }
 
@@ -493,6 +503,30 @@ impl Actor {
                 conversation,
                 message,
             } => self.apply_recap(&conversation, &message, result),
+            AuxPurpose::Walkthrough {
+                conversation: _,
+                root: _,
+                huella: _,
+                longitud: _,
+                diff,
+                reply,
+            } => {
+                let _ = reply.send(match result {
+                    Ok(text) => match crate::walkthrough::parse_walkthrough(&text, &diff) {
+                        Ok(recorrido) => CommandResult::Walkthrough {
+                            recorrido: Some(recorrido),
+                        },
+                        Err(motivo) => CommandResult::Error {
+                            code: ErrorCode::Internal,
+                            message: format!("El modelo no devolvió un recorrido válido: {motivo}"),
+                        },
+                    },
+                    Err(mensaje) => CommandResult::Error {
+                        code: ErrorCode::Internal,
+                        message: mensaje,
+                    },
+                });
+            }
         }
     }
 }

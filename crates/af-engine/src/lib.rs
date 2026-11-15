@@ -36,7 +36,6 @@ mod titles;
 mod transcript;
 mod user_mcp;
 mod viewer;
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa OC-70"))]
 pub(crate) mod walkthrough;
 mod worktrees;
 mod writers;
@@ -410,6 +409,13 @@ enum Message {
     },
     /// Toca otra tanda del relleno inicial del índice de mensajes.
     IndexBackfill,
+    WalkthroughDiff {
+        conversation: ConversacionId,
+        root: RaizId,
+        generate: bool,
+        diff: Box<Result<CommandResult, String>>,
+        reply: oneshot::Sender<CommandResult>,
+    },
 }
 
 pub(crate) struct ConversationState {
@@ -561,6 +567,21 @@ impl Actor {
                             Command::OpenTui { conversation, cols, rows },
                             reply,
                         ) => self.open_tui(conversation, cols, rows, reply),
+                        Message::Command(
+                            Command::GenerateWalkthrough { conversation, root },
+                            reply,
+                        ) => self.walkthrough_request(&conversation, &root, true, reply),
+                        Message::Command(
+                            Command::GetWalkthrough { conversation, root },
+                            reply,
+                        ) => self.walkthrough_request(&conversation, &root, false, reply),
+                        Message::WalkthroughDiff {
+                            conversation,
+                            root,
+                            generate,
+                            diff,
+                            reply,
+                        } => self.on_walkthrough_diff(&conversation, &root, generate, *diff, reply),
                         Message::TuiLocated { conversation, executable, cols, rows, reply } => {
                             let result = self.tui_located(conversation, executable, cols, rows).await;
                             let _ = reply.send(result);

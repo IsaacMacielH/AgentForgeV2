@@ -1,7 +1,11 @@
 //! Recorrido guiado de cambios con modelo auxiliar.
 
-use af_core::model::{EtiquetaParada, FragmentoParada, Parada, Recorrido};
+use af_core::ipc::{CommandResult, ErrorCode};
+use af_core::model::{ConversacionId, EtiquetaParada, FragmentoParada, Parada, RaizId, Recorrido};
 use serde::Deserialize;
+use tokio::sync::oneshot;
+
+use crate::{Actor, Message};
 
 /// Longitud máxima en caracteres del diff para generar un recorrido.
 pub(crate) const MAX_WALKTHROUGH_DIFF_CHARS: usize = 60_000;
@@ -350,6 +354,138 @@ pub(crate) fn parse_walkthrough(text: &str, diff: &str) -> Result<Recorrido, Str
         sin_cubrir,
         desactualizado: false,
     })
+}
+
+impl Actor {
+    /// Las dos órdenes empiezan aquí: piden el diff fuera del actor.
+    pub(crate) fn walkthrough_request(
+        &mut self,
+        id: &ConversacionId,
+        root: &RaizId,
+        generate: bool,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let job = match self.diff_job(id, root) {
+            Ok(job) => job,
+            Err(result) => {
+                let _ = reply.send(*result);
+                return;
+            }
+        };
+        let messages = self.messages.clone();
+        let id = id.clone();
+        let root = root.clone();
+        tokio::spawn(async move {
+            let diff = Box::new(Ok(crate::viewer::run_diff(job).await));
+            let _ = messages
+                .send(Message::WalkthroughDiff {
+                    conversation: id,
+                    root,
+                    generate,
+                    diff,
+                    reply,
+                })
+                .await;
+        });
+    }
+
+    /// Vuelve el diff: genera, o lee y compara.
+    pub(crate) fn on_walkthrough_diff(
+        &mut self,
+        id: &ConversacionId,
+        root: &RaizId,
+        generate: bool,
+        diff: Result<CommandResult, String>,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let (texto, recortado) = match diff {
+            Ok(CommandResult::Diff {
+                texto, recortado, ..
+            }) => (texto, recortado),
+            Ok(err @ CommandResult::Error { .. }) => {
+                let _ = reply.send(err);
+                return;
+            }
+            Ok(other) => {
+                let _ = reply.send(other);
+                return;
+            }
+            Err(e) => {
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: e,
+                });
+                return;
+            }
+        };
+
+        if recortado {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Los cambios de este turno pesan más de 1 MB: el recorrido no se genera."
+                    .to_owned(),
+            });
+            return;
+        }
+        if texto.trim().is_empty() {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "No hay cambios en el último turno.".to_owned(),
+            });
+            return;
+        }
+
+        if texto.chars().count() > MAX_WALKTHROUGH_DIFF_CHARS {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Los cambios de este turno son demasiado grandes para el recorrido."
+                    .to_owned(),
+            });
+            return;
+        }
+
+        if !generate {
+            let _ = reply.send(CommandResult::Walkthrough { recorrido: None });
+            return;
+        }
+
+        if !self.aux_available() {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: "No hay modelo auxiliar: elígelo en Ajustes → Proveedores.".to_owned(),
+            });
+            return;
+        }
+
+        let paths = diff_paths(&texto);
+        if paths.is_empty() {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "El diff no nombra ningún archivo.".to_owned(),
+            });
+            return;
+        }
+
+        let prompt = walkthrough_prompt(&paths, &texto);
+        if prompt.chars().count() > MAX_WALKTHROUGH_PROMPT_CHARS {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Los cambios de este turno son demasiado grandes para el recorrido."
+                    .to_owned(),
+            });
+            return;
+        }
+
+        let purpose = crate::auxiliary::AuxPurpose::Walkthrough {
+            conversation: id.clone(),
+            root: root.clone(),
+            huella: fingerprint(&texto),
+            longitud: texto.chars().count() as u32,
+            diff: texto,
+            reply,
+        };
+        self.request_aux(purpose, prompt);
+    }
 }
 
 #[cfg(test)]
