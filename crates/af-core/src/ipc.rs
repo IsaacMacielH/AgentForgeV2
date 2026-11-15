@@ -11,17 +11,17 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
-    Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
-    Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
-    LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
-    ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido, Rol,
-    RolId, ServidorMcp, ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId,
-    TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, CommitGit,
+    Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId,
+    DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo,
+    GrupoId, GrupoParalelo, LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar,
+    ModeloInfo, ModeloReserva, ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId,
+    RamaGit, Recorrido, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillDraft,
+    StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 45;
+pub const PROTOCOL_VERSION: u32 = 46;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -759,6 +759,36 @@ pub enum Command {
         /// La raíz cuyos cambios se recorren.
         root: RaizId,
     },
+    /// Las skills visibles: las globales y, con un espacio, también las suyas.
+    ListSkills {
+        /// El espacio del proyecto, si lo hay.
+        espacio: Option<EspacioId>,
+    },
+    /// Las instrucciones de una skill.
+    ReadSkill {
+        /// El espacio del proyecto, si lo hay.
+        espacio: Option<EspacioId>,
+        /// El nombre de la skill.
+        nombre: String,
+        /// Global o de un proyecto.
+        ambito: AmbitoSkill,
+    },
+    /// Crea o reemplaza una skill.
+    SaveSkill {
+        /// El espacio del proyecto, si lo hay.
+        espacio: Option<EspacioId>,
+        /// Los datos de la skill a guardar.
+        skill: SkillDraft,
+    },
+    /// Borra una skill.
+    DeleteSkill {
+        /// El espacio del proyecto, si lo hay.
+        espacio: Option<EspacioId>,
+        /// El nombre de la skill.
+        nombre: String,
+        /// Global o de un proyecto.
+        ambito: AmbitoSkill,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -995,6 +1025,16 @@ pub enum CommandResult {
     Walkthrough {
         /// El recorrido generado o guardado, si lo hay.
         recorrido: Option<Recorrido>,
+    },
+    /// Las skills visibles.
+    Skills {
+        /// Las skills globales y, con un espacio, también las de ese proyecto.
+        skills: Vec<Skill>,
+    },
+    /// El texto con las instrucciones de la skill.
+    SkillText {
+        /// Las instrucciones guardadas en el SKILL.md.
+        texto: String,
     },
     /// Falló.
     Error {
@@ -2268,6 +2308,26 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 root: RaizId("r".into()),
             },
+            Command::ListSkills { espacio: None },
+            Command::ReadSkill {
+                espacio: None,
+                nombre: "revision".into(),
+                ambito: AmbitoSkill::Global,
+            },
+            Command::SaveSkill {
+                espacio: None,
+                skill: SkillDraft {
+                    nombre: "revision".into(),
+                    descripcion: "Revisa cambios".into(),
+                    instrucciones: "Mira...".into(),
+                    ambito: AmbitoSkill::Global,
+                },
+            },
+            Command::DeleteSkill {
+                espacio: None,
+                nombre: "revision".into(),
+                ambito: AmbitoSkill::Global,
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2332,6 +2392,22 @@ mod tests {
             ServerMessage::Response {
                 id: 9,
                 result: CommandResult::Walkthrough { recorrido: None },
+            },
+            ServerMessage::Response {
+                id: 10,
+                result: CommandResult::Skills {
+                    skills: vec![Skill {
+                        nombre: "revision".into(),
+                        descripcion: "Revisa cambios".into(),
+                        ambito: AmbitoSkill::Global,
+                    }],
+                },
+            },
+            ServerMessage::Response {
+                id: 11,
+                result: CommandResult::SkillText {
+                    texto: "instrucciones".into(),
+                },
             },
             ServerMessage::Event {
                 seq: 0,

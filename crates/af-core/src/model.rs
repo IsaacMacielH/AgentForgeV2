@@ -1343,6 +1343,43 @@ pub struct Recorrido {
     pub desactualizado: bool,
 }
 
+/// Dónde vive una skill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AmbitoSkill {
+    /// Global para toda la aplicación.
+    Global,
+    /// Del proyecto en el que está abierta la conversación.
+    Proyecto,
+}
+
+/// Una skill instalada, sin su cuerpo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Skill {
+    /// El nombre, que es también el de su carpeta.
+    pub nombre: String,
+    /// Una línea que dice para qué sirve.
+    pub descripcion: String,
+    /// Global o de un proyecto.
+    pub ambito: AmbitoSkill,
+}
+
+/// Lo que se guarda al crear o editar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SkillDraft {
+    /// El nombre.
+    pub nombre: String,
+    /// La descripción.
+    pub descripcion: String,
+    /// Las instrucciones, tal cual.
+    pub instrucciones: String,
+    /// Dónde vive.
+    pub ambito: AmbitoSkill,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1588,5 +1625,27 @@ mod tests {
         assert_eq!(json["paradas"][0]["titulo"], "Inicio");
         assert_eq!(json["paradas"][0]["etiqueta"], "clave");
         assert_eq!(json["sin_cubrir"][0], "README.md");
+    }
+
+    #[test]
+    fn skills_round_trip() {
+        let skill = Skill {
+            nombre: "revision".into(),
+            descripcion: "Revisa cambios".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let json = ida_y_vuelta(&skill);
+        assert_eq!(json["nombre"], "revision");
+        assert_eq!(json["ambito"], "global");
+
+        let draft = SkillDraft {
+            nombre: "test".into(),
+            descripcion: "Desc".into(),
+            instrucciones: "Inst".into(),
+            ambito: AmbitoSkill::Proyecto,
+        };
+        let json_draft = ida_y_vuelta(&draft);
+        assert_eq!(json_draft["nombre"], "test");
+        assert_eq!(json_draft["ambito"], "proyecto");
     }
 }

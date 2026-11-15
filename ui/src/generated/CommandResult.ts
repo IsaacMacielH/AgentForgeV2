@@ -12,6 +12,7 @@ import type { RamaGit } from "./RamaGit";
 import type { Recorrido } from "./Recorrido";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
+import type { Skill } from "./Skill";
 import type { Snapshot } from "./Snapshot";
 import type { TerminalInfo } from "./TerminalInfo";
 import type { WorktreeGit } from "./WorktreeGit";
@@ -163,7 +164,15 @@ resultado: GitAnswer, } | { "type": "walkthrough",
 /**
  * El recorrido generado o guardado, si lo hay.
  */
-recorrido: Recorrido | null, } | { "type": "error", 
+recorrido: Recorrido | null, } | { "type": "skills", 
+/**
+ * Las skills globales y, con un espacio, también las de ese proyecto.
+ */
+skills: Array<Skill>, } | { "type": "skill_text", 
+/**
+ * Las instrucciones guardadas en el SKILL.md.
+ */
+texto: string, } | { "type": "error", 
 /**
  * Tipo de error.
  */
