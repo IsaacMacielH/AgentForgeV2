@@ -28,6 +28,7 @@ import {
   send,
 } from "./core";
 import { openInMenuItems } from "./openIn";
+import { shellTerminal } from "./shellMode";
 import { conversationToMarkdown, exportFileName } from "./exportMarkdown";
 import type { Mensaje } from "./generated/Mensaje";
 import {
@@ -776,6 +777,31 @@ export function App() {
     if (result.type === "terminal") openPanel("terminal", result.info.id);
   };
 
+  const runInShell = async (command: string): Promise<boolean> => {
+    if (!espacioId || !current) return false;
+    const existing = shellTerminal(latest.current.terminals, espacioId);
+    let id: string;
+    if (existing) {
+      id = existing.id;
+    } else {
+      const result = await run({
+        type: "open_terminal",
+        espacio: espacioId,
+        cwd: current.conversacion.raices[0].ruta,
+        ...guessTerminalSize(),
+      });
+      if (result.type !== "terminal") return false;
+      id = result.info.id;
+    }
+    openPanel("terminal", id);
+    const inputResult = await run({
+      type: "terminal_input",
+      terminal: id,
+      data: command + "\r",
+    });
+    return inputResult.type !== "error";
+  };
+
   const openTui = async (conversation: string) => {
     const result = await run({ type: "open_tui", conversation, ...guessTerminalSize() });
     if (result.type === "terminal") openPanel("terminal", result.info.id);
@@ -1507,6 +1533,7 @@ export function App() {
                   onNewIn={(folder) => void startIn(folder)}
                   onOpenFolder={() => void openFolder()}
                   onMultiRun={(text) => new Promise((resolve) => openMultiRun(text, resolve))}
+                  onShell={runInShell}
                 />
               );
               return (

@@ -58,6 +58,7 @@ import {
 import { InlinePicker, type PickerItem } from "./InlinePicker";
 import { fileIndexFor, mentionText, rankMentions } from "./mentions";
 import { filterTexts, findText, textsFor, toPickerItems } from "./savedTexts";
+import { inShellMode, shellCommand } from "./shellMode";
 import { MODES, modeLabel } from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workModeLabel } from "./roles";
@@ -474,6 +475,7 @@ export function Composer({
   savedTexts,
   lastUsage,
   autoFocus = true,
+  onShell,
 }: {
   conversation: ConversationInfo;
   /** Su TUI está abierta: no se puede escribir aquí. */
@@ -529,6 +531,8 @@ export function Composer({
   lastUsage: UsoTurno | null;
   /** Toma el foco al aparecer. Con varios chats a la vez, solo el activo. */
   autoFocus?: boolean;
+  /** Ejecuta un comando en la terminal del proyecto. Resuelve `false` si falló. */
+  onShell: (command: string) => Promise<boolean>;
 }) {
   const inputId = useId();
   const id = conversation.conversacion.id;
@@ -788,6 +792,20 @@ export function Composer({
   const blocked = disabled || locked;
   const submit = () => {
     if (blocked || !hasContent) return;
+    const shellCmd = attachments.length === 0 ? shellCommand(text) : null;
+    if (shellCmd !== null) {
+      void onShell(shellCmd).then((ok) => {
+        if (ok) {
+          if (draftTimer.current !== null) {
+            clearTimeout(draftTimer.current);
+            draftTimer.current = null;
+          }
+          setText("");
+          saveDraft(id, "");
+        }
+      });
+      return;
+    }
     const sentText = text;
     const sent = attachments;
     // El guardado con retardo del texto enviado no debe llegar después de borrarlo.
@@ -1023,6 +1041,11 @@ export function Composer({
             }}
             className="block min-h-10 w-full resize-none rounded-md bg-transparent p-2 text-base leading-6 outline-none! placeholder:text-placeholder disabled:opacity-50"
           />
+          {inShellMode(text) && (
+            <p data-testid="shell-hint" className="px-2 pb-1 text-sm text-muted-foreground">
+              Se ejecutará en la terminal del proyecto; no se envía a {agent}.
+            </p>
+          )}
           {armed && (
             <p data-testid="goal-armed-hint" className="px-2 pb-1 text-sm text-muted-foreground">
               Este mensaje será el objetivo: descríbelo de forma que se entienda sin la conversación.
@@ -1093,7 +1116,7 @@ export function Composer({
                 {hasContent && (
                   <button
                     type="submit"
-                    aria-label="Poner en cola"
+                    aria-label={inShellMode(text) ? "Ejecutar en la terminal" : "Poner en cola"}
                     data-testid="queue"
                     disabled={blocked}
                     className={`send-button flex size-7 shrink-0 cursor-default items-center justify-center rounded-full bg-primary text-primary-foreground shadow-send enabled:hover:bg-primary-hover ${
@@ -1107,7 +1130,7 @@ export function Composer({
             ) : (
               <button
                 type="submit"
-                aria-label="Enviar"
+                aria-label={inShellMode(text) ? "Ejecutar en la terminal" : "Enviar"}
                 data-testid="send"
                 data-empty={!hasContent || undefined}
                 disabled={blocked || !hasContent}

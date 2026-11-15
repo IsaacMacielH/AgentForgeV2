@@ -47,6 +47,7 @@ export function ConversationPane({
   onNewIn,
   onOpenFolder,
   onMultiRun,
+  onShell,
 }: {
   state: State;
   conversation: ConversationInfo;
@@ -78,6 +79,8 @@ export function ConversationPane({
   onOpenFolder: () => void;
   /** Abre el lanzador de multi-runs con lo escrito. Resuelve `true` si se lanzó. */
   onMultiRun: (text: string) => Promise<boolean>;
+  /** Ejecuta un comando en la terminal del proyecto. Resuelve `false` si falló. */
+  onShell: (command: string) => Promise<boolean>;
 }) {
   const id = current.conversacion.id;
   const running = current.turn.state === "running";
@@ -429,6 +432,7 @@ export function ConversationPane({
             onEditRoles={onEditRoles}
             savedTexts={state.savedTexts}
             lastUsage={lastUsage}
+            onShell={onShell}
           />
         </>
       )}
