@@ -12,16 +12,17 @@ use ts_rs::TS;
 use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, CommitGit, Concesion,
-    ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto,
-    Equipo, Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
-    LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
-    ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido, Rol,
-    RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit,
-    Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId, DetalleGitHub,
+    DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo,
+    GrupoId, GrupoParalelo, ItemGitHub, LimiteUso, Mensaje, MensajeEnCola, MensajeId,
+    ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos, OrigenModelos, Preset, PresetId,
+    ProgramadaId, RaizId, RamaGit, Recorrido, RepositorioGitHub, Rol, RolId, ServidorMcp,
+    ServidorMcpId, SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit, Sujeto, Tarea,
+    TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 47;
+pub const PROTOCOL_VERSION: u32 = 48;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -803,6 +804,23 @@ pub enum Command {
         /// Si se deben sobrescribir las que ya existan.
         sobrescribir: bool,
     },
+    /// Lista los issues (`pulls: false`) o las pull requests (`pulls: true`) de un proyecto.
+    ListGithub {
+        /// El espacio del proyecto.
+        espacio: EspacioId,
+        /// Si busca pull requests en lugar de issues.
+        pulls: bool,
+    },
+    /// Lee un issue o una pull request de un proyecto.
+    ReadGithub {
+        /// El espacio del proyecto.
+        espacio: EspacioId,
+        /// Si lee una pull request en lugar de un issue.
+        pulls: bool,
+        /// El número del issue o pull request.
+        #[ts(type = "number")]
+        numero: u64,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -1056,6 +1074,18 @@ pub enum CommandResult {
         carpeta: String,
         /// Las skills que se pueden instalar.
         skills: Vec<SkillCatalogItem>,
+    },
+    /// La lista de GitHub de un proyecto.
+    GithubList {
+        /// El repositorio, si se pudo leer.
+        repositorio: Option<RepositorioGitHub>,
+        /// Los issues o las pull requests.
+        items: Vec<ItemGitHub>,
+    },
+    /// Un issue o una pull request con su cuerpo.
+    GithubDetail {
+        /// El detalle.
+        detalle: DetalleGitHub,
     },
     /// Falló.
     Error {
@@ -2357,6 +2387,15 @@ mod tests {
                 nombres: vec!["uno".into()],
                 sobrescribir: true,
             },
+            Command::ListGithub {
+                espacio: EspacioId("esp-1".into()),
+                pulls: false,
+            },
+            Command::ReadGithub {
+                espacio: EspacioId("esp-1".into()),
+                pulls: true,
+                numero: 42,
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2447,6 +2486,42 @@ mod tests {
                         descripcion: "desc".into(),
                         carpeta: "skills/uno".into(),
                     }],
+                },
+            },
+            ServerMessage::Response {
+                id: 13,
+                result: CommandResult::GithubList {
+                    repositorio: Some(RepositorioGitHub {
+                        nombre: "acme/repo".into(),
+                        url: "https://github.com/acme/repo".into(),
+                    }),
+                    items: vec![ItemGitHub {
+                        numero: 1,
+                        titulo: "Issue 1".into(),
+                        estado: "OPEN".into(),
+                        autor: "alice".into(),
+                        actualizado: "2026-11-15T12:00:00Z".into(),
+                        url: "https://github.com/acme/repo/issues/1".into(),
+                        borrador: false,
+                        rama: None,
+                        base: None,
+                    }],
+                },
+            },
+            ServerMessage::Response {
+                id: 14,
+                result: CommandResult::GithubDetail {
+                    detalle: DetalleGitHub {
+                        numero: 1,
+                        titulo: "Issue 1".into(),
+                        cuerpo: "Hola".into(),
+                        estado: "OPEN".into(),
+                        autor: "alice".into(),
+                        url: "https://github.com/acme/repo/issues/1".into(),
+                        comentarios: 3,
+                        rama: None,
+                        base: None,
+                    },
                 },
             },
             ServerMessage::Event {

@@ -2,14 +2,17 @@
 import type { CommitGit } from "./CommitGit";
 import type { Conocimiento } from "./Conocimiento";
 import type { ConversationInfo } from "./ConversationInfo";
+import type { DetalleGitHub } from "./DetalleGitHub";
 import type { DirEntry } from "./DirEntry";
 import type { ErrorCode } from "./ErrorCode";
 import type { GitAnswer } from "./GitAnswer";
 import type { GrupoParalelo } from "./GrupoParalelo";
+import type { ItemGitHub } from "./ItemGitHub";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
 import type { RamaGit } from "./RamaGit";
 import type { Recorrido } from "./Recorrido";
+import type { RepositorioGitHub } from "./RepositorioGitHub";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Skill } from "./Skill";
@@ -181,7 +184,19 @@ carpeta: string,
 /**
  * Las skills que se pueden instalar.
  */
-skills: Array<SkillCatalogItem>, } | { "type": "error", 
+skills: Array<SkillCatalogItem>, } | { "type": "github_list", 
+/**
+ * El repositorio, si se pudo leer.
+ */
+repositorio: RepositorioGitHub | null, 
+/**
+ * Los issues o las pull requests.
+ */
+items: Array<ItemGitHub>, } | { "type": "github_detail", 
+/**
+ * El detalle.
+ */
+detalle: DetalleGitHub, } | { "type": "error", 
 /**
  * Tipo de error.
  */

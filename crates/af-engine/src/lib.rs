@@ -16,6 +16,7 @@ mod dev_servers;
 pub(crate) mod fallback;
 mod fork;
 mod git_panel;
+pub(crate) mod github;
 mod goals;
 mod knowledge;
 mod message_queue;
@@ -249,6 +250,7 @@ impl Engine {
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
+            github_jobs: github::Jobs::default(),
         };
         actor.load_providers();
         actor.load_roles();
@@ -425,6 +427,12 @@ enum Message {
         result: Result<(), String>,
         reply: oneshot::Sender<CommandResult>,
     },
+    /// Terminó una lectura o listado de GitHub.
+    GithubDone {
+        job: github::GithubJob,
+        result: Result<github::GithubPayload, (ErrorCode, String)>,
+        reply: oneshot::Sender<CommandResult>,
+    },
 }
 
 pub(crate) struct ConversationState {
@@ -529,6 +537,7 @@ struct Actor {
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
+    pub(crate) github_jobs: github::Jobs,
 }
 
 impl Actor {
@@ -588,6 +597,17 @@ impl Actor {
                             Command::PreviewSkillCatalog { url },
                             reply,
                         ) => self.preview_skill_catalog(&url, reply),
+                        Message::Command(
+                            Command::ListGithub { espacio, pulls },
+                            reply,
+                        ) => self.github_request(&espacio, pulls, None, reply),
+                        Message::Command(
+                            Command::ReadGithub { espacio, pulls, numero },
+                            reply,
+                        ) => self.github_request(&espacio, pulls, Some(numero), reply),
+                        Message::GithubDone { job, result, reply } => {
+                            self.on_github_done(job, result, reply);
+                        }
                         Message::SkillCatalogReady {
                             id,
                             clone_dir,
@@ -1016,6 +1036,8 @@ impl Actor {
             | Command::GenerateWalkthrough { .. }
             | Command::GetWalkthrough { .. }
             | Command::PreviewSkillCatalog { .. }
+            | Command::ListGithub { .. }
+            | Command::ReadGithub { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),

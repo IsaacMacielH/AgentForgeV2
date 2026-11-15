@@ -854,4 +854,24 @@ nombres: Array<string>,
 /**
  * Si se deben sobrescribir las que ya existan.
  */
-sobrescribir: boolean, };
+sobrescribir: boolean, } | { "type": "list_github", 
+/**
+ * El espacio del proyecto.
+ */
+espacio: EspacioId, 
+/**
+ * Si busca pull requests en lugar de issues.
+ */
+pulls: boolean, } | { "type": "read_github", 
+/**
+ * El espacio del proyecto.
+ */
+espacio: EspacioId, 
+/**
+ * Si lee una pull request en lugar de un issue.
+ */
+pulls: boolean, 
+/**
+ * El número del issue o pull request.
+ */
+numero: number, };
