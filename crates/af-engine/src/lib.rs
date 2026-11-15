@@ -31,6 +31,7 @@ mod roots;
 mod saved_texts;
 mod scheduled;
 mod session_files;
+pub(crate) mod skills;
 mod terminals;
 mod titles;
 mod transcript;
@@ -970,6 +971,18 @@ impl Actor {
                 agente,
                 modelo,
             } => self.fork_conversation(&conversation, &message, agente, modelo),
+            Command::ListSkills { espacio } => self.list_skills(espacio.as_ref()),
+            Command::ReadSkill {
+                espacio,
+                nombre,
+                ambito,
+            } => self.read_skill(espacio.as_ref(), &nombre, ambito),
+            Command::SaveSkill { espacio, skill } => self.save_skill(espacio.as_ref(), skill),
+            Command::DeleteSkill {
+                espacio,
+                nombre,
+                ambito,
+            } => self.delete_skill(espacio.as_ref(), &nombre, ambito),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

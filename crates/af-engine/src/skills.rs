@@ -1,0 +1,649 @@
+//! Biblioteca de skills propias de AgentForge.
+//!
+//! Guarda y lee archivos `SKILL.md` estructurados, tanto globales
+//! (en `<datos>/skills/<nombre>/SKILL.md`) como de un proyecto
+//! (en `<proyecto>/.agentforge/skills/<nombre>/SKILL.md`).
+
+use std::path::{Path, PathBuf};
+
+use af_core::ipc::{CommandResult, ErrorCode};
+use af_core::model::{AmbitoSkill, EspacioId, Skill, SkillDraft};
+
+use crate::Actor;
+
+const SKILL_FILE: &str = "SKILL.md";
+const MAX_SKILL_CHARS: usize = 60_000;
+const MAX_DESCRIPTION_CHARS: usize = 200;
+const MAX_SKILLS: usize = 500;
+
+/// 1 a 64 caracteres, solo `a-z`, `0-9` y `-`; no empieza ni acaba en `-` ni lleva `--`.
+pub(crate) fn valid_skill_name(name: &str) -> bool {
+    if name.is_empty() || name.len() > 64 {
+        return false;
+    }
+    if name.starts_with('-') || name.ends_with('-') || name.contains("--") {
+        return false;
+    }
+    name.chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Separa la cabecera del cuerpo. Devuelve `(descripción, instrucciones)` del texto de un SKILL.md.
+pub(crate) fn parse_skill(text: &str) -> Result<(String, String), String> {
+    let mut offset = 0;
+    let mut lines = text.split_inclusive('\n');
+
+    let first = lines
+        .next()
+        .ok_or_else(|| "El archivo está vacío.".to_string())?;
+    offset += first.len();
+    let first_trimmed = first.trim_end_matches(['\r', '\n']);
+    if first_trimmed != "---" {
+        return Err("La cabecera debe empezar con '---'.".to_string());
+    }
+
+    let mut description: Option<String> = None;
+    let mut closed = false;
+
+    for line in lines.by_ref() {
+        offset += line.len();
+        let line_trimmed = line.trim_end_matches(['\r', '\n']);
+        if line_trimmed == "---" {
+            closed = true;
+            break;
+        }
+        let lower = line_trimmed.to_ascii_lowercase();
+        if lower.starts_with("description:") {
+            let val = line_trimmed["description:".len()..].trim();
+            let cleaned = strip_quotes(val);
+            if !cleaned.is_empty() {
+                description = Some(cleaned.to_string());
+            }
+        }
+    }
+
+    if !closed {
+        return Err("Cabecera no cerrada con '---'.".to_string());
+    }
+
+    let desc = description.ok_or_else(|| "Falta la descripción en la cabecera.".to_string())?;
+    let body = text[offset..].trim();
+    if body.is_empty() {
+        return Err("El cuerpo de la skill está vacío.".to_string());
+    }
+
+    Ok((desc, body.to_string()))
+}
+
+fn strip_quotes(s: &str) -> &str {
+    let trimmed = s.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        return trimmed[1..trimmed.len() - 1].trim();
+    }
+    trimmed
+}
+
+/// El SKILL.md completo, con su cabecera y su salto final.
+pub(crate) fn render_skill(nombre: &str, descripcion: &str, instrucciones: &str) -> String {
+    format!(
+        "---\nname: {}\ndescription: {}\n---\n{}\n",
+        nombre.trim(),
+        descripcion.trim(),
+        instrucciones.trim()
+    )
+}
+
+fn bad_request(message: impl Into<String>) -> CommandResult {
+    CommandResult::Error {
+        code: ErrorCode::BadRequest,
+        message: message.into(),
+    }
+}
+
+fn not_found(message: impl Into<String>) -> CommandResult {
+    CommandResult::Error {
+        code: ErrorCode::NotFound,
+        message: message.into(),
+    }
+}
+
+fn internal(message: impl Into<String>) -> CommandResult {
+    CommandResult::Error {
+        code: ErrorCode::Internal,
+        message: message.into(),
+    }
+}
+
+fn collect_skills_from_dir(root: &Path, ambito: AmbitoSkill, out: &mut Vec<Skill>) {
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if !file_type.is_dir() {
+            continue;
+        }
+        let folder_name = entry.file_name().to_string_lossy().to_string();
+        if !valid_skill_name(&folder_name) {
+            continue;
+        }
+        let skill_path = entry.path().join(SKILL_FILE);
+        let Ok(meta) = std::fs::metadata(&skill_path) else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&skill_path) else {
+            continue;
+        };
+        if text.chars().count() > MAX_SKILL_CHARS {
+            continue;
+        }
+        let Ok((descripcion, _instrucciones)) = parse_skill(&text) else {
+            continue;
+        };
+        out.push(Skill {
+            nombre: folder_name,
+            descripcion,
+            ambito,
+        });
+    }
+}
+
+impl Actor {
+    /// `<datos>/skills` o `<proyecto>/.agentforge/skills`.
+    pub(crate) fn skills_root(
+        &self,
+        espacio: Option<&EspacioId>,
+        ambito: AmbitoSkill,
+    ) -> Result<PathBuf, String> {
+        match ambito {
+            AmbitoSkill::Global => Ok(self.config.data_dir.join("skills")),
+            AmbitoSkill::Proyecto => {
+                let espacio_id = espacio
+                    .ok_or_else(|| "No se indicó el espacio del proyecto.".to_string())?;
+                let espacios = self
+                    .storage
+                    .espacios()
+                    .map_err(|e| format!("Error al leer los espacios: {e}"))?;
+                let espacio_obj = espacios
+                    .into_iter()
+                    .find(|e| e.id == *espacio_id)
+                    .ok_or_else(|| "Ese espacio no existe.".to_string())?;
+                let carpeta = espacio_obj
+                    .carpeta_identidad
+                    .ok_or_else(|| "Este proyecto no tiene carpeta.".to_string())?;
+                Ok(PathBuf::from(carpeta).join(".agentforge").join("skills"))
+            }
+        }
+    }
+
+    /// Lista las skills globales y, si se indica un espacio, las del proyecto.
+    pub(crate) fn list_skills(&self, espacio: Option<&EspacioId>) -> CommandResult {
+        let mut skills = Vec::new();
+
+        if let Ok(global_root) = self.skills_root(None, AmbitoSkill::Global) {
+            collect_skills_from_dir(&global_root, AmbitoSkill::Global, &mut skills);
+        }
+
+        if let Some(espacio_id) = espacio {
+            match self.skills_root(Some(espacio_id), AmbitoSkill::Proyecto) {
+                Ok(project_root) => {
+                    collect_skills_from_dir(&project_root, AmbitoSkill::Proyecto, &mut skills);
+                }
+                Err(e) => return bad_request(e),
+            }
+        }
+
+        skills.sort_by(|a, b| {
+            match a.nombre.cmp(&b.nombre) {
+                std::cmp::Ordering::Equal => {
+                    match (a.ambito, b.ambito) {
+                        (AmbitoSkill::Proyecto, AmbitoSkill::Global) => std::cmp::Ordering::Less,
+                        (AmbitoSkill::Global, AmbitoSkill::Proyecto) => std::cmp::Ordering::Greater,
+                        _ => std::cmp::Ordering::Equal,
+                    }
+                }
+                other => other,
+            }
+        });
+
+        skills.truncate(MAX_SKILLS);
+        CommandResult::Skills { skills }
+    }
+
+    /// Lee el cuerpo de las instrucciones de una skill.
+    pub(crate) fn read_skill(
+        &self,
+        espacio: Option<&EspacioId>,
+        nombre: &str,
+        ambito: AmbitoSkill,
+    ) -> CommandResult {
+        if !valid_skill_name(nombre) {
+            return bad_request("El nombre de la skill no es válido.");
+        }
+        let root = match self.skills_root(espacio, ambito) {
+            Ok(r) => r,
+            Err(e) => return bad_request(e),
+        };
+        let file_path = root.join(nombre).join(SKILL_FILE);
+        if !file_path.is_file() {
+            return not_found("La skill no existe.");
+        }
+        let text = match std::fs::read_to_string(&file_path) {
+            Ok(t) => t,
+            Err(_) => return not_found("La skill no existe."),
+        };
+        match parse_skill(&text) {
+            Ok((_descripcion, instrucciones)) => CommandResult::SkillText {
+                texto: instrucciones,
+            },
+            Err(e) => internal(format!("Error al leer la skill: {e}")),
+        }
+    }
+
+    /// Guarda o actualiza una skill en su `SKILL.md` correspondiente.
+    pub(crate) fn save_skill(
+        &mut self,
+        espacio: Option<&EspacioId>,
+        skill: SkillDraft,
+    ) -> CommandResult {
+        if !valid_skill_name(&skill.nombre) {
+            return bad_request("El nombre de la skill no es válido.");
+        }
+        let descripcion = skill.descripcion.replace(['\r', '\n'], " ");
+        let desc_trimmed = descripcion.trim();
+        let desc_len = desc_trimmed.chars().count();
+        if desc_len == 0 || desc_len > MAX_DESCRIPTION_CHARS {
+            return bad_request("La descripción debe tener entre 1 y 200 caracteres.");
+        }
+        let inst_trimmed = skill.instrucciones.trim();
+        let inst_len = inst_trimmed.chars().count();
+        if inst_len == 0 || inst_len > MAX_SKILL_CHARS {
+            return bad_request("Las instrucciones deben tener entre 1 y 60 000 caracteres.");
+        }
+
+        let root = match self.skills_root(espacio, skill.ambito) {
+            Ok(r) => r,
+            Err(e) => return bad_request(e),
+        };
+        let skill_dir = root.join(&skill.nombre);
+        if let Err(e) = std::fs::create_dir_all(&skill_dir) {
+            return internal(format!("No se pudo crear la carpeta de la skill: {e}"));
+        }
+        let content = render_skill(&skill.nombre, desc_trimmed, inst_trimmed);
+        let target_file = skill_dir.join(SKILL_FILE);
+        let tmp_file = skill_dir.join(format!("{SKILL_FILE}.tmp"));
+
+        if let Err(e) = std::fs::write(&tmp_file, content.as_bytes()) {
+            return internal(format!("No se pudo escribir el archivo temporal: {e}"));
+        }
+        if let Err(e) = std::fs::rename(&tmp_file, &target_file) {
+            let _ = std::fs::remove_file(&tmp_file);
+            return internal(format!("No se pudo guardar la skill: {e}"));
+        }
+        CommandResult::Done
+    }
+
+    /// Borra una skill y su carpeta.
+    pub(crate) fn delete_skill(
+        &mut self,
+        espacio: Option<&EspacioId>,
+        nombre: &str,
+        ambito: AmbitoSkill,
+    ) -> CommandResult {
+        if !valid_skill_name(nombre) {
+            return bad_request("El nombre de la skill no es válido.");
+        }
+        let root = match self.skills_root(espacio, ambito) {
+            Ok(r) => r,
+            Err(e) => return bad_request(e),
+        };
+        let skill_dir = root.join(nombre);
+        let skill_file = skill_dir.join(SKILL_FILE);
+
+        if !skill_file.is_file() {
+            return not_found("La skill no existe.");
+        }
+        if let Err(e) = std::fs::remove_file(&skill_file) {
+            return internal(format!("No se pudo borrar el archivo de la skill: {e}"));
+        }
+        if let Err(e) = std::fs::remove_dir(&skill_dir) {
+            return internal(format!(
+                "No se pudo borrar la carpeta de la skill porque contiene otros archivos: {e}"
+            ));
+        }
+        CommandResult::Done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use af_core::ipc::Command;
+    use crate::{Engine, EngineConfig};
+
+    #[test]
+    fn valid_skill_name_rules() {
+        assert!(valid_skill_name("revision"));
+        assert!(valid_skill_name("a"));
+        assert!(valid_skill_name("skill-123"));
+        assert!(valid_skill_name("mi-skill-de-prueba"));
+        assert!(valid_skill_name(&"a".repeat(64)));
+
+        // Inválidos
+        assert!(!valid_skill_name("-a"));
+        assert!(!valid_skill_name("a-"));
+        assert!(!valid_skill_name("a--b"));
+        assert!(!valid_skill_name("A"));
+        assert!(!valid_skill_name("a/b"));
+        assert!(!valid_skill_name("a\\b"));
+        assert!(!valid_skill_name(&"a".repeat(65)));
+        assert!(!valid_skill_name(""));
+        assert!(!valid_skill_name("../fuera"));
+        assert!(!valid_skill_name("con espacio"));
+        assert!(!valid_skill_name("acentuado-á"));
+    }
+
+    #[test]
+    fn render_skill_and_parse_skill_round_trip() {
+        let nombre = "revision";
+        let descripcion = "Revisa cambios con ojo crítico";
+        let instrucciones = "Cuando revises un cambio:\n1. Mira con atención.\n2. Comprueba todo.";
+
+        let rendered = render_skill(nombre, descripcion, instrucciones);
+        let (parsed_desc, parsed_inst) = parse_skill(&rendered).expect("debe parsear");
+
+        assert_eq!(parsed_desc, descripcion);
+        assert_eq!(parsed_inst, instrucciones);
+    }
+
+    #[test]
+    fn parse_skill_with_quotes_and_case_insensitivity() {
+        let text = "---\nNAME: 'mi-skill'\nDESCRIPTION: \"Una descripción con comillas\"\n---\nCuerpo de la skill";
+        let (desc, inst) = parse_skill(text).expect("debe parsear");
+        assert_eq!(desc, "Una descripción con comillas");
+        assert_eq!(inst, "Cuerpo de la skill");
+    }
+
+    #[test]
+    fn parse_skill_fails_on_missing_or_bad_parts() {
+        // Sin descripción
+        let no_desc = "---\nname: test\n---\nCuerpo sin descripción";
+        assert!(parse_skill(no_desc).is_err());
+
+        // Cabecera no empieza por ---
+        let no_open = "name: test\ndescription: desc\n---\nCuerpo";
+        assert!(parse_skill(no_open).is_err());
+
+        // Cabecera no cerrada
+        let not_closed = "---\nname: test\ndescription: desc\nCuerpo";
+        assert!(parse_skill(not_closed).is_err());
+
+        // Cabecera con espacios en la línea de cierre
+        let bad_close = "---\nname: test\ndescription: desc\n--- \nCuerpo";
+        assert!(parse_skill(bad_close).is_err());
+
+        // Cuerpo vacío
+        let empty_body = "---\nname: test\ndescription: desc\n---\n   \n";
+        assert!(parse_skill(empty_body).is_err());
+    }
+
+    #[tokio::test]
+    async fn global_skill_save_list_read_delete() {
+        let dir = std::env::temp_dir().join(format!("af-skills-unit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let engine = Engine::start(EngineConfig {
+            database: dir.join("af.db"),
+            data_dir: dir.clone(),
+            fake_agent: dir.join("no-existe.exe"),
+            work_dir: dir.clone(),
+            claude_model: None,
+            claude_max_budget_usd: None,
+            bridge: None,
+            providers_dir: None,
+            discover: false,
+            shell: None,
+            notices: None,
+            schedule_tick: Duration::from_secs(30),
+            local_offset_min: || 0,
+        })
+        .unwrap();
+
+        // 1. Inicialmente no hay skills
+        let res = engine.call(Command::ListSkills { espacio: None }).await;
+        match res {
+            CommandResult::Skills { skills } => assert!(skills.is_empty()),
+            other => panic!("Esperaba CommandResult::Skills, obtuve {other:?}"),
+        }
+
+        // 2. Guardar skill global
+        let draft = SkillDraft {
+            nombre: "test-skill".into(),
+            descripcion: "Descripción de prueba".into(),
+            instrucciones: "Instrucciones de prueba".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let save_res = engine
+            .call(Command::SaveSkill {
+                espacio: None,
+                skill: draft,
+            })
+            .await;
+        assert!(matches!(save_res, CommandResult::Done));
+
+        // 3. Listar skill global
+        let list_res = engine.call(Command::ListSkills { espacio: None }).await;
+        match list_res {
+            CommandResult::Skills { skills } => {
+                assert_eq!(skills.len(), 1);
+                assert_eq!(skills[0].nombre, "test-skill");
+                assert_eq!(skills[0].descripcion, "Descripción de prueba");
+                assert_eq!(skills[0].ambito, AmbitoSkill::Global);
+            }
+            other => panic!("Esperaba CommandResult::Skills, obtuve {other:?}"),
+        }
+
+        // 4. Leer skill global
+        let read_res = engine
+            .call(Command::ReadSkill {
+                espacio: None,
+                nombre: "test-skill".into(),
+                ambito: AmbitoSkill::Global,
+            })
+            .await;
+        match read_res {
+            CommandResult::SkillText { texto } => {
+                assert_eq!(texto, "Instrucciones de prueba");
+            }
+            other => panic!("Esperaba CommandResult::SkillText, obtuve {other:?}"),
+        }
+
+        // 5. Borrar skill global
+        let del_res = engine
+            .call(Command::DeleteSkill {
+                espacio: None,
+                nombre: "test-skill".into(),
+                ambito: AmbitoSkill::Global,
+            })
+            .await;
+        assert!(matches!(del_res, CommandResult::Done));
+
+        // 6. Lista vacía tras borrar
+        let list_res2 = engine.call(Command::ListSkills { espacio: None }).await;
+        match list_res2 {
+            CommandResult::Skills { skills } => assert!(skills.is_empty()),
+            other => panic!("Esperaba lista vacía, obtuve {other:?}"),
+        }
+
+        assert!(matches!(
+            engine.call(Command::Shutdown).await,
+            CommandResult::Done
+        ));
+        engine.wait_stopped().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn skill_validation_and_project_skills() {
+        let dir = std::env::temp_dir().join(format!("af-skills-unit2-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let project_dir = dir.join("mi-proyecto");
+        std::fs::create_dir_all(&project_dir).unwrap();
+
+        let db_path = dir.join("af.db");
+        let storage = af_storage::Storage::open(&db_path).unwrap();
+        let espacio_id = EspacioId("e-proj".into());
+        let espacio = af_core::model::Espacio {
+            id: espacio_id.clone(),
+            nombre: "Proyecto".into(),
+            carpeta_identidad: Some(project_dir.to_string_lossy().to_string()),
+            diseno_paneles: None,
+            equipo: None,
+            acciones: Vec::new(),
+            chats: false,
+            worktree_de: None,
+            rama: None,
+            retirado: false,
+            preparacion: Vec::new(),
+            carpetas: Vec::new(),
+        };
+        storage.save_espacio(&espacio).unwrap();
+        drop(storage);
+
+        let engine = Engine::start(EngineConfig {
+            database: db_path,
+            data_dir: dir.clone(),
+            fake_agent: dir.join("no-existe.exe"),
+            work_dir: dir.clone(),
+            claude_model: None,
+            claude_max_budget_usd: None,
+            bridge: None,
+            providers_dir: None,
+            discover: false,
+            shell: None,
+            notices: None,
+            schedule_tick: Duration::from_secs(30),
+            local_offset_min: || 0,
+        })
+        .unwrap();
+
+        // 1. Guardar con nombre inválido da BadRequest
+        let bad_draft = SkillDraft {
+            nombre: "Nombre-Invalido".into(),
+            descripcion: "Desc".into(),
+            instrucciones: "Inst".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let bad_res = engine.call(Command::SaveSkill { espacio: None, skill: bad_draft }).await;
+        assert!(matches!(bad_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+
+        // 2. Guardar con descripción de más de 200 caracteres da BadRequest
+        let long_desc = SkillDraft {
+            nombre: "long-desc".into(),
+            descripcion: "a".repeat(201),
+            instrucciones: "Inst".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let long_desc_res = engine.call(Command::SaveSkill { espacio: None, skill: long_desc }).await;
+        assert!(matches!(long_desc_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+
+        // 3. Guardar con instrucciones vacías da BadRequest
+        let empty_inst = SkillDraft {
+            nombre: "empty-inst".into(),
+            descripcion: "Desc".into(),
+            instrucciones: "   ".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let empty_inst_res = engine.call(Command::SaveSkill { espacio: None, skill: empty_inst }).await;
+        assert!(matches!(empty_inst_res, CommandResult::Error { code: ErrorCode::BadRequest, .. }));
+
+        // 4. Guardar una skill global y una de proyecto con el mismo nombre
+        let skill_name = "compartida";
+        let global_draft = SkillDraft {
+            nombre: skill_name.into(),
+            descripcion: "Versión global".into(),
+            instrucciones: "Instrucciones globales".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let project_draft = SkillDraft {
+            nombre: skill_name.into(),
+            descripcion: "Versión del proyecto".into(),
+            instrucciones: "Instrucciones del proyecto".into(),
+            ambito: AmbitoSkill::Proyecto,
+        };
+
+        assert!(matches!(
+            engine.call(Command::SaveSkill { espacio: None, skill: global_draft }).await,
+            CommandResult::Done
+        ));
+        assert!(matches!(
+            engine.call(Command::SaveSkill { espacio: Some(espacio_id.clone()), skill: project_draft }).await,
+            CommandResult::Done
+        ));
+
+        // 5. ListSkills con espacio trae ambas, y proyecto va primero al tener el mismo nombre
+        let list_both = engine.call(Command::ListSkills { espacio: Some(espacio_id.clone()) }).await;
+        match list_both {
+            CommandResult::Skills { skills } => {
+                assert_eq!(skills.len(), 2);
+                assert_eq!(skills[0].nombre, skill_name);
+                assert_eq!(skills[0].ambito, AmbitoSkill::Proyecto);
+                assert_eq!(skills[1].nombre, skill_name);
+                assert_eq!(skills[1].ambito, AmbitoSkill::Global);
+            }
+            other => panic!("Esperaba 2 skills, obtuve {other:?}"),
+        }
+
+        // 6. ListSkills sin espacio solo trae la global
+        let list_global_only = engine.call(Command::ListSkills { espacio: None }).await;
+        match list_global_only {
+            CommandResult::Skills { skills } => {
+                assert_eq!(skills.len(), 1);
+                assert_eq!(skills[0].ambito, AmbitoSkill::Global);
+            }
+            other => panic!("Esperaba 1 skill global, obtuve {other:?}"),
+        }
+
+        // 7. Borrar con archivo ajeno en la carpeta falla al eliminar el directorio
+        let extra_file = project_dir.join(".agentforge").join("skills").join(skill_name).join("extra.txt");
+        std::fs::write(&extra_file, "archivo extra").unwrap();
+        let del_with_extra = engine.call(Command::DeleteSkill {
+            espacio: Some(espacio_id.clone()),
+            nombre: skill_name.into(),
+            ambito: AmbitoSkill::Proyecto,
+        }).await;
+        assert!(matches!(del_with_extra, CommandResult::Error { code: ErrorCode::Internal, .. }));
+
+        // Quitar el archivo extra y borrar la carpeta restante
+        let _ = std::fs::remove_file(&extra_file);
+        let project_skill_dir = project_dir.join(".agentforge").join("skills").join(skill_name);
+        let _ = std::fs::remove_dir(&project_skill_dir);
+
+        // 8. Leer skill no existente da NotFound
+        let not_found_res = engine.call(Command::ReadSkill {
+            espacio: None,
+            nombre: "inexistente".into(),
+            ambito: AmbitoSkill::Global,
+        }).await;
+        assert!(matches!(not_found_res, CommandResult::Error { code: ErrorCode::NotFound, .. }));
+
+        assert!(matches!(
+            engine.call(Command::Shutdown).await,
+            CommandResult::Done
+        ));
+        engine.wait_stopped().await;
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
