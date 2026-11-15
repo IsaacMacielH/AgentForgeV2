@@ -105,3 +105,82 @@ test("con un agente trabajando no se toca", async () => {
   await expect(archivo.getByTestId("git-stage")).toBeDisabled();
   await expect(panel).toContainText("Un agente está trabajando: los cambios se pueden mirar, no tocar.");
 });
+
+test("se crea una rama y se vuelve", async () => {
+  repositorio(entorno.carpeta);
+  const { page } = await entorno.open();
+  await openConversation(page);
+
+  await page.getByTestId("open-git").click();
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+
+  const ramaInicial = (await page.getByTestId("git-branch").textContent()).trim();
+
+  // abre el menú de rama
+  await page.getByTestId("git-branch").click();
+
+  // «Nueva rama…»
+  await page.getByText("Nueva rama…").click();
+
+  // escribe tarea/x y pulsa crear
+  const nuevoCampo = page.getByTestId("git-new-branch");
+  await nuevoCampo.fill("tarea/x");
+  await page.getByTestId("git-create-branch").click();
+
+  // git-branch muestra tarea/x
+  await expect(page.getByTestId("git-branch")).toContainText("tarea/x");
+
+  // por el menú se vuelve a la rama inicial
+  await page.getByTestId("git-branch").click();
+  await page.getByText(ramaInicial).click();
+
+  await expect(page.getByTestId("git-branch")).toContainText(ramaInicial);
+});
+
+test("el historial lista los commits", async () => {
+  repositorio(entorno.carpeta);
+  const { page } = await entorno.open();
+  await openConversation(page);
+
+  await page.getByTestId("open-git").click();
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+
+  // en la pestaña Historial hay al menos un git-commit-row con el asunto del commit inicial
+  await page.getByTestId("git-tab-history").click();
+  const fila = page.locator('[data-testid="git-commit-row"]').first();
+  await expect(fila).toBeVisible();
+  await expect(fila).toContainText("inicio");
+});
+
+test("un stash guarda y recupera", async () => {
+  repositorio(entorno.carpeta);
+  const { page } = await entorno.open();
+  await openConversation(page);
+
+  await page.getByTestId("open-git").click();
+  const panel = page.getByTestId("git-panel");
+  await expect(panel).toBeVisible();
+
+  // con nuevo.txt sin seguir, «Stashes…», guardar
+  await expect(panel).toContainText("nuevo.txt");
+  await page.getByTestId("git-branch").click();
+  await page.getByText("Stashes…").click();
+
+  const dialogo = page.getByTestId("git-stashes");
+  await expect(dialogo).toBeVisible();
+
+  await page.getByTestId("git-stash-push").click();
+
+  // el panel dice «No hay cambios.»
+  await expect(panel).toContainText("No hay cambios.");
+
+  // recuperar
+  await page.getByTestId("git-stash-pop").click();
+
+  // nuevo.txt vuelve a «Sin preparar»
+  const archivo = page.locator('[data-testid="git-file"]');
+  await expect(archivo).toContainText("nuevo.txt");
+  await expect(archivo).not.toHaveAttribute("data-staged", "true");
+});
