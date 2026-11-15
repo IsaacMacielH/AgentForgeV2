@@ -17,9 +17,10 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
     DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea,
     FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol, ModoPermisos,
-    Objetivo, OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea,
-    TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto,
+    Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
+use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
@@ -8154,4 +8155,331 @@ async fn workers_and_orchestrators_do_not_fall_back() {
         .filter(|m| matches!(m.autor, Autor::Agente { .. }))
         .collect();
     assert_eq!(agent_msgs.len(), 1);
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_scheduled_task_is_validated_and_gets_its_next_run() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&id).await;
+
+    // 1. Acceso total da BadRequest.
+    let bad_mode = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Tarea inválida".to_owned(),
+        espacio: espacio.clone(),
+        texto: "hola".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::AccesoTotal,
+        horario: Horario::Diario {
+            horas: vec![HoraDia { hora: 9, minuto: 0 }],
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    let res = client
+        .call(Command::SaveScheduledTask { tarea: bad_mode })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+
+    // 2. Texto vacío da BadRequest.
+    let empty_text = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Tarea sin texto".to_owned(),
+        espacio: espacio.clone(),
+        texto: "   ".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Diario {
+            horas: vec![HoraDia { hora: 9, minuto: 0 }],
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    let res = client
+        .call(Command::SaveScheduledTask { tarea: empty_text })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+
+    // 3. Cron de cuatro campos da BadRequest.
+    let bad_cron = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Tarea cron malo".to_owned(),
+        espacio: espacio.clone(),
+        texto: "hola".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Cron {
+            expresion: "* * * *".to_owned(),
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    let res = client
+        .call(Command::SaveScheduledTask { tarea: bad_cron })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+
+    // 4. Diaria válida aparece en la instantánea con proxima_ms en el futuro.
+    let valid = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Tarea diaria".to_owned(),
+        espacio: espacio.clone(),
+        texto: "hola diaria".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Diario {
+            horas: vec![HoraDia { hora: 10, minuto: 0 }],
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea: valid }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let saved = snap
+        .programadas
+        .iter()
+        .find(|t| t.nombre == "Tarea diaria")
+        .unwrap();
+    assert!(saved.proxima_ms.is_some());
+    assert!(saved.proxima_ms.unwrap() > 0);
+
+    // 5. Apagada, proxima_ms es None.
+    let mut off = saved.clone();
+    off.activa = false;
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea: off }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let saved_off = snap
+        .programadas
+        .iter()
+        .find(|t| t.nombre == "Tarea diaria")
+        .unwrap();
+    assert_eq!(saved_off.proxima_ms, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn run_now_opens_a_conversation_and_sends_the_prompt() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let initial_id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&initial_id).await;
+
+    let tarea = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Ejecutar ya".to_owned(),
+        espacio: espacio.clone(),
+        texto: "hola desde tarea programada".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::SoloLectura,
+        horario: Horario::Una {
+            cuando_ms: 10_000_000_000,
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let task_id = snap.programadas[0].id.clone();
+
+    let res = client
+        .call(Command::RunScheduledTask { id: task_id.clone() })
+        .await;
+    let new_conv_id = match res {
+        CommandResult::Conversation { info } => {
+            assert_eq!(info.conversacion.espacio, espacio);
+            assert_eq!(info.conversacion.agente, "claude");
+            assert_eq!(info.conversacion.modo_permisos, ModoPermisos::SoloLectura);
+            assert!(info.conversacion.titulo.starts_with("Ejecutar ya · "));
+            info.conversacion.id
+        }
+        other => panic!("esperaba Conversation, obtuve {other:?}"),
+    };
+
+    assert_eq!(client.wait_turn(&new_conv_id).await, TurnState::Idle);
+    let msgs = client.messages(&new_conv_id).await;
+    assert_eq!(text_of(&msgs[0]), "hola desde tarea programada");
+
+    let snap = client.snapshot().await;
+    let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
+    let ultima = t.ultima.as_ref().expect("debe tener última ejecución");
+    assert_eq!(ultima.conversacion.as_ref(), Some(&new_conv_id));
+    assert_eq!(ultima.error, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_due_once_fires_by_itself_and_turns_off() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let initial_id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&initial_id).await;
+
+    let target_ms = now_ms() + 1000;
+    let tarea = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Auto disparo".to_owned(),
+        espacio: espacio.clone(),
+        texto: "hola automática".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Una {
+            cuando_ms: target_ms,
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let task_id = snap.programadas[0].id.clone();
+
+    let start = Instant::now();
+    let conv_id = loop {
+        let snap = client.snapshot().await;
+        let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
+        if !t.activa && t.ultima.is_some() {
+            let ultima = t.ultima.as_ref().unwrap();
+            if let Some(cid) = &ultima.conversacion {
+                if let Some(c) = snap.conversations.iter().find(|c| c.conversacion.id == *cid) {
+                    if c.conversacion.titulo.starts_with("Auto disparo · ") {
+                        break cid.clone();
+                    }
+                }
+            }
+        }
+        assert!(start.elapsed() < Duration::from_secs(10), "tiempo de espera agotado");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+
+    assert_eq!(client.wait_turn(&conv_id).await, TurnState::Idle);
+    let msgs = client.messages(&conv_id).await;
+    assert_eq!(text_of(&msgs[0]), "hola automática");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_was_due_while_the_core_was_off_is_not_run() {
+    let mut core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let initial_id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&initial_id).await;
+
+    let target_ms = now_ms() + 1000;
+    let tarea = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Perdida".to_owned(),
+        espacio,
+        texto: "debería perderse".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Una {
+            cuando_ms: target_ms,
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let task_id = snap.programadas[0].id.clone();
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    drop(client);
+    let _ = core.child.wait();
+
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    core.restart();
+    let mut client = core.client().await;
+
+    let snap = client.snapshot().await;
+    assert_eq!(snap.conversations.len(), 1);
+    let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
+    assert!(!t.activa);
+    assert_eq!(t.proxima_ms, None);
+    let ultima = t.ultima.as_ref().expect("debe tener última");
+    assert_eq!(ultima.conversacion, None);
+    let err = ultima.error.as_deref().expect("debe tener error");
+    assert!(err.contains("No se ejecutó"), "{err}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_missing_folder_is_reported() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let initial_id = client.new_conversation(&folder).await;
+    let espacio = client.espacio_of(&initial_id).await;
+
+    let tarea = TareaProgramada {
+        id: ProgramadaId("".to_owned()),
+        nombre: "Carpeta borrada".to_owned(),
+        espacio,
+        texto: "hola".to_owned(),
+        agente: "claude".to_owned(),
+        modelo: None,
+        modo: ModoPermisos::Preguntar,
+        horario: Horario::Una {
+            cuando_ms: 10_000_000_000,
+        },
+        activa: true,
+        proxima_ms: None,
+        ultima: None,
+    };
+    assert_eq!(
+        client.call(Command::SaveScheduledTask { tarea }).await,
+        CommandResult::Done
+    );
+    let snap = client.snapshot().await;
+    let task_id = snap.programadas[0].id.clone();
+
+    std::fs::remove_dir_all(&folder).unwrap();
+
+    let res = client
+        .call(Command::RunScheduledTask { id: task_id.clone() })
+        .await;
+    assert!(matches!(res, CommandResult::Error { .. }));
+
+    let snap = client.snapshot().await;
+    let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
+    let ultima = t.ultima.as_ref().expect("debe tener última ejecución");
+    assert_eq!(ultima.conversacion, None);
+    let err = ultima.error.as_deref().expect("debe tener mensaje de error");
+    assert!(!err.is_empty(), "el error no debe estar vacío");
 }
