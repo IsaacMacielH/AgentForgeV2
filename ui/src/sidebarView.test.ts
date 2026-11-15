@@ -191,6 +191,16 @@ describe("inWorkOf", () => {
     const result = inWorkOf(convs);
     expect(result.map((c) => c.conversacion.id)).toEqual(["c2", "c1"]);
   });
+
+  it("las fijadas van arriba, y entre ellas de más reciente a más antigua", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true, updated_at_ms: 1000, fijada: true }),
+      mkInfo("c2", "e1", { en_curso: true, updated_at_ms: 3000, fijada: false }),
+      mkInfo("c3", "e1", { en_curso: true, updated_at_ms: 2000, fijada: true }),
+    ];
+    const result = inWorkOf(convs);
+    expect(result.map((c) => c.conversacion.id)).toEqual(["c3", "c1", "c2"]);
+  });
 });
 
 // ---------------------------------------------------------------------------

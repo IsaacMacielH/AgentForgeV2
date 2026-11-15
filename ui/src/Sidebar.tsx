@@ -1533,7 +1533,7 @@ export function Sidebar({
         )}
       </section>
       {/* En curso: conversaciones que no has terminado */}
-      {view.showInWork && inWork.length > 0 && (
+      {grouped && view.showInWork && inWork.length > 0 && (
         <section aria-label="En curso" data-testid="in-work" className="shrink-0">
           <div className="group/in-work relative mx-2 mt-4 flex h-8 items-center gap-1 px-2">
             <button

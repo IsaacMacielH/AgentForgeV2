@@ -122,7 +122,11 @@ export function inWorkOf(conversations: readonly ConversationInfo[]): Conversati
         info.conversacion.tarea === null &&
         !info.conversacion.archivada,
     )
-    .sort((a, b) => b.updated_at_ms - a.updated_at_ms);
+    .sort(
+      (a, b) =>
+        Number(b.conversacion.fijada) - Number(a.conversacion.fijada) ||
+        b.updated_at_ms - a.updated_at_ms,
+    );
 }
 
 // ---------------------------------------------------------------------------

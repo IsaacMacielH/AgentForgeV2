@@ -253,6 +253,9 @@ test("atrás y adelante recorren las conversaciones que se han mirado", async ()
 test("la flecha de la cabecera «Proyectos» pliega toda la lista", async () => {
   const { page } = await entorno.open();
   await conversationDone(page);
+  const inWorkRow = page.getByTestId("in-work").getByTestId("conversation-row");
+  await inWorkRow.hover();
+  await inWorkRow.getByTestId("mark-done").click();
 
   const collapse = page.getByTestId("projects-collapse");
   await expect(collapse).toContainText("Proyectos");
