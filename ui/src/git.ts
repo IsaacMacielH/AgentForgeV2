@@ -2,6 +2,37 @@
 import type { ArchivoGit } from "./generated/ArchivoGit";
 import type { CambioGit } from "./generated/CambioGit";
 import type { EstadoGit } from "./generated/EstadoGit";
+import type { RamaGit } from "./generated/RamaGit";
+import { validBranchName } from "./worktrees";
+
+export { validBranchName } from "./worktrees";
+
+/** Las ramas locales, la actual primero y el resto por nombre. */
+export function localBranches(ramas: readonly RamaGit[]): RamaGit[] {
+  const locals = ramas.filter((r) => !r.remota);
+  const actual = locals.find((r) => r.actual);
+  const rest = locals.filter((r) => !r.actual).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  return actual ? [actual, ...rest] : rest;
+}
+
+/** Por qué no se puede crear esa rama, o `null`: nombre no válido o ya existe. */
+export function newBranchProblem(name: string, ramas: readonly RamaGit[]): string | null {
+  if (name === "") {
+    return "Escribe el nombre de la rama.";
+  }
+  if (!validBranchName(name)) {
+    return "El nombre no es válido para una rama de Git.";
+  }
+  if (ramas.some((r) => !r.remota && r.nombre === name)) {
+    return "Ya existe una rama con ese nombre.";
+  }
+  return null;
+}
+
+/** Los 7 primeros caracteres de un hash. */
+export function shortHash(hash: string): string {
+  return hash.slice(0, 7);
+}
 
 /** Los archivos con algo preparado y los que tienen algo sin preparar. Uno puede estar en los dos. */
 export function splitChanges(estado: EstadoGit): { staged: ArchivoGit[]; unstaged: ArchivoGit[] } {
