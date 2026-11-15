@@ -577,13 +577,8 @@ impl Actor {
                     .and_then(|state| state.info.conversacion.raices.first())
                     .map(|r| r.ruta.clone());
                 if let Some(folder) = lane_folder {
-                    self.add_root_with_access(
-                        &id,
-                        &folder,
-                        OrigenRaiz::Concesion,
-                        Acceso::Lectura,
-                    )
-                    .await;
+                    self.add_root_with_access(&id, &folder, OrigenRaiz::Concesion, Acceso::Lectura)
+                        .await;
                 }
             }
         }
@@ -691,9 +686,9 @@ mod tests {
             },
         ];
         let prompt = fusion_prompt("Arregla el bug", &lanes);
-        assert!(prompt.starts_with(
-            "Varios agentes han trabajado por separado en el mismo encargo."
-        ));
+        assert!(
+            prompt.starts_with("Varios agentes han trabajado por separado en el mismo encargo.")
+        );
         assert!(prompt.contains("Encargo original:\nArregla el bug"));
         assert!(prompt.contains(
             "<resultado agente=\"Claude Sonnet\">\nSu trabajo está en la carpeta C:\\repo.worktrees\\w1, que puedes leer.\nSolución de Claude\n</resultado>"
@@ -714,9 +709,9 @@ mod tests {
             texto: "Solución sin carpeta".to_owned(),
         }];
         let prompt = fusion_prompt("Tarea común", &lanes);
-        assert!(prompt.contains(
-            "<resultado agente=\"OpenCode\">\nSolución sin carpeta\n</resultado>"
-        ));
+        assert!(
+            prompt.contains("<resultado agente=\"OpenCode\">\nSolución sin carpeta\n</resultado>")
+        );
         assert!(!prompt.contains("Su trabajo está en la carpeta"));
     }
 
