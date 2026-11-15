@@ -61,6 +61,25 @@ impl Git {
         Ok((!name.is_empty()).then_some(name))
     }
 
+    /// El upstream de la rama indicada o de `HEAD`. `None` si no tiene upstream o no es una rama.
+    ///
+    /// # Errors
+    ///
+    /// Si Git no se puede ejecutar.
+    pub async fn upstream(&self, branch: Option<&str>) -> Result<Option<String>> {
+        let arg = match branch {
+            Some(b) => format!("{b}@{{upstream}}"),
+            None => "@{upstream}".to_string(),
+        };
+        let output = self.raw(&["rev-parse", "--abbrev-ref", &arg], None).await?;
+        if output.status.success() {
+            let name = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+            Ok((!name.is_empty()).then_some(name))
+        } else {
+            Ok(None)
+        }
+    }
+
     /// Los worktrees del repositorio. El primero es el principal.
     ///
     /// # Errors
@@ -473,6 +492,42 @@ mod tests {
         let git = repo.git();
         assert_eq!(git.current_branch().await.unwrap(), None);
         assert_eq!(git.worktrees().await.unwrap()[0].rama, None);
+    }
+
+    #[tokio::test]
+    async fn upstream_reports_configured_remote_or_none() {
+        let repo = Repo::committed();
+        let git = repo.git();
+        assert_eq!(git.upstream(None).await.unwrap(), None);
+
+        plain(
+            repo.dir.path(),
+            &["config", "remote.origin.url", "https://example.com/repo.git"],
+        );
+        plain(
+            repo.dir.path(),
+            &[
+                "config",
+                "remote.origin.fetch",
+                "+refs/heads/*:refs/remotes/origin/*",
+            ],
+        );
+        plain(
+            repo.dir.path(),
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
+        plain(
+            repo.dir.path(),
+            &["branch", "--set-upstream-to", "origin/main", "main"],
+        );
+        assert_eq!(
+            git.upstream(None).await.unwrap().as_deref(),
+            Some("origin/main")
+        );
+        assert_eq!(
+            git.upstream(Some("main")).await.unwrap().as_deref(),
+            Some("origin/main")
+        );
     }
 
     fn failure(result: Result<()>) -> String {

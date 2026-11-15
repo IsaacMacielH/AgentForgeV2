@@ -10875,3 +10875,144 @@ async fn github_without_gh_is_provider_missing() {
         other => panic!("Esperaba Error(ProviderMissing), obtuve {other:?}"),
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn pull_git_without_upstream_gives_bad_request() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    let res = client
+        .call(Command::PullGit {
+            conversation: id,
+            root,
+        })
+        .await;
+    match res {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::BadRequest);
+            assert!(
+                message.contains("Esta rama no tiene remoto: publícala primero."),
+                "esperaba mensaje de falta de remoto en {message}"
+            );
+        }
+        other => panic!("esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_push_git_at_the_same_time_rejects_second() {
+    let core = Core::start();
+    let bare = core.dir.path().join("bare.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+
+    let folder = git_panel_repository(&core);
+    let bare_url = bare.to_string_lossy().replace('\\', "/");
+    git(&folder, &["remote", "add", "origin", &bare_url]);
+
+    let mut client1 = core.client().await;
+    let (id, root) = client1.new_conversation_with_root(&folder).await;
+
+    let mut client2 = core.client().await;
+
+    let fut1 = client1.call(Command::PushGit {
+        conversation: id.clone(),
+        root: root.clone(),
+    });
+    let fut2 = client2.call(Command::PushGit {
+        conversation: id,
+        root,
+    });
+
+    let (res1, res2) = tokio::join!(fut1, fut2);
+
+    let has_conflict = match (&res1, &res2) {
+        (CommandResult::Error { code, message }, _)
+            if *code == ErrorCode::BadRequest
+                && message.contains("Ya hay una publicación en curso.") =>
+        {
+            true
+        }
+        (_, CommandResult::Error { code, message })
+            if *code == ErrorCode::BadRequest
+                && message.contains("Ya hay una publicación en curso.") =>
+        {
+            true
+        }
+        _ => false,
+    };
+
+    let has_done = matches!(&res1, CommandResult::Done) || matches!(&res2, CommandResult::Done);
+
+    assert!(
+        has_conflict,
+        "uno de los dos debe rechazarse por publicación en curso: res1={res1:?}, res2={res2:?}"
+    );
+    assert!(
+        has_done,
+        "uno de los dos debe completarse con éxito: res1={res1:?}, res2={res2:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn git_push_pull_and_create_pull_request_flow() {
+    let core = Core::start();
+    let bare = core.dir.path().join("bare.git");
+    std::fs::create_dir_all(&bare).unwrap();
+    git(&bare, &["init", "--bare", "-b", "main"]);
+
+    let folder = git_panel_repository(&core);
+    let bare_url = bare.to_string_lossy().replace('\\', "/");
+    git(&folder, &["remote", "add", "origin", &bare_url]);
+
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    // 1. Push
+    let res_push = client
+        .call(Command::PushGit {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    assert_eq!(res_push, CommandResult::Done);
+
+    // 2. Pull
+    let res_pull = client
+        .call(Command::PullGit {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    assert_eq!(res_pull, CommandResult::Done);
+
+    // 3. CreatePullRequest
+    git(&folder, &["checkout", "-b", "feature-pr"]);
+    let res_push_feature = client
+        .call(Command::PushGit {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    assert_eq!(res_push_feature, CommandResult::Done);
+
+    let res_pr = client
+        .call(Command::CreatePullRequest {
+            conversation: id,
+            root,
+            titulo: "Mi PR de prueba".into(),
+            cuerpo: "Cuerpo de prueba".into(),
+            base: "main".into(),
+            borrador: false,
+        })
+        .await;
+
+    match res_pr {
+        CommandResult::PullRequest { url } => {
+            assert!(url.contains("/pull/1"), "url inesperada: {url}");
+        }
+        other => panic!("esperaba PullRequest, obtuve {other:?}"),
+    }
+}

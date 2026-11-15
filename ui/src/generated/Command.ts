@@ -874,4 +874,44 @@ pulls: boolean,
 /**
  * El número del issue o pull request.
  */
-numero: number, };
+numero: number, } | { "type": "pull_git", 
+/**
+ * La conversación donde se pide.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz sobre la que se opera.
+ */
+root: RaizId, } | { "type": "push_git", 
+/**
+ * La conversación donde se pide.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz sobre la que se opera.
+ */
+root: RaizId, } | { "type": "create_pull_request", 
+/**
+ * La conversación donde se pide.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz sobre la que se opera.
+ */
+root: RaizId, 
+/**
+ * El título de la pull request.
+ */
+titulo: string, 
+/**
+ * El cuerpo de la pull request.
+ */
+cuerpo: string, 
+/**
+ * La rama base de destino.
+ */
+base: string, 
+/**
+ * Si se abre como borrador.
+ */
+borrador: boolean, };

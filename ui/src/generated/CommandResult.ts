@@ -196,7 +196,11 @@ items: Array<ItemGitHub>, } | { "type": "github_detail",
 /**
  * El detalle.
  */
-detalle: DetalleGitHub, } | { "type": "error", 
+detalle: DetalleGitHub, } | { "type": "pull_request", 
+/**
+ * La dirección web de la pull request.
+ */
+url: string, } | { "type": "error", 
 /**
  * Tipo de error.
  */

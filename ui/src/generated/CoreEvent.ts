@@ -190,4 +190,12 @@ tareas: Array<TareaProgramada>, } | { "type": "session_assist_changed",
 /**
  * Si la asistencia tras el turno está activa.
  */
-activa: boolean, } | { "type": "resync" } | { "type": "shutting_down" };
+activa: boolean, } | { "type": "git_progress", 
+/**
+ * La conversación.
+ */
+conversation: string, 
+/**
+ * La salida o mensaje de progreso de Git.
+ */
+texto: string, } | { "type": "resync" } | { "type": "shutting_down" };

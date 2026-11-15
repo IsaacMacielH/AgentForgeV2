@@ -19,7 +19,7 @@ import {
   shortHash,
   splitChanges,
 } from "./git";
-import { IconPlus, IconRefresh, IconRemove } from "./icons";
+import { IconArrowDown, IconArrowUp, IconPlus, IconRefresh, IconRemove } from "./icons";
 import { isBusy } from "./store";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -142,6 +142,18 @@ export function GitPanel({
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [newBranchName, setNewBranchName] = useState("");
   const branchButtonRef = useRef<HTMLButtonElement>(null);
+
+  const [pullDialogOpen, setPullDialogOpen] = useState(false);
+  const [pushDialogOpen, setPushDialogOpen] = useState(false);
+  const [prDialogOpen, setPrDialogOpen] = useState(false);
+  const [runningAction, setRunningAction] = useState<"pull" | "push" | "pr" | null>(null);
+  const [pullError, setPullError] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const [prError, setPrError] = useState<string | null>(null);
+  const [prTitle, setPrTitle] = useState("");
+  const [prBase, setPrBase] = useState("main");
+  const [prBody, setPrBody] = useState("");
+  const [prDraft, setPrDraft] = useState(false);
 
   const id = conversation.conversacion.id;
   const roots = conversation.conversacion.raices;
@@ -466,6 +478,71 @@ export function GitPanel({
     }
   };
 
+  const doPull = async () => {
+    if (!chosen || runningAction !== null) return;
+    setRunningAction("pull");
+    setPullError(null);
+    const result = await send({
+      type: "pull_git",
+      conversation: id,
+      root: chosen,
+    });
+    setRunningAction(null);
+    if (result.type === "done") {
+      setPullDialogOpen(false);
+      toast({ title: "Cambios traídos de origin." });
+      await refreshAfterChange();
+    } else if (result.type === "error") {
+      setPullError(result.message);
+    }
+  };
+
+  const doPush = async () => {
+    if (!chosen || runningAction !== null) return;
+    setRunningAction("push");
+    setPushError(null);
+    const result = await send({
+      type: "push_git",
+      conversation: id,
+      root: chosen,
+    });
+    setRunningAction(null);
+    if (result.type === "done") {
+      setPushDialogOpen(false);
+      toast({ title: "Rama publicada en origin." });
+      await refreshAfterChange();
+    } else if (result.type === "error") {
+      setPushError(result.message);
+    }
+  };
+
+  const doPr = async () => {
+    if (!chosen || runningAction !== null || !prTitle.trim() || !prBase.trim()) return;
+    setRunningAction("pr");
+    setPrError(null);
+    const result = await send({
+      type: "create_pull_request",
+      conversation: id,
+      root: chosen,
+      titulo: prTitle.trim(),
+      cuerpo: prBody,
+      base: prBase.trim(),
+      borrador: prDraft,
+    });
+    setRunningAction(null);
+    if (result.type === "pull_request") {
+      setPrDialogOpen(false);
+      try {
+        await navigator.clipboard.writeText(result.url);
+      } catch {
+        // En navegadores donde clipboard requiera permisos especiales
+      }
+      toast({ title: `Pull request: ${result.url}` });
+    } else if (result.type === "error") {
+      setPrError(result.message);
+    }
+  };
+
   const branchesList = localBranches(ramas);
   const branchMenuItems: MenuItem[] = [
     ...branchesList.map((rama) => ({
@@ -534,19 +611,75 @@ export function GitPanel({
             <span>{branchLine(estado)}</span>
           </button>
         )}
-        <IconButton
-          label="Actualizar"
-          data-testid="git-refresh"
-          className="ml-auto"
-          onClick={() => {
-            void load();
-            if (tab === "history") {
-              void loadHistory(true);
-            }
-          }}
-        >
-          <IconRefresh />
-        </IconButton>
+        {estado && (
+          <div className="ml-auto flex items-center gap-1">
+            <IconButton
+              label={runningAction === "pull" ? "Trayendo…" : "Traer"}
+              data-testid="git-pull"
+              disabled={!estado.rama || !noChanges || busy || runningAction !== null}
+              onClick={() => {
+                setPullError(null);
+                setPullDialogOpen(true);
+              }}
+            >
+              <IconArrowDown />
+            </IconButton>
+            <IconButton
+              label={runningAction === "push" ? "Publicando…" : "Publicar"}
+              data-testid="git-push"
+              disabled={!estado.rama || !noChanges || busy || runningAction !== null}
+              onClick={() => {
+                setPushError(null);
+                setPushDialogOpen(true);
+              }}
+            >
+              <IconArrowUp />
+            </IconButton>
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="git-pr"
+              disabled={!estado.rama || !noChanges || busy || runningAction !== null}
+              onClick={() => {
+                setPrError(null);
+                setPrTitle(commits && commits.length > 0 ? commits[0].asunto : (estado.rama ?? ""));
+                setPrBase(estado.rama === "main" ? "master" : "main");
+                setPrBody("");
+                setPrDraft(false);
+                setPrDialogOpen(true);
+              }}
+            >
+              {runningAction === "pr" ? "Abriendo…" : "Pull request"}
+            </Button>
+            <IconButton
+              label="Actualizar"
+              data-testid="git-refresh"
+              onClick={() => {
+                void load();
+                if (tab === "history") {
+                  void loadHistory(true);
+                }
+              }}
+            >
+              <IconRefresh />
+            </IconButton>
+          </div>
+        )}
+        {!estado && (
+          <IconButton
+            label="Actualizar"
+            data-testid="git-refresh"
+            className="ml-auto"
+            onClick={() => {
+              void load();
+              if (tab === "history") {
+                void loadHistory(true);
+              }
+            }}
+          >
+            <IconRefresh />
+          </IconButton>
+        )}
       </header>
 
       {estado && (
@@ -950,6 +1083,217 @@ export function GitPanel({
             <div className="rounded-xl border border-border bg-card/50 p-3 font-mono text-xs whitespace-pre-wrap text-foreground">
               {replacePrompt}
             </div>
+          </div>
+        </Dialog>
+      )}
+
+      {pullDialogOpen && estado && (
+        <Dialog
+          title="Traer cambios"
+          testId="git-pull-dialog"
+          onClose={() => {
+            if (runningAction === null) setPullDialogOpen(false);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                disabled={runningAction !== null}
+                onClick={() => setPullDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="git-pull-confirm"
+                disabled={runningAction !== null}
+                onClick={() => void doPull()}
+              >
+                {runningAction === "pull" ? "Trayendo…" : "Traer"}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-foreground">
+              Traerá los cambios de <span className="font-semibold">origin</span> sin fusionar.
+            </p>
+            <div className="rounded-lg border border-border bg-card/50 p-2.5 text-xs text-muted-foreground space-y-1">
+              <div>
+                <span className="font-medium text-foreground">Remoto:</span> origin
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Rama:</span> {estado.rama}
+              </div>
+            </div>
+            {pullError && (
+              <div
+                role="alert"
+                data-testid="git-pull-error"
+                className="rounded-md border border-error/20 bg-error/10 px-3 py-2 text-sm text-error whitespace-pre-wrap"
+              >
+                {pullError}
+              </div>
+            )}
+          </div>
+        </Dialog>
+      )}
+
+      {pushDialogOpen && estado && (
+        <Dialog
+          title="Publicar rama"
+          testId="git-push-dialog"
+          onClose={() => {
+            if (runningAction === null) setPushDialogOpen(false);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                disabled={runningAction !== null}
+                onClick={() => setPushDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="git-push-confirm"
+                disabled={runningAction !== null}
+                onClick={() => void doPush()}
+              >
+                {runningAction === "push" ? "Publicando…" : "Publicar"}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-foreground">
+              Se enviará la rama <span className="font-semibold">{estado.rama}</span> a{" "}
+              <span className="font-semibold">origin</span>. No se puede deshacer desde aquí.
+            </p>
+            <div className="rounded-lg border border-border bg-card/50 p-2.5 text-xs text-muted-foreground space-y-1">
+              <div>
+                <span className="font-medium text-foreground">Remoto:</span> origin
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Rama:</span> {estado.rama}
+              </div>
+            </div>
+            {pushError && (
+              <div
+                role="alert"
+                data-testid="git-push-error"
+                className="rounded-md border border-error/20 bg-error/10 px-3 py-2 text-sm text-error whitespace-pre-wrap"
+              >
+                {pushError}
+              </div>
+            )}
+          </div>
+        </Dialog>
+      )}
+
+      {prDialogOpen && estado && (
+        <Dialog
+          title="Abrir pull request"
+          testId="git-pr-dialog"
+          onClose={() => {
+            if (runningAction === null) setPrDialogOpen(false);
+          }}
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                disabled={runningAction !== null}
+                onClick={() => setPrDialogOpen(false)}
+              >
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="git-pr-confirm"
+                disabled={runningAction !== null || !prTitle.trim() || !prBase.trim()}
+                onClick={() => void doPr()}
+              >
+                {runningAction === "pr" ? "Abriendo…" : "Abrir pull request"}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-foreground">
+              Abrirá una pull request en <span className="font-semibold">origin</span> para fusionar{" "}
+              <span className="font-semibold">{estado.rama}</span>.
+            </p>
+            <div className="rounded-lg border border-border bg-card/50 p-2.5 text-xs text-muted-foreground space-y-1">
+              <div>
+                <span className="font-medium text-foreground">Remoto:</span> origin
+              </div>
+              <div>
+                <span className="font-medium text-foreground">Rama origen:</span> {estado.rama}
+              </div>
+            </div>
+            <Field label="Título">
+              <TextInput
+                data-testid="git-pr-title"
+                data-autofocus=""
+                placeholder="Título de la pull request"
+                value={prTitle}
+                disabled={runningAction !== null}
+                onChange={(e) => setPrTitle(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && prTitle.trim() && prBase.trim() && runningAction === null) {
+                    e.preventDefault();
+                    void doPr();
+                  }
+                }}
+              />
+            </Field>
+            <Field label="Rama base">
+              <TextInput
+                data-testid="git-pr-base"
+                placeholder="main"
+                value={prBase}
+                disabled={runningAction !== null}
+                onChange={(e) => setPrBase(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && prTitle.trim() && prBase.trim() && runningAction === null) {
+                    e.preventDefault();
+                    void doPr();
+                  }
+                }}
+              />
+            </Field>
+            <Field label="Descripción">
+              <textarea
+                data-testid="git-pr-body"
+                rows={3}
+                placeholder="Descripción opcional"
+                value={prBody}
+                disabled={runningAction !== null}
+                onChange={(e) => setPrBody(e.target.value)}
+                className="block w-full resize-none rounded-xl border border-card-border bg-onyx-well px-3 py-2 text-sm text-foreground placeholder:text-placeholder hover:border-glass-border focus:outline-none focus:border-primary disabled:opacity-50"
+              />
+            </Field>
+            <label className="flex items-center gap-2 text-sm text-foreground cursor-pointer select-none">
+              <input
+                type="checkbox"
+                data-testid="git-pr-draft"
+                checked={prDraft}
+                disabled={runningAction !== null}
+                onChange={(e) => setPrDraft(e.target.checked)}
+                className="rounded border-border text-primary focus:ring-primary"
+              />
+              <span>Crear como borrador (draft)</span>
+            </label>
+            {prError && (
+              <div
+                role="alert"
+                data-testid="git-pr-error"
+                className="rounded-md border border-error/20 bg-error/10 px-3 py-2 text-sm text-error whitespace-pre-wrap"
+              >
+                {prError}
+              </div>
+            )}
           </div>
         </Dialog>
       )}

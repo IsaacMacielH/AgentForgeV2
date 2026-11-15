@@ -3,13 +3,16 @@
 //! Ejecuta las operaciones fuera del estado del actor y asegura que ninguna operación
 //! que modifique el repositorio se ejecute mientras un agente escribe en él.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use af_core::ipc::{CommandResult, ErrorCode, GitAnswer, GitOp};
 use af_core::model::{Acceso, ConversacionId, RaizId};
 use af_workspace::git::{Git, GitError};
 use tokio::sync::oneshot;
 
 use crate::auxiliary::AuxPurpose;
-use crate::{Actor, internal};
+use crate::{Actor, Message, internal};
 
 /// Lo que hace falta para ejecutar una operación fuera del estado del actor.
 pub(crate) struct GitJob {
@@ -138,6 +141,471 @@ impl Actor {
         let prompt = commit_prompt(&diff_str, truncated, &recent_subjects);
 
         self.request_aux(AuxPurpose::CommitMessage { reply }, prompt);
+    }
+
+    /// Trae los cambios de la rama actual desde su remoto sin fusionar: `pull --ff-only`.
+    pub(crate) fn pull_git(
+        &self,
+        conversation: &ConversacionId,
+        root: &RaizId,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let Some(raiz) = self.root_of(conversation, root) else {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "esa carpeta no es de esta conversación".to_owned(),
+            });
+            return;
+        };
+
+        if !raiz.es_git {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta no tiene Git.".to_owned(),
+            });
+            return;
+        }
+
+        if self.writers.iter().any(|(busy, _)| {
+            af_core::grants::path_within(busy, &raiz.ruta)
+                || af_core::grants::path_within(&raiz.ruta, busy)
+        }) {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "Un agente está trabajando en esta carpeta: espera a que termine."
+                    .to_owned(),
+            });
+            return;
+        }
+
+        if raiz.acceso == Acceso::Lectura {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta es de solo lectura en esta conversación.".to_owned(),
+            });
+            return;
+        }
+
+        let git = match self.git_at(&raiz.ruta) {
+            Ok(git) => git,
+            Err(err) => {
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        let messages = self.messages.clone();
+        let conv_id = conversation.0.clone();
+
+        tokio::spawn(async move {
+            let upstream = match git.upstream(None).await {
+                Ok(Some(u)) => u,
+                Ok(None) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::BadRequest,
+                                message: "Esta rama no tiene remoto: publícala primero.".to_owned(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+                Err(err) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: err.to_string(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+            };
+
+            match git.pull_ff_only().await {
+                Ok(()) => {
+                    let _ = messages
+                        .send(Message::GitProgress {
+                            conversation: conv_id,
+                            texto: format!("Rama actualizada desde {upstream}."),
+                        })
+                        .await;
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Done),
+                        })
+                        .await;
+                }
+                Err(err) => {
+                    let msg = match err {
+                        GitError::Failed(m) => m,
+                        other => other.to_string(),
+                    };
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: msg,
+                            }),
+                        })
+                        .await;
+                }
+            }
+        });
+    }
+
+    /// Publica la rama actual en `origin`.
+    pub(crate) fn push_git(
+        &self,
+        conversation: &ConversacionId,
+        root: &RaizId,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        if self
+            .publishing
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Ya hay una publicación en curso.".to_owned(),
+            });
+            return;
+        }
+
+        let Some(raiz) = self.root_of(conversation, root) else {
+            self.publishing.store(false, Ordering::SeqCst);
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "esa carpeta no es de esta conversación".to_owned(),
+            });
+            return;
+        };
+
+        if !raiz.es_git {
+            self.publishing.store(false, Ordering::SeqCst);
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta no tiene Git.".to_owned(),
+            });
+            return;
+        }
+
+        if self.writers.iter().any(|(busy, _)| {
+            af_core::grants::path_within(busy, &raiz.ruta)
+                || af_core::grants::path_within(&raiz.ruta, busy)
+        }) {
+            self.publishing.store(false, Ordering::SeqCst);
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "Un agente está trabajando en esta carpeta: espera a que termine."
+                    .to_owned(),
+            });
+            return;
+        }
+
+        if raiz.acceso == Acceso::Lectura {
+            self.publishing.store(false, Ordering::SeqCst);
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta es de solo lectura en esta conversación.".to_owned(),
+            });
+            return;
+        }
+
+        let git = match self.git_at(&raiz.ruta) {
+            Ok(git) => git,
+            Err(err) => {
+                self.publishing.store(false, Ordering::SeqCst);
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        let messages = self.messages.clone();
+        let conv_id = conversation.0.clone();
+        let publishing = self.publishing.clone();
+
+        tokio::spawn(async move {
+            struct Guard(Arc<std::sync::atomic::AtomicBool>);
+            impl Drop for Guard {
+                fn drop(&mut self) {
+                    self.0.store(false, Ordering::SeqCst);
+                }
+            }
+            let _guard = Guard(publishing);
+
+            let branch = match git.current_branch().await {
+                Ok(Some(b)) => b,
+                Ok(None) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::BadRequest,
+                                message: "No se puede publicar: no hay una rama seleccionada."
+                                    .to_owned(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+                Err(err) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: err.to_string(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+            };
+
+            match git.push_current(&branch).await {
+                Ok(()) => {
+                    let _ = messages
+                        .send(Message::GitProgress {
+                            conversation: conv_id,
+                            texto: format!("Rama {branch} publicada en origin."),
+                        })
+                        .await;
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Done),
+                        })
+                        .await;
+                }
+                Err(err) => {
+                    let msg = match err {
+                        GitError::Failed(m) => m,
+                        other => other.to_string(),
+                    };
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: msg,
+                            }),
+                        })
+                        .await;
+                }
+            }
+        });
+    }
+
+    /// Abre una pull request desde la rama publicada.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn create_pull_request(
+        &self,
+        conversation: &ConversacionId,
+        root: &RaizId,
+        titulo: String,
+        cuerpo: String,
+        base: String,
+        borrador: bool,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let titulo_trim = titulo.trim();
+        if titulo_trim.is_empty() || titulo_trim.chars().count() > 200 {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "El título debe tener entre 1 y 200 caracteres.".to_owned(),
+            });
+            return;
+        }
+
+        if cuerpo.chars().count() > 60_000 {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "El cuerpo no puede tener más de 60 000 caracteres.".to_owned(),
+            });
+            return;
+        }
+
+        if !af_workspace::branches::valid_branch_name(&base) {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "El nombre de la rama base no es válido.".to_owned(),
+            });
+            return;
+        }
+
+        let Some(raiz) = self.root_of(conversation, root) else {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "esa carpeta no es de esta conversación".to_owned(),
+            });
+            return;
+        };
+
+        if !raiz.es_git {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta no tiene Git.".to_owned(),
+            });
+            return;
+        }
+
+        let git = match self.git_at(&raiz.ruta) {
+            Ok(git) => git,
+            Err(err) => {
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        let ruta = raiz.ruta.clone();
+        let messages = self.messages.clone();
+
+        tokio::spawn(async move {
+            let current = match git.current_branch().await {
+                Ok(Some(b)) => b,
+                Ok(None) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::BadRequest,
+                                message: "No se puede abrir una pull request: no hay una rama seleccionada.".to_owned(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+                Err(err) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: err.to_string(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+            };
+
+            if current == base {
+                let _ = messages
+                    .send(Message::GitPublished {
+                        reply,
+                        result: Box::new(CommandResult::Error {
+                            code: ErrorCode::BadRequest,
+                            message: "La rama base debe ser distinta de la rama actual.".to_owned(),
+                        }),
+                    })
+                    .await;
+                return;
+            }
+
+            match git.upstream(None).await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::BadRequest,
+                                message: "Esta rama no tiene remoto: publícala primero.".to_owned(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+                Err(err) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: err.to_string(),
+                            }),
+                        })
+                        .await;
+                    return;
+                }
+            };
+
+            let gh = match af_workspace::github::Gh::new(std::path::Path::new(&ruta)) {
+                Ok(gh) => gh,
+                Err(err) => {
+                    let (code, message) = crate::github::map_gh_error(err);
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error { code, message }),
+                        })
+                        .await;
+                    return;
+                }
+            };
+
+            match gh.logged_in().await {
+                Ok(true) => {}
+                Ok(false) => {
+                    let (code, message) =
+                        crate::github::map_gh_error(af_workspace::github::GhError::NotLoggedIn);
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error { code, message }),
+                        })
+                        .await;
+                    return;
+                }
+                Err(err) => {
+                    let (code, message) = crate::github::map_gh_error(err);
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error { code, message }),
+                        })
+                        .await;
+                    return;
+                }
+            }
+
+            match gh.create_pull(&titulo, &cuerpo, &base, borrador).await {
+                Ok(url) => {
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::PullRequest { url }),
+                        })
+                        .await;
+                }
+                Err(err) => {
+                    let (code, message) = crate::github::map_gh_error(err);
+                    let _ = messages
+                        .send(Message::GitPublished {
+                            reply,
+                            result: Box::new(CommandResult::Error { code, message }),
+                        })
+                        .await;
+                }
+            }
+        });
     }
 }
 

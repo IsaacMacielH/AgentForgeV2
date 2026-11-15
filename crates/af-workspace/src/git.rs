@@ -308,6 +308,45 @@ impl Git {
             Err(GitError::Failed(msg))
         }
     }
+
+    /// Trae la rama actual de su remoto sin fusionar: `pull --ff-only`.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla (por ejemplo por divergencia o falta de remoto).
+    pub async fn pull_ff_only(&self) -> Result<()> {
+        self.run(&["pull", "--ff-only", "--no-rebase"], None)
+            .await
+            .map(|_| ())
+    }
+
+    /// Publica la rama actual en `origin`, creándola si hace falta. Nunca fuerza.
+    ///
+    /// # Errors
+    ///
+    /// Si el nombre de la rama no es válido o Git falla.
+    pub async fn push_current(&self, branch: &str) -> Result<()> {
+        if !crate::branches::valid_branch_name(branch) {
+            return Err(GitError::Failed("nombre de rama no válido".into()));
+        }
+        self.run(
+            &["push", "--porcelain", "--set-upstream", "origin", branch],
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
+    /// Trae las referencias de `origin` sin tocar el árbol.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla.
+    pub async fn fetch_origin(&self) -> Result<()> {
+        self.run(&["fetch", "--prune", "origin"], None)
+            .await
+            .map(|_| ())
+    }
 }
 
 fn check_ownership(output: Output) -> Result<Output> {
@@ -507,5 +546,203 @@ mod tests {
         let res = git.clone_shallow("ext::fake-transport-command").await;
         assert!(matches!(res, Err(GitError::Failed(_))));
         assert!(!marker_file.exists());
+    }
+
+    #[tokio::test]
+    async fn push_creates_branch_in_bare_remote_and_pull_up_to_date_changes_nothing() {
+        let bare = tempfile::tempdir().unwrap();
+        std::process::Command::new("git")
+            .current_dir(bare.path())
+            .args(["init", "--bare", "-b", "main"])
+            .status()
+            .unwrap();
+
+        let local = tempfile::tempdir().unwrap();
+        let datos = tempfile::tempdir().unwrap();
+        let git = Git::new(local.path(), datos.path()).unwrap();
+        git.init().await.unwrap();
+
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["config", "user.name", "Tester"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["config", "user.email", "tester@example.com"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["checkout", "-B", "main"])
+            .status()
+            .unwrap();
+
+        let bare_url = bare.path().to_string_lossy().replace('\\', "/");
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["remote", "add", "origin", &bare_url])
+            .status()
+            .unwrap();
+
+        std::fs::write(local.path().join("a.txt"), "a").unwrap();
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["add", "a.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local.path())
+            .args(["commit", "-m", "commit 1"])
+            .status()
+            .unwrap();
+
+        // Push crea la rama en el remoto bare
+        git.push_current("main").await.unwrap();
+
+        // Comprueba que existe en el remoto
+        let out = std::process::Command::new("git")
+            .current_dir(bare.path())
+            .args(["branch", "--list", "main"])
+            .output()
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("main"),
+            "la rama no se creó en el remoto"
+        );
+
+        // Fetch origin
+        git.fetch_origin().await.unwrap();
+
+        // Pull al día no cambia nada
+        git.pull_ff_only().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn divergent_pull_returns_error_and_does_not_create_commit() {
+        let bare = tempfile::tempdir().unwrap();
+        std::process::Command::new("git")
+            .current_dir(bare.path())
+            .args(["init", "--bare", "-b", "main"])
+            .status()
+            .unwrap();
+        let bare_url = bare.path().to_string_lossy().replace('\\', "/");
+
+        let local1 = tempfile::tempdir().unwrap();
+        let datos1 = tempfile::tempdir().unwrap();
+        let git1 = Git::new(local1.path(), datos1.path()).unwrap();
+        git1.init().await.unwrap();
+
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["config", "user.name", "Tester"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["config", "user.email", "tester@example.com"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["checkout", "-B", "main"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["remote", "add", "origin", &bare_url])
+            .status()
+            .unwrap();
+
+        std::fs::write(local1.path().join("base.txt"), "base").unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["add", "base.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["commit", "-m", "base"])
+            .status()
+            .unwrap();
+        git1.push_current("main").await.unwrap();
+
+        // Clonamos en local2
+        let local2 = tempfile::tempdir().unwrap();
+        let datos2 = tempfile::tempdir().unwrap();
+        let git2 = Git::new(local2.path(), datos2.path()).unwrap();
+        git2.clone_shallow(&bare_url).await.unwrap();
+        std::process::Command::new("git")
+            .current_dir(local2.path())
+            .args(["config", "user.name", "Tester"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local2.path())
+            .args(["config", "user.email", "tester@example.com"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local2.path())
+            .args(["remote", "set-url", "origin", &bare_url])
+            .status()
+            .unwrap();
+
+        // local2 crea un commit y lo publica
+        std::fs::write(local2.path().join("c2.txt"), "c2").unwrap();
+        std::process::Command::new("git")
+            .current_dir(local2.path())
+            .args(["add", "c2.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local2.path())
+            .args(["commit", "-m", "commit en local2"])
+            .status()
+            .unwrap();
+        git2.push_current("main").await.unwrap();
+
+        // local1 crea un commit divergente (no lo publica)
+        std::fs::write(local1.path().join("c1.txt"), "c1").unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["add", "c1.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["commit", "-m", "commit en local1"])
+            .status()
+            .unwrap();
+
+        let head_before = std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+
+        // pull_ff_only debe fallar por no ser fast-forward
+        let res = git1.pull_ff_only().await;
+        assert!(matches!(res, Err(GitError::Failed(_))));
+
+        let head_after = std::process::Command::new("git")
+            .current_dir(local1.path())
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap();
+
+        assert_eq!(
+            head_before.stdout, head_after.stdout,
+            "no se debe crear ningún commit de fusión"
+        );
+    }
+
+    #[tokio::test]
+    async fn push_current_rejects_invalid_branch_name() {
+        let local = tempfile::tempdir().unwrap();
+        let datos = tempfile::tempdir().unwrap();
+        let git = Git::new(local.path(), datos.path()).unwrap();
+        let res = git.push_current("-bad-name").await;
+        assert!(matches!(res, Err(GitError::Failed(_))));
     }
 }

@@ -11,7 +11,7 @@ use af_core::model::{DetalleGitHub, ItemGitHub, RepositorioGitHub};
 use af_process::{EnvAdditions, EnvSpec, TargetOs};
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
 use thiserror::Error;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_ITEMS: u32 = 50;
@@ -151,6 +151,15 @@ impl Gh {
 
     /// Ejecuta una orden de `gh` con los argumentos dados.
     async fn execute(&self, args: &[&str]) -> Result<Output, GhError> {
+        self.execute_with_stdin(args, None).await
+    }
+
+    /// Ejecuta una orden de `gh` con los argumentos dados y opcionalmente escribe por `stdin`.
+    async fn execute_with_stdin(
+        &self,
+        args: &[&str],
+        input: Option<&[u8]>,
+    ) -> Result<Output, GhError> {
         let mut command = tokio::process::Command::new(&self.executable);
         command
             .current_dir(&self.cwd)
@@ -166,10 +175,14 @@ impl Gh {
             .env("GH_PAGER", "cat")
             .env("NO_COLOR", "1")
             .env("LC_ALL", "C")
-            .args(args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .args(args);
+
+        if input.is_some() {
+            command.stdin(Stdio::piped());
+        } else {
+            command.stdin(Stdio::null());
+        }
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
 
         #[cfg(test)]
         for (k, v) in &self.env_overrides {
@@ -182,6 +195,11 @@ impl Gh {
         wrap.wrap(KillOnDrop);
 
         let mut child = wrap.spawn()?;
+        let mut stdin = if input.is_some() {
+            child.inner_mut().stdin().take()
+        } else {
+            None
+        };
         let mut stdout = child
             .stdout()
             .take()
@@ -194,10 +212,18 @@ impl Gh {
         let operation = async {
             let mut out = Vec::new();
             let mut err = Vec::new();
-            let (status, _, _) = tokio::try_join!(
+            let writer = async {
+                if let (Some(mut stdin), Some(bytes)) = (stdin.take(), input) {
+                    stdin.write_all(bytes).await?;
+                    drop(stdin);
+                }
+                Ok::<_, std::io::Error>(())
+            };
+            let (status, _, _, _) = tokio::try_join!(
                 child.inner_mut().wait(),
                 stdout.read_to_end(&mut out),
                 stderr.read_to_end(&mut err),
+                writer,
             )?;
             Ok::<_, std::io::Error>(Output {
                 status,
@@ -550,6 +576,51 @@ impl Gh {
             base,
         })
     }
+
+    /// Abre una pull request y devuelve su dirección.
+    ///
+    /// # Errors
+    ///
+    /// Si la base no es un nombre de rama válido o `gh` falla.
+    pub async fn create_pull(
+        &self,
+        title: &str,
+        body: &str,
+        base: &str,
+        draft: bool,
+    ) -> Result<String, GhError> {
+        if !crate::branches::valid_branch_name(base) {
+            return Err(GhError::Failed("nombre de rama base no válido".into()));
+        }
+        let mut args = vec![
+            "pr",
+            "create",
+            "--title",
+            title,
+            "--body-file",
+            "-",
+            "--base",
+            base,
+        ];
+        if draft {
+            args.push("--draft");
+        }
+        let output = self
+            .execute_with_stdin(&args, Some(body.as_bytes()))
+            .await?;
+        if !output.status.success() {
+            return Err(check_error(&output.stderr));
+        }
+        let text = String::from_utf8_lossy(&output.stdout);
+        let url = text
+            .lines()
+            .map(str::trim)
+            .rfind(|l| !l.is_empty())
+            .ok_or_else(|| {
+                GhError::Parse("gh no devolvió la dirección de la pull request".into())
+            })?;
+        Ok(url.to_string())
+    }
 }
 
 #[cfg(test)]
@@ -707,5 +778,65 @@ mod tests {
 
         assert!(matches!(gh.issue(999).await, Err(GhError::Failed(_))));
         assert!(matches!(gh.pull(999).await, Err(GhError::Failed(_))));
+    }
+
+    #[tokio::test]
+    async fn create_pull_sends_body_via_stdin_and_returns_url() {
+        let fixture = Fixture::new(Some("https://github.com/acme/widgets.git")).await;
+        let record_dir = tempfile::tempdir().unwrap();
+        let record_file = record_dir.path().join("record.jsonl");
+        let record_str = record_file.to_string_lossy().to_string();
+
+        let gh = fixture
+            .gh()
+            .with_env("AF_FAKE_GH_RECORD", Box::leak(record_str.into_boxed_str()));
+
+        let body = "Línea 1 del cuerpo\nLínea 2 del cuerpo";
+        let url = gh
+            .create_pull("Título de la PR", body, "main", false)
+            .await
+            .unwrap();
+
+        assert_eq!(url, "https://github.com/acme/widgets/pull/1");
+
+        let recorded = std::fs::read_to_string(&record_file).unwrap();
+        let val: serde_json::Value =
+            serde_json::from_str(recorded.lines().next().unwrap()).unwrap();
+        let argv = val["argv"].as_array().unwrap();
+        let args: Vec<&str> = argv.iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(
+            args,
+            vec![
+                "pr",
+                "create",
+                "--title",
+                "Título de la PR",
+                "--body-file",
+                "-",
+                "--base",
+                "main"
+            ]
+        );
+        assert_eq!(val["stdin"].as_str(), Some(body));
+    }
+
+    #[tokio::test]
+    async fn create_pull_draft_and_invalid_base() {
+        let fixture = Fixture::new(Some("https://github.com/acme/widgets.git")).await;
+        let gh = fixture.gh();
+
+        // Base no válida
+        let err = gh
+            .create_pull("Título", "Cuerpo", "-bad-branch", false)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, GhError::Failed(_)));
+
+        // Draft
+        let url = gh
+            .create_pull("Título Draft", "Cuerpo Draft", "main", true)
+            .await
+            .unwrap();
+        assert_eq!(url, "https://github.com/acme/widgets/pull/1");
     }
 }

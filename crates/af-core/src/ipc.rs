@@ -22,7 +22,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 48;
+pub const PROTOCOL_VERSION: u32 = 49;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -821,6 +821,35 @@ pub enum Command {
         #[ts(type = "number")]
         numero: u64,
     },
+    /// Trae la rama actual sin fusionar.
+    PullGit {
+        /// La conversación donde se pide.
+        conversation: ConversacionId,
+        /// La raíz sobre la que se opera.
+        root: RaizId,
+    },
+    /// Publica la rama actual en origin.
+    PushGit {
+        /// La conversación donde se pide.
+        conversation: ConversacionId,
+        /// La raíz sobre la que se opera.
+        root: RaizId,
+    },
+    /// Abre una pull request desde la rama publicada.
+    CreatePullRequest {
+        /// La conversación donde se pide.
+        conversation: ConversacionId,
+        /// La raíz sobre la que se opera.
+        root: RaizId,
+        /// El título de la pull request.
+        titulo: String,
+        /// El cuerpo de la pull request.
+        cuerpo: String,
+        /// La rama base de destino.
+        base: String,
+        /// Si se abre como borrador.
+        borrador: bool,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -1086,6 +1115,11 @@ pub enum CommandResult {
     GithubDetail {
         /// El detalle.
         detalle: DetalleGitHub,
+    },
+    /// Una pull request creada.
+    PullRequest {
+        /// La dirección web de la pull request.
+        url: String,
     },
     /// Falló.
     Error {
@@ -1826,6 +1860,13 @@ pub enum CoreEvent {
         /// Si la asistencia tras el turno está activa.
         activa: bool,
     },
+    /// Progreso o resultado de una operación de Git en una conversación.
+    GitProgress {
+        /// La conversación.
+        conversation: String,
+        /// La salida o mensaje de progreso de Git.
+        texto: String,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -2396,6 +2437,22 @@ mod tests {
                 pulls: true,
                 numero: 42,
             },
+            Command::PullGit {
+                conversation: ConversacionId("c-1".into()),
+                root: RaizId("r-1".into()),
+            },
+            Command::PushGit {
+                conversation: ConversacionId("c-1".into()),
+                root: RaizId("r-1".into()),
+            },
+            Command::CreatePullRequest {
+                conversation: ConversacionId("c-1".into()),
+                root: RaizId("r-1".into()),
+                titulo: "Título PR".into(),
+                cuerpo: "Cuerpo PR".into(),
+                base: "main".into(),
+                borrador: false,
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2524,9 +2581,22 @@ mod tests {
                     },
                 },
             },
+            ServerMessage::Response {
+                id: 15,
+                result: CommandResult::PullRequest {
+                    url: "https://github.com/acme/repo/pull/1".into(),
+                },
+            },
             ServerMessage::Event {
                 seq: 0,
                 event: CoreEvent::Resync,
+            },
+            ServerMessage::Event {
+                seq: 1,
+                event: CoreEvent::GitProgress {
+                    conversation: "c".into(),
+                    texto: "progreso".into(),
+                },
             },
             ServerMessage::Event {
                 seq: 10,

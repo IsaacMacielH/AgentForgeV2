@@ -258,6 +258,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
         threads: { ...state.threads, [event.conversation]: upsertMessage(thread, event.message) },
       };
     }
+    case "git_progress":
+      return { ...state, seq };
     case "session_assist_changed":
       return { ...state, seq, assist: event.activa };
     case "part_delta": {

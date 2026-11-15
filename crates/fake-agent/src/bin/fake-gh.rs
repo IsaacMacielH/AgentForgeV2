@@ -1,18 +1,23 @@
 //! CLI simulada de GitHub (`fake-gh`) para pruebas de AgentForge.
 //!
 //! Imita las respuestas de `gh` sin conexión de red ni credenciales reales.
+//! Soporta `auth status`, `repo view`, `issue list`, `pr list`, `issue view`, `pr view`
+//! y `pr create` (lee stdin, lo anota en `AF_FAKE_GH_RECORD` y devuelve una URL falsa).
 
 use std::path::{Path, PathBuf};
 
-fn record(path: &Path, argv: &[String], cwd: &Path) {
+fn record(path: &Path, argv: &[String], cwd: &Path, stdin: Option<&str>) {
     #[derive(serde::Serialize)]
     struct Record<'a> {
         argv: &'a [String],
         cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        stdin: Option<&'a str>,
     }
     let rec = Record {
         argv,
         cwd: cwd.to_string_lossy().into_owned(),
+        stdin,
     };
     if let Ok(mut line) = serde_json::to_string(&rec) {
         line.push('\n');
@@ -133,12 +138,16 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
 
-    if let Some(record_path) = std::env::var_os("AF_FAKE_GH_RECORD").filter(|p| !p.is_empty()) {
-        record(&PathBuf::from(record_path), &args, &cwd);
-    }
-
     let cmd1 = args.first().map(String::as_str).unwrap_or("");
     let cmd2 = args.get(1).map(String::as_str).unwrap_or("");
+
+    if cmd1 == "pr" && cmd2 == "create" {
+        // Se registra tras leer stdin para incluir el cuerpo.
+    } else if let Some(record_path) =
+        std::env::var_os("AF_FAKE_GH_RECORD").filter(|p| !p.is_empty())
+    {
+        record(&PathBuf::from(record_path), &args, &cwd, None);
+    }
 
     match (cmd1, cmd2) {
         ("auth", "status") => {
@@ -261,6 +270,25 @@ fn main() {
                 eprintln!("pull request not found: {num}");
                 std::process::exit(1);
             }
+        }
+        ("pr", "create") => {
+            if std::env::var("AF_FAKE_GH_AUTH").as_deref() == Ok("0") {
+                eprintln!(
+                    "You are not logged in to any GitHub hosts. Run gh auth login to authenticate."
+                );
+                std::process::exit(1);
+            }
+            let mut body = String::new();
+            let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut body);
+            if let Some(record_path) =
+                std::env::var_os("AF_FAKE_GH_RECORD").filter(|p| !p.is_empty())
+            {
+                record(&PathBuf::from(record_path), &args, &cwd, Some(&body));
+            }
+            let (name, _url) = find_git_remote(&cwd)
+                .unwrap_or_else(|| ("owner/repo".into(), "https://github.com/owner/repo".into()));
+            println!("https://github.com/{name}/pull/1");
+            std::process::exit(0);
         }
         _ => {
             eprintln!("fake-gh: unknown command: {}", args.join(" "));

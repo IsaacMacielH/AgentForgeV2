@@ -251,6 +251,7 @@ impl Engine {
             events: events.clone(),
             messages: messages.clone(),
             github_jobs: github::Jobs::default(),
+            publishing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         };
         actor.load_providers();
         actor.load_roles();
@@ -433,6 +434,16 @@ enum Message {
         result: Result<github::GithubPayload, (ErrorCode, String)>,
         reply: oneshot::Sender<CommandResult>,
     },
+    /// Progreso o resultado de Git sobre una conversación.
+    GitProgress {
+        conversation: String,
+        texto: String,
+    },
+    /// Terminó una operación de publicar, traer o crear PR en Git.
+    GitPublished {
+        reply: oneshot::Sender<CommandResult>,
+        result: Box<CommandResult>,
+    },
 }
 
 pub(crate) struct ConversationState {
@@ -538,6 +549,8 @@ struct Actor {
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
     pub(crate) github_jobs: github::Jobs,
+    /// Solo una publicación de Git a la vez en toda la aplicación.
+    pub(crate) publishing: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Actor {
@@ -605,6 +618,44 @@ impl Actor {
                             Command::ReadGithub { espacio, pulls, numero },
                             reply,
                         ) => self.github_request(&espacio, pulls, Some(numero), reply),
+                        Message::Command(
+                            Command::PullGit { conversation, root },
+                            reply,
+                        ) => self.pull_git(&conversation, &root, reply),
+                        Message::Command(
+                            Command::PushGit { conversation, root },
+                            reply,
+                        ) => self.push_git(&conversation, &root, reply),
+                        Message::Command(
+                            Command::CreatePullRequest {
+                                conversation,
+                                root,
+                                titulo,
+                                cuerpo,
+                                base,
+                                borrador,
+                            },
+                            reply,
+                        ) => self.create_pull_request(
+                            &conversation,
+                            &root,
+                            titulo,
+                            cuerpo,
+                            base,
+                            borrador,
+                            reply,
+                        ),
+                        Message::GitProgress { conversation, texto } => {
+                            self.emit(af_core::ipc::CoreEvent::GitProgress {
+                                conversation,
+                                texto,
+                            });
+                        }
+                        Message::GitPublished { reply, result } => {
+                            self.publishing
+                                .store(false, std::sync::atomic::Ordering::SeqCst);
+                            let _ = reply.send(*result);
+                        }
                         Message::GithubDone { job, result, reply } => {
                             self.on_github_done(job, result, reply);
                         }
@@ -1038,6 +1089,9 @@ impl Actor {
             | Command::PreviewSkillCatalog { .. }
             | Command::ListGithub { .. }
             | Command::ReadGithub { .. }
+            | Command::PullGit { .. }
+            | Command::PushGit { .. }
+            | Command::CreatePullRequest { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),
