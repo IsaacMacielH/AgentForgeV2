@@ -1,7 +1,7 @@
 // AG-7 (fase 6 del rediseño): tema claro, presets y «Sistema» en la ventana real. Cada preset pasa 4,5:1 con el
 // texto del cuerpo, medido en el estilo computado; los colores de la referencia llegan a las variables; la
 // terminal cambia con el tema. Con CAPTURAS=1 guarda las capturas en docs/design/capturas/ag7/.
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect as base, test } from "@playwright/test";
@@ -192,5 +192,75 @@ test("con «Sistema», el tema sigue a Windows y cada modo conserva su preset", 
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(await variable(page, "--background")).toBe("rgb(26, 27, 38)");
+  await page.keyboard.press("Escape");
+});
+
+test("un tema de VS Code se importa y se aplica", async () => {
+  const { page } = await entorno.open();
+  const temaPath = join(entorno.dir, "mi-tema.json");
+  writeFileSync(
+    temaPath,
+    JSON.stringify({
+      name: "Mi tema",
+      type: "dark",
+      colors: {
+        "editor.background": "#101418",
+        "editor.foreground": "#e6e6e6",
+        "button.background": "#3b82f6",
+      },
+    }),
+  );
+
+  await openSettings(page, "apariencia");
+  await page.locator('input[type="file"]').setInputFiles(temaPath);
+
+  const presetDark = page.getByTestId("settings-preset-dark");
+  await expect(presetDark).toContainText("Mi tema");
+
+  const bg = await background(page);
+  expect(bg).toBe("rgb(16, 20, 24)");
+  await page.keyboard.press("Escape");
+});
+
+test("un archivo que no es un tema se rechaza", async () => {
+  const { page } = await entorno.open();
+  const invalidoPath = join(entorno.dir, "invalido.json");
+  writeFileSync(invalidoPath, "{}");
+
+  await openSettings(page, "apariencia");
+  await page.locator('input[type="file"]').setInputFiles(invalidoPath);
+
+  await expect(page.getByTestId("theme-import-error")).toBeVisible();
+  await expect(page.getByTestId("theme-import-error")).toHaveText("El tema no dice su color de fondo o de texto.");
+  await page.keyboard.press("Escape");
+});
+
+test("un tema importado se borra", async () => {
+  const { page } = await entorno.open();
+  const temaPath = join(entorno.dir, "mi-tema.json");
+  writeFileSync(
+    temaPath,
+    JSON.stringify({
+      name: "Mi tema",
+      type: "dark",
+      colors: {
+        "editor.background": "#101418",
+        "editor.foreground": "#e6e6e6",
+        "button.background": "#3b82f6",
+      },
+    }),
+  );
+
+  await openSettings(page, "apariencia");
+  await page.locator('input[type="file"]').setInputFiles(temaPath);
+
+  const presetDark = page.getByTestId("settings-preset-dark");
+  await expect(presetDark).toContainText("Mi tema");
+  await expect(page.getByTestId("theme-delete")).toBeVisible();
+
+  await page.getByTestId("theme-delete").click();
+
+  await expect(page.getByTestId("theme-delete")).toHaveCount(0);
+  await expect(presetDark).toContainText("Predeterminado");
   await page.keyboard.press("Escape");
 });
