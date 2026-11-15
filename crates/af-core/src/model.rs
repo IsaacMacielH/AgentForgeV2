@@ -1061,6 +1061,63 @@ pub struct CommitGit {
     pub fecha_ms: u64,
 }
 
+/// Qué le pasa a un archivo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum CambioGit {
+    /// Archivo nuevo añadido.
+    Anadido,
+    /// Archivo con contenido o tipo modificado.
+    Modificado,
+    /// Archivo eliminado.
+    Eliminado,
+    /// Archivo que cambió de nombre o ruta.
+    Renombrado,
+    /// Archivo que todavía no está en el índice.
+    SinSeguir,
+}
+
+/// Un archivo con cambios.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArchivoGit {
+    /// Su ruta dentro del repositorio, con `/`.
+    pub ruta: String,
+    /// La ruta anterior, si se renombró.
+    pub ruta_anterior: Option<String>,
+    /// Su cambio ya preparado para el commit.
+    pub preparado: Option<CambioGit>,
+    /// Su cambio aún sin preparar.
+    pub sin_preparar: Option<CambioGit>,
+    /// Está en conflicto.
+    pub conflicto: bool,
+}
+
+/// El estado de un repositorio.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EstadoGit {
+    /// La rama. Sin valor en un commit suelto.
+    pub rama: Option<String>,
+    /// Commits que lleva de ventaja sobre su rama remota, si la tiene.
+    pub por_delante: u32,
+    /// Commits que lleva de retraso.
+    pub por_detras: u32,
+    /// Los archivos con cambios, por ruta.
+    pub archivos: Vec<ArchivoGit>,
+}
+
+/// Un stash guardado.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct StashGit {
+    /// Su posición: 0 es el más reciente.
+    pub indice: u32,
+    /// Su mensaje.
+    pub mensaje: String,
+}
+
 id!(
     /// Identificador de un servidor MCP del usuario.
     ServidorMcpId,

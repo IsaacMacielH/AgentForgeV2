@@ -212,7 +212,7 @@ fn is_full_hash(text: &str) -> bool {
 }
 
 /// Las líneas `<hash>\0<asunto>\0<autor>\0<segundos>` de `log`.
-fn parse_commits(text: &str) -> Result<Vec<CommitGit>> {
+pub(crate) fn parse_commits(text: &str) -> Result<Vec<CommitGit>> {
     text.lines()
         .map(|line| line.trim_end_matches('\r'))
         .filter(|line| !line.is_empty())

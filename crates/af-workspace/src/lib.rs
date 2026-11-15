@@ -3,6 +3,7 @@
 //! Sin motor ni interfaz: `docs/v2/04-plan.md` §2.
 
 pub mod branches;
+pub mod changes;
 pub mod config;
 pub mod git;
 pub mod paths;
