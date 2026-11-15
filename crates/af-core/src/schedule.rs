@@ -382,9 +382,31 @@ fn weekday(days: i64) -> u8 {
     (days + 3).rem_euclid(7) as u8
 }
 
+/// Descompone un instante UTC y su desfase local en año, mes, día, hora y minuto.
+pub fn local_date_time(ms: u64, offset_min: i32) -> (i64, u32, u32, u32, u32) {
+    let offset_ms = i64::from(offset_min) * 60_000;
+    let local_ms = i64::try_from(ms)
+        .unwrap_or(i64::MAX)
+        .saturating_add(offset_ms);
+    let days = local_ms.div_euclid(86_400_000);
+    let ms_day = local_ms.rem_euclid(86_400_000);
+    let (year, month, day) = civil_from_days(days);
+    let minute_day = ms_day / 60_000;
+    let hour = (minute_day / 60) as u32;
+    let minute = (minute_day % 60) as u32;
+    (year, month, day, hour, minute)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_local_date_time() {
+        let ms = at(2026, 11, 14, 15, 30, 60);
+        assert_eq!(local_date_time(ms, 60), (2026, 11, 14, 15, 30));
+        assert_eq!(local_date_time(ms, 0), (2026, 11, 14, 14, 30));
+    }
 
     fn at(año: i64, mes: u32, día: u32, hora: u8, minuto: u8, offset_min: i32) -> u64 {
         let days = days_from_civil(año, mes, día);

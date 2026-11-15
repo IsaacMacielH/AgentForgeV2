@@ -500,6 +500,7 @@ impl Actor {
         let mut bridges = tokio::time::interval(BRIDGE_CHECK_EVERY);
         let mut waits = tokio::time::interval(WAIT_CHECK_EVERY);
         let mut aux_deadlines = tokio::time::interval(AUX_CHECK_EVERY);
+        let mut schedules = tokio::time::interval(self.config.schedule_tick);
         loop {
             tokio::select! {
                 message = inbox.recv() => {
@@ -597,6 +598,7 @@ impl Actor {
                     self.check_browser_jobs();
                 }
                 _ = aux_deadlines.tick(), if self.has_aux_jobs() => self.check_aux_deadlines(),
+                _ = schedules.tick(), if self.has_schedules() => self.check_schedules().await,
             }
         }
         let _ = stopped.send(true);
@@ -2188,7 +2190,7 @@ impl Actor {
             }
         };
         let mut ask_title = false;
-        if state.last_message.is_none() {
+        if state.last_message.is_none() && !state.info.conversacion.titulo_manual {
             state.info.conversacion.titulo = match read.first() {
                 Some(first) if text.trim().is_empty() => title_from(&first.nombre),
                 _ => title_from(&text),

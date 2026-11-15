@@ -149,23 +149,164 @@ impl Actor {
         CommandResult::Done
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "lo usa Tarea 4"))]
     pub(crate) fn has_schedules(&self) -> bool {
         self.scheduled.iter().any(|t| t.activa && t.proxima_ms.is_some())
     }
 
-    pub(crate) async fn run_scheduled_task(&mut self, _id: &ProgramadaId) -> CommandResult {
-        CommandResult::Done
+    pub(crate) async fn run_scheduled_task(&mut self, id: &ProgramadaId) -> CommandResult {
+        let Some(tarea) = self.scheduled.iter().find(|t| t.id == *id).cloned() else {
+            return not_found("esa tarea programada no existe");
+        };
+
+        let fire_time = now_ms();
+        let fire_result = self.fire(&tarea).await;
+
+        let (conversacion, error) = match &fire_result {
+            Ok(cid) => (Some(cid.clone()), None),
+            Err(err) => (None, Some(err.clone())),
+        };
+
+        let ultima = EjecucionProgramada {
+            cuando_ms: fire_time,
+            conversacion,
+            error,
+        };
+
+        if let Some(t) = self.scheduled.iter_mut().find(|t| t.id == *id) {
+            t.ultima = Some(ultima);
+            let _ = self.storage.save_scheduled(t);
+        }
+        self.emit_scheduled();
+
+        match fire_result {
+            Ok(cid) => {
+                if let Some(state) = self.conversations.get(&cid) {
+                    CommandResult::Conversation {
+                        info: state.info.clone(),
+                    }
+                } else {
+                    CommandResult::Error {
+                        code: ErrorCode::Internal,
+                        message: "la conversación creada no se encontró".to_owned(),
+                    }
+                }
+            }
+            Err(err) => CommandResult::Error {
+                code: ErrorCode::Internal,
+                message: err,
+            },
+        }
     }
 
     /// Lanza las que ya tocan.
-    #[cfg_attr(not(test), expect(dead_code, reason = "lo usa Tarea 4"))]
-    pub(crate) async fn check_schedules(&mut self) {}
+    pub(crate) async fn check_schedules(&mut self) {
+        let now = now_ms();
+        let offset = (self.config.local_offset_min)();
+        let mut changed = false;
+
+        let ids: Vec<ProgramadaId> = self
+            .scheduled
+            .iter()
+            .filter(|t| t.activa && t.proxima_ms.is_some_and(|prox| prox <= now))
+            .map(|t| t.id.clone())
+            .collect();
+
+        for id in ids {
+            let Some(tarea) = self.scheduled.iter().find(|t| t.id == id).cloned() else {
+                continue;
+            };
+            if !tarea.activa || tarea.proxima_ms.is_none_or(|prox| prox > now) {
+                continue;
+            }
+
+            let fire_time = now_ms();
+            let result = self.fire(&tarea).await;
+
+            let (conversacion, error) = match result {
+                Ok(cid) => (Some(cid), None),
+                Err(err) => (None, Some(err)),
+            };
+
+            let ultima = EjecucionProgramada {
+                cuando_ms: fire_time,
+                conversacion,
+                error,
+            };
+
+            let after_now = now_ms();
+            if let Some(t) = self.scheduled.iter_mut().find(|t| t.id == id) {
+                t.ultima = Some(ultima);
+                if matches!(t.horario, Horario::Una { .. }) {
+                    t.activa = false;
+                    t.proxima_ms = None;
+                } else if t.activa {
+                    t.proxima_ms = af_core::schedule::next_run(&t.horario, after_now, offset);
+                } else {
+                    t.proxima_ms = None;
+                }
+                let _ = self.storage.save_scheduled(t);
+                changed = true;
+            }
+        }
+
+        if changed {
+            self.emit_scheduled();
+        }
+    }
 
     /// Abre la conversación y envía el encargo. Devuelve la conversación o el motivo del fallo.
-    #[cfg_attr(not(test), expect(dead_code, reason = "lo usa Tarea 4"))]
-    async fn fire(&mut self, _tarea: &TareaProgramada) -> Result<ConversacionId, String> {
-        Err("no implementado".into())
+    async fn fire(&mut self, tarea: &TareaProgramada) -> Result<ConversacionId, String> {
+        let espacios = self.storage.espacios().map_err(|e| e.to_string())?;
+        let Some(espacio) = espacios.into_iter().find(|e| e.id == tarea.espacio) else {
+            return Err("ese proyecto no existe".to_owned());
+        };
+        let Some(carpeta) = espacio.carpeta_identidad else {
+            return Err("ese proyecto no tiene carpeta".to_owned());
+        };
+
+        // 1. self.create_conversation(&carpeta).await; si no devuelve Conversation, Err con su mensaje.
+        let res = self.create_conversation(&carpeta).await;
+        let id = match res {
+            CommandResult::Conversation { info } => info.conversacion.id,
+            CommandResult::Error { message, .. } => return Err(message),
+            _ => return Err("no se pudo crear la conversación".to_owned()),
+        };
+
+        // 2. Pone el título: "{nombre} · {AAAA-MM-DD HH:MM}" en hora local.
+        let (year, month, day, hour, minute) =
+            af_core::schedule::local_date_time(now_ms(), (self.config.local_offset_min)());
+        let title = format!(
+            "{} · {:04}-{:02}-{:02} {:02}:{:02}",
+            tarea.nombre, year, month, day, hour, minute
+        );
+        if let Some(state) = self.conversations.get_mut(&id) {
+            state.info.conversacion.titulo = title;
+            state.info.conversacion.titulo_manual = true;
+        }
+        self.save_conversation(&id);
+        if let Some(state) = self.conversations.get(&id) {
+            let info = state.info.clone();
+            self.emit(CoreEvent::ConversationChanged { info });
+        }
+
+        // 3. self.set_agent(&id, agente, modelo, None) y self.set_mode(&id, modo, false); un error en cualquiera es Err.
+        let agent_res = self.set_agent(&id, tarea.agente.clone(), tarea.modelo.clone(), None);
+        if let CommandResult::Error { message, .. } = agent_res {
+            return Err(message);
+        }
+        let mode_res = self.set_mode(&id, tarea.modo, false);
+        if let CommandResult::Error { message, .. } = mode_res {
+            return Err(message);
+        }
+
+        // 4. self.send_message(id.clone(), texto, Vec::new()).await; un error es Err.
+        let send_res = self.send_message(id.clone(), tarea.texto.clone(), Vec::new()).await;
+        if let CommandResult::Error { message, .. } = send_res {
+            return Err(message);
+        }
+
+        // 5. Ok(id).
+        Ok(id)
     }
 
     fn emit_scheduled(&mut self) {
