@@ -1114,6 +1114,7 @@ mod tests {
             rama: None,
             retirado: false,
             preparacion: Vec::new(),
+            carpetas: Vec::new(),
         }
     }
 
@@ -1149,6 +1150,8 @@ mod tests {
                 grupo: None,
                 resumen: None,
                 sugerencia: None,
+                en_curso: false,
+                carpeta: None,
             },
             turn,
             updated_at_ms: updated,

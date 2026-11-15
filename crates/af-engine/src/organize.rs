@@ -287,4 +287,33 @@ impl Actor {
         self.turn_tokens.retain(|_, owner| owner != id);
         self.forget_lane(id);
     }
+
+    pub(crate) fn set_in_work(&mut self, _id: &ConversacionId, _en_curso: bool) -> CommandResult {
+        CommandResult::Done
+    }
+
+    pub(crate) fn save_conversation_folder(
+        &mut self,
+        _espacio: &EspacioId,
+        _id: &str,
+        _nombre: &str,
+    ) -> CommandResult {
+        CommandResult::Done
+    }
+
+    pub(crate) fn remove_conversation_folder(
+        &mut self,
+        _espacio: &EspacioId,
+        _id: &str,
+    ) -> CommandResult {
+        CommandResult::Done
+    }
+
+    pub(crate) fn move_conversation(
+        &mut self,
+        _id: &ConversacionId,
+        _carpeta: Option<&str>,
+    ) -> CommandResult {
+        CommandResult::Done
+    }
 }

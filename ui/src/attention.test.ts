@@ -26,6 +26,8 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     grupo: null,
     resumen: null,
     sugerencia: null,
+    en_curso: false,
+    carpeta: null,
   },
   turn,
   updated_at_ms: updated,

@@ -36,6 +36,16 @@ id!(
     TextoGuardadoId,
 );
 
+/// Una carpeta para agrupar conversaciones dentro de un proyecto.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct CarpetaConversaciones {
+    /// Su identificador.
+    pub id: String,
+    /// Su nombre.
+    pub nombre: String,
+}
+
 /// Lugar de trabajo. Sin confianza ni autorización.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -71,6 +81,9 @@ pub struct Espacio {
     /// En un proyecto principal: comandos que se ejecutan en cada worktree nuevo.
     #[serde(default)]
     pub preparacion: Vec<String>,
+    /// Carpetas para agrupar conversaciones dentro de este proyecto.
+    #[serde(default)]
+    pub carpetas: Vec<CarpetaConversaciones>,
 }
 
 /// Un comando guardado de un proyecto, que se lanza con un clic.
@@ -360,6 +373,12 @@ pub struct Conversacion {
     /// Sugerencia del siguiente mensaje para el usuario, escrita por el modelo auxiliar.
     #[serde(default)]
     pub sugerencia: Option<String>,
+    /// Si la conversación está en curso, o ya se dio por hecha.
+    #[serde(default)]
+    pub en_curso: bool,
+    /// El identificador de la carpeta del proyecto a la que pertenece, si está en alguna.
+    #[serde(default)]
+    pub carpeta: Option<String>,
 }
 
 id!(
@@ -1343,6 +1362,8 @@ mod tests {
             grupo: None,
             resumen: None,
             sugerencia: None,
+            en_curso: false,
+            carpeta: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

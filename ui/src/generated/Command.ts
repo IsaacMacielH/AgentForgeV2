@@ -712,4 +712,40 @@ root: RaizId, } | { "type": "set_session_assist",
 /**
  * Si la asistencia tras el turno está activa.
  */
-activa: boolean, };
+activa: boolean, } | { "type": "set_in_work", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * Si queda en curso (`true`) o hecha (`false`).
+ */
+en_curso: boolean, } | { "type": "save_conversation_folder", 
+/**
+ * El espacio del proyecto.
+ */
+espacio: EspacioId, 
+/**
+ * El identificador de la carpeta, o vacío para crear una nueva.
+ */
+id: string, 
+/**
+ * El nombre de la carpeta.
+ */
+nombre: string, } | { "type": "remove_conversation_folder", 
+/**
+ * El espacio del proyecto.
+ */
+espacio: EspacioId, 
+/**
+ * El identificador de la carpeta a borrar.
+ */
+id: string, } | { "type": "move_conversation", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La carpeta de destino, o `None` para sacarla a la raíz del proyecto.
+ */
+carpeta: string | null, };

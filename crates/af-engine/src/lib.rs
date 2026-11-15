@@ -904,6 +904,22 @@ impl Actor {
                 Err(result) => *result,
             },
             Command::SetSessionAssist { activa } => self.set_session_assist(activa),
+            Command::SetInWork {
+                conversation,
+                en_curso,
+            } => self.set_in_work(&conversation, en_curso),
+            Command::SaveConversationFolder {
+                espacio,
+                id,
+                nombre,
+            } => self.save_conversation_folder(&espacio, &id, &nombre),
+            Command::RemoveConversationFolder { espacio, id } => {
+                self.remove_conversation_folder(&espacio, &id)
+            }
+            Command::MoveConversation {
+                conversation,
+                carpeta,
+            } => self.move_conversation(&conversation, carpeta.as_deref()),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -2018,6 +2034,7 @@ impl Actor {
                     rama: None,
                     retirado: false,
                     preparacion: Vec::new(),
+                    carpetas: Vec::new(),
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());
@@ -2054,6 +2071,7 @@ impl Actor {
                 rama: None,
                 retirado: false,
                 preparacion: Vec::new(),
+                carpetas: Vec::new(),
             };
             if let Err(error) = self.storage.save_espacio(&espacio) {
                 return internal(&error.to_string());
@@ -2143,6 +2161,8 @@ impl Actor {
                 grupo: None,
                 resumen: None,
                 sugerencia: None,
+                en_curso: false,
+                carpeta: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

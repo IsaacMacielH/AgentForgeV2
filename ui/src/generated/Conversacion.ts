@@ -93,4 +93,12 @@ resumen: string | null,
 /**
  * Sugerencia del siguiente mensaje para el usuario, escrita por el modelo auxiliar.
  */
-sugerencia: string | null, };
+sugerencia: string | null, 
+/**
+ * Si la conversación está en curso, o ya se dio por hecha.
+ */
+en_curso: boolean, 
+/**
+ * El identificador de la carpeta del proyecto a la que pertenece, si está en alguna.
+ */
+carpeta: string | null, };

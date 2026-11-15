@@ -40,6 +40,7 @@ const espacio = (id: string, nombre: string, carpeta: string | null = null): Esp
   rama: null,
   retirado: false,
   preparacion: [],
+  carpetas: [],
 });
 
 function info(
@@ -70,6 +71,8 @@ function info(
       grupo: null,
       resumen: null,
       sugerencia: null,
+      en_curso: false,
+      carpeta: null,
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },
     updated_at_ms: opts.ms ?? 1000,

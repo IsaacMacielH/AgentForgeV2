@@ -590,6 +590,8 @@ impl Actor {
                 grupo: None,
                 resumen: None,
                 sugerencia: None,
+                en_curso: false,
+                carpeta: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

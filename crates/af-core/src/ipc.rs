@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 41;
+pub const PROTOCOL_VERSION: u32 = 42;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -684,6 +684,36 @@ pub enum Command {
     SetSessionAssist {
         /// Si la asistencia tras el turno está activa.
         activa: bool,
+    },
+    /// Marca una conversación como en curso, o como hecha.
+    SetInWork {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Si queda en curso (`true`) o hecha (`false`).
+        en_curso: bool,
+    },
+    /// Crea una carpeta (con `id` vacío) o le cambia el nombre.
+    SaveConversationFolder {
+        /// El espacio del proyecto.
+        espacio: EspacioId,
+        /// El identificador de la carpeta, o vacío para crear una nueva.
+        id: String,
+        /// El nombre de la carpeta.
+        nombre: String,
+    },
+    /// Borra una carpeta. Sus conversaciones vuelven al proyecto.
+    RemoveConversationFolder {
+        /// El espacio del proyecto.
+        espacio: EspacioId,
+        /// El identificador de la carpeta a borrar.
+        id: String,
+    },
+    /// Mueve una conversación a una carpeta de su proyecto, o la saca (`None`).
+    MoveConversation {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La carpeta de destino, o `None` para sacarla a la raíz del proyecto.
+        carpeta: Option<String>,
     },
 }
 
@@ -2145,6 +2175,23 @@ mod tests {
                 root: RaizId("r".into()),
             },
             Command::SetSessionAssist { activa: true },
+            Command::SetInWork {
+                conversation: ConversacionId("c".into()),
+                en_curso: true,
+            },
+            Command::SaveConversationFolder {
+                espacio: EspacioId("e".into()),
+                id: "f1".into(),
+                nombre: "Revisión".into(),
+            },
+            Command::RemoveConversationFolder {
+                espacio: EspacioId("e".into()),
+                id: "f1".into(),
+            },
+            Command::MoveConversation {
+                conversation: ConversacionId("c".into()),
+                carpeta: Some("f1".into()),
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {

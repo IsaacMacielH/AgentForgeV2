@@ -180,6 +180,8 @@ impl Actor {
                     grupo: Some(group_id.clone()),
                     resumen: None,
                     sugerencia: None,
+                    en_curso: false,
+                    carpeta: None,
                 },
                 turn: TurnState::Idle,
                 updated_at_ms: now_ms(),

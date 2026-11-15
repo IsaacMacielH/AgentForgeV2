@@ -36,6 +36,8 @@ const info: ConversationInfo = {
     grupo: null,
     resumen: null,
     sugerencia: null,
+    en_curso: false,
+    carpeta: null,
   },
   turn: { state: "idle" },
   updated_at_ms: 1000,
