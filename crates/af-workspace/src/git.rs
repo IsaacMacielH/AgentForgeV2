@@ -258,6 +258,54 @@ impl Git {
         .await
         .map(|_| ())
     }
+
+    /// Clona `url` en esta carpeta, que debe existir y estar vacía. Historia superficial, sin etiquetas
+    /// y sin ramas remotas de más.
+    ///
+    /// # Errors
+    ///
+    /// Si `url` es inválida, Git falla o se agota el plazo.
+    pub async fn clone_shallow(&self, url: &str) -> Result<()> {
+        if url.is_empty()
+            || url.len() > 500
+            || url.contains(char::is_whitespace)
+            || url.starts_with('-')
+        {
+            return Err(GitError::Failed("dirección de repositorio no válida".into()));
+        }
+
+        let output = self
+            .execute(
+                &[
+                    "clone",
+                    "-q",
+                    "--depth",
+                    "1",
+                    "--no-tags",
+                    "--single-branch",
+                    "--",
+                    url,
+                    ".",
+                ],
+                None,
+                &[],
+            )
+            .await?;
+
+        if output.status.success() {
+            Ok(())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            let msg = if stderr.chars().count() > 2000 {
+                stderr.chars().take(2000).collect()
+            } else if stderr.is_empty() {
+                "git clone falló".into()
+            } else {
+                stderr
+            };
+            Err(GitError::Failed(msg))
+        }
+    }
 }
 
 fn check_ownership(output: Output) -> Result<Output> {
@@ -312,5 +360,143 @@ mod tests {
         assert!(!git.is_repository().await.unwrap());
         git.init().await.unwrap();
         assert!(git.is_repository().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn clone_shallow_clones_local_repo_and_keeps_only_latest_commit() {
+        let origin = tempfile::tempdir().unwrap();
+        let origin_path = origin.path();
+        let datos = tempfile::tempdir().unwrap();
+        let git_origin = Git::new(origin_path, datos.path()).unwrap();
+        git_origin.init().await.unwrap();
+
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["config", "user.name", "Tester"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["config", "user.email", "tester@example.com"])
+            .status()
+            .unwrap();
+
+        std::fs::write(origin_path.join("file1.txt"), "hello").unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["add", "file1.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["commit", "-m", "first"])
+            .status()
+            .unwrap();
+
+        std::fs::write(origin_path.join("file2.txt"), "world").unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["add", "file2.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin_path)
+            .args(["commit", "-m", "second"])
+            .status()
+            .unwrap();
+
+        let target = tempfile::tempdir().unwrap();
+        let target_path = target.path();
+        let git_target = Git::new(target_path, datos.path()).unwrap();
+
+        let origin_raw = origin_path.to_string_lossy().replace('\\', "/");
+        let origin_url = format!("file:///{origin_raw}");
+        git_target.clone_shallow(&origin_url).await.unwrap();
+
+        assert!(target_path.join("file1.txt").exists());
+        assert!(target_path.join("file2.txt").exists());
+
+        let log_out = std::process::Command::new("git")
+            .current_dir(target_path)
+            .args(["rev-list", "--count", "HEAD"])
+            .output()
+            .unwrap();
+        let count = String::from_utf8_lossy(&log_out.stdout).trim().to_owned();
+        assert_eq!(count, "1");
+    }
+
+    #[tokio::test]
+    async fn clone_shallow_rejects_empty_whitespace_or_bad_url() {
+        let target = tempfile::tempdir().unwrap();
+        let datos = tempfile::tempdir().unwrap();
+        let git = Git::new(target.path(), datos.path()).unwrap();
+
+        assert!(matches!(git.clone_shallow("").await, Err(GitError::Failed(_))));
+        assert!(matches!(git.clone_shallow("   ").await, Err(GitError::Failed(_))));
+        assert!(matches!(
+            git.clone_shallow("https://example.com/repo with space").await,
+            Err(GitError::Failed(_))
+        ));
+        assert!(matches!(
+            git.clone_shallow("-dash-start").await,
+            Err(GitError::Failed(_))
+        ));
+        let long_url = format!("https://example.com/{}", "a".repeat(501));
+        assert!(matches!(
+            git.clone_shallow(&long_url).await,
+            Err(GitError::Failed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn clone_shallow_fails_if_destination_not_empty() {
+        let origin = tempfile::tempdir().unwrap();
+        let datos = tempfile::tempdir().unwrap();
+        let git_origin = Git::new(origin.path(), datos.path()).unwrap();
+        git_origin.init().await.unwrap();
+
+        std::process::Command::new("git")
+            .current_dir(origin.path())
+            .args(["config", "user.name", "Tester"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin.path())
+            .args(["config", "user.email", "tester@example.com"])
+            .status()
+            .unwrap();
+        std::fs::write(origin.path().join("a.txt"), "a").unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin.path())
+            .args(["add", "a.txt"])
+            .status()
+            .unwrap();
+        std::process::Command::new("git")
+            .current_dir(origin.path())
+            .args(["commit", "-m", "init"])
+            .status()
+            .unwrap();
+
+        let target = tempfile::tempdir().unwrap();
+        std::fs::write(target.path().join("existing.txt"), "exists").unwrap();
+        let git_target = Git::new(target.path(), datos.path()).unwrap();
+
+        let origin_url = origin.path().to_string_lossy().replace('\\', "/");
+        let res = git_target.clone_shallow(&origin_url).await;
+        assert!(matches!(res, Err(GitError::Failed(_))));
+    }
+
+    #[tokio::test]
+    async fn clone_shallow_rejects_ext_transport_without_executing_anything() {
+        let target = tempfile::tempdir().unwrap();
+        let datos = tempfile::tempdir().unwrap();
+        let git = Git::new(target.path(), datos.path()).unwrap();
+
+        let marker_file = target.path().join("marker.txt");
+        assert!(!marker_file.exists());
+
+        let res = git.clone_shallow("ext::fake-transport-command").await;
+        assert!(matches!(res, Err(GitError::Failed(_))));
+        assert!(!marker_file.exists());
     }
 }
