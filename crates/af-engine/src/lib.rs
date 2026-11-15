@@ -14,6 +14,7 @@ mod browser;
 mod context;
 mod dev_servers;
 pub(crate) mod fallback;
+mod fork;
 mod git_panel;
 mod goals;
 mod knowledge;
