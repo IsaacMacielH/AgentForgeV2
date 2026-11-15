@@ -13,11 +13,11 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
-    Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
-    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
-    OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Rol, RolId, ServidorMcp,
-    ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado,
-    TextoGuardadoId, WorktreeGit,
+    Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
+    LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
+    ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Rol, RolId,
+    ServidorMcp, ServidorMcpId, SessionId, StashGit, Sujeto, Tarea, TareaId, TareaProgramada,
+    TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.

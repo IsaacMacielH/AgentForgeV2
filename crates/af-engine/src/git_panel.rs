@@ -113,19 +113,19 @@ pub(crate) async fn run_git(job: GitJob) -> CommandResult {
             .await
             .map(|commits| GitAnswer::Log { commits }),
         GitOp::Switch { rama } => job.git.switch(&rama).await.map(|()| GitAnswer::Done),
-        GitOp::CreateBranch { nombre } => {
-            job.git.create_branch(&nombre).await.map(|()| GitAnswer::Done)
-        }
+        GitOp::CreateBranch { nombre } => job
+            .git
+            .create_branch(&nombre)
+            .await
+            .map(|()| GitAnswer::Done),
         GitOp::Stashes => job
             .git
             .stashes()
             .await
             .map(|stashes| GitAnswer::Stashes { stashes }),
-        GitOp::StashPush { mensaje } => job
-            .git
-            .stash_push(&mensaje)
-            .await
-            .map(|()| GitAnswer::Done),
+        GitOp::StashPush { mensaje } => {
+            job.git.stash_push(&mensaje).await.map(|()| GitAnswer::Done)
+        }
         GitOp::StashPop { indice } => job.git.stash_pop(indice).await.map(|()| GitAnswer::Done),
     };
 

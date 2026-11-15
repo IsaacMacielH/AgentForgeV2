@@ -8622,7 +8622,11 @@ async fn the_git_panel_reads_stages_and_commits() {
     else {
         panic!("esperaba Status, obtuve {res:?}");
     };
-    assert!(estado.archivos.is_empty(), "quedan archivos: {:?}", estado.archivos);
+    assert!(
+        estado.archivos.is_empty(),
+        "quedan archivos: {:?}",
+        estado.archivos
+    );
 
     let res = client
         .git(
@@ -8704,7 +8708,10 @@ async fn branches_and_stash_work() {
     else {
         panic!("esperaba Branches, obtuve {res:?}");
     };
-    let current = ramas.iter().find(|r| r.actual).expect("debe haber rama actual");
+    let current = ramas
+        .iter()
+        .find(|r| r.actual)
+        .expect("debe haber rama actual");
     assert_eq!(current.nombre, "feature");
 
     let res = client
@@ -8730,7 +8737,10 @@ async fn branches_and_stash_work() {
     else {
         panic!("esperaba Branches, obtuve {res:?}");
     };
-    let current = ramas.iter().find(|r| r.actual).expect("debe haber rama actual");
+    let current = ramas
+        .iter()
+        .find(|r| r.actual)
+        .expect("debe haber rama actual");
     assert_eq!(current.nombre, "main");
 
     std::fs::write(folder.join("base.txt"), "cambio para stash\n").unwrap();
@@ -8767,15 +8777,7 @@ async fn branches_and_stash_work() {
     };
     assert_eq!(stashes.len(), 1);
 
-    let res = client
-        .git(
-            &id,
-            &root,
-            GitOp::StashPop {
-                indice: 0,
-            },
-        )
-        .await;
+    let res = client.git(&id, &root, GitOp::StashPop { indice: 0 }).await;
     assert_eq!(
         res,
         CommandResult::GitResult {
