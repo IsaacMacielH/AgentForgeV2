@@ -1,0 +1,183 @@
+//! Operaciones de Git sobre una carpeta de una conversación.
+//!
+//! Ejecuta las operaciones fuera del estado del actor y asegura que ninguna operación
+//! que modifique el repositorio se ejecute mientras un agente escribe en él.
+
+use af_core::ipc::{CommandResult, ErrorCode, GitAnswer, GitOp};
+use af_core::model::{Acceso, ConversacionId, RaizId};
+use af_workspace::git::{Git, GitError};
+
+use crate::{Actor, internal};
+
+/// Lo que hace falta para ejecutar una operación fuera del estado del actor.
+pub(crate) struct GitJob {
+    pub(crate) git: Git,
+    pub(crate) op: GitOp,
+}
+
+/// Si la operación cambia el repositorio.
+pub(crate) const fn writes(op: &GitOp) -> bool {
+    matches!(
+        op,
+        GitOp::Stage { .. }
+            | GitOp::Unstage { .. }
+            | GitOp::Commit { .. }
+            | GitOp::Switch { .. }
+            | GitOp::CreateBranch { .. }
+            | GitOp::StashPush { .. }
+            | GitOp::StashPop { .. }
+    )
+}
+
+impl Actor {
+    /// Valida y prepara. `Err` con la respuesta de error.
+    pub(crate) fn git_job(
+        &self,
+        id: &ConversacionId,
+        root: &RaizId,
+        op: GitOp,
+    ) -> Result<GitJob, Box<CommandResult>> {
+        let Some(raiz) = self.root_of(id, root) else {
+            return Err(Box::new(CommandResult::Error {
+                code: ErrorCode::NotFound,
+                message: "esa carpeta no es de esta conversación".to_owned(),
+            }));
+        };
+
+        if !raiz.es_git {
+            return Err(Box::new(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "Esta carpeta no tiene Git.".to_owned(),
+            }));
+        }
+
+        if writes(&op) {
+            if self.writers.iter().any(|(busy, _)| {
+                af_core::grants::path_within(busy, &raiz.ruta)
+                    || af_core::grants::path_within(&raiz.ruta, busy)
+            }) {
+                return Err(Box::new(CommandResult::Error {
+                    code: ErrorCode::TurnInProgress,
+                    message: "Un agente está trabajando en esta carpeta: espera a que termine."
+                        .to_owned(),
+                }));
+            }
+
+            if raiz.acceso == Acceso::Lectura {
+                return Err(Box::new(CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: "Esta carpeta es de solo lectura en esta conversación.".to_owned(),
+                }));
+            }
+        }
+
+        let git = self
+            .git_at(&raiz.ruta)
+            .map_err(|error| Box::new(internal(&error.to_string())))?;
+
+        Ok(GitJob { git, op })
+    }
+}
+
+/// Ejecuta la operación.
+pub(crate) async fn run_git(job: GitJob) -> CommandResult {
+    let outcome: Result<GitAnswer, GitError> = match job.op {
+        GitOp::Status => job
+            .git
+            .status()
+            .await
+            .map(|estado| GitAnswer::Status { estado }),
+        GitOp::Branches => job
+            .git
+            .branches()
+            .await
+            .map(|ramas| GitAnswer::Branches { ramas }),
+        GitOp::Stage { rutas } => job.git.stage(&rutas).await.map(|()| GitAnswer::Done),
+        GitOp::Unstage { rutas } => job.git.unstage(&rutas).await.map(|()| GitAnswer::Done),
+        GitOp::Commit { mensaje } => job
+            .git
+            .commit(&mensaje)
+            .await
+            .map(|hash| GitAnswer::Committed { hash }),
+        GitOp::FileDiff { ruta, preparado } => {
+            job.git.file_diff(&ruta, preparado).await.map(|bytes| {
+                const MAX_DIFF_BYTES: usize = 1024 * 1024;
+                let recortado = bytes.len() >= MAX_DIFF_BYTES;
+                let texto = String::from_utf8_lossy(&bytes).into_owned();
+                GitAnswer::FileDiff { texto, recortado }
+            })
+        }
+        GitOp::Log { limite, saltar } => job
+            .git
+            .log(limite, saltar)
+            .await
+            .map(|commits| GitAnswer::Log { commits }),
+        GitOp::Switch { rama } => job.git.switch(&rama).await.map(|()| GitAnswer::Done),
+        GitOp::CreateBranch { nombre } => {
+            job.git.create_branch(&nombre).await.map(|()| GitAnswer::Done)
+        }
+        GitOp::Stashes => job
+            .git
+            .stashes()
+            .await
+            .map(|stashes| GitAnswer::Stashes { stashes }),
+        GitOp::StashPush { mensaje } => job
+            .git
+            .stash_push(&mensaje)
+            .await
+            .map(|()| GitAnswer::Done),
+        GitOp::StashPop { indice } => job.git.stash_pop(indice).await.map(|()| GitAnswer::Done),
+    };
+
+    match outcome {
+        Ok(resultado) => CommandResult::GitResult { resultado },
+        Err(error) => CommandResult::Error {
+            code: ErrorCode::Internal,
+            message: error.to_string(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_identifies_all_variants() {
+        assert!(writes(&GitOp::Stage {
+            rutas: vec!["a.txt".into()]
+        }));
+        assert!(writes(&GitOp::Unstage {
+            rutas: vec!["a.txt".into()]
+        }));
+        assert!(writes(&GitOp::Commit {
+            mensaje: "msg".into()
+        }));
+        assert!(writes(&GitOp::Switch {
+            rama: "main".into()
+        }));
+        assert!(writes(&GitOp::CreateBranch {
+            nombre: "feat".into()
+        }));
+        assert!(writes(&GitOp::StashPush {
+            mensaje: "wip".into()
+        }));
+        assert!(writes(&GitOp::StashPop { indice: 0 }));
+
+        assert!(!writes(&GitOp::Status));
+        assert!(!writes(&GitOp::Branches));
+        assert!(!writes(&GitOp::FileDiff {
+            ruta: "a.txt".into(),
+            preparado: false
+        }));
+        assert!(!writes(&GitOp::FileDiff {
+            ruta: "a.txt".into(),
+            preparado: true
+        }));
+        assert!(!writes(&GitOp::Log {
+            limite: 10,
+            saltar: 0
+        }));
+        assert!(!writes(&GitOp::Stashes));
+    }
+}

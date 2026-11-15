@@ -13,6 +13,7 @@ mod browser;
 mod context;
 mod dev_servers;
 pub(crate) mod fallback;
+mod git_panel;
 mod goals;
 mod knowledge;
 mod message_queue;
@@ -880,7 +881,14 @@ impl Actor {
             Command::SaveScheduledTask { tarea } => self.save_scheduled_task(tarea),
             Command::RemoveScheduledTask { id } => self.remove_scheduled_task(&id),
             Command::RunScheduledTask { id } => self.run_scheduled_task(&id).await,
-            Command::Git { .. } => CommandResult::Done,
+            Command::Git {
+                conversation,
+                root,
+                op,
+            } => match self.git_job(&conversation, &root, op) {
+                Ok(job) => git_panel::run_git(job).await,
+                Err(result) => *result,
+            },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }

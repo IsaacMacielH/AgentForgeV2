@@ -49,7 +49,7 @@ fn cut_text(bytes: &[u8], limit: usize) -> (String, bool) {
 }
 
 impl Actor {
-    fn root_of(&self, id: &ConversacionId, root: &RaizId) -> Option<Raiz> {
+    pub(crate) fn root_of(&self, id: &ConversacionId, root: &RaizId) -> Option<Raiz> {
         self.conversations
             .get(id)?
             .info
