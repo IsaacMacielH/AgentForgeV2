@@ -207,6 +207,15 @@ describe("inWorkOf", () => {
     expect(result.map((c) => c.conversacion.id)).toEqual(["c1"]);
   });
 
+  it("una conversación con revisa_a en curso no está en inWorkOf", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true }),
+      mkInfo("revisor", "e1", { en_curso: true, revisa_a: "c1" }),
+    ];
+    const result = inWorkOf(convs);
+    expect(result.map((c) => c.conversacion.id)).toEqual(["c1"]);
+  });
+
   it("las fijadas van arriba, y entre ellas de más reciente a más antigua", () => {
     const convs = [
       mkInfo("c1", "e1", { en_curso: true, updated_at_ms: 1000, fijada: true }),
@@ -425,6 +434,19 @@ describe("groupByProject", () => {
     );
     expect(withShow[0].conversations).toHaveLength(2);
   });
+
+  it("un revisor en curso sigue en su proyecto con showInWork encendido", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true }),
+      mkInfo("revisor", "e1", { en_curso: true, revisa_a: "c1" }),
+      mkInfo("c2", "e1", { en_curso: false }),
+    ];
+    const withShow = groupByProject(convs, [e1], "name", "activity", true);
+    expect(withShow[0].conversations.map((c) => c.conversacion.id)).toEqual(
+      expect.arrayContaining(["revisor", "c2"]),
+    );
+    expect(withShow[0].conversations).toHaveLength(2);
+  });
 });
 
 describe("visibleOfEspacio", () => {
@@ -551,6 +573,21 @@ describe("buildProjectTree", () => {
     const convs = [mkInfo("r1", "e1", { revisa_a: "EXTERNO" })];
     const { top } = buildProjectTree(convs, []);
     expect(top).toHaveLength(1);
+  });
+
+  it("un revisor no sale en top si su revisada existe en allVisible aunque no esté en el grupo", () => {
+    const projectConvs = [mkInfo("r1", "e1", { revisa_a: "c1" })];
+    const allVisible = [mkInfo("c1", "e1", { en_curso: true }), mkInfo("r1", "e1", { revisa_a: "c1" })];
+    const { top, reviewsOf } = buildProjectTree(projectConvs, [], allVisible);
+    expect(top).toHaveLength(0);
+    expect(reviewsOf("c1").map((c) => c.conversacion.id)).toEqual(["r1"]);
+  });
+
+  it("un revisor sí sale en top si su revisada no existe en allVisible", () => {
+    const projectConvs = [mkInfo("r1", "e1", { revisa_a: "c_borrada" })];
+    const allVisible = [mkInfo("c1", "e1"), mkInfo("r1", "e1", { revisa_a: "c_borrada" })];
+    const { top } = buildProjectTree(projectConvs, [], allVisible);
+    expect(top.map((c) => c.conversacion.id)).toEqual(["r1"]);
   });
 });
 

@@ -111,7 +111,7 @@ export function isWorker(info: ConversationInfo, tareas: Tarea[]): boolean {
 }
 
 /**
- * Las conversaciones que tienen `en_curso`, no son workers ni carriles de un multi-run ni están archivadas, de la más reciente a
+ * Las conversaciones que tienen `en_curso`, no son workers, revisiones ni carriles de un multi-run ni están archivadas, de la más reciente a
  * la más antigua.
  */
 export function inWorkOf(conversations: readonly ConversationInfo[]): ConversationInfo[] {
@@ -121,6 +121,7 @@ export function inWorkOf(conversations: readonly ConversationInfo[]): Conversati
         info.conversacion.en_curso &&
         info.conversacion.tarea === null &&
         info.conversacion.grupo === null &&
+        info.conversacion.revisa_a === null &&
         !info.conversacion.archivada,
     )
     .sort(
@@ -221,6 +222,7 @@ export function groupByProject(
         !c.conversacion.en_curso ||
         c.conversacion.tarea !== null ||
         c.conversacion.grupo !== null ||
+        c.conversacion.revisa_a !== null ||
         c.conversacion.archivada,
     );
   // Recopilar espacios que tienen conversaciones visibles, o algún worktree con ellas
@@ -344,23 +346,26 @@ export function espacioName(info: ConversationInfo, espacios: Espacio[]): string
 export function buildProjectTree(
   conversations: ConversationInfo[],
   tareas: Tarea[],
+  allVisible?: readonly ConversationInfo[],
 ): {
   top: ConversationInfo[];
   workersOf: (id: string) => ConversationInfo[];
   reviewsOf: (id: string) => ConversationInfo[];
 } {
+  const pool = allVisible ?? conversations;
   const known = new Set(conversations.map((c) => c.conversacion.id));
+  const poolIds = new Set(pool.map((c) => c.conversacion.id));
   const top = conversations.filter((c) => {
     const orch = orchestratorIdOf(c, tareas);
     if (orch && known.has(orch)) return false;
     const rev = c.conversacion.revisa_a;
-    if (rev && known.has(rev)) return false;
+    if (rev && poolIds.has(rev)) return false;
     return true;
   });
   const workersOf = (id: string) =>
     conversations.filter((c) => orchestratorIdOf(c, tareas) === id);
   const reviewsOf = (id: string) =>
-    conversations.filter((c) => c.conversacion.revisa_a === id);
+    pool.filter((c) => c.conversacion.revisa_a === id);
   return { top, workersOf, reviewsOf };
 }
 

@@ -773,6 +773,7 @@ export function Sidebar({
   const listed = state.conversations.filter((info) => !chatIds.has(info.conversacion.id));
   const visible = applyFilters(listed, state.approvals, state.tareas, view);
   const inWork = inWorkOf(visible);
+  const { reviewsOf } = buildProjectTree(visible, state.tareas);
   const [inWorkCollapsed, setInWorkCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(IN_WORK_COLLAPSED_KEY) === "true";
@@ -1175,7 +1176,7 @@ export function Sidebar({
   /** Las conversaciones de un proyecto o de un worktree, hasta «Ver todas» y con la que se mira. */
   const groupRows = (espacio: Espacio, conversations: ConversationInfo[]) => {
     // Los workers van debajo de su orquestador y las revisiones bajo la revisada.
-    const { top, workersOf, reviewsOf } = buildProjectTree(conversations, state.tareas);
+    const { top, workersOf, reviewsOf: projectReviewsOf } = buildProjectTree(conversations, state.tareas, visible);
     // Los carriles de un multi-run van bajo la fila de su grupo.
     const entries = withMultiRuns(top, state.multiRuns);
     const all = showAll.has(espacio.id);
@@ -1184,14 +1185,14 @@ export function Sidebar({
         ? entry.group.id === openGroup || entry.lanes.some((lane) => lane.conversacion.id === state.selected)
         : entry.info.conversacion.id === state.selected ||
           workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected) ||
-          reviewsOf(entry.info.conversacion.id).some((rev) => rev.conversacion.id === state.selected);
+          projectReviewsOf(entry.info.conversacion.id).some((rev) => rev.conversacion.id === state.selected);
     // Las primeras, y la que se mira aunque quede más abajo.
     const shown = all
       ? entries
       : [...entries.slice(0, PROJECT_LIMIT), ...entries.slice(PROJECT_LIMIT).filter(holdsSelected)];
     return (
       <>
-        {shown.map((entry) => entryRows(entry, workersOf, reviewsOf))}
+        {shown.map((entry) => entryRows(entry, workersOf, projectReviewsOf))}
         {entries.length > PROJECT_LIMIT && (
           <button
             type="button"
@@ -1595,12 +1596,17 @@ export function Sidebar({
           </div>
           {!inWorkCollapsed && (
             <nav aria-label="En curso" id="sidebar-in-work" className="px-2">
-              {inWork.map((info) =>
+              {inWork.flatMap((info) => [
                 row(info, {
                   projectLabel: espacioName(info, state.espacios) || null,
                   onMarkDone: () => void setInWork(info.conversacion.id, false),
                 }),
-              )}
+                ...reviewsOf(info.conversacion.id).map((rev) =>
+                  row(rev, {
+                    review: true,
+                  }),
+                ),
+              ])}
             </nav>
           )}
         </section>

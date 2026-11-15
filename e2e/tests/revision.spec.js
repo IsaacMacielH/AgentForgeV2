@@ -72,6 +72,12 @@ test("se pide una revisión y su veredicto vuelve al agente", async () => {
   await expect(strip).toHaveAttribute("data-state", "lista", { timeout: 30_000 });
   await expect(strip).toContainText("Revisión lista");
 
+  const inWork = page.getByTestId("in-work");
+  await expect(inWork).toBeVisible();
+  const reviewBtn = inWork.getByTestId("conversation").filter({ hasText: "Revisión ·" });
+  await expect(reviewBtn).toBeVisible();
+  await expect(page.getByTestId("conversation").filter({ hasText: "Revisión ·" })).toHaveCount(1);
+
   const sendBtn = page.getByTestId("review-send");
   await expect(sendBtn).toBeVisible();
   await sendBtn.click();
