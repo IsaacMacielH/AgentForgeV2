@@ -211,3 +211,14 @@ fn the_goal_marks_mean_nothing_outside_an_audit() {
     let text = verdict("FAKE-ATASCADO\nFAKE-CUMPLIDO-TRAS: 2");
     assert!(text.starts_with("Turno 1. Recibí: FAKE-ATASCADO"), "{text}");
 }
+
+#[test]
+fn diagram_words_produce_mermaid_blocks() {
+    let (_, events, code) = turn("diagrama", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(text_of(&events), "```mermaid\ngraph TD; A-->B;\n```");
+
+    let (_, events, code) = turn("diagrama-roto", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(text_of(&events), "```mermaid\nesto no es mermaid ((\n```");
+}

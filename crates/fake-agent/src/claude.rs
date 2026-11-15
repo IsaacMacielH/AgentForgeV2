@@ -25,6 +25,8 @@
 //! | `auth-error` | «Not logged in», con `result` de error | 1 |
 //! | `usage-limit` | «You've hit your usage limit», con `result` de error | 1 |
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
+//! | `diagrama` | tres líneas con un bloque mermaid (`graph TD; A-->B;`) | 0 |
+//! | `diagrama-roto` | tres líneas con un bloque mermaid roto (`esto no es mermaid ((`) | 0 |
 //! | `stream <n>` | `n` mensajes de Markdown en trozos, cada `FAKE_AGENT_DELTA_MS` ms (33) | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
 //!
@@ -697,6 +699,16 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         slow(&mut stream)
     } else if has("demora") {
         demora(&mut stream)
+    } else if has("diagrama-roto") {
+        let reply = "```mermaid\nesto no es mermaid ((\n```";
+        stream.text(reply, 6)?;
+        stream.result(reply, &json!([]))?;
+        Ok(0)
+    } else if has("diagrama") {
+        let reply = "```mermaid\ngraph TD; A-->B;\n```";
+        stream.text(reply, 6)?;
+        stream.result(reply, &json!([]))?;
+        Ok(0)
     } else if let Some(count) = words
         .windows(2)
         .find(|pair| pair[0] == "stream")
