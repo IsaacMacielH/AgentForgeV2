@@ -347,15 +347,21 @@ export function buildProjectTree(
 ): {
   top: ConversationInfo[];
   workersOf: (id: string) => ConversationInfo[];
+  reviewsOf: (id: string) => ConversationInfo[];
 } {
   const known = new Set(conversations.map((c) => c.conversacion.id));
   const top = conversations.filter((c) => {
     const orch = orchestratorIdOf(c, tareas);
-    return !orch || !known.has(orch);
+    if (orch && known.has(orch)) return false;
+    const rev = c.conversacion.revisa_a;
+    if (rev && known.has(rev)) return false;
+    return true;
   });
   const workersOf = (id: string) =>
     conversations.filter((c) => orchestratorIdOf(c, tareas) === id);
-  return { top, workersOf };
+  const reviewsOf = (id: string) =>
+    conversations.filter((c) => c.conversacion.revisa_a === id);
+  return { top, workersOf, reviewsOf };
 }
 
 // ---------------------------------------------------------------------------

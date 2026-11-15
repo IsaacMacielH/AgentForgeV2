@@ -340,7 +340,15 @@ const CHANGE: Record<CambioArchivo, { mark: string; label: string; color: string
 /** Con pocos archivos, la tarjeta se abre sola. */
 const OPEN_UP_TO = 8;
 
-function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
+function TurnResult({
+  row,
+  isLastTurn,
+  onAskReview,
+}: {
+  row: Extract<Row, { kind: "result" }>;
+  isLastTurn?: boolean;
+  onAskReview?: () => void;
+}) {
   const { openFile, review } = useContext(ChatActionsContext);
   const all = row.roots.flatMap((root) => root.archivos);
   const files = all.length + row.outside.length;
@@ -370,19 +378,33 @@ function TurnResult({ row }: { row: Extract<Row, { kind: "result" }> }) {
           )}
           <IconChevron className="chevron shrink-0 text-muted-foreground group-open/result:rotate-90" />
         </span>
-        {verified && (
-          <Button
-            variant="ghost"
-            data-testid="result-review"
-            icon={<IconDiff />}
-            onClick={(event) => {
-              event.preventDefault();
-              review();
-            }}
-          >
-            Revisar
-          </Button>
-        )}
+        <span className="flex items-center gap-1">
+          {verified && (
+            <Button
+              variant="ghost"
+              data-testid="result-review"
+              icon={<IconDiff />}
+              onClick={(event) => {
+                event.preventDefault();
+                review();
+              }}
+            >
+              Revisar
+            </Button>
+          )}
+          {isLastTurn && verified && onAskReview && (
+            <Button
+              variant="ghost"
+              data-testid="review-ask"
+              onClick={(event) => {
+                event.preventDefault();
+                onAskReview();
+              }}
+            >
+              Pedir revisión
+            </Button>
+          )}
+        </span>
       </summary>
       <div className="border-t border-border px-2 pt-1 pb-2">
         {row.roots.map((root) => (
@@ -598,7 +620,17 @@ function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
   );
 }
 
-const RowView = memo(function RowView({ row, running = false }: { row: Row; running?: boolean }) {
+const RowView = memo(function RowView({
+  row,
+  running = false,
+  isLastTurn = false,
+  onAskReview,
+}: {
+  row: Row;
+  running?: boolean;
+  isLastTurn?: boolean;
+  onAskReview?: () => void;
+}) {
   switch (row.kind) {
     case "user":
       return <UserMessage row={row} />;
@@ -638,7 +670,7 @@ const RowView = memo(function RowView({ row, running = false }: { row: Row; runn
     case "root_added":
       return <RootAdded row={row} />;
     case "result":
-      return <TurnResult row={row} />;
+      return <TurnResult row={row} isLastTurn={isLastTurn} onAskReview={onAskReview} />;
     case "delegation":
       return <Delegation row={row} />;
   }
@@ -694,11 +726,13 @@ export function Transcript({
   running,
   resumen,
   onLoadOlder,
+  onAskReview,
 }: {
   thread: Thread | undefined;
   running: boolean;
   resumen?: string | null;
   onLoadOlder: () => void;
+  onAskReview?: () => void;
 }) {
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -839,10 +873,20 @@ export function Transcript({
                       <Worked row={row} onToggle={toggle} />
                     ) : row.kind === "activity" && folded.has(turn) ? (
                       <div className="pl-3">
-                        <RowView row={row} running={running && turn === lastTurn} />
+                        <RowView
+                          row={row}
+                          running={running && turn === lastTurn}
+                          isLastTurn={turn === lastTurn}
+                          onAskReview={onAskReview}
+                        />
                       </div>
                     ) : (
-                      <RowView row={row} running={running && turn === lastTurn} />
+                      <RowView
+                        row={row}
+                        running={running && turn === lastTurn}
+                        isLastTurn={turn === lastTurn}
+                        onAskReview={onAskReview}
+                      />
                     )}
                     {end && <TurnFooter end={end} shown={hovered === turn} />}
                     {end && turn === lastTurn && resumen && (

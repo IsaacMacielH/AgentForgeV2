@@ -20,6 +20,8 @@ import { PlanStrip } from "./PlanStrip";
 import type { Project } from "./projects";
 import { queueHeld } from "./queue";
 import { QueuedStrip } from "./QueuedStrip";
+import { ReviewDialog } from "./ReviewDialog";
+import { ReviewStrip } from "./ReviewStrip";
 import { espacioName } from "./sidebarView";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
 import { SuggestionChip } from "./SuggestionChip";
@@ -89,6 +91,7 @@ export function ConversationPane({
   const threadLoaded = thread !== undefined;
   // El diálogo del objetivo, abierto desde el compositor o desde su franja.
   const [goalOpen, setGoalOpen] = useState(false);
+  const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const objetivo = current.conversacion.objetivo;
 
@@ -162,6 +165,11 @@ export function ConversationPane({
     ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
     : undefined;
 
+  const canAskReview =
+    !workerTask &&
+    !current.conversacion.revisa_a &&
+    current.conversacion.revision?.estado !== "en_curso";
+
   // Sin mensajes todavía, es el inicio: la marca y el saludo sobre el compositor.
   const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !workerTask;
 
@@ -178,6 +186,7 @@ export function ConversationPane({
                 running={running}
                 resumen={current.conversacion.resumen}
                 onLoadOlder={() => void loadOlder(id)}
+                onAskReview={canAskReview ? () => setReviewDialogOpen(true) : undefined}
               />
             </ChatActionsContext.Provider>
           </TasksContext.Provider>
@@ -362,6 +371,23 @@ export function ConversationPane({
                 void run({ type: "clear_goal", conversation: id });
               }}
               onClose={() => setGoalOpen(false)}
+            />
+          )}
+          {current.conversacion.revision && (
+            <ReviewStrip
+              revision={current.conversacion.revision}
+              disabled={!connected}
+              onOpen={() => select(current.conversacion.revision!.conversacion)}
+              onSendBack={() => void run({ type: "send_review_back", conversation: id })}
+              onDismiss={() => void run({ type: "dismiss_review", conversation: id })}
+            />
+          )}
+          {reviewDialogOpen && (
+            <ReviewDialog
+              conversation={current}
+              providers={state.providers}
+              onStarted={(_reviewer) => setReviewDialogOpen(false)}
+              onClose={() => setReviewDialogOpen(false)}
             />
           )}
           <QueuedStrip

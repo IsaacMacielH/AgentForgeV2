@@ -57,6 +57,7 @@ function mkInfo(
     en_curso?: boolean;
     carpeta?: string | null;
     grupo?: string | null;
+    revisa_a?: string | null;
   } = {},
 ): ConversationInfo {
   return {
@@ -84,7 +85,7 @@ function mkInfo(
       en_curso: opts.en_curso ?? false,
       carpeta: opts.carpeta ?? null,
       revision: null,
-      revisa_a: null,
+      revisa_a: opts.revisa_a ?? null,
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
@@ -536,6 +537,19 @@ describe("buildProjectTree", () => {
     const tarea = mkTarea("t1", "w1", "EXTERNO");
     const convs = [mkInfo("w1", "e1", { tarea: "t1" })];
     const { top } = buildProjectTree(convs, [tarea]);
+    expect(top).toHaveLength(1);
+  });
+
+  it("separa top de revisiones", () => {
+    const convs = [mkInfo("c1", "e1"), mkInfo("r1", "e1", { revisa_a: "c1" })];
+    const { top, reviewsOf } = buildProjectTree(convs, []);
+    expect(top.map((c) => c.conversacion.id)).toEqual(["c1"]);
+    expect(reviewsOf("c1").map((c) => c.conversacion.id)).toEqual(["r1"]);
+  });
+
+  it("una revision cuya conversacion revisada no está en la lista queda en top", () => {
+    const convs = [mkInfo("r1", "e1", { revisa_a: "EXTERNO" })];
+    const { top } = buildProjectTree(convs, []);
     expect(top).toHaveLength(1);
   });
 });

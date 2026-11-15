@@ -172,6 +172,7 @@ function ConversationButton({
   waiting,
   attention,
   worker,
+  review,
   lane,
   projectLabel,
   onMarkDone,
@@ -192,6 +193,8 @@ function ConversationButton({
   attention: Attention;
   /** El nombre de su CLI, si es el hilo de un worker. */
   worker?: string;
+  /** Si esta conversación es una revisión de otra. */
+  review?: boolean;
   /** Su CLI y su modelo, si es un carril de un multi-run: va bajo la fila del grupo y en lugar del título. */
   lane?: string;
   /**
@@ -218,7 +221,7 @@ function ConversationButton({
   // Bajo su proyecto, 30 px de sangría (inventory.md, 4); un worker o un carril, un nivel más; sin agrupar,
   // ninguna, y un carril, el nivel de bajo su grupo.
   const indent =
-    worker || (lane !== undefined && projectLabel === undefined)
+    worker || review || (lane !== undefined && projectLabel === undefined)
       ? "pl-[42px]"
       : lane !== undefined
         ? "pl-[14px]"
@@ -251,7 +254,13 @@ function ConversationButton({
         data-waiting={waiting}
         data-attention={attention}
         data-worker={worker !== undefined}
-        title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
+        title={
+          review
+            ? `Revisión · ${ATTENTION_LABEL[attention]}`
+            : worker
+              ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}`
+              : ATTENTION_LABEL[attention]
+        }
         aria-current={current}
         onClick={onSelect}
         className={`sidebar-row flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground ${
@@ -264,6 +273,7 @@ function ConversationButton({
       >
         <span className="flex w-full items-center gap-2">
           {worker && <span className="sr-only">Worker de {worker}: </span>}
+          {review && <span className="sr-only">Revisión: </span>}
           {conversation.fijada && (
             <span data-testid="pinned-mark" role="img" aria-label="Fijada" className="shrink-0 text-muted-foreground">
               <IconPin size={14} />
@@ -281,7 +291,11 @@ function ConversationButton({
             </span>
           )}
           {lane === undefined ? (
-            <span className="min-w-0 flex-1 truncate">{conversation.titulo}</span>
+            <span className="min-w-0 flex-1 truncate">
+              {review
+                ? `Revisión · ${conversation.titulo.replace(/^Revisión:\s*/, "")}`
+                : conversation.titulo}
+            </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
               {/* El título es el del grupo, que va encima: se ve la CLI, y el lector de pantalla oye los dos. */}
@@ -335,7 +349,7 @@ function ConversationButton({
             </button>
           </Tooltip>
         ) : (
-          worker === undefined && (
+          worker === undefined && !review && (
             <>
               {/* Con un turno en curso no se archiva, y el tooltip dice por qué: por eso no lleva `disabled`, que
                   no deja ver el tooltip, sino `aria-disabled`. */}
@@ -862,7 +876,14 @@ export function Sidebar({
 
   const row = (
     info: ConversationInfo,
-    extra?: { worker?: string; lane?: string; projectLabel?: string | null; attention?: Attention; onMarkDone?: () => void },
+    extra?: {
+      worker?: string;
+      review?: boolean;
+      lane?: string;
+      projectLabel?: string | null;
+      attention?: Attention;
+      onMarkDone?: () => void;
+    },
   ) => (
     <ConversationButton
       key={info.conversacion.id}
@@ -872,6 +893,7 @@ export function Sidebar({
       waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
       attention={extra?.attention ?? attentionOf(info, state.approvals)}
       worker={extra?.worker}
+      review={extra?.review ?? Boolean(info.conversacion.revisa_a)}
       lane={extra?.lane}
       projectLabel={extra?.projectLabel}
       onMarkDone={extra?.onMarkDone}
@@ -1122,13 +1144,19 @@ export function Sidebar({
     ];
   };
   /** Las filas de una entrada de la lista: una conversación suelta con sus workers, o un multi-run. */
-  const entryRows = (entry: ListEntry, workersOf?: (id: string) => ConversationInfo[]) => {
+  const entryRows = (
+    entry: ListEntry,
+    workersOf?: (id: string) => ConversationInfo[],
+    reviewsOf?: (id: string) => ConversationInfo[],
+  ) => {
     if (entry.kind === "multirun") return multiRunRows(entry.group, entry.lanes, workersOf === undefined);
     const info = entry.info;
     if (!workersOf) return [flatRow(info)];
+    const workers = workersOf(info.conversacion.id);
+    const reviews = reviewsOf ? reviewsOf(info.conversacion.id) : [];
     return [
       row(info),
-      ...workersOf(info.conversacion.id).map((worker) =>
+      ...workers.map((worker) =>
         row(worker, {
           worker: workerName(
             taskOfConversation(state.tareas, worker.conversacion.id),
@@ -1136,13 +1164,18 @@ export function Sidebar({
           ),
         }),
       ),
+      ...reviews.map((rev) =>
+        row(rev, {
+          review: true,
+        }),
+      ),
     ];
   };
 
   /** Las conversaciones de un proyecto o de un worktree, hasta «Ver todas» y con la que se mira. */
   const groupRows = (espacio: Espacio, conversations: ConversationInfo[]) => {
-    // Los workers van debajo de su orquestador.
-    const { top, workersOf } = buildProjectTree(conversations, state.tareas);
+    // Los workers van debajo de su orquestador y las revisiones bajo la revisada.
+    const { top, workersOf, reviewsOf } = buildProjectTree(conversations, state.tareas);
     // Los carriles de un multi-run van bajo la fila de su grupo.
     const entries = withMultiRuns(top, state.multiRuns);
     const all = showAll.has(espacio.id);
@@ -1150,14 +1183,15 @@ export function Sidebar({
       entry.kind === "multirun"
         ? entry.group.id === openGroup || entry.lanes.some((lane) => lane.conversacion.id === state.selected)
         : entry.info.conversacion.id === state.selected ||
-          workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected);
+          workersOf(entry.info.conversacion.id).some((worker) => worker.conversacion.id === state.selected) ||
+          reviewsOf(entry.info.conversacion.id).some((rev) => rev.conversacion.id === state.selected);
     // Las primeras, y la que se mira aunque quede más abajo.
     const shown = all
       ? entries
       : [...entries.slice(0, PROJECT_LIMIT), ...entries.slice(PROJECT_LIMIT).filter(holdsSelected)];
     return (
       <>
-        {shown.map((entry) => entryRows(entry, workersOf))}
+        {shown.map((entry) => entryRows(entry, workersOf, reviewsOf))}
         {entries.length > PROJECT_LIMIT && (
           <button
             type="button"
