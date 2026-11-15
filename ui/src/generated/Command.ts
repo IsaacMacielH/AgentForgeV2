@@ -688,4 +688,12 @@ root: RaizId,
 /**
  * La operación.
  */
-op: GitOp, };
+op: GitOp, } | { "type": "suggest_commit_message", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * La raíz sobre la que se opera.
+ */
+root: RaizId, };

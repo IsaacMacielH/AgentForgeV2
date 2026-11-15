@@ -6,7 +6,9 @@
 use af_core::ipc::{CommandResult, ErrorCode, GitAnswer, GitOp};
 use af_core::model::{Acceso, ConversacionId, RaizId};
 use af_workspace::git::{Git, GitError};
+use tokio::sync::oneshot;
 
+use crate::auxiliary::AuxPurpose;
 use crate::{Actor, internal};
 
 /// Lo que hace falta para ejecutar una operación fuera del estado del actor.
@@ -76,6 +78,66 @@ impl Actor {
             .map_err(|error| Box::new(internal(&error.to_string())))?;
 
         Ok(GitJob { git, op })
+    }
+
+    /// Pide al modelo auxiliar una sugerencia de mensaje de commit a partir de lo preparado.
+    pub(crate) async fn suggest_commit(
+        &mut self,
+        conversation: ConversacionId,
+        root: RaizId,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        if !self.aux_available() {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: "No hay modelo auxiliar: elígelo en Ajustes → Proveedores.".to_owned(),
+            });
+            return;
+        }
+
+        let job = match self.git_job(&conversation, &root, GitOp::Status) {
+            Ok(job) => job,
+            Err(result) => {
+                let _ = reply.send(*result);
+                return;
+            }
+        };
+
+        let (diff_bytes, truncated) = match job.git.staged_diff(COMMIT_DIFF_BYTES).await {
+            Ok(res) => res,
+            Err(err) => {
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        if diff_bytes.is_empty() {
+            let _ = reply.send(CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "No hay nada preparado.".to_owned(),
+            });
+            return;
+        }
+
+        let commits = match job.git.log(STYLE_COMMITS, 0).await {
+            Ok(commits) => commits,
+            Err(err) => {
+                let _ = reply.send(CommandResult::Error {
+                    code: ErrorCode::Internal,
+                    message: err.to_string(),
+                });
+                return;
+            }
+        };
+
+        let recent_subjects: Vec<String> = commits.into_iter().map(|c| c.asunto).collect();
+        let diff_str = String::from_utf8_lossy(&diff_bytes);
+        let prompt = commit_prompt(&diff_str, truncated, &recent_subjects);
+
+        self.request_aux(AuxPurpose::CommitMessage { reply }, prompt);
     }
 }
 
@@ -176,18 +238,16 @@ pub(crate) fn clean_commit_message(reply: &str) -> String {
     loop {
         let trimmed = text.trim();
         // Quitar cercado de código de acentos graves si envuelve el texto
-        if trimmed.starts_with("```") {
-            if let Some(rest) = trimmed.strip_prefix("```") {
-                let inner = if let Some(first_newline) = rest.find('\n') {
-                    &rest[first_newline + 1..]
-                } else {
-                    rest
-                };
-                let inner_trimmed = inner.trim_end();
-                if let Some(stripped) = inner_trimmed.strip_suffix("```") {
-                    text = stripped.trim();
-                    continue;
-                }
+        if let Some(rest) = trimmed.strip_prefix("```") {
+            let inner = if let Some(first_newline) = rest.find('\n') {
+                &rest[first_newline + 1..]
+            } else {
+                rest
+            };
+            let inner_trimmed = inner.trim_end();
+            if let Some(stripped) = inner_trimmed.strip_suffix("```") {
+                text = stripped.trim();
+                continue;
             }
         }
 

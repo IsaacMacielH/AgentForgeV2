@@ -41,6 +41,10 @@ pub(crate) enum AuxPurpose {
         conversation: ConversacionId,
         creado_ms: u64,
     },
+    /// La sugerencia de mensaje de commit para lo preparado.
+    CommitMessage {
+        reply: oneshot::Sender<CommandResult>,
+    },
 }
 
 /// Un turno auxiliar en marcha o esperando sitio.
@@ -461,6 +465,25 @@ impl Actor {
                 conversation,
                 creado_ms,
             } => self.on_goal_audit(&conversation, creado_ms, result),
+            AuxPurpose::CommitMessage { reply } => {
+                let _ = reply.send(match result {
+                    Ok(texto) => {
+                        let cleaned = crate::git_panel::clean_commit_message(&texto);
+                        if cleaned.is_empty() {
+                            CommandResult::Error {
+                                code: ErrorCode::Internal,
+                                message: "El modelo no devolvió ningún mensaje.".to_owned(),
+                            }
+                        } else {
+                            CommandResult::AuxiliaryReply { texto: cleaned }
+                        }
+                    }
+                    Err(mensaje) => CommandResult::Error {
+                        code: ErrorCode::Internal,
+                        message: mensaje,
+                    },
+                });
+            }
         }
     }
 }

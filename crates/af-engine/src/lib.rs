@@ -533,6 +533,10 @@ impl Actor {
                             }
                         }
                         Message::Command(
+                            Command::SuggestCommitMessage { conversation, root },
+                            reply,
+                        ) => self.suggest_commit(conversation, root, reply).await,
+                        Message::Command(
                             Command::OpenTui { conversation, cols, rows },
                             reply,
                         ) => self.open_tui(conversation, cols, rows, reply),
@@ -894,6 +898,7 @@ impl Actor {
             | Command::Approve { .. }
             | Command::Orchestrate { .. }
             | Command::AskAuxiliary { .. }
+            | Command::SuggestCommitMessage { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),

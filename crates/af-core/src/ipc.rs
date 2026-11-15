@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 37;
+pub const PROTOCOL_VERSION: u32 = 38;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -663,6 +663,13 @@ pub enum Command {
         root: RaizId,
         /// La operación.
         op: GitOp,
+    },
+    /// Pide al modelo auxiliar una sugerencia de mensaje de commit para lo preparado.
+    SuggestCommitMessage {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La raíz sobre la que se opera.
+        root: RaizId,
     },
 }
 
@@ -2090,6 +2097,10 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 root: RaizId("r".into()),
                 op: GitOp::StashPop { indice: 0 },
+            },
+            Command::SuggestCommitMessage {
+                conversation: ConversacionId("c".into()),
+                root: RaizId("r".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {
