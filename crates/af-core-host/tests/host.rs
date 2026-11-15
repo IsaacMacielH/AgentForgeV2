@@ -17,8 +17,8 @@ use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
     DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoRevision,
     EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol,
-    ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz,
-    Rol, RolId, SessionId, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto,
+    ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol,
+    RolId, SessionId, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto,
     UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};

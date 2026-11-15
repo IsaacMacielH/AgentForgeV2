@@ -926,9 +926,7 @@ impl Actor {
                 agente,
                 modelo,
             } => self.start_review(&conversation, agente, modelo).await,
-            Command::SendReviewBack { conversation } => {
-                self.send_review_back(&conversation).await
-            }
+            Command::SendReviewBack { conversation } => self.send_review_back(&conversation).await,
             Command::DismissReview { conversation } => self.dismiss_review(&conversation),
             Command::OpenTui { .. }
             | Command::Hello { .. }
