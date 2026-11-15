@@ -413,7 +413,11 @@ export function SkillsSettings(props: {
               <Button variant="ghost" onClick={() => setBorrando(null)}>
                 Cancelar
               </Button>
-              <Button variant="destructive" onClick={() => void confirmDelete()}>
+              <Button
+                variant="destructive"
+                data-testid="skill-delete-confirm"
+                onClick={() => void confirmDelete()}
+              >
                 Borrar
               </Button>
             </div>
