@@ -16,7 +16,7 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
     DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea,
-    FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModelosRol, ModoPermisos, Objetivo,
+    FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol, ModoPermisos, Objetivo,
     OrigenRaiz, Parte, Raiz, ResultadoRaiz, Rol, RolId, SessionId, Sujeto, Tarea, TextoGuardado,
     TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
@@ -7874,4 +7874,220 @@ async fn read_only_gets_no_user_servers() {
             "{agent}: {notices:?}"
         );
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_fallback_a_usage_limit_just_fails() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, "usage-limit").await;
+    let TurnState::Failed { kind, .. } = client.wait_turn(&id).await else {
+        panic!("debe fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::RateLimit);
+    let msgs = client.messages(&id).await;
+    let agent_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent_msgs.len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_usage_limit_moves_the_turn_to_another_cli() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        client
+            .call(Command::SetFallbackModel {
+                reserva: Some(ModeloReserva {
+                    agente: "codex".into(),
+                    modelo: None,
+                }),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "usage-limit").await;
+    let turn = client.wait_turn(&id).await;
+    assert_eq!(turn, TurnState::Idle);
+
+    let snap = client.snapshot().await;
+    let info = snap
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == id)
+        .unwrap();
+    assert_eq!(info.conversacion.agente, "codex");
+
+    let msgs = client.messages(&id).await;
+    let user_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Usuario))
+        .collect();
+    assert_eq!(user_msgs.len(), 1);
+
+    let agent_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent_msgs.len(), 2);
+
+    let Parte::Notice { texto } = &agent_msgs[1].partes[0] else {
+        panic!("el segundo mensaje debe empezar con un aviso");
+    };
+    assert!(
+        texto.contains("llegó a su límite de uso"),
+        "aviso inesperado: {texto}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_same_cli_only_changes_model() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        client
+            .call(Command::SetFallbackModel {
+                reserva: Some(ModeloReserva {
+                    agente: "claude".into(),
+                    modelo: Some("haiku".into()),
+                }),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.conversation_with(&folder, "claude").await;
+    assert_eq!(
+        client
+            .call(Command::SetAgent {
+                conversation: id.clone(),
+                agent: "claude".into(),
+                model: Some("sonnet".into()),
+                effort: None,
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    client.say(&id, "usage-limit").await;
+    let TurnState::Failed { kind, .. } = client.wait_turn(&id).await else {
+        panic!("debe fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::RateLimit);
+
+    let snap = client.snapshot().await;
+    let info = snap
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == id)
+        .unwrap();
+    assert_eq!(info.conversacion.agente, "claude");
+    assert_eq!(info.conversacion.modelo.as_deref(), Some("haiku"));
+
+    let msgs = client.messages(&id).await;
+    let agent_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent_msgs.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_fallback_is_kept_and_validated() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+
+    let res = client
+        .call(Command::SetFallbackModel {
+            reserva: Some(ModeloReserva {
+                agente: "fantasma".into(),
+                modelo: None,
+            }),
+        })
+        .await;
+    assert!(matches!(
+        res,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            ..
+        }
+    ));
+
+    let res = client
+        .call(Command::SetFallbackModel {
+            reserva: Some(ModeloReserva {
+                agente: "codex".into(),
+                modelo: Some("o3".into()),
+            }),
+        })
+        .await;
+    assert_eq!(res, CommandResult::Done);
+
+    let snap = client.snapshot().await;
+    assert_eq!(
+        snap.reserva,
+        Some(ModeloReserva {
+            agente: "codex".into(),
+            modelo: Some("o3".into()),
+        })
+    );
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let snap = client.snapshot().await;
+    assert_eq!(
+        snap.reserva,
+        Some(ModeloReserva {
+            agente: "codex".into(),
+            modelo: Some("o3".into()),
+        })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn workers_and_orchestrators_do_not_fall_back() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        client
+            .call(Command::SetFallbackModel {
+                reserva: Some(ModeloReserva {
+                    agente: "codex".into(),
+                    modelo: None,
+                }),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let id = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client.say(&id, "usage-limit").await;
+    let TurnState::Failed { kind, .. } = client.wait_turn(&id).await else {
+        panic!("debe fallar");
+    };
+    assert_eq!(kind, af_core::agent::ProviderErrorKind::RateLimit);
+
+    let snap = client.snapshot().await;
+    let info = snap
+        .conversations
+        .iter()
+        .find(|c| c.conversacion.id == id)
+        .unwrap();
+    assert_eq!(info.conversacion.agente, "claude");
+
+    let msgs = client.messages(&id).await;
+    let agent_msgs: Vec<_> = msgs
+        .iter()
+        .filter(|m| matches!(m.autor, Autor::Agente { .. }))
+        .collect();
+    assert_eq!(agent_msgs.len(), 1);
 }
