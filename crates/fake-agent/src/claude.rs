@@ -6,7 +6,7 @@
 //! | Palabra | Qué hace | Sale con |
 //! |---|---|---|
 //! | `AUDITORÍA DE OBJETIVO` | una línea que empiece así (el encargo del auditor de objetivos, OC-27, detrás del preámbulo auxiliar): hace de auditor y responde un veredicto en JSON, según las marcas que traiga el texto del objetivo. Va antes que todo lo demás. Ver la tabla de abajo | 0 |
-//! | `FAKE-RESPUESTA: <texto>` | una línea que empiece así, en cualquier sitio del prompt: responde `<texto>` recortado y nada más. Va antes que las demás | 0 |
+//! | `FAKE-RESPUESTA: <texto>` | una línea que empiece así (o con `+` delante en un diff), en cualquier sitio del prompt: responde `<texto>` recortado y nada más. Va antes que las demás | 0 |
 //! | `edit <archivo>` | un `Write` por cada uno, que pide permiso como Claude: `approve` por `--mcp-config` | 0 |
 //! | `edit2` | dos `Write` a la vez, `a1.txt` y `a2.txt` | 0 |
 //! | `bash <comando>` | un `Bash` que pide permiso. No lo ejecuta | 0 |
@@ -602,10 +602,13 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         .enumerate()
         .map(|(index, pair)| write_tool(&format!("toolu_edit{index}"), pair[1]))
         .collect();
-    // Los turnos auxiliares llevan un preámbulo delante: se busca en todas las líneas.
+    // Los turnos auxiliares llevan un preámbulo delante: se busca en todas las líneas (incluso con '+' en un diff).
     let fixed = prompt
         .lines()
-        .find_map(|line| line.strip_prefix("FAKE-RESPUESTA:"))
+        .find_map(|line| {
+            let line = line.strip_prefix('+').unwrap_or(line);
+            line.strip_prefix("FAKE-RESPUESTA:")
+        })
         .map(str::trim);
     if let Some(reply) = audit_reply(prompt) {
         stream.text(reply, 64)?;

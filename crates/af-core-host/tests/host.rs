@@ -8873,3 +8873,75 @@ async fn the_git_error_reaches_the_user() {
     assert_eq!(code, ErrorCode::Internal);
     assert!(!message.is_empty(), "el mensaje de Git no debe estar vacío");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_commit_message_is_suggested_from_what_is_staged() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+
+    client.call(set_auxiliary("claude", None)).await;
+
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    std::fs::write(
+        folder.join("nuevo.txt"),
+        "primera linea\nFAKE-RESPUESTA: añade el archivo de prueba\notra linea\n",
+    )
+    .unwrap();
+
+    let res = client
+        .git(
+            &id,
+            &root,
+            GitOp::Stage {
+                rutas: vec!["nuevo.txt".into()],
+            },
+        )
+        .await;
+    assert_eq!(
+        res,
+        CommandResult::GitResult {
+            resultado: GitAnswer::Done
+        }
+    );
+
+    let reply = client
+        .call(Command::SuggestCommitMessage {
+            conversation: id,
+            root,
+        })
+        .await;
+
+    match reply {
+        CommandResult::AuxiliaryReply { texto } => {
+            assert_eq!(texto, "añade el archivo de prueba");
+        }
+        other => panic!("se esperaba AuxiliaryReply, obtuve {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_staged_or_no_auxiliary_model_is_refused() {
+    let core = Core::start();
+    let folder = git_panel_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    let reply_no_aux = client
+        .call(Command::SuggestCommitMessage {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&reply_no_aux), Some(ErrorCode::ProviderMissing));
+
+    client.call(set_auxiliary("claude", None)).await;
+    let reply_no_staged = client
+        .call(Command::SuggestCommitMessage {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(error_code(&reply_no_staged), Some(ErrorCode::BadRequest));
+}
