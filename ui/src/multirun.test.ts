@@ -169,6 +169,8 @@ const info = (id: string, turn: ConversationInfo["turn"] = { state: "idle" }, si
     sugerencia: null,
     en_curso: false,
     carpeta: null,
+    revision: null,
+    revisa_a: null,
   },
   turn,
   updated_at_ms: 0,

@@ -920,6 +920,12 @@ impl Actor {
                 conversation,
                 carpeta,
             } => self.move_conversation(&conversation, carpeta.as_deref()),
+            Command::StartReview { .. }
+            | Command::SendReviewBack { .. }
+            | Command::DismissReview { .. } => CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "no implementado".to_owned(),
+            },
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -2163,6 +2169,8 @@ impl Actor {
                 sugerencia: None,
                 en_curso: false,
                 carpeta: None,
+                revision: None,
+                revisa_a: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

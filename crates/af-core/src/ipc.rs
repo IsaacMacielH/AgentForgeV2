@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 42;
+pub const PROTOCOL_VERSION: u32 = 43;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -714,6 +714,25 @@ pub enum Command {
         conversation: ConversacionId,
         /// La carpeta de destino, o `None` para sacarla a la raíz del proyecto.
         carpeta: Option<String>,
+    },
+    /// Abre una conversación que revisa los cambios del último turno de esta.
+    StartReview {
+        /// La conversación cuyos cambios se revisan.
+        conversation: ConversacionId,
+        /// Agente que hará la revisión.
+        agente: String,
+        /// Modelo para el revisor. Sin valor, el predeterminado de la CLI.
+        modelo: Option<String>,
+    },
+    /// Le manda al agente de esta conversación lo que dijo su revisor.
+    SendReviewBack {
+        /// La conversación revisada.
+        conversation: ConversacionId,
+    },
+    /// Olvida la revisión de esta conversación.
+    DismissReview {
+        /// La conversación cuya revisión se olvida.
+        conversation: ConversacionId,
     },
 }
 
@@ -2191,6 +2210,17 @@ mod tests {
             Command::MoveConversation {
                 conversation: ConversacionId("c".into()),
                 carpeta: Some("f1".into()),
+            },
+            Command::StartReview {
+                conversation: ConversacionId("c".into()),
+                agente: "codex".into(),
+                modelo: Some("m".into()),
+            },
+            Command::SendReviewBack {
+                conversation: ConversacionId("c".into()),
+            },
+            Command::DismissReview {
+                conversation: ConversacionId("c".into()),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

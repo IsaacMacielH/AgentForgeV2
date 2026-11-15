@@ -182,6 +182,8 @@ impl Actor {
                     sugerencia: None,
                     en_curso: false,
                     carpeta: None,
+                    revision: None,
+                    revisa_a: None,
                 },
                 turn: TurnState::Idle,
                 updated_at_ms: now_ms(),

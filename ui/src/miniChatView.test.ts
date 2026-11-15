@@ -42,6 +42,8 @@ function mkInfo(
       sugerencia: null,
       en_curso: true,
       carpeta: null,
+      revision: null,
+      revisa_a: null,
     },
     turn: { state: "idle" },
     updated_at_ms: opts.updated_at_ms ?? 1000,

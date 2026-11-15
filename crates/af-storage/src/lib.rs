@@ -1152,6 +1152,8 @@ mod tests {
                 sugerencia: None,
                 en_curso: false,
                 carpeta: None,
+                revision: None,
+                revisa_a: None,
             },
             turn,
             updated_at_ms: updated,

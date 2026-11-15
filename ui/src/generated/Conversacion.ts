@@ -7,6 +7,7 @@ import type { GrupoId } from "./GrupoId";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { Objetivo } from "./Objetivo";
 import type { Raiz } from "./Raiz";
+import type { Revision } from "./Revision";
 import type { TareaId } from "./TareaId";
 import type { UsoConversacion } from "./UsoConversacion";
 
@@ -101,4 +102,12 @@ en_curso: boolean,
 /**
  * El identificador de la carpeta del proyecto a la que pertenece, si está en alguna.
  */
-carpeta: string | null, };
+carpeta: string | null, 
+/**
+ * La revisión que otra conversación ha hecho, o está haciendo, de esta.
+ */
+revision: Revision | null, 
+/**
+ * Si esta conversación es una revisión, cuál es la revisada.
+ */
+revisa_a: ConversacionId | null, };

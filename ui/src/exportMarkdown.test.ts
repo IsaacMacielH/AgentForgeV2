@@ -38,6 +38,8 @@ const info: ConversationInfo = {
     sugerencia: null,
     en_curso: false,
     carpeta: null,
+    revision: null,
+    revisa_a: null,
   },
   turn: { state: "idle" },
   updated_at_ms: 1000,

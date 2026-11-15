@@ -748,4 +748,24 @@ conversation: ConversacionId,
 /**
  * La carpeta de destino, o `None` para sacarla a la raíz del proyecto.
  */
-carpeta: string | null, };
+carpeta: string | null, } | { "type": "start_review", 
+/**
+ * La conversación cuyos cambios se revisan.
+ */
+conversation: ConversacionId, 
+/**
+ * Agente que hará la revisión.
+ */
+agente: string, 
+/**
+ * Modelo para el revisor. Sin valor, el predeterminado de la CLI.
+ */
+modelo: string | null, } | { "type": "send_review_back", 
+/**
+ * La conversación revisada.
+ */
+conversation: ConversacionId, } | { "type": "dismiss_review", 
+/**
+ * La conversación cuya revisión se olvida.
+ */
+conversation: ConversacionId, };

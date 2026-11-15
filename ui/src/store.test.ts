@@ -36,6 +36,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     sugerencia: null,
     en_curso: false,
     carpeta: null,
+    revision: null,
+    revisa_a: null,
   },
   turn,
   updated_at_ms: 1,

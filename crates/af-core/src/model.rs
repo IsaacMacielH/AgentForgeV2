@@ -379,6 +379,39 @@ pub struct Conversacion {
     /// El identificador de la carpeta del proyecto a la que pertenece, si está en alguna.
     #[serde(default)]
     pub carpeta: Option<String>,
+    /// La revisión que otra conversación ha hecho, o está haciendo, de esta.
+    #[serde(default)]
+    pub revision: Option<Revision>,
+    /// Si esta conversación es una revisión, cuál es la revisada.
+    #[serde(default)]
+    pub revisa_a: Option<ConversacionId>,
+}
+
+/// En qué punto está la revisión de una conversación.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoRevision {
+    /// La revisión está en curso.
+    EnCurso,
+    /// La revisión está lista.
+    Lista,
+    /// La revisión ha fallado.
+    Fallida,
+}
+
+/// La revisión que otra conversación ha hecho, o está haciendo, de esta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Revision {
+    /// La conversación del revisor.
+    pub conversacion: ConversacionId,
+    /// En qué punto está.
+    pub estado: EstadoRevision,
+    /// Lo que dijo el revisor, cuando termina.
+    pub texto: Option<String>,
+    /// Ya se le devolvió al agente.
+    pub enviada: bool,
 }
 
 id!(
@@ -1364,6 +1397,8 @@ mod tests {
             sugerencia: None,
             en_curso: false,
             carpeta: None,
+            revision: None,
+            revisa_a: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

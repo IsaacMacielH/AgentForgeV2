@@ -83,6 +83,8 @@ function mkInfo(
       sugerencia: null,
       en_curso: opts.en_curso ?? false,
       carpeta: opts.carpeta ?? null,
+      revision: null,
+      revisa_a: null,
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
