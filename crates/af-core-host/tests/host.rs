@@ -6897,6 +6897,113 @@ async fn a_multirun_survives_a_restart() {
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fusion_gets_what_every_lane_said() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "Arregla el bug", &["claude", "codex"], false)
+        .await;
+    for lane in &group.carriles {
+        assert_eq!(client.wait_lane(&lane.conversacion).await, TurnState::Idle);
+    }
+    let result = client
+        .call(Command::FuseMultiRun {
+            grupo: group.id.clone(),
+            agente: "claude".to_owned(),
+            modelo: None,
+        })
+        .await;
+    let fusion_id = match result {
+        CommandResult::Conversation { info } => {
+            assert!(info.conversacion.titulo.starts_with("Fusión: "));
+            assert_eq!(
+                info.conversacion.titulo,
+                format!("Fusión: {}", group.titulo)
+            );
+            info.conversacion.id
+        }
+        other => panic!("esperaba conversación, dio {other:?}"),
+    };
+    assert_eq!(client.wait_turn(&fusion_id).await, TurnState::Idle);
+    let messages = client.messages(&fusion_id).await;
+    assert!(!messages.is_empty());
+    let prompt = text_of(&messages[0]);
+    assert!(prompt.contains("Arregla el bug"));
+    let count = prompt.matches("<resultado agente=").count();
+    assert_eq!(
+        count, 2,
+        "el prompt debe contener <resultado agente= dos veces: {prompt}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_isolated_fusion_can_read_the_worktrees() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(
+            &origin,
+            "Arregla el bug aislado",
+            &["claude", "codex"],
+            true,
+        )
+        .await;
+    let mut trees = Vec::new();
+    for lane in &group.carriles {
+        assert_eq!(client.wait_lane(&lane.conversacion).await, TurnState::Idle);
+        let roots = client.roots(&lane.conversacion).await;
+        trees.push(roots[0].ruta.clone());
+    }
+    let result = client
+        .call(Command::FuseMultiRun {
+            grupo: group.id.clone(),
+            agente: "claude".to_owned(),
+            modelo: None,
+        })
+        .await;
+    let fusion_id = match result {
+        CommandResult::Conversation { info } => info.conversacion.id,
+        other => panic!("esperaba conversación, dio {other:?}"),
+    };
+    let roots = client.roots(&fusion_id).await;
+    assert_eq!(
+        roots.len(),
+        3,
+        "la conversación de fusión debe tener 3 raíces"
+    );
+    assert_eq!(roots[0].acceso, Acceso::LecturaEscritura);
+    assert_eq!(roots[1].acceso, Acceso::Lectura);
+    assert_eq!(roots[2].acceso, Acceso::Lectura);
+    for tree in &trees {
+        git(&folder, &["worktree", "remove", "--force", tree]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_running_lane_blocks_the_fusion() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let origin = client.new_conversation(&folder).await;
+    let group = client
+        .multirun(&origin, "slow encargo largo", &["claude", "codex"], false)
+        .await;
+    let result = client
+        .call(Command::FuseMultiRun {
+            grupo: group.id.clone(),
+            agente: "claude".to_owned(),
+            modelo: None,
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+}
+
 fn knowledge_entry(
     espacio: &af_core::model::EspacioId,
     tipo: af_core::model::TipoConocimiento,
