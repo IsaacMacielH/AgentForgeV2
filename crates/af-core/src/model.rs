@@ -1380,6 +1380,18 @@ pub struct SkillDraft {
     pub ambito: AmbitoSkill,
 }
 
+/// Una skill que se puede instalar desde un catálogo Git.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct SkillCatalogItem {
+    /// El nombre que tendrá.
+    pub nombre: String,
+    /// Su descripción.
+    pub descripcion: String,
+    /// Su carpeta dentro del catálogo, relativa: `skills/revision`.
+    pub carpeta: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1647,5 +1659,14 @@ mod tests {
         let json_draft = ida_y_vuelta(&draft);
         assert_eq!(json_draft["nombre"], "test");
         assert_eq!(json_draft["ambito"], "proyecto");
+
+        let item = SkillCatalogItem {
+            nombre: "catalog-skill".into(),
+            descripcion: "Desc catálogo".into(),
+            carpeta: "skills/catalog-skill".into(),
+        };
+        let json_item = ida_y_vuelta(&item);
+        assert_eq!(json_item["nombre"], "catalog-skill");
+        assert_eq!(json_item["carpeta"], "skills/catalog-skill");
     }
 }

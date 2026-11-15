@@ -838,4 +838,20 @@ nombre: string,
 /**
  * Global o de un proyecto.
  */
-ambito: AmbitoSkill, };
+ambito: AmbitoSkill, } | { "type": "preview_skill_catalog", 
+/**
+ * La dirección del repositorio.
+ */
+url: string, } | { "type": "install_skills", 
+/**
+ * La carpeta temporal dentro de skills-catalogo.
+ */
+carpeta: string, 
+/**
+ * Los nombres de las skills a instalar.
+ */
+nombres: Array<string>, 
+/**
+ * Si se deben sobrescribir las que ya existan.
+ */
+sobrescribir: boolean, };

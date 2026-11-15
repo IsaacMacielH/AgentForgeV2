@@ -417,6 +417,14 @@ enum Message {
         diff: Box<Result<CommandResult, String>>,
         reply: oneshot::Sender<CommandResult>,
     },
+    /// Terminó el clon superficial de un catálogo de skills.
+    SkillCatalogReady {
+        id: String,
+        clone_dir: PathBuf,
+        url: String,
+        result: Result<(), String>,
+        reply: oneshot::Sender<CommandResult>,
+    },
 }
 
 pub(crate) struct ConversationState {
@@ -576,6 +584,17 @@ impl Actor {
                             Command::GetWalkthrough { conversation, root },
                             reply,
                         ) => self.walkthrough_request(&conversation, &root, false, reply),
+                        Message::Command(
+                            Command::PreviewSkillCatalog { url },
+                            reply,
+                        ) => self.preview_skill_catalog(&url, reply),
+                        Message::SkillCatalogReady {
+                            id,
+                            clone_dir,
+                            url,
+                            result,
+                            reply,
+                        } => self.on_skill_catalog_ready(&id, &clone_dir, &url, result, reply),
                         Message::WalkthroughDiff {
                             conversation,
                             root,
@@ -983,6 +1002,11 @@ impl Actor {
                 nombre,
                 ambito,
             } => self.delete_skill(espacio.as_ref(), &nombre, ambito),
+            Command::InstallSkills {
+                carpeta,
+                nombres,
+                sobrescribir,
+            } => self.install_skills(&carpeta, &nombres, sobrescribir),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -991,6 +1015,7 @@ impl Actor {
             | Command::SuggestCommitMessage { .. }
             | Command::GenerateWalkthrough { .. }
             | Command::GetWalkthrough { .. }
+            | Command::PreviewSkillCatalog { .. }
             | Command::Shutdown => CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "esta orden no llega al motor por aquí".to_owned(),

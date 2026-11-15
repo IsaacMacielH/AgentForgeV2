@@ -7,9 +7,10 @@
 use std::path::{Path, PathBuf};
 
 use af_core::ipc::{CommandResult, ErrorCode};
-use af_core::model::{AmbitoSkill, EspacioId, Skill, SkillDraft};
+use af_core::model::{AmbitoSkill, EspacioId, Skill, SkillCatalogItem, SkillDraft};
+use tokio::sync::oneshot;
 
-use crate::Actor;
+use crate::{Actor, Message};
 
 const SKILL_FILE: &str = "SKILL.md";
 const MAX_SKILL_CHARS: usize = 60_000;
@@ -18,6 +19,11 @@ const MAX_SKILLS: usize = 500;
 
 pub(crate) const MAX_SKILLS_PER_MESSAGE: usize = 8;
 pub(crate) const MAX_SKILLS_BLOCK_CHARS: usize = 60_000;
+
+const MAX_CATALOG_FILES: usize = 100;
+const MAX_CATALOG_BYTES: u64 = 5 * 1024 * 1024;
+const MAX_CATALOG_SKILLS: usize = 200;
+const CATALOG_MAX_AGE_SECS: u64 = 3600;
 
 /// 1 a 64 caracteres, solo `a-z`, `0-9` y `-`; no empieza ni acaba en `-` ni lleva `--`.
 pub(crate) fn valid_skill_name(name: &str) -> bool {
@@ -480,6 +486,360 @@ impl Actor {
         }
         None
     }
+
+    /// Clona y lista. Deja el clon en `<datos>/skills-catalogo/<id>`.
+    pub(crate) fn preview_skill_catalog(
+        &mut self,
+        url: &str,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let catalogs_root = self.config.data_dir.join("skills-catalogo");
+        clean_old_catalogs(&catalogs_root);
+
+        let id = self.next_id("cat");
+        let clone_dir = catalogs_root.join(&id);
+        if let Err(err) = std::fs::create_dir_all(&clone_dir) {
+            let _ = reply.send(internal(format!("no se pudo crear la carpeta temporal: {err}")));
+            return;
+        }
+
+        tracing::info!(url = %url, id = %id, "iniciando clon superficial del catálogo");
+
+        let data_dir = self.config.data_dir.clone();
+        let url_owned = url.to_string();
+        let messages = self.messages.clone();
+
+        tokio::spawn(async move {
+            let res = match af_workspace::git::Git::new(&clone_dir, &data_dir) {
+                Ok(git) => git.clone_shallow(&url_owned).await.map_err(|e| e.to_string()),
+                Err(e) => Err(e.to_string()),
+            };
+
+            let _ = messages
+                .send(Message::SkillCatalogReady {
+                    id,
+                    clone_dir,
+                    url: url_owned,
+                    result: res,
+                    reply,
+                })
+                .await;
+        });
+    }
+
+    /// Termina la previsualización una vez terminado el clon: recorre el catálogo y devuelve las skills.
+    pub(crate) fn on_skill_catalog_ready(
+        &mut self,
+        id: &str,
+        clone_dir: &Path,
+        url: &str,
+        result: Result<(), String>,
+        reply: oneshot::Sender<CommandResult>,
+    ) {
+        let cmd_result = match result {
+            Ok(()) => {
+                tracing::info!(url = %url, id = %id, "catálogo clonado con éxito");
+                let skills = scan_skills_in_catalog(clone_dir);
+                CommandResult::SkillCatalog {
+                    carpeta: id.to_string(),
+                    skills,
+                }
+            }
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(clone_dir);
+                bad_request(format!("no se pudo clonar el repositorio: {err}"))
+            }
+        };
+        let _ = reply.send(cmd_result);
+    }
+
+    /// Copia las elegidas desde ese clon a `<datos>/skills`.
+    pub(crate) fn install_skills(
+        &mut self,
+        carpeta: &str,
+        nombres: &[String],
+        sobrescribir: bool,
+    ) -> CommandResult {
+        if carpeta.is_empty()
+            || carpeta.contains('/')
+            || carpeta.contains('\\')
+            || carpeta.contains("..")
+        {
+            return bad_request("nombre de carpeta inválido");
+        }
+
+        let catalog_path = self.config.data_dir.join("skills-catalogo").join(carpeta);
+        if !catalog_path.is_dir() {
+            return bad_request(format!("no se encontró el catálogo '{carpeta}'"));
+        }
+
+        for nombre in nombres {
+            if !valid_skill_name(nombre) {
+                return bad_request(format!("nombre de skill no válido: '{nombre}'"));
+            }
+        }
+
+        let catalog_skills = scan_skills_in_catalog(&catalog_path);
+
+        let mut to_install = Vec::new();
+        for nombre in nombres {
+            if let Some(item) = catalog_skills.iter().find(|s| &s.nombre == nombre) {
+                to_install.push(item);
+            } else {
+                return bad_request(format!("la skill '{nombre}' no está en el catálogo"));
+            }
+        }
+
+        let global_skills_dir = self.config.data_dir.join("skills");
+        if !sobrescribir {
+            let mut existing = Vec::new();
+            for item in &to_install {
+                let target = global_skills_dir.join(&item.nombre);
+                if target.exists() {
+                    existing.push(item.nombre.clone());
+                }
+            }
+            if !existing.is_empty() {
+                return bad_request(format!(
+                    "ya existen las siguientes skills: {}",
+                    existing.join(", ")
+                ));
+            }
+        }
+
+        for item in to_install {
+            let source_dir = if item.carpeta.is_empty() || item.carpeta == "." {
+                catalog_path.clone()
+            } else {
+                catalog_path.join(&item.carpeta)
+            };
+
+            let dest_dir = global_skills_dir.join(&item.nombre);
+            if let Err(err) = copy_skill_folder(&source_dir, &dest_dir) {
+                return internal(format!("no se pudo instalar la skill '{}': {err}", item.nombre));
+            }
+        }
+
+        tracing::info!(carpeta = %carpeta, nombres = ?nombres, "skills instaladas desde el catálogo");
+        CommandResult::Done
+    }
+}
+
+fn extract_frontmatter_name(text: &str) -> Option<String> {
+    let mut lines = text.split_inclusive('\n');
+    let first = lines.next()?.trim_end_matches(['\r', '\n']);
+    if first != "---" {
+        return None;
+    }
+    for line in lines {
+        let line_trimmed = line.trim_end_matches(['\r', '\n']);
+        if line_trimmed == "---" {
+            break;
+        }
+        let lower = line_trimmed.to_ascii_lowercase();
+        if lower.starts_with("name:") {
+            let val = line_trimmed["name:".len()..].trim();
+            let cleaned = strip_quotes(val);
+            if valid_skill_name(cleaned) {
+                return Some(cleaned.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn scan_skills_in_catalog(catalog_dir: &Path) -> Vec<SkillCatalogItem> {
+    let mut skills = Vec::new();
+    collect_catalog_skills_recursive(catalog_dir, catalog_dir, 0, &mut skills);
+    skills.sort_by(|a, b| a.nombre.cmp(&b.nombre));
+    skills
+}
+
+fn collect_catalog_skills_recursive(
+    current: &Path,
+    root: &Path,
+    depth: usize,
+    skills: &mut Vec<SkillCatalogItem>,
+) {
+    if depth > 4 || skills.len() >= MAX_CATALOG_SKILLS {
+        return;
+    }
+
+    if current != root {
+        let name = current.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with('.') || name == "node_modules" {
+            return;
+        }
+    }
+
+    let skill_file = current.join(SKILL_FILE);
+    if skill_file.is_file()
+        && let Ok(content) = std::fs::read_to_string(&skill_file)
+        && let Ok((descripcion, _)) = parse_skill(&content)
+    {
+        let nombre_opt = extract_frontmatter_name(&content).or_else(|| {
+            let dir_name = current.file_name()?.to_string_lossy();
+            if valid_skill_name(&dir_name) {
+                Some(dir_name.to_string())
+            } else {
+                None
+            }
+        });
+
+        if let Some(nombre) = nombre_opt {
+            let rel = current
+                .strip_prefix(root)
+                .unwrap_or(Path::new(""))
+                .to_string_lossy()
+                .replace('\\', "/");
+            skills.push(SkillCatalogItem {
+                nombre,
+                descripcion,
+                carpeta: rel,
+            });
+        }
+    }
+
+    if depth < 4
+        && skills.len() < MAX_CATALOG_SKILLS
+        && let Ok(entries) = std::fs::read_dir(current)
+    {
+        let mut subdirs = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    let name = path
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_string();
+                    if !name.starts_with('.') && name != "node_modules" {
+                        subdirs.push(path);
+                    }
+                }
+            }
+            subdirs.sort();
+            for subdir in subdirs {
+                collect_catalog_skills_recursive(&subdir, root, depth + 1, skills);
+                if skills.len() >= MAX_CATALOG_SKILLS {
+                    break;
+                }
+            }
+        }
+    }
+
+fn clean_old_catalogs(catalogs_root: &Path) {
+    let Ok(entries) = std::fs::read_dir(catalogs_root) else {
+        return;
+    };
+    let now = std::time::SystemTime::now();
+    let max_age = std::time::Duration::from_secs(CATALOG_MAX_AGE_SECS);
+
+    let mut remaining = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+
+        if let Ok(age) = now.duration_since(modified)
+            && age > max_age
+        {
+            let _ = std::fs::remove_dir_all(&path);
+            continue;
+        }
+        remaining.push((modified, path));
+    }
+
+    if remaining.len() > 3 {
+        remaining.sort_by_key(|(m, _)| *m);
+        let to_remove = remaining.len() - 3;
+        for (_, path) in remaining.into_iter().take(to_remove) {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
+fn copy_skill_folder(src: &Path, dest: &Path) -> Result<(), String> {
+    let mut files_to_copy: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
+    let mut stack = vec![PathBuf::new()];
+    let mut total_files: usize = 0;
+    let mut total_bytes: u64 = 0;
+
+    while let Some(rel) = stack.pop() {
+        let current_src = if rel.as_os_str().is_empty() {
+            src.to_path_buf()
+        } else {
+            src.join(&rel)
+        };
+
+        let entries = std::fs::read_dir(&current_src)
+            .map_err(|e| format!("no se pudo leer la carpeta de la skill: {e}"))?;
+
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let entry_name = entry.file_name();
+            let entry_name_str = entry_name.to_string_lossy();
+            if entry_name_str.starts_with('.') || entry_name_str == "node_modules" {
+                continue;
+            }
+            let child_rel = if rel.as_os_str().is_empty() {
+                PathBuf::from(entry_name)
+            } else {
+                rel.join(entry_name)
+            };
+
+            let symlink_meta = std::fs::symlink_metadata(&path)
+                .map_err(|e| format!("error al inspeccionar archivo: {e}"))?;
+            if symlink_meta.file_type().is_symlink() {
+                continue;
+            }
+
+            if symlink_meta.is_dir() {
+                stack.push(child_rel);
+            } else if symlink_meta.is_file() {
+                total_files += 1;
+                let size = symlink_meta.len();
+                total_bytes += size;
+
+                if total_files > MAX_CATALOG_FILES {
+                    return Err(format!(
+                        "la skill supera el máximo de {MAX_CATALOG_FILES} archivos"
+                    ));
+                }
+                if total_bytes > MAX_CATALOG_BYTES {
+                    return Err(format!(
+                        "la skill supera el tamaño máximo permitido de {MAX_CATALOG_BYTES} bytes"
+                    ));
+                }
+
+                files_to_copy.push((path, child_rel, size));
+            }
+        }
+    }
+
+    if dest.exists() {
+        std::fs::remove_dir_all(dest)
+            .map_err(|e| format!("no se pudo limpiar la carpeta destino: {e}"))?;
+    }
+    std::fs::create_dir_all(dest)
+        .map_err(|e| format!("no se pudo crear la carpeta destino: {e}"))?;
+
+    for (src_file, child_rel, _) in files_to_copy {
+        let target_file = dest.join(&child_rel);
+        if let Some(parent) = target_file.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| format!("no se pudo crear subcarpeta: {e}"))?;
+        }
+        std::fs::copy(&src_file, &target_file)
+            .map_err(|e| format!("no se pudo copiar {}: {e}", src_file.display()))?;
+    }
+
+    Ok(())
 }
 
 #[cfg(test)]
@@ -965,5 +1325,74 @@ mod tests {
         };
         let huge_body = "X".repeat(MAX_SKILLS_BLOCK_CHARS + 10);
         assert!(skills_block(&[(huge_skill, huge_body)]).is_none());
+    }
+
+    #[test]
+    fn scan_skills_in_catalog_extracts_and_skips_correctly() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+
+        // 1. Skill with name in frontmatter
+        let s1 = root.join("skills").join("dir-one");
+        std::fs::create_dir_all(&s1).unwrap();
+        std::fs::write(
+            s1.join(SKILL_FILE),
+            "---\nname: header-one\ndescription: Desc 1\n---\nInstrucciones 1\n",
+        )
+        .unwrap();
+
+        // 2. Skill without name in frontmatter (falls back to dir name)
+        let s2 = root.join("skills").join("dir-two");
+        std::fs::create_dir_all(&s2).unwrap();
+        std::fs::write(
+            s2.join(SKILL_FILE),
+            "---\ndescription: Desc 2\n---\nInstrucciones 2\n",
+        )
+        .unwrap();
+
+        // 3. Skill inside node_modules (must be skipped)
+        let s_nm = root.join("node_modules").join("dir-three");
+        std::fs::create_dir_all(&s_nm).unwrap();
+        std::fs::write(
+            s_nm.join(SKILL_FILE),
+            "---\ndescription: In nm\n---\nIgnorar\n",
+        )
+        .unwrap();
+
+        // 4. Skill inside hidden dir (must be skipped)
+        let s_hidden = root.join(".git").join("dir-four");
+        std::fs::create_dir_all(&s_hidden).unwrap();
+        std::fs::write(
+            s_hidden.join(SKILL_FILE),
+            "---\ndescription: In git\n---\nIgnorar\n",
+        )
+        .unwrap();
+
+        let items = scan_skills_in_catalog(root);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].nombre, "dir-two");
+        assert_eq!(items[0].carpeta, "skills/dir-two");
+        assert_eq!(items[1].nombre, "header-one");
+        assert_eq!(items[1].carpeta, "skills/dir-one");
+    }
+
+    #[test]
+    fn clean_old_catalogs_keeps_at_most_three() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+
+        for i in 1..=5 {
+            let cat = root.join(format!("cat-{i}"));
+            std::fs::create_dir_all(&cat).unwrap();
+        }
+
+        clean_old_catalogs(root);
+
+        let count = std::fs::read_dir(root)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().is_dir())
+            .count();
+        assert_eq!(count, 3);
     }
 }

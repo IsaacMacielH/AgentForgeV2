@@ -13,6 +13,7 @@ import type { Recorrido } from "./Recorrido";
 import type { ServidorLocal } from "./ServidorLocal";
 import type { SessionInfo } from "./SessionInfo";
 import type { Skill } from "./Skill";
+import type { SkillCatalogItem } from "./SkillCatalogItem";
 import type { Snapshot } from "./Snapshot";
 import type { TerminalInfo } from "./TerminalInfo";
 import type { WorktreeGit } from "./WorktreeGit";
@@ -172,7 +173,15 @@ skills: Array<Skill>, } | { "type": "skill_text",
 /**
  * Las instrucciones guardadas en el SKILL.md.
  */
-texto: string, } | { "type": "error", 
+texto: string, } | { "type": "skill_catalog", 
+/**
+ * La carpeta del clon dentro de skills-catalogo.
+ */
+carpeta: string, 
+/**
+ * Las skills que se pueden instalar.
+ */
+skills: Array<SkillCatalogItem>, } | { "type": "error", 
 /**
  * Tipo de error.
  */

@@ -16,12 +16,12 @@ use crate::model::{
     Equipo, Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
     LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
     ModoPermisos, OrigenModelos, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido, Rol,
-    RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillDraft, StashGit, Sujeto, Tarea,
-    TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit,
+    Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 46;
+pub const PROTOCOL_VERSION: u32 = 47;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -789,6 +789,20 @@ pub enum Command {
         /// Global o de un proyecto.
         ambito: AmbitoSkill,
     },
+    /// Clona un repositorio en una carpeta temporal y lista sus skills.
+    PreviewSkillCatalog {
+        /// La dirección del repositorio.
+        url: String,
+    },
+    /// Copia a la biblioteca global las skills elegidas de un catálogo ya clonado.
+    InstallSkills {
+        /// La carpeta temporal dentro de skills-catalogo.
+        carpeta: String,
+        /// Los nombres de las skills a instalar.
+        nombres: Vec<String>,
+        /// Si se deben sobrescribir las que ya existan.
+        sobrescribir: bool,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -1035,6 +1049,13 @@ pub enum CommandResult {
     SkillText {
         /// Las instrucciones guardadas en el SKILL.md.
         texto: String,
+    },
+    /// Las skills encontradas en un catálogo Git.
+    SkillCatalog {
+        /// La carpeta del clon dentro de skills-catalogo.
+        carpeta: String,
+        /// Las skills que se pueden instalar.
+        skills: Vec<SkillCatalogItem>,
     },
     /// Falló.
     Error {
@@ -2328,6 +2349,14 @@ mod tests {
                 nombre: "revision".into(),
                 ambito: AmbitoSkill::Global,
             },
+            Command::PreviewSkillCatalog {
+                url: "https://github.com/usuario/skills".into(),
+            },
+            Command::InstallSkills {
+                carpeta: "cat-1".into(),
+                nombres: vec!["uno".into()],
+                sobrescribir: true,
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2407,6 +2436,17 @@ mod tests {
                 id: 11,
                 result: CommandResult::SkillText {
                     texto: "instrucciones".into(),
+                },
+            },
+            ServerMessage::Response {
+                id: 12,
+                result: CommandResult::SkillCatalog {
+                    carpeta: "cat-1".into(),
+                    skills: vec![SkillCatalogItem {
+                        nombre: "uno".into(),
+                        descripcion: "desc".into(),
+                        carpeta: "skills/uno".into(),
+                    }],
                 },
             },
             ServerMessage::Event {
