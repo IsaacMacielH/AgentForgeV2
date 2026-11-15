@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mini",
+  "description": "La ventana del mini chat: hablar con el núcleo, traerse delante, abrir o cerrar el mini chat y adjuntar archivos.",
+  "windows": ["mini"],
+  "webviews": ["mini"],
+  "permissions": [
+    "allow-core-connect",
+    "allow-core-send",
+    "allow-window-focus",
+    "allow-mini-toggle",
+    "allow-pick-files",
+    "allow-attachment-inspect",
+    "allow-attachment-image",
+    "allow-attachment-paste",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}
