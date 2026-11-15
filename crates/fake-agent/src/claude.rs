@@ -28,6 +28,7 @@
 //! | `diagrama` | tres líneas con un bloque mermaid (`graph TD; A-->B;`) | 0 |
 //! | `diagrama-roto` | tres líneas con un bloque mermaid roto (`esto no es mermaid ((`) | 0 |
 //! | `stream <n>` | `n` mensajes de Markdown en trozos, cada `FAKE_AGENT_DELTA_MS` ms (33) | 0 |
+//! | `eco` | responde con el prompt entero que recibió | 0 |
 //! | (ninguna) | «Turno N» y el prompt, en trozos | 0 |
 //!
 //! Como auditor de objetivos, por la primera marca que contenga el prompt (van en el texto del
@@ -715,6 +716,11 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         .and_then(|pair| pair[1].parse().ok())
     {
         many(&mut stream, count)
+    } else if has("eco") {
+        let reply = prompt.trim();
+        stream.text(reply, 64)?;
+        stream.result(reply, &json!([]))?;
+        Ok(0)
     } else {
         let reply = format!("Turno {turn}. Recibí: {}", prompt.trim());
         stream.text(&reply, 6)?;

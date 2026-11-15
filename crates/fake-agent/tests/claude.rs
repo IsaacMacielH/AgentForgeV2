@@ -49,6 +49,17 @@ fn text_of(events: &[AgentEvent]) -> String {
 }
 
 #[test]
+fn echo_returns_the_full_prompt_received() {
+    let (decoder, events, code) = turn("<historia>\nTurno 1: hola\n</historia>\n\neco", &[]);
+    assert_eq!(code, Some(0));
+    assert_eq!(decoder.outcome(), Some(&Outcome::Success));
+    assert_eq!(
+        text_of(&events),
+        "<historia>\nTurno 1: hola\n</historia>\n\neco"
+    );
+}
+
+#[test]
 fn turns_stream_and_resuming_keeps_the_session_and_its_memory() {
     let (first, events, code) = turn("hola", &[]);
     assert_eq!(code, Some(0));

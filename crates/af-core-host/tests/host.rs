@@ -14,7 +14,7 @@ use af_core::ipc::{
     ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
+    Acceso, Alcance, Ambito, Aprobacion, Autor, Bifurcacion, CambioArchivo, CarrilPedido, ConversacionId,
     DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoRevision,
     EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol,
     ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol,
@@ -9531,4 +9531,224 @@ async fn a_reviewer_cannot_be_reviewed_and_dismiss_forgets() {
 
     let conv = client.conversation(&id).await;
     assert_eq!(conv.revision, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_keeps_the_history_and_leaves_the_original_alone() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client.say(&id, "turno uno").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    client.say(&id, "turno dos").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let original_msgs = client.messages(&id).await;
+    assert_eq!(original_msgs.len(), 4);
+    let first_agent_msg_id = original_msgs[1].id.clone();
+
+    let fork_res = client
+        .call(Command::ForkConversation {
+            conversation: id.clone(),
+            message: first_agent_msg_id.clone(),
+            agente: None,
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = fork_res else {
+        panic!("esperaba Conversation, fue {fork_res:?}");
+    };
+    let fork_id = info.conversacion.id.clone();
+
+    assert_eq!(info.turn, TurnState::Idle);
+    assert_eq!(
+        info.conversacion.bifurcada_de,
+        Some(Bifurcacion {
+            conversacion: id.clone(),
+            mensaje: first_agent_msg_id,
+        })
+    );
+
+    let fork_msgs = client.messages(&fork_id).await;
+    assert_eq!(fork_msgs.len(), 2);
+    assert_eq!(fork_msgs[0].autor, Autor::Usuario);
+    assert_eq!(text_of(&fork_msgs[0]), "turno uno");
+    assert!(matches!(fork_msgs[1].autor, Autor::Agente { .. }));
+    assert_eq!(fork_msgs[1].autor, original_msgs[1].autor);
+    assert_eq!(text_of(&fork_msgs[1]), text_of(&original_msgs[1]));
+    assert_eq!(fork_msgs[1].parent_id, Some(fork_msgs[0].id.clone()));
+    assert_eq!(fork_msgs[0].parent_id, None);
+
+    let orig_after = client.messages(&id).await;
+    assert_eq!(orig_after.len(), 4);
+    assert_eq!(orig_after[3].id, original_msgs[3].id);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_first_turn_of_a_fork_gets_the_history_once() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client.say(&id, "primer mensaje para el agente").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs = client.messages(&id).await;
+    assert_eq!(msgs.len(), 2);
+    let agent_msg_id = msgs[1].id.clone();
+
+    let fork_res = client
+        .call(Command::ForkConversation {
+            conversation: id.clone(),
+            message: agent_msg_id,
+            agente: None,
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = fork_res else {
+        panic!("{fork_res:?}");
+    };
+    let fork_id = info.conversacion.id;
+
+    client.say(&fork_id, "eco").await;
+    assert_eq!(client.wait_turn(&fork_id).await, TurnState::Idle);
+
+    let fork_msgs = client.messages(&fork_id).await;
+    assert_eq!(fork_msgs.len(), 4);
+    let first_reply = text_of(&fork_msgs[3]);
+    assert!(first_reply.contains("<historia>"));
+    assert!(first_reply.contains("</historia>"));
+    assert!(first_reply.contains("primer mensaje para el agente"));
+
+    client.say(&fork_id, "eco").await;
+    assert_eq!(client.wait_turn(&fork_id).await, TurnState::Idle);
+
+    let fork_msgs2 = client.messages(&fork_id).await;
+    assert_eq!(fork_msgs2.len(), 6);
+    let second_reply = text_of(&fork_msgs2[5]);
+    assert!(!second_reply.contains("<historia>"));
+    assert!(!second_reply.contains("</historia>"));
+    assert!(!second_reply.contains("primer mensaje para el agente"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_can_change_agent_and_never_inherits_full_access() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs = client.messages(&id).await;
+    let msg_id = msgs[1].id.clone();
+
+    let fork_res = client
+        .call(Command::ForkConversation {
+            conversation: id.clone(),
+            message: msg_id,
+            agente: Some("codex".into()),
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = fork_res else {
+        panic!("{fork_res:?}");
+    };
+    assert_eq!(info.conversacion.agente, "codex");
+    assert_eq!(
+        info.conversacion.modo_permisos,
+        ModoPermisos::AceptarEdiciones
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forking_from_a_foreign_message_or_a_running_turn_is_refused() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id1 = client.new_conversation(&folder).await;
+    let id2 = client.new_conversation(&folder).await;
+
+    client.say(&id1, "hola 1").await;
+    assert_eq!(client.wait_turn(&id1).await, TurnState::Idle);
+
+    let msgs1 = client.messages(&id1).await;
+    let msg1_id = msgs1[1].id.clone();
+
+    let foreign_res = client
+        .call(Command::ForkConversation {
+            conversation: id2.clone(),
+            message: msg1_id.clone(),
+            agente: None,
+            modelo: None,
+        })
+        .await;
+    assert_eq!(error_code(&foreign_res), Some(ErrorCode::NotFound));
+
+    client.say(&id1, "demora").await;
+    let msgs1_running = client.messages(&id1).await;
+    let running_user_msg = msgs1_running
+        .iter()
+        .rev()
+        .find(|m| m.autor == Autor::Usuario)
+        .expect("debe haber mensaje de usuario")
+        .id
+        .clone();
+
+    let running_res = client
+        .call(Command::ForkConversation {
+            conversation: id1.clone(),
+            message: running_user_msg,
+            agente: None,
+            modelo: None,
+        })
+        .await;
+    assert_eq!(error_code(&running_res), Some(ErrorCode::BadRequest));
+    assert_eq!(client.wait_turn(&id1).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fork_made_before_a_restart_still_gets_its_history() {
+    let mut core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+
+    client.say(&id, "historia previa").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs = client.messages(&id).await;
+    let agent_msg_id = msgs[1].id.clone();
+
+    let fork_res = client
+        .call(Command::ForkConversation {
+            conversation: id.clone(),
+            message: agent_msg_id,
+            agente: None,
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = fork_res else {
+        panic!("{fork_res:?}");
+    };
+    let fork_id = info.conversacion.id;
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+
+    client.say(&fork_id, "eco").await;
+    assert_eq!(client.wait_turn(&fork_id).await, TurnState::Idle);
+
+    let fork_msgs = client.messages(&fork_id).await;
+    let reply = text_of(fork_msgs.last().unwrap());
+    assert!(reply.contains("<historia>"));
+    assert!(reply.contains("historia previa"));
 }

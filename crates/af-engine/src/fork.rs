@@ -252,6 +252,30 @@ impl Actor {
             }),
         };
 
+        let history = history_block(&messages);
+        let info = ConversationInfo {
+            conversacion,
+            turn: TurnState::Idle,
+            updated_at_ms: now_ms(),
+            en_cola: Vec::new(),
+        };
+
+        // Regla 5: provider_session = None
+        // Regla 6: pending_history = Some(history_block(mensajes))
+        self.conversations.insert(
+            new_conv_id.clone(),
+            ConversationState {
+                info: info.clone(),
+                provider_session: None,
+                last_message: None,
+                retry: None,
+                fallback_used: false,
+                pending_history: Some(history),
+            },
+        );
+        // Guardar la conversación primero en la base de datos para satisfacer la clave foránea de mensajes
+        self.save_conversation(&new_conv_id);
+
         // Regla 4: Copia los mensajes de messages_until a la conversación nueva, en orden
         let mut last_copied_id = None;
         for msg in &messages {
@@ -274,34 +298,15 @@ impl Actor {
             last_copied_id = Some(new_msg_id);
         }
 
+        if let Some(state) = self.conversations.get_mut(&new_conv_id) {
+            state.last_message = last_copied_id;
+        }
+
         // Concesión de raíces adicionales (a partir de la segunda)
         for root in roots.iter().skip(1) {
             self.grant_root_with_access(&new_conv_id, &root.ruta, root.acceso);
         }
 
-        // Regla 5: provider_session = None
-        // Regla 6: pending_history = Some(history_block(mensajes))
-        let history = history_block(&messages);
-        let info = ConversationInfo {
-            conversacion,
-            turn: TurnState::Idle,
-            updated_at_ms: now_ms(),
-            en_cola: Vec::new(),
-        };
-
-        self.conversations.insert(
-            new_conv_id.clone(),
-            ConversationState {
-                info: info.clone(),
-                provider_session: None,
-                last_message: last_copied_id,
-                retry: None,
-                fallback_used: false,
-                pending_history: Some(history),
-            },
-        );
-
-        self.save_conversation(&new_conv_id);
         self.emit(CoreEvent::ConversationChanged {
             info: info.clone(),
         });
