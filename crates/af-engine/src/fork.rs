@@ -307,9 +307,7 @@ impl Actor {
             self.grant_root_with_access(&new_conv_id, &root.ruta, root.acceso);
         }
 
-        self.emit(CoreEvent::ConversationChanged {
-            info: info.clone(),
-        });
+        self.emit(CoreEvent::ConversationChanged { info: info.clone() });
 
         // Regla 7: Devuelve la conversación. No lanza ningún turno.
         CommandResult::Conversation { info }
@@ -326,9 +324,7 @@ mod tests {
             id: MensajeId("m1".into()),
             parent_id: None,
             autor: Autor::Usuario,
-            partes: vec![Parte::Text {
-                texto: text.into(),
-            }],
+            partes: vec![Parte::Text { texto: text.into() }],
             creado_ms: 1,
             uso: None,
         }
@@ -342,9 +338,7 @@ mod tests {
                 proveedor: "claude".into(),
                 modelo: "opus".into(),
             },
-            partes: vec![Parte::Text {
-                texto: text.into(),
-            }],
+            partes: vec![Parte::Text { texto: text.into() }],
             creado_ms: 2,
             uso: None,
         }

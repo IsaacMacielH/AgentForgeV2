@@ -1608,9 +1608,7 @@ mod tests {
                 .save_message(&c1, &message(&format!("m{n}"), &format!("t{n}")))
                 .unwrap();
         }
-        storage
-            .save_message(&c2, &message("foreign", "f"))
-            .unwrap();
+        storage.save_message(&c2, &message("foreign", "f")).unwrap();
 
         // Hasta el segundo de cuatro
         let until_m2 = storage
