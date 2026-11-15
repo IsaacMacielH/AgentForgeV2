@@ -14,10 +14,13 @@ import {
   IconForkRight,
   IconPaperclip,
   IconShield,
+  IconStop,
+  IconVolumeUp,
 } from "./icons";
 import { IncrementalMarkdown } from "./markdown";
 import { renderMermaid } from "./mermaid";
 import { buildRows, type Row, type ToolPart, type TurnEnd, toolInput } from "./rows";
+import { speak, stopSpeaking, useSpeaking } from "./speech";
 import { useSteps } from "./prefs";
 import type { Thread } from "./store";
 import { isFinished, TASK_STATE } from "./tasks";
@@ -26,6 +29,7 @@ import { currentTurn, foldTurns, type ShownRow, turnKeys, type WorkedRow } from 
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
 import { ScrollArea } from "./ui/ScrollArea";
+import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 import { ago, exact } from "./when";
 
@@ -575,14 +579,41 @@ function Worked({ row, onToggle }: { row: WorkedRow; onToggle: (turn: string) =>
   );
 }
 
+function SpeechButton({ id, text }: { id: string; text: string }) {
+  const speaking = useSpeaking();
+  const toast = useToast();
+  const on = speaking === id;
+  return (
+    <IconButton
+      data-testid="speak-answer"
+      label={on ? "Detener la lectura" : "Leer en voz alta"}
+      size={24}
+      tone="muted"
+      onClick={() => {
+        if (on) {
+          stopSpeaking();
+          return;
+        }
+        const result = speak(id, text);
+        if (result === "sin-voces") toast({ title: "Windows no tiene voces instaladas: añádelas en Configuración → Hora e idioma → Voz." });
+        if (result === "recortado") toast({ title: "La respuesta es muy larga: se lee el principio." });
+      }}
+    >
+      {on ? <IconStop /> : <IconVolumeUp />}
+    </IconButton>
+  );
+}
+
 /** Bajo cada respuesta: cuándo llegó y copiar su texto. Aparece al pasar el ratón por el turno o con el foco. */
 function TurnFooter({
+  id,
   end,
   shown,
   messageId,
   canFork = true,
   onFork,
 }: {
+  id: string;
   end: TurnEnd;
   shown: boolean;
   messageId?: string;
@@ -596,6 +627,7 @@ function TurnFooter({
       className={`flex items-center justify-end gap-0.5 pt-3 pr-1 pb-1 focus-within:opacity-100 ${shown ? "" : "opacity-0"}`}
     >
       <When at={end.at} />
+      {end.text && <SpeechButton id={id} text={end.text} />}
       {end.text && <CopyButton text={end.text} label="Copiar la respuesta" testId="copy-answer" />}
       {end.text && canFork && onFork && messageId && (
         <IconButton
@@ -959,6 +991,7 @@ export function Transcript({
                     )}
                     {end && (
                       <TurnFooter
+                        id={row.key}
                         end={end}
                         shown={hovered === turn}
                         messageId={row.kind === "worked" ? undefined : row.messageId}
