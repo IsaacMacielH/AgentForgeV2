@@ -40,22 +40,27 @@ pub enum GhError {
     Parse(String),
 }
 
-/// Localiza la CLI de GitHub (`gh`).
-fn locate() -> Result<PathBuf, GhError> {
-    if let Some(var) = std::env::var_os("AF_GH") {
-        if !var.is_empty() {
-            let path = PathBuf::from(var);
-            if path.is_file() {
-                return Ok(path);
-            }
-            return Err(GhError::NotFound);
+/// Localiza la CLI de GitHub (`gh`) a partir de variables de entorno explícitas.
+fn locate_from(af_gh: Option<PathBuf>, path: Option<std::ffi::OsString>) -> Result<PathBuf, GhError> {
+    if let Some(path) = af_gh.filter(|p| !p.as_os_str().is_empty()) {
+        if path.is_file() {
+            return Ok(path);
         }
+        return Err(GhError::NotFound);
     }
-    let path = std::env::var_os("PATH").ok_or(GhError::NotFound)?;
+    let path = path.ok_or(GhError::NotFound)?;
     std::env::split_paths(&path)
         .map(|dir| dir.join(if cfg!(windows) { "gh.exe" } else { "gh" }))
         .find(|candidate| candidate.is_file())
         .ok_or(GhError::NotFound)
+}
+
+/// Localiza la CLI de GitHub (`gh`).
+fn locate() -> Result<PathBuf, GhError> {
+    locate_from(
+        std::env::var_os("AF_GH").map(PathBuf::from),
+        std::env::var_os("PATH"),
+    )
 }
 
 /// Recorta la salida de error estándar a un máximo de caracteres.
@@ -103,6 +108,8 @@ pub struct Gh {
     executable: PathBuf,
     /// El plazo de cada orden.
     pub timeout: Duration,
+    #[cfg(test)]
+    env_overrides: Vec<(&'static str, &'static str)>,
 }
 
 impl Gh {
@@ -116,6 +123,8 @@ impl Gh {
             cwd: cwd.to_owned(),
             executable: locate()?,
             timeout: TIMEOUT,
+            #[cfg(test)]
+            env_overrides: Vec::new(),
         })
     }
 
@@ -126,7 +135,15 @@ impl Gh {
             cwd: cwd.to_owned(),
             executable,
             timeout: TIMEOUT,
+            #[cfg(test)]
+            env_overrides: Vec::new(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_env(mut self, key: &'static str, val: &'static str) -> Self {
+        self.env_overrides.push((key, val));
+        self
     }
 
     /// Ejecuta una orden de `gh` con los argumentos dados.
@@ -150,6 +167,11 @@ impl Gh {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+
+        #[cfg(test)]
+        for (k, v) in &self.env_overrides {
+            command.env(k, v);
+        }
 
         let mut wrap = CommandWrap::from(command);
         #[cfg(windows)]
@@ -519,5 +541,156 @@ impl Gh {
             rama,
             base,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fake_gh() -> PathBuf {
+        let mut candidate = std::env::current_exe().unwrap();
+        candidate.pop();
+        if candidate.file_name().and_then(|s| s.to_str()) == Some("deps") {
+            candidate.pop();
+        }
+        let exe_name = if cfg!(windows) { "fake-gh.exe" } else { "fake-gh" };
+        let exe = candidate.join(exe_name);
+        if !exe.is_file() {
+            let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+            let status = std::process::Command::new(cargo)
+                .args(["build", "--quiet", "-p", "fake-agent"])
+                .status()
+                .expect("cargo build -p fake-agent falló");
+            assert!(status.success(), "no se pudo compilar fake-agent");
+        }
+        assert!(exe.is_file(), "no se encontró fake-gh en {exe:?}");
+        exe
+    }
+
+    struct Fixture {
+        dir: tempfile::TempDir,
+        _data: tempfile::TempDir,
+    }
+
+    impl Fixture {
+        async fn new(remote_url: Option<&str>) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let data = tempfile::tempdir().unwrap();
+            let git = crate::git::Git::new(dir.path(), data.path()).unwrap();
+            git.init().await.unwrap();
+            if let Some(url) = remote_url {
+                let status = std::process::Command::new("git")
+                    .current_dir(dir.path())
+                    .args(["remote", "add", "origin", url])
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "no se pudo añadir el remoto al fixture");
+            }
+            Self { dir, _data: data }
+        }
+
+        fn gh(&self) -> Gh {
+            Gh::with_executable(self.dir.path(), fake_gh())
+        }
+    }
+
+    #[tokio::test]
+    async fn reading_github_repo_issues_and_pulls() {
+        let fixture = Fixture::new(Some("https://github.com/acme/widgets.git")).await;
+        let gh = fixture.gh();
+
+        assert!(gh.logged_in().await.unwrap());
+
+        let repo = gh.repository().await.unwrap();
+        assert_eq!(repo.nombre, "acme/widgets");
+        assert_eq!(repo.url, "https://github.com/acme/widgets");
+
+        let issues = gh.issues().await.unwrap();
+        assert_eq!(issues.len(), 2);
+        assert_eq!(issues[0].numero, 12);
+        assert_eq!(issues[0].autor, "alice");
+        assert_eq!(issues[0].actualizado, "2026-11-15T10:00:00Z");
+        assert_eq!(issues[1].numero, 13);
+        assert_eq!(issues[1].autor, "bob");
+        assert_eq!(issues[1].actualizado, "2026-11-15T11:00:00Z");
+
+        let pulls = gh.pulls().await.unwrap();
+        assert_eq!(pulls.len(), 2);
+        assert_eq!(pulls[0].numero, 8);
+        assert_eq!(pulls[0].rama.as_deref(), Some("feature-8"));
+        assert_eq!(pulls[0].base.as_deref(), Some("main"));
+        assert_eq!(pulls[1].numero, 9);
+        assert_eq!(pulls[1].rama.as_deref(), Some("feature-9"));
+        assert_eq!(pulls[1].base.as_deref(), Some("main"));
+
+        let issue_12 = gh.issue(12).await.unwrap();
+        assert_eq!(issue_12.numero, 12);
+        assert_eq!(issue_12.cuerpo, "Cuerpo del issue doce");
+        assert_eq!(issue_12.comentarios, 2);
+
+        let pull_8 = gh.pull(8).await.unwrap();
+        assert_eq!(pull_8.numero, 8);
+        assert_eq!(pull_8.cuerpo, "Cuerpo de la PR ocho");
+        assert_eq!(pull_8.comentarios, 0);
+        assert_eq!(pull_8.rama.as_deref(), Some("feature-8"));
+        assert_eq!(pull_8.base.as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn nonexistent_af_gh_returns_not_found() {
+        let result = locate_from(Some(PathBuf::from("Z:\\ruta\\que\\no\\existe\\gh.exe")), None);
+        assert!(matches!(result, Err(GhError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn auth_status_false_when_af_fake_gh_auth_is_zero() {
+        let fixture = Fixture::new(Some("https://github.com/acme/widgets.git")).await;
+        let gh = fixture.gh().with_env("AF_FAKE_GH_AUTH", "0");
+
+        let logged_in = gh.logged_in().await;
+        assert!(!logged_in.unwrap());
+    }
+
+    #[tokio::test]
+    async fn without_github_remote_fails() {
+        let fixture = Fixture::new(None).await;
+        let gh = fixture.gh();
+
+        let err = gh.repository().await.unwrap_err();
+        match err {
+            GhError::Failed(msg) => {
+                assert!(
+                    msg.contains("no está en un repositorio de GitHub"),
+                    "mensaje inesperado: {msg}"
+                );
+            }
+            other => panic!("error inesperado: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn folder_without_git_repository_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let gh = Gh::with_executable(dir.path(), fake_gh());
+        let err = gh.repository().await.unwrap_err();
+        match err {
+            GhError::Failed(msg) => {
+                assert!(
+                    msg.contains("no está en un repositorio de GitHub"),
+                    "mensaje inesperado: {msg}"
+                );
+            }
+            other => panic!("error inesperado: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn nonexistent_issue_or_pull_fails() {
+        let fixture = Fixture::new(Some("https://github.com/acme/widgets.git")).await;
+        let gh = fixture.gh();
+
+        assert!(matches!(gh.issue(999).await, Err(GhError::Failed(_))));
+        assert!(matches!(gh.pull(999).await, Err(GhError::Failed(_))));
     }
 }
