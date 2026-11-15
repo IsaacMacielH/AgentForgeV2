@@ -2360,6 +2360,16 @@ impl Actor {
         if let Some(history) = pending_history {
             prompt = format!("{history}{prompt}");
         }
+        let skill_names = skills::named_skills(&text);
+        let mut used_skills = Vec::new();
+        for name in skill_names {
+            if let Some(skill_pair) = self.find_skill_for_message(Some(&espacio), &name) {
+                used_skills.push(skill_pair);
+            }
+        }
+        if let Some(block) = skills::skills_block(&used_skills) {
+            prompt = format!("{prompt}\n\n{block}");
+        }
         let binaries = read
             .into_iter()
             .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)

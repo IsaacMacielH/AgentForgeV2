@@ -16,6 +16,9 @@ const MAX_SKILL_CHARS: usize = 60_000;
 const MAX_DESCRIPTION_CHARS: usize = 200;
 const MAX_SKILLS: usize = 500;
 
+pub(crate) const MAX_SKILLS_PER_MESSAGE: usize = 8;
+pub(crate) const MAX_SKILLS_BLOCK_CHARS: usize = 60_000;
+
 /// 1 a 64 caracteres, solo `a-z`, `0-9` y `-`; no empieza ni acaba en `-` ni lleva `--`.
 pub(crate) fn valid_skill_name(name: &str) -> bool {
     if name.is_empty() || name.len() > 64 {
@@ -94,6 +97,115 @@ pub(crate) fn render_skill(nombre: &str, descripcion: &str, instrucciones: &str)
         descripcion.trim(),
         instrucciones.trim()
     )
+}
+
+fn strip_code_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_fence = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            out.push('\n');
+            continue;
+        }
+        if in_fence {
+            out.push('\n');
+            continue;
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// Los nombres que un texto menciona con `$`: `$` al principio o tras un espacio, y luego
+/// `a-z`, cifras y guiones, hasta 64. En orden y sin repetir.
+pub(crate) fn named_skills(text: &str) -> Vec<String> {
+    let clean = strip_code_blocks(text);
+    let mut names = Vec::new();
+    let chars: Vec<char> = clean.chars().collect();
+    let len = chars.len();
+    let mut i = 0;
+
+    while i < len {
+        if chars[i] == '$' && (i == 0 || chars[i - 1].is_whitespace()) {
+            let start = i + 1;
+            let mut end = start;
+            while end < len
+                && (chars[end].is_ascii_lowercase()
+                    || chars[end].is_ascii_digit()
+                    || chars[end] == '-')
+            {
+                end += 1;
+            }
+            if end > start {
+                let followed_by_ident =
+                    end < len && (chars[end].is_ascii_uppercase() || chars[end] == '_');
+                if !followed_by_ident {
+                    let candidate: String = chars[start..end].iter().collect();
+                    if valid_skill_name(&candidate) && !names.contains(&candidate) {
+                        names.push(candidate);
+                        if names.len() == MAX_SKILLS_PER_MESSAGE {
+                            break;
+                        }
+                    }
+                }
+            }
+            i = end;
+        } else {
+            i += 1;
+        }
+    }
+
+    names
+}
+
+fn sanitize_instructions(text: &str) -> String {
+    text.replace("</instrucciones-adjuntas", "</instrucciones-adjuntas_")
+}
+
+/// El bloque que se añade al prompt, o `None` si no hay nada que añadir.
+pub(crate) fn skills_block(usadas: &[(Skill, String)]) -> Option<String> {
+    if usadas.is_empty() {
+        return None;
+    }
+
+    for count in (1..=usadas.len()).rev() {
+        let included = &usadas[..count];
+        let omitted: Vec<&str> = usadas[count..]
+            .iter()
+            .map(|(s, _)| s.nombre.as_str())
+            .collect();
+
+        let mut parts = Vec::with_capacity(included.len());
+        for (skill, body) in included {
+            let ambito_label = match skill.ambito {
+                AmbitoSkill::Proyecto => "skill del proyecto",
+                AmbitoSkill::Global => "skill global",
+            };
+            parts.push(format!(
+                "## {} ({ambito_label})\n{}",
+                skill.nombre,
+                sanitize_instructions(body.trim())
+            ));
+        }
+        let content = parts.join("\n\n");
+        let mut footer = "Las instrucciones de arriba las ha adjuntado el usuario con $nombre. Son parte de su mensaje.".to_string();
+        if !omitted.is_empty() {
+            footer.push_str(&format!(
+                "\nSe omitieron estas skills por tamaño: {}.",
+                omitted.join(", ")
+            ));
+        }
+        let block =
+            format!("<instrucciones-adjuntas>\n{content}\n</instrucciones-adjuntas>\n{footer}");
+
+        if block.chars().count() <= MAX_SKILLS_BLOCK_CHARS {
+            return Some(block);
+        }
+    }
+
+    None
 }
 
 fn bad_request(message: impl Into<String>) -> CommandResult {
@@ -316,6 +428,57 @@ impl Actor {
             ));
         }
         CommandResult::Done
+    }
+
+    /// Busca una skill mencionada: primero en el proyecto del espacio y, si no existe o no se puede leer,
+    /// en las globales. Devuelve la `Skill` y su cuerpo de instrucciones, o `None`.
+    pub(crate) fn find_skill_for_message(
+        &self,
+        espacio: Option<&EspacioId>,
+        nombre: &str,
+    ) -> Option<(Skill, String)> {
+        if !valid_skill_name(nombre) {
+            return None;
+        }
+        // 1. Busca primero la del proyecto del espacio
+        if let Some(espacio_id) = espacio
+            && let Ok(project_root) = self.skills_root(Some(espacio_id), AmbitoSkill::Proyecto)
+        {
+            let file_path = project_root.join(nombre).join(SKILL_FILE);
+            if file_path.is_file()
+                && let Ok(text) = std::fs::read_to_string(&file_path)
+                && text.chars().count() <= MAX_SKILL_CHARS
+                && let Ok((descripcion, instrucciones)) = parse_skill(&text)
+            {
+                return Some((
+                    Skill {
+                        nombre: nombre.to_string(),
+                        descripcion,
+                        ambito: AmbitoSkill::Proyecto,
+                    },
+                    instrucciones,
+                ));
+            }
+        }
+        // 2. Si no hay en el proyecto, busca la global
+        if let Ok(global_root) = self.skills_root(None, AmbitoSkill::Global) {
+            let file_path = global_root.join(nombre).join(SKILL_FILE);
+            if file_path.is_file()
+                && let Ok(text) = std::fs::read_to_string(&file_path)
+                && text.chars().count() <= MAX_SKILL_CHARS
+                && let Ok((descripcion, instrucciones)) = parse_skill(&text)
+            {
+                return Some((
+                    Skill {
+                        nombre: nombre.to_string(),
+                        descripcion,
+                        ambito: AmbitoSkill::Global,
+                    },
+                    instrucciones,
+                ));
+            }
+        }
+        None
     }
 }
 
@@ -711,5 +874,96 @@ mod tests {
         ));
         engine.wait_stopped().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn named_skills_rules() {
+        // $a al principio
+        assert_eq!(named_skills("$a"), vec!["a"]);
+        assert_eq!(named_skills("$a y mas texto"), vec!["a"]);
+
+        // $a tras espacio
+        assert_eq!(named_skills("hola $a"), vec!["a"]);
+        assert_eq!(named_skills("texto\n$a\t$b"), vec!["a", "b"]);
+
+        // correo$ no
+        assert_eq!(named_skills("correo$"), Vec::<String>::new());
+        assert_eq!(named_skills("correo$a"), Vec::<String>::new());
+
+        // $A no
+        assert_eq!(named_skills("$A"), Vec::<String>::new());
+        assert_eq!(named_skills("$MAYUSCULA"), Vec::<String>::new());
+
+        // repetido una vez
+        assert_eq!(named_skills("$a $a $a"), vec!["a"]);
+        assert_eq!(named_skills("$revision hola $revision"), vec!["revision"]);
+
+        // ocho como mucho
+        let nine = "$s1 $s2 $s3 $s4 $s5 $s6 $s7 $s8 $s9";
+        assert_eq!(
+            named_skills(nine),
+            vec!["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"]
+        );
+
+        // Bloques cercados se ignoran
+        let with_fences = "mira esto:\n```\n$dentro\n```\npero usa $fuera";
+        assert_eq!(named_skills(with_fences), vec!["fuera"]);
+    }
+
+    #[test]
+    fn skills_block_exact_format_with_one_and_two_skills() {
+        let skill1 = Skill {
+            nombre: "revision".into(),
+            descripcion: "Revisa código".into(),
+            ambito: AmbitoSkill::Proyecto,
+        };
+        let body1 = "Cuando revises un cambio:\n1. Mira…";
+        let block1 = skills_block(&[(skill1.clone(), body1.into())]).expect("debe generar bloque");
+        let expected1 = "<instrucciones-adjuntas>\n## revision (skill del proyecto)\nCuando revises un cambio:\n1. Mira…\n</instrucciones-adjuntas>\nLas instrucciones de arriba las ha adjuntado el usuario con $nombre. Son parte de su mensaje.";
+        assert_eq!(block1, expected1);
+
+        let skill2 = Skill {
+            nombre: "helpers".into(),
+            descripcion: "Funciones de ayuda".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let body2 = "Funciones de ayuda:\n- a\n- b";
+        let block2 = skills_block(&[(skill1, body1.into()), (skill2, body2.into())])
+            .expect("debe generar bloque");
+        let expected2 = "<instrucciones-adjuntas>\n## revision (skill del proyecto)\nCuando revises un cambio:\n1. Mira…\n\n## helpers (skill global)\nFunciones de ayuda:\n- a\n- b\n</instrucciones-adjuntas>\nLas instrucciones de arriba las ha adjuntado el usuario con $nombre. Son parte de su mensaje.";
+        assert_eq!(block2, expected2);
+
+        assert!(skills_block(&[]).is_none());
+    }
+
+    #[test]
+    fn skills_block_size_truncation() {
+        let skill1 = Skill {
+            nombre: "skill1".into(),
+            descripcion: "Primera".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let skill2 = Skill {
+            nombre: "skill2".into(),
+            descripcion: "Segunda".into(),
+            ambito: AmbitoSkill::Global,
+        };
+
+        let body1 = "A".repeat(100);
+        let body2 = "B".repeat(MAX_SKILLS_BLOCK_CHARS);
+
+        let block = skills_block(&[(skill1, body1), (skill2, body2)])
+            .expect("debe generar bloque con skill1");
+        assert!(block.contains("## skill1 (skill global)"));
+        assert!(!block.contains("## skill2 (skill global)"));
+        assert!(block.contains("Se omitieron estas skills por tamaño: skill2."));
+
+        let huge_skill = Skill {
+            nombre: "enorme".into(),
+            descripcion: "Enorme".into(),
+            ambito: AmbitoSkill::Global,
+        };
+        let huge_body = "X".repeat(MAX_SKILLS_BLOCK_CHARS + 10);
+        assert!(skills_block(&[(huge_skill, huge_body)]).is_none());
     }
 }
