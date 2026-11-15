@@ -87,6 +87,7 @@ const ICONS = {
   Notes: "sticky_note_2",
   Branch: "account_tree",
   AdsClick: "ads_click",
+  Schedule: "schedule",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;

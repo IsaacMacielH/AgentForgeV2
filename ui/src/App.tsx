@@ -39,6 +39,7 @@ import {
   updatePanel,
 } from "./layout";
 import { NewConversation } from "./NewConversation";
+import { ScheduledTasks } from "./ScheduledTasks";
 import { projectsOf } from "./projects";
 import type { BridgeEvent } from "./generated/BridgeEvent";
 import type { CloseBehavior } from "./generated/CloseBehavior";
@@ -156,6 +157,8 @@ export function App() {
   const openRoles = useCallback(() => setSettings("roles"), [setSettings]);
   /** La pantalla de elegir proyecto para una conversación nueva. */
   const [choosing, setChoosing] = useState(false);
+  /** La pantalla de tareas programadas. */
+  const [scheduledOpen, setScheduledOpen] = useState(false);
   const [confirmFull, setConfirmFull] = useState(false);
   const [confirmTui, setConfirmTui] = useState(false);
   /** El lanzador de multi-runs, sobre la conversación elegida. */
@@ -400,6 +403,7 @@ export function App() {
       setCommandError(null);
       setSettings(false);
       setChoosing(false);
+      setScheduledOpen(false);
       setOpenGroup(null);
       const root = splitRef.current;
       if (root && !leafShowing(root, conversation)) {
@@ -642,6 +646,7 @@ export function App() {
       return;
     }
     setSettings(false);
+    setScheduledOpen(false);
     setChoosing(true);
   };
 
@@ -903,12 +908,22 @@ export function App() {
   const showCanvas = () => {
     setSettings(false);
     setChoosing(false);
+    setScheduledOpen(false);
   };
   if (connected) {
     paletteCommands.push(
       { id: "new-conversation", label: "Nueva conversación", shortcut: shortcutLabel("new-conversation"), run: newConversation },
       { id: "new-project", label: "Crear nuevo proyecto", run: () => void openFolder() },
       { id: "new-chat", label: "Nuevo chat sin proyecto", run: () => void newChat() },
+      {
+        id: "scheduled",
+        label: "Tareas programadas",
+        run: () => {
+          setSettings(false);
+          setChoosing(false);
+          setScheduledOpen(true);
+        },
+      },
     );
   }
   paletteCommands.push(
@@ -1050,6 +1065,11 @@ export function App() {
     }
     onDismiss={(conversation) => void run({ type: "mark_seen", conversation })}
     onNew={newConversation}
+    onOpenScheduled={() => {
+      setSettings(false);
+      setChoosing(false);
+      setScheduledOpen(true);
+    }}
     onNewIn={(espacio) => void startIn(espacio.carpeta_identidad)}
     onNewWorktree={(espacio) => setWorktreeFor(espacio.id)}
     onIntegrateWorktree={(espacio) => setIntegrateFor(espacio.id)}
@@ -1298,7 +1318,18 @@ export function App() {
           </div>
         )}
 
-        {group && !choosing ? (
+        {scheduledOpen ? (
+          <ScheduledTasks
+            tareas={state.scheduled}
+            projects={projects}
+            providers={state.providers}
+            onOpenConversation={(id) => {
+              setScheduledOpen(false);
+              select(id);
+            }}
+            onBack={() => setScheduledOpen(false)}
+          />
+        ) : group && !choosing ? (
           <MultiRunView
             key={group.id}
             group={group}
@@ -1419,7 +1450,7 @@ export function App() {
             onProject={(project) => void startIn(project.carpeta)}
             onFolder={() => void openFolder()}
             onChat={() => void newChat()}
-            onCancel={current || group ? () => setChoosing(false) : undefined}
+            onCancel={current || group || scheduledOpen ? () => setChoosing(false) : undefined}
           />
         )}
         </main>

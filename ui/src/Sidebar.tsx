@@ -24,6 +24,7 @@ import {
   IconPlus,
   IconRefresh,
   IconRestore,
+  IconSchedule,
   IconSettings,
   IconSplit,
   IconTarget,
@@ -425,6 +426,7 @@ export function Sidebar({
   onDeny,
   onDismiss,
   onNew,
+  onOpenScheduled,
   onNewIn,
   onNewWorktree,
   onIntegrateWorktree,
@@ -456,6 +458,7 @@ export function Sidebar({
   onDeny: (approval: string) => void;
   onDismiss: (conversation: string) => void;
   onNew: () => void;
+  onOpenScheduled: () => void;
   /** Empieza una conversación en ese proyecto. */
   onNewIn: (espacio: Espacio) => void;
   /** Abre el diálogo «Nuevo worktree» de ese proyecto. */
@@ -1147,17 +1150,25 @@ export function Sidebar({
       style={{ width }}
       className="flex min-h-0 shrink-0 flex-col overflow-hidden bg-sidebar"
     >
-      <header className="px-2">
+      <header className="flex items-center gap-1 px-2">
         <button
           type="button"
           data-testid="new-conversation"
           disabled={!connected}
           onClick={onNew}
-          className="flex h-8 w-full items-center gap-2 rounded-lg border border-border bg-sidebar-secondary px-2 text-left text-base text-foreground hover:border-card-border disabled:opacity-50"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-sidebar-secondary px-2 text-left text-base text-foreground hover:border-card-border disabled:opacity-50"
         >
           <IconPlus className="shrink-0" />
-          Nueva conversación
+          <span className="truncate">Nueva conversación</span>
         </button>
+        <IconButton
+          label="Tareas programadas"
+          data-testid="open-scheduled"
+          disabled={!connected}
+          onClick={onOpenScheduled}
+        >
+          <IconSchedule />
+        </IconButton>
       </header>
       <Inbox
         items={inbox}
