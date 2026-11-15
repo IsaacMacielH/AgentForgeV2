@@ -41,7 +41,10 @@ pub enum GhError {
 }
 
 /// Localiza la CLI de GitHub (`gh`) a partir de variables de entorno explícitas.
-fn locate_from(af_gh: Option<PathBuf>, path: Option<std::ffi::OsString>) -> Result<PathBuf, GhError> {
+fn locate_from(
+    af_gh: Option<PathBuf>,
+    path: Option<std::ffi::OsString>,
+) -> Result<PathBuf, GhError> {
     if let Some(path) = af_gh.filter(|p| !p.as_os_str().is_empty()) {
         if path.is_file() {
             return Ok(path);
@@ -231,12 +234,14 @@ impl Gh {
     ///
     /// Si la carpeta no está en un repositorio GitHub o no hay sesión.
     pub async fn repository(&self) -> Result<RepositorioGitHub, GhError> {
-        let output = self.execute(&["repo", "view", "--json", "nameWithOwner,url"]).await?;
+        let output = self
+            .execute(&["repo", "view", "--json", "nameWithOwner,url"])
+            .await?;
         if !output.status.success() {
             return Err(check_error(&output.stderr));
         }
-        let val: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| GhError::Parse(e.to_string()))?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|e| GhError::Parse(e.to_string()))?;
         let nombre = val
             .get("nameWithOwner")
             .and_then(|v| v.as_str())
@@ -271,8 +276,8 @@ impl Gh {
         if !output.status.success() {
             return Err(check_error(&output.stderr));
         }
-        let val: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| GhError::Parse(e.to_string()))?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|e| GhError::Parse(e.to_string()))?;
         let array = val
             .as_array()
             .ok_or_else(|| GhError::Parse("se esperaba una lista de issues".into()))?;
@@ -339,8 +344,8 @@ impl Gh {
         if !output.status.success() {
             return Err(check_error(&output.stderr));
         }
-        let val: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| GhError::Parse(e.to_string()))?;
+        let val: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|e| GhError::Parse(e.to_string()))?;
         let array = val
             .as_array()
             .ok_or_else(|| GhError::Parse("se esperaba una lista de pull requests".into()))?;
@@ -369,7 +374,10 @@ impl Gh {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .to_string();
-            let borrador = item.get("isDraft").and_then(|v| v.as_bool()).unwrap_or(false);
+            let borrador = item
+                .get("isDraft")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let rama = item
                 .get("headRefName")
                 .and_then(|v| v.as_str())
@@ -416,8 +424,8 @@ impl Gh {
         if !output.status.success() {
             return Err(check_error(&output.stderr));
         }
-        let obj: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| GhError::Parse(e.to_string()))?;
+        let obj: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|e| GhError::Parse(e.to_string()))?;
         if !obj.is_object() {
             return Err(GhError::Parse("se esperaba un objeto".into()));
         }
@@ -484,8 +492,8 @@ impl Gh {
         if !output.status.success() {
             return Err(check_error(&output.stderr));
         }
-        let obj: serde_json::Value = serde_json::from_slice(&output.stdout)
-            .map_err(|e| GhError::Parse(e.to_string()))?;
+        let obj: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|e| GhError::Parse(e.to_string()))?;
         if !obj.is_object() {
             return Err(GhError::Parse("se esperaba un objeto".into()));
         }
@@ -554,7 +562,11 @@ mod tests {
         if candidate.file_name().and_then(|s| s.to_str()) == Some("deps") {
             candidate.pop();
         }
-        let exe_name = if cfg!(windows) { "fake-gh.exe" } else { "fake-gh" };
+        let exe_name = if cfg!(windows) {
+            "fake-gh.exe"
+        } else {
+            "fake-gh"
+        };
         let exe = candidate.join(exe_name);
         if !exe.is_file() {
             let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
@@ -639,7 +651,10 @@ mod tests {
 
     #[test]
     fn nonexistent_af_gh_returns_not_found() {
-        let result = locate_from(Some(PathBuf::from("Z:\\ruta\\que\\no\\existe\\gh.exe")), None);
+        let result = locate_from(
+            Some(PathBuf::from("Z:\\ruta\\que\\no\\existe\\gh.exe")),
+            None,
+        );
         assert!(matches!(result, Err(GhError::NotFound)));
     }
 

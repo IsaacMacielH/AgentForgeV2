@@ -27,7 +27,9 @@ fn record(path: &Path, argv: &[String], cwd: &Path) {
 fn parse_repo_url(url: &str) -> Option<(String, String)> {
     let idx = url.find("github.com")?;
     let after = &url[idx + "github.com".len()..];
-    let path = after.strip_prefix(':').or_else(|| after.strip_prefix('/'))?;
+    let path = after
+        .strip_prefix(':')
+        .or_else(|| after.strip_prefix('/'))?;
     let path = path.strip_suffix(".git").unwrap_or(path);
     let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     if parts.len() >= 2 {
@@ -141,29 +143,31 @@ fn main() {
         ("auth", "status") => {
             if let Ok(val) = std::env::var("AF_FAKE_GH_AUTH") {
                 if val == "0" {
-                    eprintln!("You are not logged in to any GitHub hosts. Run gh auth login to authenticate.");
+                    eprintln!(
+                        "You are not logged in to any GitHub hosts. Run gh auth login to authenticate."
+                    );
                     std::process::exit(1);
                 }
             }
             println!("Logged in to github.com account octocat");
             std::process::exit(0);
         }
-        ("repo", "view") => {
-            match find_git_remote(&cwd) {
-                Some((name, url)) => {
-                    let json = serde_json::json!({
-                        "nameWithOwner": name,
-                        "url": url
-                    });
-                    println!("{json}");
-                    std::process::exit(0);
-                }
-                None => {
-                    eprintln!("fatal: not a git repository (or any of the parent directories) or no git remotes");
-                    std::process::exit(1);
-                }
+        ("repo", "view") => match find_git_remote(&cwd) {
+            Some((name, url)) => {
+                let json = serde_json::json!({
+                    "nameWithOwner": name,
+                    "url": url
+                });
+                println!("{json}");
+                std::process::exit(0);
             }
-        }
+            None => {
+                eprintln!(
+                    "fatal: not a git repository (or any of the parent directories) or no git remotes"
+                );
+                std::process::exit(1);
+            }
+        },
         ("issue", "list") => {
             let json = serde_json::json!([
                 {
