@@ -15,10 +15,12 @@ import {
   IconShield,
 } from "./icons";
 import { IncrementalMarkdown } from "./markdown";
+import { renderMermaid } from "./mermaid";
 import { buildRows, type Row, type ToolPart, type TurnEnd, toolInput } from "./rows";
 import { useSteps } from "./prefs";
 import type { Thread } from "./store";
 import { isFinished, TASK_STATE } from "./tasks";
+import { onThemeChange } from "./theme/theme";
 import { currentTurn, foldTurns, type ShownRow, turnKeys, type WorkedRow } from "./turns";
 import { Button } from "./ui/Button";
 import { IconButton } from "./ui/IconButton";
@@ -76,12 +78,104 @@ function When({ at }: { at: number }) {
   );
 }
 
-const Markdown = memo(function Markdown({ text }: { text: string }) {
+let mermaidIdCounter = 0;
+
+const Markdown = memo(function Markdown({ text, running = false }: { text: string; running?: boolean }) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const parser = useRef<IncrementalMarkdown | null>(null);
   parser.current ??= new IncrementalMarkdown();
   const html = useMemo(() => parser.current?.render(text) ?? "", [text]);
+  const [themeSeq, setThemeSeq] = useState(0);
+
+  useEffect(() => {
+    return onThemeChange(() => {
+      setThemeSeq((s) => s + 1);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (running) return;
+    const container = containerRef.current;
+    if (!container) return;
+    let active = true;
+
+    const allBlocks = Array.from(container.querySelectorAll<HTMLElement>(".mermaid-block[data-mermaid]")).slice(0, 10);
+
+    for (const block of allBlocks) {
+      if (block.dataset.drawn === "true") {
+        const code = block.getAttribute("data-mermaid");
+        if (!code) continue;
+        const id = `mermaid-${++mermaidIdCounter}`;
+        renderMermaid(code, id)
+          .then((svg) => {
+            if (!active || !block.isConnected) return;
+            const svgDiv = block.querySelector<HTMLElement>("[data-mermaid-svg]");
+            if (svgDiv) {
+              svgDiv.innerHTML = svg;
+            }
+          })
+          .catch(() => {});
+      } else if (!block.hasAttribute("data-drawn")) {
+        const pre = block.querySelector("pre");
+        const originalPre = pre ? (pre.cloneNode(true) as HTMLPreElement) : null;
+        const code = block.getAttribute("data-mermaid") || pre?.textContent || "";
+        const id = `mermaid-${++mermaidIdCounter}`;
+
+        renderMermaid(code, id)
+          .then((svg) => {
+            if (!active || !block.isConnected) return;
+            block.innerHTML = "";
+            block.dataset.drawn = "true";
+
+            const svgDiv = document.createElement("div");
+            svgDiv.className = "overflow-x-auto";
+            svgDiv.setAttribute("data-mermaid-svg", "");
+            svgDiv.innerHTML = svg;
+            block.appendChild(svgDiv);
+
+            if (originalPre) {
+              originalPre.style.display = "none";
+              block.appendChild(originalPre);
+            }
+
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "mt-1 cursor-pointer text-sm text-muted-foreground hover:text-foreground";
+            btn.textContent = "Ver código";
+            let showingCode = false;
+            btn.onclick = () => {
+              showingCode = !showingCode;
+              if (showingCode) {
+                svgDiv.style.display = "none";
+                if (originalPre) originalPre.style.display = "";
+                btn.textContent = "Ver diagrama";
+              } else {
+                svgDiv.style.display = "";
+                if (originalPre) originalPre.style.display = "none";
+                btn.textContent = "Ver código";
+              }
+            };
+            block.appendChild(btn);
+          })
+          .catch(() => {
+            if (!active || !block.isConnected) return;
+            block.dataset.drawn = "error";
+            const err = document.createElement("p");
+            err.className = "mt-1 text-sm text-muted-foreground";
+            err.textContent = "No se pudo dibujar el diagrama.";
+            block.appendChild(err);
+          });
+      }
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [html, running, themeSeq]);
+
   return (
     <div
+      ref={containerRef}
       className="md"
       data-testid="part-text"
       // biome-ignore lint: el renderizador de `markdown.ts` escapa todo el HTML del modelo.
@@ -504,14 +598,14 @@ function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
   );
 }
 
-const RowView = memo(function RowView({ row }: { row: Row }) {
+const RowView = memo(function RowView({ row, running = false }: { row: Row; running?: boolean }) {
   switch (row.kind) {
     case "user":
       return <UserMessage row={row} />;
     case "text":
       return (
         <div className="px-2 py-1">
-          <Markdown text={row.text} />
+          <Markdown text={row.text} running={running} />
         </div>
       );
     case "activity":
@@ -623,6 +717,7 @@ export function Transcript({
     turnKeys(rows).forEach((turn, index) => map.set(rows[index].key, turn));
     return map;
   }, [rows]);
+  const lastTurn = useMemo(() => turnKeys(rows).at(-1) ?? "inicio", [rows]);
   const users = useMemo(
     () => rows.flatMap((row) => (row.kind === "user" ? [{ key: row.key, text: row.text }] : [])),
     [rows],
@@ -742,10 +837,10 @@ export function Transcript({
                       <Worked row={row} onToggle={toggle} />
                     ) : row.kind === "activity" && folded.has(turn) ? (
                       <div className="pl-3">
-                        <RowView row={row} />
+                        <RowView row={row} running={running && turn === lastTurn} />
                       </div>
                     ) : (
-                      <RowView row={row} />
+                      <RowView row={row} running={running && turn === lastTurn} />
                     )}
                     {end && <TurnFooter end={end} shown={hovered === turn} />}
                   </div>
