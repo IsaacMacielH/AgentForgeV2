@@ -32,6 +32,7 @@ import { saveSpeech, speak, useSpeechPrefs, voices } from "./speech";
 import { McpSettings } from "./McpSettings";
 import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
+import { SkillsSettings } from "./SkillsSettings";
 import { SavedTextsSettings } from "./SavedTextsSettings";
 import { ShortcutsSettings } from "./ShortcutsSettings";
 import { UsageSettings } from "./UsageSettings";
@@ -67,6 +68,7 @@ export type SettingsSection =
   | "voz"
   | "atajos"
   | "roles"
+  | "skills"
   | "proyectos"
   | "comandos"
   | "proveedores"
@@ -85,6 +87,7 @@ const SECTIONS: { id: SettingsSection; label: string; description: string }[] = 
   { id: "voz", label: "Voz", description: "Cómo se leen en voz alta las respuestas." },
   { id: "atajos", label: "Atajos", description: "Las teclas de cada acción. También en los tooltips y en los menús." },
   { id: "roles", label: "Roles", description: "Quién trabaja cuando una conversación orquesta, y con qué." },
+  { id: "skills", label: "Skills", description: "Instrucciones que se adjuntan a un mensaje con $nombre." },
   {
     id: "proyectos",
     label: "Proyectos",
@@ -1035,6 +1038,14 @@ export function Settings({
               roles={roles}
               orchestratorInstructions={orchestratorInstructions}
               providers={providers}
+              disabled={disabled}
+              save={save}
+            />
+          )}
+
+          {section === "skills" && (
+            <SkillsSettings
+              espacios={espacios}
               disabled={disabled}
               save={save}
             />
