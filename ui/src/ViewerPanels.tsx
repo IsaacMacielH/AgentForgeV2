@@ -18,7 +18,7 @@ import { useToast } from "./ui/Toast";
 const header = "flex h-10 shrink-0 items-center gap-2 border-b border-border px-1.5";
 
 /** La carpeta que se mira; con varias, un desplegable. */
-function RootSelect({
+export function RootSelect({
   conversation,
   root,
   onChange,
@@ -48,7 +48,7 @@ function RootSelect({
   );
 }
 
-function useRoot(conversation: ConversationInfo): [string, (root: string) => void] {
+export function useRoot(conversation: ConversationInfo): [string, (root: string) => void] {
   const roots = conversation.conversacion.raices;
   const [chosen, setChosen] = useState<string | null>(null);
   const root = roots.some((candidate) => candidate.id === chosen) ? (chosen as string) : roots[0].id;
