@@ -9891,3 +9891,169 @@ async fn a_walkthrough_without_valid_stops_is_an_error() {
         "{message}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_saved_walkthrough_is_returned_without_asking_again() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res_gen = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_gen),
+    } = res_gen
+    else {
+        panic!("se esperaba Walkthrough al generar: {res_gen:?}");
+    };
+    let titulo_original = rec_gen.paradas[0].titulo.clone();
+
+    let res_get = client
+        .call(Command::GetWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_get),
+    } = res_get
+    else {
+        panic!("se esperaba Walkthrough al pedir el guardado: {res_get:?}");
+    };
+    assert_eq!(rec_get.paradas[0].titulo, titulo_original);
+    assert!(!rec_get.desactualizado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_changed_diff_marks_the_saved_walkthrough_as_stale() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res_gen = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_gen),
+    } = res_gen
+    else {
+        panic!("se esperaba Walkthrough al generar: {res_gen:?}");
+    };
+    assert!(!rec_gen.desactualizado);
+
+    // Cambia el diff con otra edición en otro archivo
+    client.say(&id, "edit b.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res_get = client
+        .call(Command::GetWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_get),
+    } = res_get
+    else {
+        panic!("se esperaba Walkthrough guardado: {res_get:?}");
+    };
+    assert!(rec_get.desactualizado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_the_auxiliary_model_marks_it_stale() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+
+    let res_gen = client
+        .call(Command::GenerateWalkthrough {
+            conversation: id.clone(),
+            root: root.clone(),
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_gen),
+    } = res_gen
+    else {
+        panic!("se esperaba Walkthrough al generar: {res_gen:?}");
+    };
+    assert!(!rec_gen.desactualizado);
+
+    // Cambia el auxiliar a codex
+    assert_eq!(
+        client.call(set_auxiliary("codex", None)).await,
+        CommandResult::Done
+    );
+
+    let res_get = client
+        .call(Command::GetWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    let CommandResult::Walkthrough {
+        recorrido: Some(rec_get),
+    } = res_get
+    else {
+        panic!("se esperaba Walkthrough guardado: {res_get:?}");
+    };
+    assert!(rec_get.desactualizado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn without_a_saved_walkthrough_the_get_is_empty() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let (id, root) = client.new_conversation_with_root(&folder).await;
+
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::GetWalkthrough {
+            conversation: id,
+            root,
+        })
+        .await;
+    assert_eq!(res, CommandResult::Walkthrough { recorrido: None });
+}
