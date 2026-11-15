@@ -65,10 +65,7 @@ impl Actor {
         self.fallback = self.read_json(FALLBACK_KEY);
     }
 
-    pub(crate) fn set_fallback_model(
-        &mut self,
-        reserva: Option<ModeloReserva>,
-    ) -> CommandResult {
+    pub(crate) fn set_fallback_model(&mut self, reserva: Option<ModeloReserva>) -> CommandResult {
         let reserva = match reserva {
             Some(mut modelo) => {
                 if self.registry.get(&modelo.agente).is_none() {
@@ -141,7 +138,9 @@ impl Actor {
         let cli_reserva = self.agent_name(&fallback.agente);
         let texto = match &fallback.modelo {
             Some(modelo) => {
-                format!("{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva} · {modelo}.")
+                format!(
+                    "{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva} · {modelo}."
+                )
             }
             None => format!("{cli_anterior} llegó a su límite de uso: sigo con {cli_reserva}."),
         };
@@ -151,7 +150,11 @@ impl Actor {
                 return false;
             };
             conv_state.fallback_used = true;
-            conv_state.info.conversacion.modelo.clone_from(&fallback.modelo);
+            conv_state
+                .info
+                .conversacion
+                .modelo
+                .clone_from(&fallback.modelo);
             conv_state.info.conversacion.esfuerzo = None;
             (retry.prompt, retry.attachments)
         } else {
@@ -256,7 +259,9 @@ mod tests {
             messages.push(mensaje(
                 Autor::Usuario,
                 vec![Parte::Text {
-                    texto: format!("Mensaje número {i:03} con bastante texto para acumular longitud"),
+                    texto: format!(
+                        "Mensaje número {i:03} con bastante texto para acumular longitud"
+                    ),
                 }],
             ));
         }

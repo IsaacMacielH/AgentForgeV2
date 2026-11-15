@@ -14,9 +14,9 @@ use crate::model::{
     AccionProyecto, Alcance, Ambito, AprobacionId, CarrilPedido, CommitGit, Concesion, ConcesionId,
     Conocimiento, ConocimientoId, Conversacion, ConversacionId, DondeEjecutar, Efecto, Equipo,
     Espacio, EspacioId, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, LimiteUso, Mensaje,
-    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos, OrigenModelos,
-    Preset, PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Sujeto,
-    Tarea, TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
+    OrigenModelos, Preset, PresetId, RaizId, RamaGit, Rol, RolId, ServidorMcp, ServidorMcpId,
+    SessionId, Sujeto, Tarea, TareaId, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
