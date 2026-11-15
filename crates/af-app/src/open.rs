@@ -163,22 +163,14 @@ pub fn open_in_editor(editor: String, path: String, line: Option<u32>) -> Result
     }
 
     let exe = find_binary(binary).ok_or_else(|| "el editor no está instalado".to_owned())?;
-    let is_cmd = exe
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd"));
 
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let mut cmd = if is_cmd {
-            let mut c = std::process::Command::new("cmd.exe");
-            c.arg("/C").arg(&exe);
-            c
-        } else {
-            std::process::Command::new(&exe)
-        };
+        // Se lanza directamente con Command::new(&exe) y no a través de cmd.exe /C
+        // para que std aplique el escapado seguro de argumentos en scripts .cmd (CVE-2024-24576).
+        let mut cmd = std::process::Command::new(&exe);
         for arg in &args {
             cmd.arg(arg);
         }
@@ -187,7 +179,7 @@ pub fn open_in_editor(editor: String, path: String, line: Option<u32>) -> Result
     }
     #[cfg(not(windows))]
     {
-        let _ = (exe, is_cmd, args);
+        let _ = (exe, args);
     }
 
     Ok(())
