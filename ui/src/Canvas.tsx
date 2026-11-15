@@ -1,5 +1,15 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { IconCommit, IconDiff, IconFile, IconLanguage, IconNotes, IconRoute, IconSplit, IconTerminal } from "./icons";
+import {
+  IconCode,
+  IconCommit,
+  IconDiff,
+  IconFile,
+  IconLanguage,
+  IconNotes,
+  IconRoute,
+  IconSplit,
+  IconTerminal,
+} from "./icons";
 import { IconButton } from "./ui/IconButton";
 import { Sash } from "./ui/Sash";
 import { Tabs } from "./ui/Tabs";
@@ -27,6 +37,7 @@ const KIND_ICON: Record<PanelKind, ReactNode> = {
   browser: <IconLanguage />,
   knowledge: <IconNotes />,
   git: <IconCommit />,
+  github: <IconCode />,
 };
 
 function zoneAt(event: React.DragEvent<HTMLElement>): Zone {
