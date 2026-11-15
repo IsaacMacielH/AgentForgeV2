@@ -110,7 +110,13 @@ function FileRow({
   );
 }
 
-export function GitPanel({ conversation }: { conversation: ConversationInfo }): JSX.Element {
+export function GitPanel({
+  conversation,
+  canGenerate = false,
+}: {
+  conversation: ConversationInfo;
+  canGenerate?: boolean;
+}): JSX.Element {
   const toast = useToast();
   const [chosen, choose] = useRoot(conversation);
   const [estado, setEstado] = useState<EstadoGit | null>(null);
@@ -118,6 +124,8 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
   const [selected, setSelected] = useState<{ ruta: string; preparado: boolean } | null>(null);
   const [diffFile, setDiffFile] = useState<DiffFile | null>(null);
   const [message, setMessage] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const [replacePrompt, setReplacePrompt] = useState<string | null>(null);
   const [tab, setTab] = useState<"changes" | "history">("changes");
   const [commits, setCommits] = useState<CommitGit[] | null>(null);
   const [loadingCommits, setLoadingCommits] = useState(false);
@@ -316,6 +324,27 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
       setError(null);
       toast({ title: `Commit ${hash.slice(0, 7)}` });
       await load();
+    } else if (result.type === "error") {
+      setError(result.message);
+    }
+  };
+
+  const doGenerate = async () => {
+    if (!chosen || generating || staged.length === 0 || busy) return;
+    setGenerating(true);
+    const result = await send({
+      type: "suggest_commit_message",
+      conversation: id,
+      root: chosen,
+    });
+    setGenerating(false);
+    if (result.type === "auxiliary_reply") {
+      setError(null);
+      if (message.trim() === "") {
+        setMessage(result.texto);
+      } else {
+        setReplacePrompt(result.texto);
+      }
     } else if (result.type === "error") {
       setError(result.message);
     }
@@ -670,15 +699,29 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
                     }}
                     className="block flex-1 resize-none rounded-xl border border-card-border bg-onyx-well px-3 py-2 text-sm text-foreground placeholder:text-placeholder hover:border-glass-border focus:outline-none focus:border-primary"
                   />
-                  <Button
-                    variant="primary"
-                    data-testid="git-commit"
-                    disabled={problem !== null}
-                    title={problem ?? undefined}
-                    onClick={() => void doCommit()}
-                  >
-                    Confirmar
-                  </Button>
+                  <div className="flex flex-col items-stretch gap-2 shrink-0">
+                    {canGenerate && (
+                      <Button
+                        variant="ghost"
+                        data-testid="git-generate"
+                        disabled={generating || staged.length === 0 || busy}
+                        title="Generar el mensaje: envía el diff de lo preparado a tu modelo auxiliar"
+                        aria-label="Generar el mensaje: envía el diff de lo preparado a tu modelo auxiliar"
+                        onClick={() => void doGenerate()}
+                      >
+                        {generating ? "Generando…" : "Generar"}
+                      </Button>
+                    )}
+                    <Button
+                      variant="primary"
+                      data-testid="git-commit"
+                      disabled={problem !== null || generating}
+                      title={problem ?? undefined}
+                      onClick={() => void doCommit()}
+                    >
+                      Confirmar
+                    </Button>
+                  </div>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">
                   Los hooks del repositorio no se ejecutan al confirmar desde aquí.
@@ -872,6 +915,40 @@ export function GitPanel({ conversation }: { conversation: ConversationInfo }): 
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        </Dialog>
+      )}
+
+      {replacePrompt !== null && (
+        <Dialog
+          title="¿Sustituir el mensaje que has escrito?"
+          testId="git-replace-message-dialog"
+          onClose={() => setReplacePrompt(null)}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setReplacePrompt(null)}>
+                Cancelar
+              </Button>
+              <Button
+                variant="primary"
+                data-testid="git-replace-confirm"
+                onClick={() => {
+                  setMessage(replacePrompt);
+                  setReplacePrompt(null);
+                }}
+              >
+                Sustituir
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              Ya has escrito un mensaje. Si aceptas, se sustituirá por el sugerido por el modelo auxiliar.
+            </p>
+            <div className="rounded-xl border border-border bg-card/50 p-3 font-mono text-xs whitespace-pre-wrap text-foreground">
+              {replacePrompt}
             </div>
           </div>
         </Dialog>

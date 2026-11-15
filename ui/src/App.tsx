@@ -1393,7 +1393,14 @@ export function App() {
                 );
               }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
-              if (panel.kind === "git") return <GitPanel conversation={current} />;
+              if (panel.kind === "git") {
+                return (
+                  <GitPanel
+                    conversation={current}
+                    canGenerate={state.auxiliar !== null}
+                  />
+                );
+              }
               if (panel.kind === "files") {
                 return (
                   <FilesPanel
