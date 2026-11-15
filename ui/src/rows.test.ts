@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Aprobacion } from "./generated/Aprobacion";
+import type { Bifurcacion } from "./generated/Bifurcacion";
+import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
-import { buildRows, summarize, type ToolPart, toolInput } from "./rows";
+import { buildRows, forkOrigin, summarize, type ToolPart, toolInput } from "./rows";
 
 const tool = (herramienta: string, aprobacion: Aprobacion = "no_requerida"): Parte => ({
   tipo: "tool_call",
@@ -63,7 +65,7 @@ describe("filas", () => {
         uso: null,
       },
     ]);
-    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [], at: 1 }]);
+    expect(rows).toEqual([{ kind: "user", key: "u", text: "hola", files: [], at: 1, messageId: "u" }]);
   });
 
   it("los adjuntos del usuario van en su fila, por su nombre", () => {
@@ -91,6 +93,7 @@ describe("filas", () => {
           { name: "notas.txt", kind: "texto" },
         ],
         at: 1,
+        messageId: "u",
       },
     ]);
   });
@@ -195,5 +198,83 @@ describe("entrada de una herramienta", () => {
   it("sin un campo conocido, o con JSON roto, no dice nada", () => {
     expect(toolInput(call("Otra", '{"x":1}'))).toBe("");
     expect(toolInput(call("Read", "{roto"))).toBe("");
+  });
+});
+
+function mkConv(id: string, titulo: string, bifurcada_de: Bifurcacion | null = null): ConversationInfo {
+  return {
+    conversacion: {
+      id,
+      espacio: "e1",
+      titulo,
+      titulo_manual: false,
+      raices: [],
+      forma_trabajo: "directo",
+      modo_permisos: "preguntar",
+      agente: "claude",
+      modelo: null,
+      esfuerzo: null,
+      sin_ver: false,
+      fijada: false,
+      archivada: false,
+      tarea: null,
+      equipo: { apagados: [], modelos: [] },
+      uso: {
+        tokens_entrada: 0,
+        tokens_salida: 0,
+        coste_micro_usd: 0,
+        turnos: 0,
+        contexto_tokens: null,
+        contexto_ventana: null,
+      },
+      objetivo: null,
+      grupo: null,
+      resumen: null,
+      sugerencia: null,
+      en_curso: false,
+      carpeta: null,
+      revision: null,
+      revisa_a: null,
+      bifurcada_de,
+    },
+    turn: { state: "idle" },
+    updated_at_ms: 1000,
+    en_cola: [],
+  };
+}
+
+describe("forkOrigin", () => {
+  it("sin bifurcación devuelve null", () => {
+    const c1 = mkConv("c1", "Principal");
+    expect(forkOrigin(c1, [c1])).toBeNull();
+  });
+
+  it("con la original presente devuelve su id y título", () => {
+    const orig = mkConv("c1", "Original");
+    const forked = mkConv("c2", "Bifurcada", { conversacion: "c1", mensaje: "m1" });
+    expect(forkOrigin(forked, [orig, forked])).toEqual({ id: "c1", title: "Original" });
+  });
+
+  it("con la original borrada devuelve missing: true", () => {
+    const forked = mkConv("c2", "Bifurcada", { conversacion: "c1", mensaje: "m1" });
+    expect(forkOrigin(forked, [forked])).toEqual({ missing: true });
+  });
+});
+
+describe("messageId", () => {
+  it("cada fila lleva el id de su mensaje", () => {
+    const rows = buildRows([
+      {
+        id: "u1",
+        parent_id: null,
+        autor: { tipo: "usuario" },
+        partes: [text("hola")],
+        creado_ms: 1,
+        uso: null,
+      },
+      agent(text("respuesta")),
+    ]);
+    expect(rows[0].messageId).toBe("u1");
+    expect(rows[1].messageId).toBe("m");
   });
 });

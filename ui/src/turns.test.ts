@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Row } from "./rows";
 import { currentTurn, duration, foldTurns, turnKeys } from "./turns";
 
-const user = (key: string, at = 1000): Row => ({ kind: "user", key, text: key, files: [], at });
-const text = (key: string, end?: Row["end"]): Row => ({ kind: "text", key, text: key, end });
-const activity = (key: string, end?: Row["end"]): Row => ({ kind: "activity", key, parts: [], summary: "razonó", end });
+const user = (key: string, at = 1000): Row => ({ kind: "user", key, text: key, files: [], at, messageId: key });
+const text = (key: string, end?: Row["end"]): Row => ({ kind: "text", key, text: key, end, messageId: key });
+const activity = (key: string, end?: Row["end"]): Row => ({ kind: "activity", key, parts: [], summary: "razonó", end, messageId: key });
 const none = { open: new Set<string>(), running: false, ends: new Map<string, number>() };
 
 describe("duración", () => {

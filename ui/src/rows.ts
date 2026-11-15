@@ -1,4 +1,5 @@
 // De mensajes a filas del transcript. Cada fila se virtualiza por separado.
+import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
 import type { ResultadoRaiz } from "./generated/ResultadoRaiz";
@@ -20,7 +21,7 @@ export type Row = (
   | { kind: "delegation"; key: string; task: string }
   | { kind: "error"; key: string; text: string }
   | { kind: "question"; key: string; text: string }
-) & { end?: TurnEnd };
+) & { end?: TurnEnd; messageId: string };
 
 const VERBS: Record<string, string> = {
   Read: "leyó",
@@ -65,7 +66,7 @@ export function buildRows(messages: Mensaje[]): Row[] {
       const files = message.partes.flatMap((part) =>
         part.tipo === "adjunto" ? [{ name: part.nombre, kind: part.tipo_adjunto }] : [],
       );
-      rows.push({ kind: "user", key: message.id, text, files, at: message.creado_ms });
+      rows.push({ kind: "user", key: message.id, text, files, at: message.creado_ms, messageId: message.id });
       continue;
     }
     const first = rows.length;
@@ -78,6 +79,7 @@ export function buildRows(messages: Mensaje[]): Row[] {
           key: `${message.id}:${activityStart}`,
           parts: activity,
           summary: summarize(activity),
+          messageId: message.id,
         });
         activity = [];
       }
@@ -94,41 +96,41 @@ export function buildRows(messages: Mensaje[]): Row[] {
       const key = `${message.id}:${index}`;
       switch (part.tipo) {
         case "text":
-          rows.push({ kind: "text", key, text: part.texto });
+          rows.push({ kind: "text", key, text: part.texto, messageId: message.id });
           break;
         case "tool_call":
           // Una denegación se ve siempre, sin desplegar.
-          rows.push({ kind: "denied", key, tool: part });
+          rows.push({ kind: "denied", key, tool: part, messageId: message.id });
           break;
         case "notice":
-          rows.push({ kind: "notice", key, text: part.texto });
+          rows.push({ kind: "notice", key, text: part.texto, messageId: message.id });
           break;
         case "error": {
           // La CLI suele escribir su error también como texto: se ve una vez, como error.
           const last = rows.at(-1);
           if (last?.kind === "text" && last.text.trim() === part.texto.trim()) rows.pop();
-          rows.push({ kind: "error", key, text: part.texto });
+          rows.push({ kind: "error", key, text: part.texto, messageId: message.id });
           break;
         }
         case "question":
-          rows.push({ kind: "question", key, text: part.texto });
+          rows.push({ kind: "question", key, text: part.texto, messageId: message.id });
           break;
         case "root_added":
-          rows.push({ kind: "root_added", key, root: part.raiz, path: part.ruta });
+          rows.push({ kind: "root_added", key, root: part.raiz, path: part.ruta, messageId: message.id });
           break;
         case "turn_result":
-          rows.push({ kind: "result", key, roots: part.raices, outside: part.fuera });
+          rows.push({ kind: "result", key, roots: part.raices, outside: part.fuera, messageId: message.id });
           break;
         // Una tarea delegada se ve siempre: su estado y su resultado cambian con ella.
         case "delegation":
-          rows.push({ kind: "delegation", key, task: part.tarea });
+          rows.push({ kind: "delegation", key, task: part.tarea, messageId: message.id });
           break;
         case "approval":
           // Mientras está pendiente, la pregunta es la tarjeta.
           if (part.estado === "permitida") {
-            rows.push({ kind: "notice", key, text: `Permitido: ${part.texto}` });
+            rows.push({ kind: "notice", key, text: `Permitido: ${part.texto}`, messageId: message.id });
           } else if (part.estado === "rechazada") {
-            rows.push({ kind: "notice", key, text: `Rechazado: ${part.texto}` });
+            rows.push({ kind: "notice", key, text: `Rechazado: ${part.texto}`, messageId: message.id });
           }
           break;
       }
@@ -165,4 +167,18 @@ export function toolInput(tool: ToolPart): string {
     }
   }
   return "";
+}
+
+/** De dónde salió una conversación bifurcada, si lo es. */
+export function forkOrigin(
+  info: ConversationInfo,
+  all: readonly ConversationInfo[],
+): { id: string; title: string } | { missing: true } | null {
+  const fork = info.conversacion.bifurcada_de;
+  if (!fork) return null;
+  const original = all.find((candidate) => candidate.conversacion.id === fork.conversacion);
+  if (original) {
+    return { id: fork.conversacion, title: original.conversacion.titulo };
+  }
+  return { missing: true };
 }
