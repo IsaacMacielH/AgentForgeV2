@@ -15,11 +15,11 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, Autor, CambioArchivo, CarrilPedido, ConversacionId,
-    DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoTarea,
-    FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol, ModoPermisos,
-    Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId,
-    Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion,
-    UsoTurno,
+    DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoRevision,
+    EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar, ModeloReserva, ModelosRol,
+    ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz,
+    Rol, RolId, SessionId, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto,
+    UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -9378,4 +9378,157 @@ async fn a_conversation_cannot_go_to_a_folder_of_another_project() {
     assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
     let conv1 = client.conversation(&id1).await;
     assert_eq!(conv1.carpeta, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_review_runs_read_only_and_its_verdict_is_kept() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::StartReview {
+            conversation: id.clone(),
+            agente: "codex".into(),
+            modelo: None,
+        })
+        .await;
+
+    let CommandResult::Conversation { info } = res else {
+        panic!("se esperaba CommandResult::Conversation, fue {res:?}");
+    };
+    let revisor_id = info.conversacion.id.clone();
+    assert_eq!(info.conversacion.revisa_a, Some(id.clone()));
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::SoloLectura);
+    for raiz in &info.conversacion.raices {
+        assert_eq!(raiz.acceso, Acceso::Lectura);
+    }
+
+    let msgs = client.messages(&revisor_id).await;
+    assert!(!msgs.is_empty());
+    let prompt_text = text_of(&msgs[0]);
+    assert!(prompt_text.contains("<cambios"));
+    assert!(prompt_text.contains("a.txt"));
+
+    assert_eq!(client.wait_turn(&revisor_id).await, TurnState::Idle);
+
+    let conv = client.conversation(&id).await;
+    let rev = conv.revision.expect("la revisada debe tener revisión");
+    assert_eq!(rev.estado, EstadoRevision::Lista);
+    assert!(!rev.texto.as_deref().unwrap_or_default().trim().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_review_goes_back_to_the_agent() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::StartReview {
+            conversation: id.clone(),
+            agente: "codex".into(),
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = res else {
+        panic!("se esperaba CommandResult::Conversation, fue {res:?}");
+    };
+    let revisor_id = info.conversacion.id;
+    assert_eq!(client.wait_turn(&revisor_id).await, TurnState::Idle);
+
+    let back = client
+        .call(Command::SendReviewBack {
+            conversation: id.clone(),
+        })
+        .await;
+    assert_eq!(back, CommandResult::Done);
+
+    let conv = client.conversation(&id).await;
+    assert!(conv.revision.as_ref().unwrap().enviada);
+
+    let msgs = client.messages(&id).await;
+    let last_user = msgs
+        .iter()
+        .rev()
+        .find(|m| m.autor == Autor::Usuario)
+        .expect("debe haber mensaje de usuario");
+    let user_text = text_of(last_user);
+    assert!(user_text.contains("<revision>"));
+
+    let second_back = client
+        .call(Command::SendReviewBack {
+            conversation: id.clone(),
+        })
+        .await;
+    assert_eq!(error_code(&second_back), Some(ErrorCode::BadRequest));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_to_review_is_refused() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::StartReview {
+            conversation: id.clone(),
+            agente: "codex".into(),
+            modelo: None,
+        })
+        .await;
+    assert_eq!(error_code(&res), Some(ErrorCode::BadRequest));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_reviewer_cannot_be_reviewed_and_dismiss_forgets() {
+    let core = Core::start();
+    let folder = main_repository(&core);
+    let mut client = core.client().await;
+    let id = client.new_conversation(&folder).await;
+    client.set_mode(&id, ModoPermisos::AccesoTotal).await;
+    client.say(&id, "edit a.txt").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let res = client
+        .call(Command::StartReview {
+            conversation: id.clone(),
+            agente: "codex".into(),
+            modelo: None,
+        })
+        .await;
+    let CommandResult::Conversation { info } = res else {
+        panic!("se esperaba CommandResult::Conversation, fue {res:?}");
+    };
+    let revisor_id = info.conversacion.id;
+
+    let cant_review = client
+        .call(Command::StartReview {
+            conversation: revisor_id.clone(),
+            agente: "codex".into(),
+            modelo: None,
+        })
+        .await;
+    assert_eq!(error_code(&cant_review), Some(ErrorCode::BadRequest));
+
+    let dismiss = client
+        .call(Command::DismissReview {
+            conversation: id.clone(),
+        })
+        .await;
+    assert_eq!(dismiss, CommandResult::Done);
+
+    let conv = client.conversation(&id).await;
+    assert_eq!(conv.revision, None);
 }
