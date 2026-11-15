@@ -9180,3 +9180,202 @@ async fn with_assist_off_nothing_is_asked() {
     assert_eq!(conversation.resumen, None);
     assert_eq!(conversation.sugerencia, None);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn sending_a_message_puts_the_conversation_in_work() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+
+    // Una conversación nueva tiene en_curso: false
+    let conversation = client.conversation(&id).await;
+    assert!(!conversation.en_curso);
+
+    // Tras enviar, true
+    client.say(&id, "hola").await;
+    let conversation = client.conversation(&id).await;
+    assert!(conversation.en_curso);
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // SetInWork con false la saca
+    let result = client
+        .call(Command::SetInWork {
+            conversation: id.clone(),
+            en_curso: false,
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let conversation = client.conversation(&id).await;
+    assert!(!conversation.en_curso);
+
+    // Otro mensaje la vuelve a meter
+    client.say(&id, "segundo").await;
+    let conversation = client.conversation(&id).await;
+    assert!(conversation.en_curso);
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // Archivarla la saca
+    let result = client
+        .call(Command::SetArchived {
+            conversation: id.clone(),
+            archived: true,
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let conversation = client.conversation(&id).await;
+    assert!(!conversation.en_curso);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn folders_group_conversations_of_a_project() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let conversation = client.conversation(&id).await;
+    let espacio_id = conversation.espacio;
+
+    // Crea la carpeta «Revisión»
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: String::new(),
+            nombre: "Revisión".into(),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let espacio = client.espacio(&espacio_id).await;
+    assert_eq!(espacio.carpetas.len(), 1);
+    assert_eq!(espacio.carpetas[0].nombre, "Revisión");
+    let folder_id = espacio.carpetas[0].id.clone();
+
+    // Mueve una conversación a ella
+    let result = client
+        .call(Command::MoveConversation {
+            conversation: id.clone(),
+            carpeta: Some(folder_id.clone()),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.carpeta.as_deref(), Some(folder_id.as_str()));
+
+    // Renombra la carpeta
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: folder_id.clone(),
+            nombre: "Revisión final".into(),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let espacio = client.espacio(&espacio_id).await;
+    assert_eq!(espacio.carpetas[0].nombre, "Revisión final");
+
+    // Crea otra para probar nombre repetido
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: String::new(),
+            nombre: "Docs".into(),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+
+    // Un nombre repetido y uno vacío dan BadRequest
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: String::new(),
+            nombre: "docs".into(),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: folder_id.clone(),
+            nombre: "Docs".into(),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: String::new(),
+            nombre: "   ".into(),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+
+    // Todo sobrevive a core.restart() antes de borrar
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+
+    let espacio = client.espacio(&espacio_id).await;
+    assert!(
+        espacio
+            .carpetas
+            .iter()
+            .any(|c| c.id == folder_id && c.nombre == "Revisión final")
+    );
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.carpeta.as_deref(), Some(folder_id.as_str()));
+
+    // Borrar la carpeta deja la conversación con carpeta: None
+    let result = client
+        .call(Command::RemoveConversationFolder {
+            espacio: espacio_id.clone(),
+            id: folder_id.clone(),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let espacio = client.espacio(&espacio_id).await;
+    assert!(!espacio.carpetas.iter().any(|c| c.id == folder_id));
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.carpeta, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_cannot_go_to_a_folder_of_another_project() {
+    let core = Core::start();
+    let dir1 = core.dir.path().join("p1");
+    let dir2 = core.dir.path().join("p2");
+    std::fs::create_dir(&dir1).unwrap();
+    std::fs::create_dir(&dir2).unwrap();
+    let mut client = core.client().await;
+
+    let id1 = client.new_conversation(&dir1).await;
+    let conv1 = client.conversation(&id1).await;
+    let espacio1 = conv1.espacio;
+
+    let id2 = client.new_conversation(&dir2).await;
+    let conv2 = client.conversation(&id2).await;
+    let espacio2 = conv2.espacio;
+    assert_ne!(espacio1, espacio2);
+
+    let result = client
+        .call(Command::SaveConversationFolder {
+            espacio: espacio2.clone(),
+            id: String::new(),
+            nombre: "Carpeta 2".into(),
+        })
+        .await;
+    assert_eq!(result, CommandResult::Done);
+    let espacio_data2 = client.espacio(&espacio2).await;
+    let folder2_id = espacio_data2.carpetas[0].id.clone();
+
+    // Intentar mover la conversación 1 a una carpeta del proyecto 2 da BadRequest
+    let result = client
+        .call(Command::MoveConversation {
+            conversation: id1.clone(),
+            carpeta: Some(folder2_id),
+        })
+        .await;
+    assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+    let conv1 = client.conversation(&id1).await;
+    assert_eq!(conv1.carpeta, None);
+}
