@@ -1392,6 +1392,66 @@ pub struct SkillCatalogItem {
     pub carpeta: String,
 }
 
+/// Un repositorio de GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RepositorioGitHub {
+    /// `propietario/nombre`.
+    pub nombre: String,
+    /// Su dirección.
+    pub url: String,
+}
+
+/// Un issue o una pull request, lo justo para una lista.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ItemGitHub {
+    /// El número.
+    #[ts(type = "number")]
+    pub numero: u64,
+    /// El título.
+    pub titulo: String,
+    /// `OPEN`, `CLOSED` o `MERGED`, tal como lo da `gh`.
+    pub estado: String,
+    /// El usuario que lo abrió.
+    pub autor: String,
+    /// La fecha ISO 8601, tal cual.
+    pub actualizado: String,
+    /// Su dirección.
+    pub url: String,
+    /// Solo en pull requests.
+    pub borrador: bool,
+    /// Solo en pull requests: la rama de la que sale.
+    pub rama: Option<String>,
+    /// Solo en pull requests: la rama a la que va.
+    pub base: Option<String>,
+}
+
+/// Un issue o una pull request con su cuerpo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct DetalleGitHub {
+    /// El número.
+    #[ts(type = "number")]
+    pub numero: u64,
+    /// El título.
+    pub titulo: String,
+    /// El cuerpo en Markdown. Vacío si no tiene.
+    pub cuerpo: String,
+    /// `OPEN`, `CLOSED` o `MERGED`.
+    pub estado: String,
+    /// Quién lo abrió.
+    pub autor: String,
+    /// Su dirección.
+    pub url: String,
+    /// Cuántos comentarios tiene.
+    pub comentarios: u32,
+    /// Solo en pull requests: la rama de la que sale.
+    pub rama: Option<String>,
+    /// Solo en pull requests: la rama a la que va.
+    pub base: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1668,5 +1728,44 @@ mod tests {
         let json_item = ida_y_vuelta(&item);
         assert_eq!(json_item["nombre"], "catalog-skill");
         assert_eq!(json_item["carpeta"], "skills/catalog-skill");
+    }
+
+    #[test]
+    fn github_items_round_trip() {
+        let repo = RepositorioGitHub {
+            nombre: "owner/repo".into(),
+            url: "https://github.com/owner/repo".into(),
+        };
+        let json_repo = ida_y_vuelta(&repo);
+        assert_eq!(json_repo["nombre"], "owner/repo");
+
+        let item = ItemGitHub {
+            numero: 42,
+            titulo: "Un bug".into(),
+            estado: "OPEN".into(),
+            autor: "alice".into(),
+            actualizado: "2026-11-15T12:00:00Z".into(),
+            url: "https://github.com/owner/repo/issues/42".into(),
+            borrador: false,
+            rama: None,
+            base: None,
+        };
+        let json_item = ida_y_vuelta(&item);
+        assert_eq!(json_item["numero"], 42);
+
+        let detalle = DetalleGitHub {
+            numero: 42,
+            titulo: "Un bug".into(),
+            cuerpo: "Descripción del bug".into(),
+            estado: "OPEN".into(),
+            autor: "alice".into(),
+            url: "https://github.com/owner/repo/issues/42".into(),
+            comentarios: 3,
+            rama: None,
+            base: None,
+        };
+        let json_detalle = ida_y_vuelta(&detalle);
+        assert_eq!(json_detalle["cuerpo"], "Descripción del bug");
+        assert_eq!(json_detalle["comentarios"], 3);
     }
 }

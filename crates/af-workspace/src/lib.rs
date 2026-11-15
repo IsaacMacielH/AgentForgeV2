@@ -6,5 +6,6 @@ pub mod branches;
 pub mod changes;
 pub mod config;
 pub mod git;
+pub mod github;
 pub mod paths;
 pub mod snapshot;
