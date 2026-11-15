@@ -270,6 +270,18 @@ export function hasGit(espacio: Espacio, conversations: readonly ConversationInf
   );
 }
 
+/**
+ * Las conversaciones visibles que pertenecen a un espacio (proyecto o worktree), sin excluir
+ * las que se muestran en «En curso». Sirve para calcular el punto de estado del espacio.
+ */
+export function visibleOfEspacio(
+  conversations: readonly ConversationInfo[],
+  espacio: Espacio | string,
+): ConversationInfo[] {
+  const id = typeof espacio === "string" ? espacio : espacio.id;
+  return conversations.filter((c) => c.conversacion.espacio === id);
+}
+
 // ---------------------------------------------------------------------------
 // Agrupación por estado (Attention)
 // ---------------------------------------------------------------------------

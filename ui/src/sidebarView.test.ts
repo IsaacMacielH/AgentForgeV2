@@ -16,6 +16,7 @@ import {
   ATTENTION_LABEL,
   type ListEntry,
   withMultiRuns,
+  visibleOfEspacio,
 } from "./sidebarView";
 import type { CarpetaConversaciones } from "./generated/CarpetaConversaciones";
 import type { ConversationInfo } from "./generated/ConversationInfo";
@@ -420,6 +421,29 @@ describe("groupByProject", () => {
       expect.arrayContaining(["carril", "c2"]),
     );
     expect(withShow[0].conversations).toHaveLength(2);
+  });
+});
+
+describe("visibleOfEspacio", () => {
+  const e1 = mkEspacio("e1", "Proyecto 1");
+  const e2 = mkEspacio("e2", "Proyecto 2");
+
+  it("devuelve todas las conversaciones del espacio, incluidas las que tienen en_curso", () => {
+    const convs = [
+      mkInfo("c1", "e1", { en_curso: true }),
+      mkInfo("c2", "e1", { en_curso: false }),
+      mkInfo("c3", "e2", { en_curso: true }),
+    ];
+    const res = visibleOfEspacio(convs, e1);
+    expect(res.map((c) => c.conversacion.id)).toEqual(["c1", "c2"]);
+
+    const resById = visibleOfEspacio(convs, "e1");
+    expect(resById.map((c) => c.conversacion.id)).toEqual(["c1", "c2"]);
+  });
+
+  it("devuelve lista vacía si el espacio no tiene conversaciones visibles", () => {
+    const convs = [mkInfo("c1", "e1")];
+    expect(visibleOfEspacio(convs, e2)).toEqual([]);
   });
 });
 

@@ -60,6 +60,7 @@ import {
   saveView,
   type SidebarView,
   sortConversations,
+  visibleOfEspacio,
   withMultiRuns,
 } from "./sidebarView";
 import { laneSummary } from "./multirun";
@@ -1245,7 +1246,7 @@ export function Sidebar({
   /** Un worktree bajo su proyecto: su rama, plegable, con su «+», su menú y sus conversaciones debajo. */
   const worktreeRows = ({ espacio, conversations }: ProjectGroup) => {
     const closed = closedProjects.has(espacio.id);
-    const worst = rollup(conversations.map((info) => attentionOf(info, state.approvals)));
+    const worst = rollup(visibleOfEspacio(visible, espacio).map((info) => attentionOf(info, state.approvals)));
     const branch = espacio.rama ?? espacio.nombre;
     const shown = worktreeMenu === espacio.id ? "opacity-100" : "opacity-0 group-hover/worktree:opacity-100 group-focus-within/worktree:opacity-100";
     return (
@@ -1347,7 +1348,10 @@ export function Sidebar({
   const byProject = () =>
     groupByProject(visible, state.espacios, view.sortProjects, view.sortConversations, view.showInWork).map(
       ({ espacio, conversations, worktrees }) => {
-        const everything = [...conversations, ...worktrees.flatMap((worktree) => worktree.conversations)];
+        const everything = [
+          ...visibleOfEspacio(visible, espacio),
+          ...worktrees.flatMap((worktree) => visibleOfEspacio(visible, worktree.espacio)),
+        ];
         const worst = rollup(everything.map((info) => attentionOf(info, state.approvals)));
         const closed = closedProjects.has(espacio.id);
         // Un worktree se crea desde su proyecto principal, y solo si es un repositorio.
