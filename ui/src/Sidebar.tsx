@@ -7,6 +7,7 @@ import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import {
   IconArchive,
   IconBranch,
+  IconCheck,
   IconChevronDown,
   IconCopy,
   IconDownload,
@@ -49,6 +50,7 @@ import {
   groupByProject,
   groupByStatus,
   hasGit,
+  inWorkOf,
   type ListEntry,
   loadView,
   type ProjectGroup,
@@ -73,6 +75,8 @@ const PROJECT_LIMIT = 6;
 const CHATS_COLLAPSED_KEY = "af.sidebar.chatsPlegados";
 /** Chats antes de «Mostrar más». */
 const CHATS_LIMIT = 5;
+/** La sección «En curso» plegada (se recuerda). */
+const IN_WORK_COLLAPSED_KEY = "af.sidebar.enCursoPlegado";
 
 function loadClosed(): Set<string> {
   try {
@@ -155,6 +159,7 @@ function ConversationButton({
   worker,
   lane,
   projectLabel,
+  onMarkDone,
   editing,
   menuOpen,
   onSelect,
@@ -179,6 +184,8 @@ function ConversationButton({
    * texto, con el nombre del proyecto debajo.
    */
   projectLabel?: string | null;
+  /** Marca la conversación como hecha. */
+  onMarkDone?: () => void;
   /** Su título se está cambiando. */
   editing: boolean;
   /** Su menú de opciones está abierto: los botones no se esconden. */
@@ -232,9 +239,13 @@ function ConversationButton({
         title={worker ? `Worker · ${worker} · ${ATTENTION_LABEL[attention]}` : ATTENTION_LABEL[attention]}
         aria-current={current}
         onClick={onSelect}
-        className={`sidebar-row flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground group-hover/row:pr-[88px] group-focus-within/row:pr-[88px] aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
+        className={`sidebar-row flex w-full flex-col justify-center rounded-lg pr-2 text-left text-base text-secondary-foreground hover:bg-sidebar-muted hover:text-foreground group-hover/row:bg-sidebar-muted group-hover/row:text-foreground ${
+          onMarkDone
+            ? "group-hover/row:pr-[116px] group-focus-within/row:pr-[116px]"
+            : "group-hover/row:pr-[88px] group-focus-within/row:pr-[88px]"
+        } aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
           projectLabel ? "min-h-8 py-1" : "h-8"
-        } ${menuOpen ? "pr-[88px]" : ""} ${indent}`}
+        } ${menuOpen ? (onMarkDone ? "pr-[116px]" : "pr-[88px]") : ""} ${indent}`}
       >
         <span className="flex w-full items-center gap-2">
           {worker && <span className="sr-only">Worker de {worker}: </span>}
@@ -283,6 +294,19 @@ function ConversationButton({
         {projectLabel && <span className="truncate text-xs text-muted-foreground">{projectLabel}</span>}
       </button>
       <span className={`absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 ${shown}`}>
+        {onMarkDone && (
+          <IconButton
+            size={24}
+            label="Marcar como hecha"
+            data-testid="mark-done"
+            onClick={(e) => {
+              e.stopPropagation();
+              onMarkDone();
+            }}
+          >
+            <IconCheck />
+          </IconButton>
+        )}
         {conversation.archivada ? (
           <Tooltip content="Restaurar">
             <button
@@ -618,6 +642,28 @@ export function Sidebar({
 
   const listed = state.conversations.filter((info) => !chatIds.has(info.conversacion.id));
   const visible = applyFilters(listed, state.approvals, state.tareas, view);
+  const inWork = inWorkOf(visible);
+  const [inWorkCollapsed, setInWorkCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(IN_WORK_COLLAPSED_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const toggleInWork = () => {
+    setInWorkCollapsed(!inWorkCollapsed);
+    try {
+      localStorage.setItem(IN_WORK_COLLAPSED_KEY, String(!inWorkCollapsed));
+    } catch {
+      /* sin almacenamiento: no se recuerda */
+    }
+  };
+  const setInWork = async (id: string, en_curso: boolean) => {
+    const result = await send({ type: "set_in_work", conversation: id, en_curso });
+    if (result.type === "error") {
+      toast({ tone: "error", title: "No se pudo actualizar el estado", description: result.message });
+    }
+  };
   const grouped = view.groupBy === "project";
   const hasUnseen = state.conversations.some((info) => info.conversacion.sin_ver);
 
@@ -632,7 +678,7 @@ export function Sidebar({
     onSelect: () => setView({ [key]: value }),
   });
   const flag = (
-    key: "filterUnread" | "filterBlocked" | "filterHideWorkers" | "showProject" | "onlyArchived",
+    key: "filterUnread" | "filterBlocked" | "filterHideWorkers" | "showProject" | "onlyArchived" | "showInWork",
     label: string,
     testId: string,
   ): MenuItem => ({
@@ -679,6 +725,7 @@ export function Sidebar({
     flag("filterUnread", "Solo sin ver", "view-filter-unread"),
     flag("filterBlocked", "Solo las que te necesitan", "view-filter-blocked"),
     flag("filterHideWorkers", "Ocultar workers", "view-filter-workers"),
+    flag("showInWork", "Mostrar En curso", "view-show-in-work"),
     flag("onlyArchived", "Ver solo archivadas", "view-only-archived"),
     // El proyecto bajo el título solo tiene sentido fuera de la agrupación por proyecto.
     ...(grouped
@@ -699,7 +746,7 @@ export function Sidebar({
 
   const row = (
     info: ConversationInfo,
-    extra?: { worker?: string; lane?: string; projectLabel?: string | null; attention?: Attention },
+    extra?: { worker?: string; lane?: string; projectLabel?: string | null; attention?: Attention; onMarkDone?: () => void },
   ) => (
     <ConversationButton
       key={info.conversacion.id}
@@ -711,6 +758,7 @@ export function Sidebar({
       worker={extra?.worker}
       lane={extra?.lane}
       projectLabel={extra?.projectLabel}
+      onMarkDone={extra?.onMarkDone}
       editing={renaming === info.conversacion.id}
       menuOpen={rowMenu?.id === info.conversacion.id}
       onSelect={() => onSelect(info.conversacion.id)}
@@ -818,6 +866,17 @@ export function Sidebar({
         icon: conversation.sin_ver ? <IconMarkRead /> : <IconMarkUnread />,
         onAction: () => (conversation.sin_ver ? onMarkSeen(id) : onMarkUnseen(id)),
       },
+      ...(isWorker
+        ? []
+        : ([
+            {
+              kind: "action",
+              label: conversation.en_curso ? "Marcar como hecha" : "Marcar como en curso",
+              testId: conversation.en_curso ? "conversation-mark-done" : "conversation-mark-in-work",
+              icon: <IconCheck />,
+              onAction: () => void setInWork(id, !conversation.en_curso),
+            },
+          ] satisfies MenuItem[])),
       { kind: "separator" },
       copy,
       {
@@ -1057,7 +1116,7 @@ export function Sidebar({
   const worktreeMenuEspacio = worktreeMenu ? state.espacios.find((espacio) => espacio.id === worktreeMenu) : undefined;
 
   const byProject = () =>
-    groupByProject(visible, state.espacios, view.sortProjects, view.sortConversations).map(
+    groupByProject(visible, state.espacios, view.sortProjects, view.sortConversations, view.showInWork).map(
       ({ espacio, conversations, worktrees }) => {
         const everything = [...conversations, ...worktrees.flatMap((worktree) => worktree.conversations)];
         const worst = rollup(everything.map((info) => attentionOf(info, state.approvals)));
@@ -1232,6 +1291,41 @@ export function Sidebar({
           </ScrollArea>
         )}
       </section>
+      {/* En curso: conversaciones que no has terminado */}
+      {view.showInWork && inWork.length > 0 && (
+        <section aria-label="En curso" data-testid="in-work" className="shrink-0">
+          <div className="group/in-work relative mx-2 mt-4 flex h-8 items-center gap-1 px-2">
+            <button
+              type="button"
+              data-testid="in-work-collapse"
+              aria-expanded={!inWorkCollapsed}
+              aria-controls="sidebar-in-work"
+              onClick={toggleInWork}
+              className="flex min-w-0 items-center gap-1 rounded-lg text-sm font-medium tracking-[-0.18px] text-muted-foreground hover:text-secondary-foreground"
+            >
+              <span className="truncate">En curso</span>
+              <span className="text-xs opacity-60">({inWork.length})</span>
+              <span
+                className={`shrink-0 transition-opacity ${
+                  inWorkCollapsed ? "" : "opacity-0 group-focus-within/in-work:opacity-100 group-hover/in-work:opacity-100"
+                }`}
+              >
+                <IconChevronDown className="chevron" style={{ transform: inWorkCollapsed ? "rotate(-90deg)" : undefined }} />
+              </span>
+            </button>
+          </div>
+          {!inWorkCollapsed && (
+            <nav aria-label="En curso" id="sidebar-in-work" className="px-2">
+              {inWork.map((info) =>
+                row(info, {
+                  projectLabel: espacioName(info, state.espacios) || null,
+                  onMarkDone: () => void setInWork(info.conversacion.id, false),
+                }),
+              )}
+            </nav>
+          )}
+        </section>
+      )}
       {/* Cabecera de la lista: título plegable y acciones */}
       <div className="group/header relative mx-2 mt-4 flex h-8 shrink-0 items-center gap-1 px-2">
         <button
