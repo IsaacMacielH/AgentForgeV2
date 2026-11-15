@@ -11,6 +11,7 @@ import {
   IconDiff,
   IconFile,
   IconFolder,
+  IconForkRight,
   IconPaperclip,
   IconShield,
 } from "./icons";
@@ -575,7 +576,19 @@ function Worked({ row, onToggle }: { row: WorkedRow; onToggle: (turn: string) =>
 }
 
 /** Bajo cada respuesta: cuándo llegó y copiar su texto. Aparece al pasar el ratón por el turno o con el foco. */
-function TurnFooter({ end, shown }: { end: TurnEnd; shown: boolean }) {
+function TurnFooter({
+  end,
+  shown,
+  messageId,
+  canFork = true,
+  onFork,
+}: {
+  end: TurnEnd;
+  shown: boolean;
+  messageId?: string;
+  canFork?: boolean;
+  onFork?: (id: string) => void;
+}) {
   return (
     <div
       data-testid="turn-footer"
@@ -584,11 +597,30 @@ function TurnFooter({ end, shown }: { end: TurnEnd; shown: boolean }) {
     >
       <When at={end.at} />
       {end.text && <CopyButton text={end.text} label="Copiar la respuesta" testId="copy-answer" />}
+      {end.text && canFork && onFork && messageId && (
+        <IconButton
+          size={24}
+          label="Seguir en otra conversación desde aquí"
+          data-testid="fork-here"
+          tone="muted"
+          onClick={() => onFork(messageId)}
+        >
+          <IconForkRight />
+        </IconButton>
+      )}
     </div>
   );
 }
 
-function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
+function UserMessage({
+  row,
+  canFork = true,
+  onFork,
+}: {
+  row: Extract<Row, { kind: "user" }>;
+  canFork?: boolean;
+  onFork?: (id: string) => void;
+}) {
   return (
     <div className="group/user flex flex-col items-end gap-1">
       <div
@@ -615,6 +647,17 @@ function UserMessage({ row }: { row: Extract<Row, { kind: "user" }> }) {
       <div className="flex items-center gap-0.5 px-1 opacity-0 transition-opacity group-hover/user:opacity-100 focus-within:opacity-100">
         <When at={row.at} />
         {row.text && <CopyButton text={row.text} label="Copiar el mensaje" />}
+        {canFork && onFork && (
+          <IconButton
+            size={24}
+            label="Seguir en otra conversación desde aquí"
+            data-testid="fork-here"
+            tone="muted"
+            onClick={() => onFork(row.messageId)}
+          >
+            <IconForkRight />
+          </IconButton>
+        )}
       </div>
     </div>
   );
@@ -625,15 +668,17 @@ const RowView = memo(function RowView({
   running = false,
   isLastTurn = false,
   onAskReview,
+  onFork,
 }: {
   row: Row;
   running?: boolean;
   isLastTurn?: boolean;
   onAskReview?: () => void;
+  onFork?: (messageId: string) => void;
 }) {
   switch (row.kind) {
     case "user":
-      return <UserMessage row={row} />;
+      return <UserMessage row={row} canFork={!running} onFork={onFork} />;
     case "text":
       return (
         <div className="px-2 py-1">
@@ -727,12 +772,18 @@ export function Transcript({
   resumen,
   onLoadOlder,
   onAskReview,
+  onFork,
+  forkOriginInfo,
+  onOpenConversation,
 }: {
   thread: Thread | undefined;
   running: boolean;
   resumen?: string | null;
   onLoadOlder: () => void;
   onAskReview?: () => void;
+  onFork?: (messageId: string) => void;
+  forkOriginInfo?: { id: string; title: string } | { missing: true } | null;
+  onOpenConversation?: (id: string) => void;
 }) {
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -847,6 +898,22 @@ export function Transcript({
           }}
         >
           <div className="mx-auto max-w-[816px] px-6 pt-6 pb-6">
+            {forkOriginInfo && (
+              <p data-testid="fork-origin" className="pb-4 text-sm text-muted-foreground">
+                Bifurcada de{" "}
+                {"missing" in forkOriginInfo ? (
+                  <span>una conversación que ya no existe</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="cursor-pointer underline hover:text-foreground"
+                    onClick={() => onOpenConversation?.(forkOriginInfo.id)}
+                  >
+                    {forkOriginInfo.title}
+                  </button>
+                )}
+              </p>
+            )}
             {thread?.hasMore && (
               <div className="flex justify-center pb-4">
                 <Button variant="ghost" data-testid="load-older" onClick={onLoadOlder}>
@@ -878,6 +945,7 @@ export function Transcript({
                           running={running && turn === lastTurn}
                           isLastTurn={turn === lastTurn}
                           onAskReview={onAskReview}
+                          onFork={onFork}
                         />
                       </div>
                     ) : (
@@ -886,9 +954,18 @@ export function Transcript({
                         running={running && turn === lastTurn}
                         isLastTurn={turn === lastTurn}
                         onAskReview={onAskReview}
+                        onFork={onFork}
                       />
                     )}
-                    {end && <TurnFooter end={end} shown={hovered === turn} />}
+                    {end && (
+                      <TurnFooter
+                        end={end}
+                        shown={hovered === turn}
+                        messageId={row.kind === "worked" ? undefined : row.messageId}
+                        canFork={!running || turn !== lastTurn}
+                        onFork={onFork}
+                      />
+                    )}
                     {end && turn === lastTurn && resumen && (
                       <p data-testid="recap" className="pt-1 pr-1 pb-1 text-base text-secondary-foreground">
                         <span className="italic text-muted-foreground">Resumen: </span>

@@ -7,6 +7,7 @@ import { insertIntoComposer } from "./composerBus";
 import { send } from "./core";
 import { Home } from "./Home";
 import { ACTION_LABEL, type ErrorAction, lastUserText, turnProblem } from "./errors";
+import { ForkDialog } from "./ForkDialog";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
@@ -22,6 +23,7 @@ import { queueHeld } from "./queue";
 import { QueuedStrip } from "./QueuedStrip";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewStrip } from "./ReviewStrip";
+import { forkOrigin } from "./rows";
 import { espacioName } from "./sidebarView";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
 import { SuggestionChip } from "./SuggestionChip";
@@ -92,6 +94,7 @@ export function ConversationPane({
   // El diálogo del objetivo, abierto desde el compositor o desde su franja.
   const [goalOpen, setGoalOpen] = useState(false);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
+  const [forkMessage, setForkMessage] = useState<string | null>(null);
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const objetivo = current.conversacion.objetivo;
 
@@ -169,6 +172,8 @@ export function ConversationPane({
     !workerTask &&
     !current.conversacion.revisa_a &&
     current.conversacion.revision?.estado !== "en_curso";
+  const canFork = !workerTask && !current.conversacion.tarea;
+  const forkOriginInfo = useMemo(() => forkOrigin(current, state.conversations), [current, state.conversations]);
 
   // Sin mensajes todavía, es el inicio: la marca y el saludo sobre el compositor.
   const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !workerTask;
@@ -187,6 +192,9 @@ export function ConversationPane({
                 resumen={current.conversacion.resumen}
                 onLoadOlder={() => void loadOlder(id)}
                 onAskReview={canAskReview ? () => setReviewDialogOpen(true) : undefined}
+                onFork={canFork ? (msgId) => setForkMessage(msgId) : undefined}
+                forkOriginInfo={forkOriginInfo}
+                onOpenConversation={select}
               />
             </ChatActionsContext.Provider>
           </TasksContext.Provider>
@@ -388,6 +396,18 @@ export function ConversationPane({
               providers={state.providers}
               onStarted={(_reviewer) => setReviewDialogOpen(false)}
               onClose={() => setReviewDialogOpen(false)}
+            />
+          )}
+          {forkMessage && (
+            <ForkDialog
+              conversation={current}
+              message={forkMessage}
+              providers={state.providers}
+              onForked={(newId) => {
+                setForkMessage(null);
+                select(newId);
+              }}
+              onClose={() => setForkMessage(null)}
             />
           )}
           <QueuedStrip
