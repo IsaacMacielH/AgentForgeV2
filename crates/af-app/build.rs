@@ -29,6 +29,9 @@ fn main() {
             "browser_annotate_start",
             "browser_annotate_poll",
             "browser_annotate_stop",
+            "list_editors",
+            "open_in_explorer",
+            "open_in_editor",
         ]),
     ))
     .expect("error al preparar Tauri");

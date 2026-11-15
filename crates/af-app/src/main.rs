@@ -6,6 +6,7 @@ mod attachments;
 mod bridge;
 mod browser;
 mod link;
+mod open;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -223,7 +224,10 @@ fn main() {
             browser::browser_color_scheme,
             browser::browser_annotate_start,
             browser::browser_annotate_poll,
-            browser::browser_annotate_stop
+            browser::browser_annotate_stop,
+            open::list_editors,
+            open::open_in_explorer,
+            open::open_in_editor
         ])
         .setup(|app| open_window(app))
         .on_window_event(|window, event| {

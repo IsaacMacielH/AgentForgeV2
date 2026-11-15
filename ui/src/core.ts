@@ -172,3 +172,22 @@ export function pasteAttachment(bytes: Uint8Array): Promise<Attachment> {
 export function attachmentImage(path: string): Promise<ArrayBuffer> {
   return invoke<ArrayBuffer>("attachment_image", { path });
 }
+
+/** Un editor instalado. */
+export type Editor = { id: string; nombre: string };
+
+/** Los editores conocidos que hay en el PATH. */
+export function listEditors(): Promise<Editor[]> {
+  return invoke<Editor[]>("list_editors");
+}
+
+/** Muestra una carpeta en el Explorador, o un archivo seleccionado dentro de su carpeta. */
+export function openInExplorer(path: string): Promise<void> {
+  return invoke("open_in_explorer", { path });
+}
+
+/** Abre una carpeta o un archivo en un editor. `line` solo vale para archivos. */
+export function openInEditor(editor: string, path: string, line?: number): Promise<void> {
+  return invoke("open_in_editor", { editor, path, line: line ?? null });
+}
+
