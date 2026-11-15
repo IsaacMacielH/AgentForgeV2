@@ -10405,3 +10405,199 @@ async fn a_project_skill_wins_over_the_global_one() {
     assert!(reply.contains("## revision (skill del proyecto)"));
     assert!(!reply.contains("CUERPO GLOBAL"));
 }
+
+fn create_test_catalog_repo(dir: &Path) {
+    let _ = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["init", "-q"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["config", "user.name", "Tester"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["config", "user.email", "tester@example.com"])
+        .status();
+
+    let s1 = dir.join("skills").join("uno");
+    std::fs::create_dir_all(&s1).unwrap();
+    std::fs::write(
+        s1.join("SKILL.md"),
+        "---\nname: uno\ndescription: Primera skill\n---\nInstrucciones uno\n",
+    )
+    .unwrap();
+
+    let s2 = dir.join("skills").join("dos");
+    std::fs::create_dir_all(&s2).unwrap();
+    std::fs::write(
+        s2.join("SKILL.md"),
+        "---\nname: dos\ndescription: Segunda skill\n---\nInstrucciones dos\n",
+    )
+    .unwrap();
+
+    let _ = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["add", "-A"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["commit", "-qm", "skills"])
+        .status();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catalog_lists_the_skills_of_a_repository() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    let repo_dir = tempfile::tempdir().unwrap();
+    create_test_catalog_repo(repo_dir.path());
+
+    let repo_url = repo_dir.path().to_string_lossy().replace('\\', "/");
+    let preview_res = client
+        .call(Command::PreviewSkillCatalog { url: repo_url })
+        .await;
+
+    let (carpeta, skills) = match preview_res {
+        CommandResult::SkillCatalog { carpeta, skills } => (carpeta, skills),
+        other => panic!("esperaba SkillCatalog, obtuve {other:?}"),
+    };
+
+    assert!(!carpeta.is_empty());
+    assert_eq!(skills.len(), 2);
+    assert_eq!(skills[0].nombre, "dos");
+    assert_eq!(skills[0].descripcion, "Segunda skill");
+    assert_eq!(skills[0].carpeta, "skills/dos");
+    assert_eq!(skills[1].nombre, "uno");
+    assert_eq!(skills[1].descripcion, "Primera skill");
+    assert_eq!(skills[1].carpeta, "skills/uno");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn installing_copies_the_files_and_refuses_to_overwrite_without_asking() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    let repo_dir = tempfile::tempdir().unwrap();
+    create_test_catalog_repo(repo_dir.path());
+
+    let repo_url = repo_dir.path().to_string_lossy().replace('\\', "/");
+    let preview_res = client
+        .call(Command::PreviewSkillCatalog { url: repo_url })
+        .await;
+    let (carpeta, _skills) = match preview_res {
+        CommandResult::SkillCatalog { carpeta, skills } => (carpeta, skills),
+        other => panic!("esperaba SkillCatalog, obtuve {other:?}"),
+    };
+
+    // 1. Install "uno"
+    let install_res = client
+        .call(Command::InstallSkills {
+            carpeta: carpeta.clone(),
+            nombres: vec!["uno".into()],
+            sobrescribir: false,
+        })
+        .await;
+    assert_eq!(install_res, CommandResult::Done);
+
+    // 2. Comprueba que existe <datos>/skills/uno/SKILL.md
+    let skill_file = core.dir.path().join("skills").join("uno").join("SKILL.md");
+    assert!(skill_file.is_file());
+
+    // 3. ListSkills la trae
+    let list_res = client.call(Command::ListSkills { espacio: None }).await;
+    let CommandResult::Skills { skills } = list_res else {
+        panic!("esperaba Skills, obtuve {list_res:?}");
+    };
+    assert!(skills.iter().any(|s| s.nombre == "uno" && s.ambito == AmbitoSkill::Global));
+
+    // 4. Instalar otra vez sin sobrescribir da BadRequest
+    let repeat_err = client
+        .call(Command::InstallSkills {
+            carpeta: carpeta.clone(),
+            nombres: vec!["uno".into()],
+            sobrescribir: false,
+        })
+        .await;
+    match repeat_err {
+        CommandResult::Error { code, .. } => assert_eq!(code, af_core::ipc::ErrorCode::BadRequest),
+        other => panic!("esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+
+    // 5. Con true da Done
+    let overwrite_ok = client
+        .call(Command::InstallSkills {
+            carpeta,
+            nombres: vec!["uno".into()],
+            sobrescribir: true,
+        })
+        .await;
+    assert_eq!(overwrite_ok, CommandResult::Done);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catalog_without_skills_or_a_bad_folder_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    // 1. Repositorio vacío devuelve lista vacía
+    let empty_repo = tempfile::tempdir().unwrap();
+    let _ = std::process::Command::new("git")
+        .current_dir(empty_repo.path())
+        .args(["init", "-q"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(empty_repo.path())
+        .args(["config", "user.name", "Tester"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(empty_repo.path())
+        .args(["config", "user.email", "tester@example.com"])
+        .status();
+    std::fs::write(empty_repo.path().join("README.md"), "# Empty").unwrap();
+    let _ = std::process::Command::new("git")
+        .current_dir(empty_repo.path())
+        .args(["add", "-A"])
+        .status();
+    let _ = std::process::Command::new("git")
+        .current_dir(empty_repo.path())
+        .args(["commit", "-qm", "empty"])
+        .status();
+
+    let empty_url = empty_repo.path().to_string_lossy().replace('\\', "/");
+    let preview_res = client
+        .call(Command::PreviewSkillCatalog { url: empty_url })
+        .await;
+    let (carpeta, skills) = match preview_res {
+        CommandResult::SkillCatalog { carpeta, skills } => (carpeta, skills),
+        other => panic!("esperaba SkillCatalog, obtuve {other:?}"),
+    };
+    assert!(skills.is_empty());
+
+    // 2. Carpeta "../fuera" da BadRequest
+    let bad_folder = client
+        .call(Command::InstallSkills {
+            carpeta: "../fuera".into(),
+            nombres: vec!["uno".into()],
+            sobrescribir: false,
+        })
+        .await;
+    match bad_folder {
+        CommandResult::Error { code, .. } => assert_eq!(code, af_core::ipc::ErrorCode::BadRequest),
+        other => panic!("esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+
+    // 3. Un nombre que no está da BadRequest
+    let bad_name = client
+        .call(Command::InstallSkills {
+            carpeta,
+            nombres: vec!["no-existe".into()],
+            sobrescribir: false,
+        })
+        .await;
+    match bad_name {
+        CommandResult::Error { code, .. } => assert_eq!(code, af_core::ipc::ErrorCode::BadRequest),
+        other => panic!("esperaba Error(BadRequest), obtuve {other:?}"),
+    }
+}
