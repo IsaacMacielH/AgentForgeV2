@@ -48,6 +48,10 @@ const marked = new Marked({
     },
     code({ text, lang }) {
       const name = (lang ?? "").split(/\s+/)[0];
+      if (name === "mermaid") {
+        const escaped = escapeHtml(text);
+        return `<div class="mermaid-block" data-mermaid="${escaped}"><pre><code>${escaped}</code></pre></div>\n`;
+      }
       const language = name === "ts" ? "typescript" : name === "sh" ? "bash" : name;
       const body = hljs.getLanguage(language)
         ? hljs.highlight(text, { language }).value

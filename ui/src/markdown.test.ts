@@ -90,4 +90,23 @@ describe("cómo se ve", () => {
   it("el nombre del lenguaje también es un dato", () => {
     expect(parseBlock('```<img src=x>\nx\n```')).not.toContain("<img");
   });
+
+  it("un bloque mermaid produce un div.mermaid-block con el código en data-mermaid", () => {
+    const html = parseBlock("```mermaid\ngraph TD;\nA-->B;\n```");
+    expect(html).toContain('<div class="mermaid-block" data-mermaid="graph TD;\nA--&gt;B;">');
+    expect(html).toContain("<pre><code>graph TD;\nA--&gt;B;</code></pre>");
+  });
+
+  it("un código con <, & y \" queda escapado en el atributo y en el pre", () => {
+    const html = parseBlock('```mermaid\nA["Texto <hola> & \\"adios\\""]\n```');
+    expect(html).toContain('data-mermaid="A[&quot;Texto &lt;hola&gt; &amp; \\&quot;adios\\&quot;&quot;]"');
+    expect(html).toContain('<code>A[&quot;Texto &lt;hola&gt; &amp; \\&quot;adios\\&quot;&quot;]</code>');
+  });
+
+  it("un bloque rust no cambia", () => {
+    const html = parseBlock("```rust\nfn a() {}\n```");
+    expect(html).not.toContain("mermaid-block");
+    expect(html).toContain('<div class="md-code">');
+    expect(html).toContain("hljs-keyword");
+  });
 });
