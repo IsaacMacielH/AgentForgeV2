@@ -261,9 +261,7 @@ pub(crate) fn clean_commit_message(reply: &str) -> String {
             ('‘', '’'),
             ('`', '`'),
         ] {
-            if trimmed.starts_with(start)
-                && trimmed.ends_with(end)
-                && trimmed.chars().count() >= 2
+            if trimmed.starts_with(start) && trimmed.ends_with(end) && trimmed.chars().count() >= 2
             {
                 text = &trimmed[start.len_utf8()..trimmed.len() - end.len_utf8()];
                 stripped_quote = true;
@@ -315,18 +313,9 @@ mod tests {
             clean_commit_message("```git\nfeat: fenced with lang\n```"),
             "feat: fenced with lang"
         );
-        assert_eq!(
-            clean_commit_message("\"feat: quoted\""),
-            "feat: quoted"
-        );
-        assert_eq!(
-            clean_commit_message("'feat: single'"),
-            "feat: single"
-        );
-        assert_eq!(
-            clean_commit_message("`feat: backtick`"),
-            "feat: backtick"
-        );
+        assert_eq!(clean_commit_message("\"feat: quoted\""), "feat: quoted");
+        assert_eq!(clean_commit_message("'feat: single'"), "feat: single");
+        assert_eq!(clean_commit_message("`feat: backtick`"), "feat: backtick");
         assert_eq!(
             clean_commit_message("```\n\"feat: both\"\n```"),
             "feat: both"
