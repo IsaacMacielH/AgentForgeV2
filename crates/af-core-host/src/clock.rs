@@ -4,10 +4,11 @@ use std::mem::MaybeUninit;
 
 /// Los minutos que el reloj local lleva de adelanto sobre UTC, ahora.
 pub fn local_offset_min() -> i32 {
-    if let Ok(val) = std::env::var("AF_TZ_OFFSET_MIN") {
-        if let Ok(min) = val.parse::<i32>() {
-            return min;
-        }
+    if let Some(min) = std::env::var("AF_TZ_OFFSET_MIN")
+        .ok()
+        .and_then(|val| val.parse::<i32>().ok())
+    {
+        return min;
     }
     // SAFETY: GetTimeZoneInformation escribe en la memoria reservada para TIME_ZONE_INFORMATION.
     unsafe {

@@ -2045,9 +2045,7 @@ mod tests {
             },
             ServerMessage::Event {
                 seq: 13,
-                event: CoreEvent::ScheduledTasksChanged {
-                    tareas: vec![],
-                },
+                event: CoreEvent::ScheduledTasksChanged { tareas: vec![] },
             },
         ];
         for message in messages {

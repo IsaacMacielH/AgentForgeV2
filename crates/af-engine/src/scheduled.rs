@@ -92,7 +92,12 @@ impl Actor {
         let Some(espacio) = espacios.into_iter().find(|e| e.id == tarea.espacio) else {
             return bad_request("ese proyecto no existe");
         };
-        if espacio.carpeta_identidad.as_deref().unwrap_or("").is_empty() {
+        if espacio
+            .carpeta_identidad
+            .as_deref()
+            .unwrap_or("")
+            .is_empty()
+        {
             return bad_request("ese proyecto no tiene carpeta");
         }
         if self.registry.get(&tarea.agente).is_none() {
@@ -104,7 +109,9 @@ impl Actor {
 
         if tarea.id.0.is_empty() {
             if self.scheduled.len() >= MAX_SCHEDULED {
-                return bad_request(format!("no se pueden programar más de {MAX_SCHEDULED} tareas"));
+                return bad_request(format!(
+                    "no se pueden programar más de {MAX_SCHEDULED} tareas"
+                ));
             }
             tarea.id = ProgramadaId(self.next_id("p"));
             tarea.ultima = None;
@@ -150,7 +157,9 @@ impl Actor {
     }
 
     pub(crate) fn has_schedules(&self) -> bool {
-        self.scheduled.iter().any(|t| t.activa && t.proxima_ms.is_some())
+        self.scheduled
+            .iter()
+            .any(|t| t.activa && t.proxima_ms.is_some())
     }
 
     pub(crate) async fn run_scheduled_task(&mut self, id: &ProgramadaId) -> CommandResult {
@@ -300,7 +309,9 @@ impl Actor {
         }
 
         // 4. self.send_message(id.clone(), texto, Vec::new()).await; un error es Err.
-        let send_res = self.send_message(id.clone(), tarea.texto.clone(), Vec::new()).await;
+        let send_res = self
+            .send_message(id.clone(), tarea.texto.clone(), Vec::new())
+            .await;
         if let CommandResult::Error { message, .. } = send_res {
             return Err(message);
         }

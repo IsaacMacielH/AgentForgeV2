@@ -8245,14 +8245,19 @@ async fn a_scheduled_task_is_validated_and_gets_its_next_run() {
         modelo: None,
         modo: ModoPermisos::Preguntar,
         horario: Horario::Diario {
-            horas: vec![HoraDia { hora: 10, minuto: 0 }],
+            horas: vec![HoraDia {
+                hora: 10,
+                minuto: 0,
+            }],
         },
         activa: true,
         proxima_ms: None,
         ultima: None,
     };
     assert_eq!(
-        client.call(Command::SaveScheduledTask { tarea: valid }).await,
+        client
+            .call(Command::SaveScheduledTask { tarea: valid })
+            .await,
         CommandResult::Done
     );
     let snap = client.snapshot().await;
@@ -8311,7 +8316,9 @@ async fn run_now_opens_a_conversation_and_sends_the_prompt() {
     let task_id = snap.programadas[0].id.clone();
 
     let res = client
-        .call(Command::RunScheduledTask { id: task_id.clone() })
+        .call(Command::RunScheduledTask {
+            id: task_id.clone(),
+        })
         .await;
     let new_conv_id = match res {
         CommandResult::Conversation { info } => {
@@ -8370,17 +8377,23 @@ async fn a_task_due_once_fires_by_itself_and_turns_off() {
     let conv_id = loop {
         let snap = client.snapshot().await;
         let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
-        if !t.activa && t.ultima.is_some() {
-            let ultima = t.ultima.as_ref().unwrap();
-            if let Some(cid) = &ultima.conversacion {
-                if let Some(c) = snap.conversations.iter().find(|c| c.conversacion.id == *cid) {
-                    if c.conversacion.titulo.starts_with("Auto disparo · ") {
-                        break cid.clone();
-                    }
-                }
+        let finished_cid = if !t.activa {
+            t.ultima.as_ref().and_then(|u| u.conversacion.as_ref())
+        } else {
+            None
+        };
+        if let Some(cid) = finished_cid {
+            let matches_title = snap.conversations.iter().any(|c| {
+                c.conversacion.id == *cid && c.conversacion.titulo.starts_with("Auto disparo · ")
+            });
+            if matches_title {
+                break cid.clone();
             }
         }
-        assert!(start.elapsed() < Duration::from_secs(10), "tiempo de espera agotado");
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "tiempo de espera agotado"
+        );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
 
@@ -8472,7 +8485,9 @@ async fn a_missing_folder_is_reported() {
     std::fs::remove_dir_all(&folder).unwrap();
 
     let res = client
-        .call(Command::RunScheduledTask { id: task_id.clone() })
+        .call(Command::RunScheduledTask {
+            id: task_id.clone(),
+        })
         .await;
     assert!(matches!(res, CommandResult::Error { .. }));
 
@@ -8480,6 +8495,9 @@ async fn a_missing_folder_is_reported() {
     let t = snap.programadas.iter().find(|t| t.id == task_id).unwrap();
     let ultima = t.ultima.as_ref().expect("debe tener última ejecución");
     assert_eq!(ultima.conversacion, None);
-    let err = ultima.error.as_deref().expect("debe tener mensaje de error");
+    let err = ultima
+        .error
+        .as_deref()
+        .expect("debe tener mensaje de error");
     assert!(!err.is_empty(), "el error no debe estar vacío");
 }
