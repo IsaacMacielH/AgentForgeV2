@@ -10313,3 +10313,95 @@ async fn saving_the_same_skill_twice_keeps_one() {
     };
     assert_eq!(texto, "Instrucciones v2");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_named_skill_is_added_to_the_prompt_once() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    let save_res = client
+        .call(Command::SaveSkill {
+            espacio: None,
+            skill: SkillDraft {
+                nombre: "revision".into(),
+                descripcion: "Revisa código".into(),
+                instrucciones: "USA SOLO MAYÚSCULAS.".into(),
+                ambito: AmbitoSkill::Global,
+            },
+        })
+        .await;
+    assert!(matches!(save_res, CommandResult::Done));
+
+    let id = client.new_conversation(core.dir.path()).await;
+
+    client.say(&id, "$revision eco").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs = client.messages(&id).await;
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(text_of(&msgs[0]), "$revision eco");
+
+    let reply = text_of(&msgs[1]);
+    assert!(reply.contains("<instrucciones-adjuntas>"));
+    assert!(reply.contains("USA SOLO MAYÚSCULAS."));
+    assert!(reply.contains("## revision (skill global)"));
+
+    client.say(&id, "$noexiste eco").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs2 = client.messages(&id).await;
+    assert_eq!(msgs2.len(), 4);
+    assert_eq!(text_of(&msgs2[2]), "$noexiste eco");
+    let reply2 = text_of(&msgs2[3]);
+    assert!(!reply2.contains("<instrucciones-adjuntas>"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_skill_wins_over_the_global_one() {
+    let core = Core::start();
+    let mut client = core.client().await;
+
+    let folder = core.dir.path().join("proyecto");
+    std::fs::create_dir_all(&folder).unwrap();
+    let id = client.new_conversation(&folder).await;
+    let espacio = client.conversation(&id).await.espacio;
+
+    let save_global = client
+        .call(Command::SaveSkill {
+            espacio: None,
+            skill: SkillDraft {
+                nombre: "revision".into(),
+                descripcion: "Skill global".into(),
+                instrucciones: "CUERPO GLOBAL".into(),
+                ambito: AmbitoSkill::Global,
+            },
+        })
+        .await;
+    assert!(matches!(save_global, CommandResult::Done));
+
+    let save_proj = client
+        .call(Command::SaveSkill {
+            espacio: Some(espacio),
+            skill: SkillDraft {
+                nombre: "revision".into(),
+                descripcion: "Skill del proyecto".into(),
+                instrucciones: "CUERPO DEL PROYECTO".into(),
+                ambito: AmbitoSkill::Proyecto,
+            },
+        })
+        .await;
+    assert!(matches!(save_proj, CommandResult::Done));
+
+    client.say(&id, "$revision eco").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let msgs = client.messages(&id).await;
+    assert_eq!(msgs.len(), 2);
+    assert_eq!(text_of(&msgs[0]), "$revision eco");
+
+    let reply = text_of(&msgs[1]);
+    assert!(reply.contains("<instrucciones-adjuntas>"));
+    assert!(reply.contains("CUERPO DEL PROYECTO"));
+    assert!(reply.contains("## revision (skill del proyecto)"));
+    assert!(!reply.contains("CUERPO GLOBAL"));
+}
