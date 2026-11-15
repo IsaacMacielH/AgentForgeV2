@@ -345,6 +345,9 @@ impl Actor {
             _ => self.pause_goal_with(id, "Pausado: el turno no terminó bien."),
         }
         self.schedule_delivery(id, &state);
+        if state == TurnState::Idle {
+            self.after_turn_assist(id, message.as_ref());
+        }
     }
 
     /// Sustituye por un worktree las raíces ocupadas de un turno en cola.

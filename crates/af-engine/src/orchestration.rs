@@ -588,6 +588,8 @@ impl Actor {
                 uso: af_core::model::UsoConversacion::default(),
                 objetivo: None,
                 grupo: None,
+                resumen: None,
+                sugerencia: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

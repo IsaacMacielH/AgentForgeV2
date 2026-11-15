@@ -21,7 +21,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 39;
+pub const PROTOCOL_VERSION: u32 = 40;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -671,6 +671,11 @@ pub enum Command {
         /// La raíz sobre la que se opera.
         root: RaizId,
     },
+    /// Enciende o apaga el resumen y la sugerencia tras el turno.
+    SetSessionAssist {
+        /// Si la asistencia tras el turno está activa.
+        activa: bool,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -1041,6 +1046,8 @@ pub struct Snapshot {
     pub reserva: Option<ModeloReserva>,
     /// Las tareas programadas.
     pub programadas: Vec<TareaProgramada>,
+    /// Si el resumen y la sugerencia tras el turno están activos.
+    pub asistencia: bool,
 }
 
 fn si() -> bool {
@@ -1633,6 +1640,11 @@ pub enum CoreEvent {
         /// Todas.
         tareas: Vec<TareaProgramada>,
     },
+    /// Se encendió o apagó el resumen y la sugerencia tras el turno.
+    SessionAssistChanged {
+        /// Si la asistencia tras el turno está activa.
+        activa: bool,
+    },
     /// El cliente se atrasó: debe pedir otra instantánea.
     Resync,
     /// El núcleo se apaga de forma ordenada.
@@ -2118,6 +2130,7 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 root: RaizId("r".into()),
             },
+            Command::SetSessionAssist { activa: true },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2154,6 +2167,7 @@ mod tests {
                         servidores_mcp: vec![],
                         reserva: None,
                         programadas: vec![],
+                        asistencia: false,
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

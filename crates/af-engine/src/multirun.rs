@@ -132,6 +132,8 @@ impl Actor {
                     uso: UsoConversacion::default(),
                     objetivo: None,
                     grupo: Some(group_id.clone()),
+                    resumen: None,
+                    sugerencia: None,
                 },
                 turn: TurnState::Idle,
                 updated_at_ms: now_ms(),

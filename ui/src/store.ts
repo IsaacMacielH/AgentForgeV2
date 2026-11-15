@@ -78,6 +78,8 @@ export type State = {
   mcpServers: ServidorMcp[];
   /** Las tareas programadas. */
   scheduled: TareaProgramada[];
+  /** Si el resumen y la sugerencia tras el turno están activos. */
+  assist: boolean;
   needsSnapshot: boolean;
 };
 
@@ -128,6 +130,7 @@ export const initialState: State = {
   knowledgeRev: {},
   mcpServers: [],
   scheduled: [],
+  assist: false,
   needsSnapshot: false,
 };
 
@@ -255,6 +258,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
         threads: { ...state.threads, [event.conversation]: upsertMessage(thread, event.message) },
       };
     }
+    case "session_assist_changed":
+      return { ...state, seq, assist: event.activa };
     case "part_delta": {
       const thread = state.threads[event.conversation];
       if (!thread) return { ...state, seq };
@@ -320,6 +325,7 @@ export function reducer(state: State, action: Action): State {
         knowledgeTool: action.snapshot.herramienta_conocimiento,
         mcpServers: action.snapshot.servidores_mcp,
         scheduled: action.snapshot.programadas,
+        assist: action.snapshot.asistencia,
         needsSnapshot: false,
       };
     case "events": {

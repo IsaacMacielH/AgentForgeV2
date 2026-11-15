@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use af_core::agent::AgentEvent;
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
-use af_core::model::{ConversacionId, ModeloAuxiliar, ModoPermisos};
+use af_core::model::{ConversacionId, MensajeId, ModeloAuxiliar, ModoPermisos};
 use af_process::{
     EnvSpec, Executable, Labels, ProcessEvent, ProcessHandle, ProcessSpec, StdinMode, TargetOs,
 };
@@ -44,6 +44,11 @@ pub(crate) enum AuxPurpose {
     /// La sugerencia de mensaje de commit para lo preparado.
     CommitMessage {
         reply: oneshot::Sender<CommandResult>,
+    },
+    /// El resumen y la sugerencia tras el turno.
+    Recap {
+        conversation: ConversacionId,
+        message: MensajeId,
     },
 }
 
@@ -484,6 +489,10 @@ impl Actor {
                     },
                 });
             }
+            AuxPurpose::Recap {
+                conversation,
+                message,
+            } => self.apply_recap(&conversation, &message, result),
         }
     }
 }

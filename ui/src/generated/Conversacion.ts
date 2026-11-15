@@ -85,4 +85,12 @@ objetivo: Objetivo | null,
 /**
  * Si es un carril de un multi-run, su grupo.
  */
-grupo: GrupoId | null, };
+grupo: GrupoId | null, 
+/**
+ * Resumen de lo que se hizo en el último turno, escrito por el modelo auxiliar.
+ */
+resumen: string | null, 
+/**
+ * Sugerencia del siguiente mensaje para el usuario, escrita por el modelo auxiliar.
+ */
+sugerencia: string | null, };

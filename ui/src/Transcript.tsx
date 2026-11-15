@@ -692,10 +692,12 @@ function TurnNavigator({
 export function Transcript({
   thread,
   running,
+  resumen,
   onLoadOlder,
 }: {
   thread: Thread | undefined;
   running: boolean;
+  resumen?: string | null;
   onLoadOlder: () => void;
 }) {
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
@@ -843,6 +845,12 @@ export function Transcript({
                       <RowView row={row} running={running && turn === lastTurn} />
                     )}
                     {end && <TurnFooter end={end} shown={hovered === turn} />}
+                    {end && turn === lastTurn && resumen && (
+                      <p data-testid="recap" className="pt-1 pr-1 pb-1 text-base text-secondary-foreground">
+                        <span className="italic text-muted-foreground">Resumen: </span>
+                        {resumen}
+                      </p>
+                    )}
                   </div>
                 );
               })}

@@ -6,6 +6,7 @@
 
 mod actions;
 mod approvals;
+mod assist;
 mod attachments;
 mod attention;
 mod auxiliary;
@@ -229,6 +230,7 @@ impl Engine {
             multiruns: Vec::new(),
             fallback: None,
             scheduled: Vec::new(),
+            assist: false,
             supervisor: Supervisor::new(),
             events: events.clone(),
             messages: messages.clone(),
@@ -237,6 +239,7 @@ impl Engine {
         actor.load_roles();
         actor.load_multiruns();
         actor.load_auxiliary();
+        actor.load_assist();
         actor.load_fallback();
         actor.pause_goals_at_start();
         actor.load_saved_texts();
@@ -490,6 +493,8 @@ struct Actor {
     pub(crate) fallback: Option<af_core::model::ModeloReserva>,
     /// Las tareas programadas.
     scheduled: Vec<af_core::model::TareaProgramada>,
+    /// Si el resumen y la sugerencia tras el turno están activos.
+    pub(crate) assist: bool,
     supervisor: Supervisor,
     events: broadcast::Sender<SeqEvent>,
     messages: mpsc::Sender<Message>,
@@ -893,6 +898,7 @@ impl Actor {
                 Ok(job) => git_panel::run_git(job).await,
                 Err(result) => *result,
             },
+            Command::SetSessionAssist { activa } => self.set_session_assist(activa),
             Command::OpenTui { .. }
             | Command::Hello { .. }
             | Command::Approve { .. }
@@ -962,6 +968,7 @@ impl Actor {
                 servidores_mcp: self.user_mcp.clone(),
                 reserva: self.fallback.clone(),
                 programadas: self.scheduled.clone(),
+                asistencia: self.assist,
             })
         };
         match read() {
@@ -2129,6 +2136,8 @@ impl Actor {
                 uso: UsoConversacion::default(),
                 objetivo: None,
                 grupo: None,
+                resumen: None,
+                sugerencia: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -2232,6 +2241,9 @@ impl Actor {
         };
         state.last_message = Some(new_id);
         state.fallback_used = false;
+        state.info.conversacion.resumen = None;
+        state.info.conversacion.sugerencia = None;
+        self.announce(&id);
         // Escribir algo nuevo deja sin efecto lo que quedó pendiente.
         self.drop_pending(&id, "El usuario siguió con otra cosa.");
         self.seen_by_writing(&id);

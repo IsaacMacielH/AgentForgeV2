@@ -1147,6 +1147,8 @@ mod tests {
                 uso: af_core::model::UsoConversacion::default(),
                 objetivo: None,
                 grupo: None,
+                resumen: None,
+                sugerencia: None,
             },
             turn,
             updated_at_ms: updated,

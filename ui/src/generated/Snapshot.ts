@@ -113,4 +113,8 @@ reserva: ModeloReserva | null,
 /**
  * Las tareas programadas.
  */
-programadas: Array<TareaProgramada>, };
+programadas: Array<TareaProgramada>, 
+/**
+ * Si el resumen y la sugerencia tras el turno están activos.
+ */
+asistencia: boolean, };

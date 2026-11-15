@@ -186,4 +186,8 @@ reserva: ModeloReserva | null, } | { "type": "scheduled_tasks_changed",
 /**
  * Todas.
  */
-tareas: Array<TareaProgramada>, } | { "type": "resync" } | { "type": "shutting_down" };
+tareas: Array<TareaProgramada>, } | { "type": "session_assist_changed", 
+/**
+ * Si la asistencia tras el turno está activa.
+ */
+activa: boolean, } | { "type": "resync" } | { "type": "shutting_down" };

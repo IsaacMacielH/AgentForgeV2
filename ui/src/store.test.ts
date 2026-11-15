@@ -32,6 +32,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
     objetivo: null,
     grupo: null,
+    resumen: null,
+    sugerencia: null,
   },
   turn,
   updated_at_ms: 1,
@@ -67,6 +69,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   servidores_mcp: [],
   reserva: null,
   programadas: [],
+  asistencia: false,
 });
 const task =(id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,
@@ -507,6 +510,15 @@ describe("tareas programadas", () => {
     state = events(state, [3, { type: "scheduled_tasks_changed", tareas: [] }]);
     expect(state.scheduled).toEqual([]);
     expect(state.seq).toBe(3);
+  });
+
+  it("session_assist_changed actualiza el ajuste de asistencia", () => {
+    let state = reducer(initialState, { type: "snapshot", snapshot: { ...snapshot(1), asistencia: false } });
+    expect(state.assist).toBe(false);
+    state = events(state, [2, { type: "session_assist_changed", activa: true }]);
+    expect(state.assist).toBe(true);
+    state = events(state, [3, { type: "session_assist_changed", activa: false }]);
+    expect(state.assist).toBe(false);
   });
 });
 

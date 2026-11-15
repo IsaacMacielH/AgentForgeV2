@@ -24,6 +24,8 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
     objetivo: null,
     grupo: null,
+    resumen: null,
+    sugerencia: null,
   },
   turn,
   updated_at_ms: updated,

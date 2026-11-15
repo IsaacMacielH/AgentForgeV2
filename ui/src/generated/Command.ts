@@ -696,4 +696,8 @@ conversation: ConversacionId,
 /**
  * La raíz sobre la que se opera.
  */
-root: RaizId, };
+root: RaizId, } | { "type": "set_session_assist", 
+/**
+ * Si la asistencia tras el turno está activa.
+ */
+activa: boolean, };

@@ -354,6 +354,12 @@ pub struct Conversacion {
     /// Si es un carril de un multi-run, su grupo.
     #[serde(default)]
     pub grupo: Option<GrupoId>,
+    /// Resumen de lo que se hizo en el último turno, escrito por el modelo auxiliar.
+    #[serde(default)]
+    pub resumen: Option<String>,
+    /// Sugerencia del siguiente mensaje para el usuario, escrita por el modelo auxiliar.
+    #[serde(default)]
+    pub sugerencia: Option<String>,
 }
 
 id!(
@@ -1335,6 +1341,8 @@ mod tests {
             uso: UsoConversacion::default(),
             objetivo: None,
             grupo: None,
+            resumen: None,
+            sugerencia: None,
         };
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");

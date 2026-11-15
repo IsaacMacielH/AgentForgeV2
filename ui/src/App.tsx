@@ -1710,6 +1710,7 @@ export function App() {
           providers={state.providers}
           distros={state.distrosWsl}
           auxiliar={state.auxiliar}
+          assist={state.assist}
           fallback={state.fallback}
           avisos={state.avisos}
           knowledgeTool={state.knowledgeTool}

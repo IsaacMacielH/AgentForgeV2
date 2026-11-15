@@ -147,11 +147,13 @@ type AuxTest = { status: "idle" } | { status: "testing" } | { status: "done"; te
 /** Ajustes → Proveedores: con qué CLI y modelo se hacen los turnos auxiliares, y probarlo. */
 function AuxiliaryModel({
   auxiliar,
+  assist = false,
   providers,
   disabled,
   run,
 }: {
   auxiliar: ModeloAuxiliar | null;
+  assist?: boolean;
   providers: ProviderInfo[];
   disabled: boolean;
   run: (command: Command) => void;
@@ -240,6 +242,20 @@ function AuxiliaryModel({
           >
             {test.status === "testing" ? "Probando…" : "Probar"}
           </Button>
+        }
+      />
+      <Row
+        id="assist-toggle-label"
+        label="Resumen y sugerencia tras cada turno"
+        description="Gasta un turno auxiliar por cada turno. Necesita un modelo auxiliar."
+        control={
+          <Switch
+            data-testid="assist-toggle"
+            aria-labelledby="assist-toggle-label"
+            disabled={disabled || !auxiliar}
+            checked={assist}
+            onChange={(checked) => run({ type: "set_session_assist", activa: checked })}
+          />
         }
       />
     </Group>
@@ -484,6 +500,7 @@ export function Settings({
   providers,
   distros,
   auxiliar,
+  assist = false,
   fallback = null,
   avisos,
   knowledgeTool,
@@ -505,6 +522,8 @@ export function Settings({
   distros: string[];
   /** El modelo auxiliar elegido, para Ajustes → Proveedores. */
   auxiliar: ModeloAuxiliar | null;
+  /** Si el resumen y la sugerencia tras el turno están activos. */
+  assist?: boolean;
   /** El modelo de reserva elegido, para Ajustes → Proveedores. */
   fallback?: ModeloReserva | null;
   avisos: Avisos;
@@ -757,7 +776,7 @@ export function Settings({
 
           {section === "proveedores" && (
             <>
-              <AuxiliaryModel auxiliar={auxiliar} providers={providers} disabled={disabled} run={run} />
+              <AuxiliaryModel auxiliar={auxiliar} assist={assist} providers={providers} disabled={disabled} run={run} />
               <FallbackModel fallback={fallback} providers={providers} disabled={disabled} run={run} />
               <Group title="Proveedores y límites de uso" testId="providers">
                 {providers.map((provider) => (

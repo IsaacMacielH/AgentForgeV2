@@ -22,6 +22,7 @@ import { queueHeld } from "./queue";
 import { QueuedStrip } from "./QueuedStrip";
 import { espacioName } from "./sidebarView";
 import { approvalsOf, isBusy, providerOf, type State, tuiOf } from "./store";
+import { SuggestionChip } from "./SuggestionChip";
 import { isFinished, taskOfConversation } from "./tasks";
 import { ChatActionsContext, RootsContext, TasksContext, Transcript } from "./Transcript";
 import { Button } from "./ui/Button";
@@ -88,6 +89,7 @@ export function ConversationPane({
   const threadLoaded = thread !== undefined;
   // El diálogo del objetivo, abierto desde el compositor o desde su franja.
   const [goalOpen, setGoalOpen] = useState(false);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const objetivo = current.conversacion.objetivo;
 
   // Al abrirla, y al terminar su turno: lo guardado es la versión definitiva.
@@ -171,7 +173,12 @@ export function ConversationPane({
         <RootsContext.Provider value={roots}>
           <TasksContext.Provider value={tasks}>
             <ChatActionsContext.Provider value={actions}>
-              <Transcript thread={thread} running={running} onLoadOlder={() => void loadOlder(id)} />
+              <Transcript
+                thread={thread}
+                running={running}
+                resumen={current.conversacion.resumen}
+                onLoadOlder={() => void loadOlder(id)}
+              />
             </ChatActionsContext.Provider>
           </TasksContext.Provider>
         </RootsContext.Provider>
@@ -373,6 +380,23 @@ export function ConversationPane({
             onDeliver={() => void run({ type: "deliver_queued", conversation: id })}
           />
           {plan && <PlanStrip pasos={plan} running={isBusy(current.turn)} />}
+          {current.conversacion.sugerencia &&
+            current.conversacion.sugerencia !== dismissedSuggestion &&
+            !isBusy(current.turn) &&
+            !workerTask && (
+              <SuggestionChip
+                text={current.conversacion.sugerencia}
+                onUse={() => {
+                  if (current.conversacion.sugerencia) {
+                    insertIntoComposer({
+                      conversation: id,
+                      text: current.conversacion.sugerencia,
+                    });
+                  }
+                }}
+                onDismiss={() => setDismissedSuggestion(current.conversacion.sugerencia)}
+              />
+            )}
           <Composer
             key={id}
             autoFocus={state.selected === id}

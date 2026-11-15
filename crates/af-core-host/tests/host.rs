@@ -8980,3 +8980,96 @@ async fn nothing_staged_or_no_auxiliary_model_is_refused() {
         .await;
     assert_eq!(error_code(&reply_no_staged), Some(ErrorCode::BadRequest));
 }
+
+const RECAP_MESSAGE: &str = "Arregla el login\nFAKE-RESPUESTA: {\"resumen\":\"Hecho el cambio\",\"sugerencia\":\"Ejecuta los tests\"}";
+
+async fn wait_recap(client: &mut Client, id: &ConversacionId) -> af_core::model::Conversacion {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let conversation = client.conversation(id).await;
+        if conversation.resumen.is_some() {
+            return conversation;
+        }
+        assert!(
+            Instant::now() < end,
+            "la conversación no recibió resumen a tiempo"
+        );
+        client.events.clear();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_finished_turn_gets_a_recap_and_a_suggestion() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetSessionAssist { activa: true })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, RECAP_MESSAGE).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let conversation = wait_recap(&mut client, &id).await;
+    assert_eq!(conversation.resumen.as_deref(), Some("Hecho el cambio"));
+    assert_eq!(
+        conversation.sugerencia.as_deref(),
+        Some("Ejecuta los tests")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_next_message_clears_them() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetSessionAssist { activa: true })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, RECAP_MESSAGE).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let conversation = wait_recap(&mut client, &id).await;
+    assert!(conversation.resumen.is_some());
+    assert!(conversation.sugerencia.is_some());
+
+    client.say(&id, "otro mensaje").await;
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.resumen, None);
+    assert_eq!(conversation.sugerencia, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn with_assist_off_nothing_is_asked() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    assert_eq!(
+        client.call(set_auxiliary("claude", None)).await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetSessionAssist { activa: false })
+            .await,
+        CommandResult::Done
+    );
+    let id = client.new_conversation(core.dir.path()).await;
+    client.say(&id, RECAP_MESSAGE).await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.resumen, None);
+    assert_eq!(conversation.sugerencia, None);
+}

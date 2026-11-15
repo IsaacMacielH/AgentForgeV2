@@ -68,6 +68,8 @@ function info(
       uso: { tokens_entrada: 0, tokens_salida: 0, coste_micro_usd: 0, turnos: 0, contexto_tokens: null, contexto_ventana: null },
       objetivo: null,
       grupo: null,
+      resumen: null,
+      sugerencia: null,
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },
     updated_at_ms: opts.ms ?? 1000,
