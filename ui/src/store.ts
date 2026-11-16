@@ -6,6 +6,7 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
 import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
+import type { Hormiguero } from "./generated/Hormiguero";
 import type { Mensaje } from "./generated/Mensaje";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { ModeloReserva } from "./generated/ModeloReserva";
@@ -80,6 +81,8 @@ export type State = {
   scheduled: TareaProgramada[];
   /** Si el resumen y la sugerencia tras el turno están activos. */
   assist: boolean;
+  /** Los hormigueros vivos. */
+  hormigueros: Hormiguero[];
   needsSnapshot: boolean;
 };
 
@@ -131,6 +134,7 @@ export const initialState: State = {
   mcpServers: [],
   scheduled: [],
   assist: false,
+  hormigueros: [],
   needsSnapshot: false,
 };
 
@@ -237,6 +241,17 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       );
       return { ...state, seq, conversations: [event.info, ...others] };
     }
+    case "anthill_changed": {
+      // Si ya está, conserva su sitio; si no, entra al final.
+      const existe = state.hormigueros.some((h) => h.id === event.hormiguero.id);
+      const hormigueros = existe
+        ? state.hormigueros.map((h) => (h.id === event.hormiguero.id ? event.hormiguero : h))
+        : [...state.hormigueros, event.hormiguero];
+      return { ...state, seq, hormigueros };
+    }
+    // El tablero se lee con `get_board`: este aviso aún no cambia nada en la vista.
+    case "board_posted":
+      return { ...state, seq };
     case "conversation_removed": {
       const id = event.conversation;
       return {
@@ -328,6 +343,7 @@ export function reducer(state: State, action: Action): State {
         mcpServers: action.snapshot.servidores_mcp,
         scheduled: action.snapshot.programadas,
         assist: action.snapshot.asistencia,
+        hormigueros: action.snapshot.hormigueros,
         needsSnapshot: false,
       };
     case "events": {

@@ -497,7 +497,9 @@ export function ConversationPane({
             onRemoveRoot={removeRoot}
             onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
             onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
-            onWorkMode={(forma, equipo) => void run({ type: "set_work_mode", conversation: id, forma, equipo })}
+            onWorkMode={(forma, equipo) =>
+              void run({ type: "set_work_mode", conversation: id, forma, equipo, anthill: { modelos: [] } })
+            }
             roles={state.roles}
             onEditRoles={onEditRoles}
             savedTexts={state.savedTexts}

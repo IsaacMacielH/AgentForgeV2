@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { CoreEvent } from "./generated/CoreEvent";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
+import type { Hormiguero } from "./generated/Hormiguero";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
@@ -39,6 +40,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     revision: null,
     revisa_a: null,
     bifurcada_de: null,
+    anthill: { modelos: [] },
+    hormiga: null,
   },
   turn,
   updated_at_ms: 1,
@@ -75,6 +78,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   reserva: null,
   programadas: [],
   asistencia: false,
+  hormigueros: [],
 });
 const task =(id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,
@@ -524,6 +528,48 @@ describe("tareas programadas", () => {
     expect(state.assist).toBe(true);
     state = events(state, [3, { type: "session_assist_changed", activa: false }]);
     expect(state.assist).toBe(false);
+  });
+
+  it("anthill_changed añade al final y, repetido con el mismo id, sustituye sin moverlo", () => {
+    const hormiguero = (id: string, titulo: string): Hormiguero => ({
+      id,
+      coordinador: id,
+      titulo,
+      miembros: [],
+      cabeza: 0,
+      terminado: false,
+      creado_ms: 1,
+    });
+    let state = events(initialState, [1, { type: "anthill_changed", hormiguero: hormiguero("h1", "Uno") }]);
+    expect(state.hormigueros.map((h) => h.titulo)).toEqual(["Uno"]);
+    state = events(state, [2, { type: "anthill_changed", hormiguero: hormiguero("h2", "Dos") }]);
+    expect(state.hormigueros.map((h) => h.titulo)).toEqual(["Uno", "Dos"]);
+    state = events(state, [3, { type: "anthill_changed", hormiguero: hormiguero("h1", "Uno bis") }]);
+    expect(state.hormigueros.map((h) => h.titulo)).toEqual(["Uno bis", "Dos"]);
+    expect(state.seq).toBe(3);
+  });
+
+  it("board_posted avanza seq y no cambia los hormigueros", () => {
+    const hormiguero: Hormiguero = {
+      id: "h1",
+      coordinador: "c1",
+      titulo: "Uno",
+      miembros: [],
+      cabeza: 1,
+      terminado: false,
+      creado_ms: 1,
+    };
+    let state = events(initialState, [1, { type: "anthill_changed", hormiguero }]);
+    state = events(state, [
+      2,
+      {
+        type: "board_posted",
+        hormiguero: "h1",
+        post: { seq: 1, autor: "coordinator", texto: "hola", ms: 2, tipo: "normal", menciones: [], todos: false },
+      },
+    ]);
+    expect(state.seq).toBe(2);
+    expect(state.hormigueros).toEqual([hormiguero]);
   });
 });
 

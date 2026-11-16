@@ -45,6 +45,8 @@ function mkInfo(
       revision: null,
       revisa_a: null,
       bifurcada_de: null,
+      anthill: { modelos: [] },
+      hormiga: null,
     },
     turn: { state: "idle" },
     updated_at_ms: opts.updated_at_ms ?? 1000,
