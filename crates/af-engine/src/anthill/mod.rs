@@ -599,7 +599,7 @@ impl Actor {
         Ok(())
     }
 
-    /// Los hilos de los workers vivos de un hormiguero, para borrarlos con su coordinador.
+    /// Los hilos de los workers de un hormiguero, para borrarlos con su coordinador.
     pub(crate) fn anthill_worker_threads(&self, id: &ConversacionId) -> Vec<ConversacionId> {
         let Some(anthill) = self.anthills.get(&HormigueroId(id.0.clone())) else {
             return Vec::new();
@@ -607,7 +607,7 @@ impl Actor {
         anthill
             .miembros
             .iter()
-            .filter(|member| member.papel == PapelMiembro::Worker && !member.eliminado)
+            .filter(|member| member.papel == PapelMiembro::Worker)
             .filter_map(|member| member.conversacion.clone())
             .collect()
     }

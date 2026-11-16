@@ -5266,12 +5266,27 @@ async fn deleting_the_coordinator_takes_its_workers_and_its_board() {
     client
         .say(
             &id,
-            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", "calla"),
+                anthill_add("docs", "calla"),
+            ])),
         )
         .await;
     client.wait_text(&id, "\"status\":\"added\"").await;
     let parser = anthill_thread(&mut client, &id, "parser").await;
+    let docs = anthill_thread(&mut client, &id, "docs").await;
     assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(client.wait_turn(&docs).await, TurnState::Idle);
+    // Uno de los dos ya está eliminado cuando se borra el coordinador.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "parser"},
+            }])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"killed\"").await;
     assert_eq!(
         client
             .call(Command::DeleteConversation {
@@ -5282,12 +5297,7 @@ async fn deleting_the_coordinator_takes_its_workers_and_its_board() {
     );
     let snapshot = client.snapshot().await;
     assert!(snapshot.hormigueros.is_empty());
-    assert!(
-        snapshot
-            .conversations
-            .iter()
-            .all(|info| info.conversacion.hormiga.is_none())
-    );
+    assert!(snapshot.conversations.is_empty());
     let (posts, cabeza) = anthill_board(&mut client, &id).await;
     assert_eq!(cabeza, 0);
     assert!(posts.is_empty());
