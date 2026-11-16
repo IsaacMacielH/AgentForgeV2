@@ -207,6 +207,21 @@ Se muestran desde el principio (Q10). Autocontinuar queda en [PROMPTPENDIENTE](P
 
 **Roles y equipo (2026-11-09, H10-19).** Los perfiles de worker son **roles** globales: nombre, cuándo usarlo (lo lee el orquestador), CLI, modelos por defecto (vacío: cualquiera), tope de permisos e instrucciones, en Ajustes → Roles, junto a unas instrucciones para todo orquestador. El **equipo** de una conversación guarda solo lo que difiere: los roles apagados y los modelos de cada rol; un rol nuevo entra encendido. Cambiarlo en una conversación lo guarda también en su espacio, y las conversaciones nuevas del espacio empiezan con él. El motor aplica la elección: `list_agents` devuelve los roles del equipo, `delegate_task` recibe `role`, rechaza un modelo no permitido y, sin modelo, usa el primero permitido en lugar del predeterminado de la CLI. Las instrucciones del rol van delante del encargo, sin quitar las reglas de abajo, y el modo del worker es el menor entre la conversación y el rol. Al pasar a roles, cada CLI recibió un rol «General» con cualquier modelo, y las CLIs que una conversación tenía elegidas pasaron a su equipo.
 
+**Solo se delega con `delegate_task` (2026-11-15, H10-21).** En Orquestar, el orquestador no usa las formas de delegar de su propia CLI. Sin esto, Claude repartía el trabajo con su herramienta `Agent`: no había tarea, ni tarjeta, ni worker de otra CLI, y el subagente heredaba los permisos del orquestador. El usuario no tiene que nombrar `delegate_task`: pida como pida que se reparta, solo vale esa herramienta. Se impone en tres sitios:
+
+1. Una regla fija de AgentForge delante de cada turno del orquestador (`ORCHESTRATOR_RULE`, en `af-engine/src/context.rs`). También le pide que no lance otros agentes desde la terminal.
+2. La descripción de `delegate_task`, que cada CLI envía al modelo con sus herramientas.
+3. Una barrera de la CLI, donde existe:
+
+| CLI | Barrera | Medido en |
+|---|---|---|
+| Claude | `--disallowedTools Agent,Task,SendMessage,ListAgents,RemoteTrigger`: la CLI deja de ofrecérselas al modelo | 2.1.323 |
+| Codex | `agents.enabled = false` en la configuración del hilo: desaparecen `spawn_agent` y el resto de `collaboration`. `features.multi_agent = false` no basta, porque el catálogo de modelos impone la versión 2 de los subagentes | 0.164.0 |
+| OpenCode | `permission.task = "deny"`: deja de ofrecer `subagent` | 2.3.0 |
+| Agy | Ninguna (Q11): solo le llegan la regla y la descripción | — |
+
+En Directo y en los workers no cambia nada: ahí cada CLI usa sus subagentes como quiera.
+
 ### Herramientas MCP del orquestador
 
 | Herramienta | Función |

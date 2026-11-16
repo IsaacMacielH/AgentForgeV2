@@ -2658,6 +2658,9 @@ impl Actor {
             af_workspace::config::instructions(Path::new(&cwd)),
             repo_settings && is_claude,
         );
+        // Quien orquesta solo delega con `delegate_task`: se le dice en cada turno y, donde la CLI lo
+        // permite, se le quitan sus subagentes. En Directo y en un worker no cambia nada.
+        let orchestrating = self.role_of(&id) == orchestration::Role::Orchestrator;
         // Lo que pediste en Ajustes para orquestar va con las instrucciones: se repite si cambia.
         let note = self.orchestrator_note(&id);
         let mut printed = selected.clone();
@@ -2776,7 +2779,13 @@ impl Actor {
             model: model.as_deref(),
             effort: effort.as_deref(),
             resume: resume.as_deref(),
-            prompt: context::prompt(&manifest_roots, &instructions, note.as_deref(), &text),
+            prompt: context::prompt(
+                &manifest_roots,
+                &instructions,
+                orchestrating,
+                note.as_deref(),
+                &text,
+            ),
             attachments,
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
@@ -2784,6 +2793,7 @@ impl Actor {
             extra_mcp: &extra_mcp,
             disallowed: &disallowed,
             denials: &denials,
+            no_subagents: orchestrating,
             max_budget_usd: budget.as_deref(),
             repo_settings,
             repo_mcp,

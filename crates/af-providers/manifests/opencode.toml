@@ -26,6 +26,8 @@ heredar = ["OPENCODE_API_KEY"]
 [acp]
 config_env = "OPENCODE_CONFIG_CONTENT"
 raices_en = "external_directory"
+# En 2.3.0 la herramienta se llama `subagent`, y `task` sigue valiendo como su clave de permiso.
+subagentes_en = "task"
 estado_env = "XDG_STATE_HOME"
 
 [acp.sin_config_repo]

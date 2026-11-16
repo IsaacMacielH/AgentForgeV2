@@ -271,6 +271,7 @@ impl Actor {
             bridge: None,
             extra_mcp: &[],
             disallowed: &[],
+            no_subagents: false,
             denials: &Denials::default(),
             max_budget_usd: None,
             repo_settings: false,

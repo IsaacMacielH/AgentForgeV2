@@ -281,7 +281,7 @@ fn orchestrator_definitions() -> Vec<Value> {
         ),
         define(
             "delegate_task",
-            "Delega una tarea en un worker. Responde enseguida con su task_id: no esperes dentro del turno; AgentForge te despierta con los resultados cuando terminen todas tus tareas o falle una.",
+            "Delega una tarea en un worker. Es la única forma de delegar en esta conversación: no uses los subagentes ni las herramientas de delegación de tu CLI. Responde enseguida con su task_id: no esperes dentro del turno; AgentForge te despierta con los resultados cuando terminen todas tus tareas o falle una.",
             &json!({
                 "prompt": {"type": "string", "description": "El encargo, completo: el worker no ve esta conversación."},
                 "role": {"type": "string", "description": "El rol, de list_agents. Decide la CLI y los modelos que puede usar."},

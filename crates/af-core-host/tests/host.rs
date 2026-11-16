@@ -4071,6 +4071,92 @@ fn all_notified(tasks: &[Tarea], count: usize) -> bool {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_orchestrator_can_only_delegate_with_agentforge() {
+    const OWN: &str = "--disallowedTools Agent,Task,SendMessage,ListAgents,RemoteTrigger";
+    const RULE: &str = "Es la única forma de delegar";
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+
+    // Claude se lanza sin sus subagentes, y la regla le llega aunque el usuario no haya escrito nada en
+    // Ajustes. También en el segundo turno, con la sesión reanudada.
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client.say(&boss, "args").await;
+    assert_eq!(client.wait_turn(&boss).await, TurnState::Idle);
+    let args = client.last_text(&boss).await;
+    assert!(args.contains(OWN), "{args}");
+    for _ in 0..2 {
+        client.say(&boss, "context").await;
+        assert_eq!(client.wait_turn(&boss).await, TurnState::Idle);
+        let context = client.last_text(&boss).await;
+        assert!(context.contains(RULE), "{context}");
+        assert!(context.contains("`delegate_task`"), "{context}");
+    }
+
+    // En Directo conserva lo suyo y no se le dice nada.
+    let direct = client.conversation_with(&folder, "claude").await;
+    client.say(&direct, "args").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let args = client.last_text(&direct).await;
+    assert!(!args.contains("--disallowedTools"), "{args}");
+    client.say(&direct, "context").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let context = client.last_text(&direct).await;
+    assert!(!context.contains("delegate_task"), "{context}");
+
+    // Al pasar la misma conversación a Orquestar los pierde, y al volver a Directo los recupera.
+    client.set_team(&direct, Equipo::default()).await;
+    client.say(&direct, "args").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let args = client.last_text(&direct).await;
+    assert!(args.contains(OWN), "{args}");
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: direct.clone(),
+                forma: FormaTrabajo::Directo,
+                equipo: Equipo::default(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&direct, "args").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let args = client.last_text(&direct).await;
+    assert!(!args.contains("--disallowedTools"), "{args}");
+
+    // Codex: sus agentes apagados en la configuración del hilo.
+    let boss = client
+        .orchestrator(&folder, "codex", ModoPermisos::Preguntar)
+        .await;
+    client.say(&boss, "args").await;
+    assert_eq!(client.wait_turn(&boss).await, TurnState::Idle);
+    let args = client.last_text(&boss).await;
+    assert!(args.contains(r#""agents":{"enabled":false}"#), "{args}");
+    let direct = client.conversation_with(&folder, "codex").await;
+    client.say(&direct, "args").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let args = client.last_text(&direct).await;
+    assert!(!args.contains(r#""agents""#), "{args}");
+
+    // OpenCode: su herramienta de subagentes, rechazada en su configuración.
+    let boss = client
+        .orchestrator(&folder, "opencode", ModoPermisos::Preguntar)
+        .await;
+    client.say(&boss, "args").await;
+    assert_eq!(client.wait_turn(&boss).await, TurnState::Idle);
+    let args = client.last_text(&boss).await;
+    assert!(args.contains(r#""task":"deny""#), "{args}");
+    let direct = client.conversation_with(&folder, "opencode").await;
+    client.say(&direct, "args").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let args = client.last_text(&direct).await;
+    assert!(args.contains(r#""task":"ask""#), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_orchestrator_delegates_and_is_woken_with_facts_apart_from_what_was_declared() {
     let core = Core::start();
     let folder = project(&core);

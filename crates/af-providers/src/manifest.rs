@@ -122,6 +122,8 @@ pub struct AjustesAcp {
     pub config_env: Option<String>,
     /// La clave de `permission` que recibe un patrón por raíz añadida.
     pub raices_en: Option<String>,
+    /// La clave de `permission` de su herramienta de subagentes: al orquestar va en `deny`.
+    pub subagentes_en: Option<String>,
     /// La variable con la carpeta de su estado: una por conversación.
     pub estado_env: Option<String>,
     /// Variables que apagan la configuración del repositorio hasta que se acepte (Q23).

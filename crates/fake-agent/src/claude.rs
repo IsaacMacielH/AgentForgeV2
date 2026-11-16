@@ -412,7 +412,8 @@ fn mention(stream: &mut Stream, args: &[String]) -> io::Result<u8> {
 /// Separa el bloque que añade el motor de lo que escribió el usuario.
 fn split_context(prompt: &str) -> (&str, &str) {
     const CLOSE: &str = "</agentforge-contexto>";
-    if prompt.starts_with("<agentforge-contexto>")
+    // Delante del bloque puede ir lo que AgentForge le dice a quien orquesta.
+    if prompt.contains("<agentforge-contexto>")
         && let Some(end) = prompt.find(CLOSE)
     {
         let (block, rest) = prompt.split_at(end + CLOSE.len());

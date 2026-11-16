@@ -44,6 +44,8 @@ pub struct CodexTurn {
     pub mcp: Option<crate::driver::McpBridge>,
     /// Los servidores MCP del usuario. Codex solo recibe los locales.
     pub extra_mcp: Vec<crate::driver::ExtraMcp>,
+    /// Sin sus subagentes: al orquestar solo se delega con `delegate_task`.
+    pub no_subagents: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -202,6 +204,11 @@ impl CodexDriver {
         let mut config = json!({"project_doc_max_bytes": 0});
         if !self.turn.add_dirs.is_empty() {
             config["sandbox_workspace_write"] = json!({"writable_roots": self.turn.add_dirs});
+        }
+        // `agents.enabled` quita `spawn_agent` y las demás de `collaboration` (medido en 0.164.0). Con
+        // `features.multi_agent` no basta: el catálogo de modelos impone la versión 2 de los subagentes.
+        if self.turn.no_subagents {
+            config["agents"] = json!({"enabled": false});
         }
         // Va por stdin, así que el token no queda en el argv. Sus herramientas no piden permiso: son de
         // AgentForge, y lo que hacen se ve en el transcript.
@@ -916,6 +923,25 @@ mod tests {
         driver.on_line(br#"{"id":2,"error":{"code":-1,"message":"no rollout found"}}"#);
         assert!(driver.session_gone());
         assert_eq!(driver.failed_kind(), Some(ProviderErrorKind::Other));
+    }
+
+    #[test]
+    fn without_subagents_the_thread_turns_its_agents_off() {
+        let config = |no_subagents: bool, resume: Option<&str>| {
+            let mut driver = CodexDriver::new(CodexTurn {
+                model: Some("gpt-6-luna".to_owned()),
+                resume: resume.map(str::to_owned),
+                no_subagents,
+                ..turn()
+            });
+            driver.start();
+            let actions = driver.on_line(br#"{"id":1,"result":{}}"#);
+            written(&actions)[1]["params"]["config"].clone()
+        };
+        assert_eq!(config(true, None)["agents"], json!({"enabled": false}));
+        // También al reanudar: el hilo pudo abrirse en Directo.
+        assert_eq!(config(true, Some("t"))["agents"], json!({"enabled": false}));
+        assert!(config(false, None).get("agents").is_none());
     }
 
     #[test]

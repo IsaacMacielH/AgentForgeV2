@@ -16,6 +16,8 @@ pub struct TurnRequest<'a> {
     pub bridge_tools: bool,
     /// Reglas `deny` para la CLI: hacen falta donde no llega a preguntar.
     pub disallowed: &'a [String],
+    /// Sin sus formas propias de delegar: al orquestar solo se delega con `delegate_task`.
+    pub no_subagents: bool,
     /// El id de sesión que se reanuda.
     pub resume: Option<&'a str>,
     /// El modelo. Sin valor, el predeterminado de la CLI.
@@ -31,6 +33,17 @@ pub struct TurnRequest<'a> {
     /// Si se cargan también los MCP del repositorio.
     pub repo_mcp: bool,
 }
+
+/// Las herramientas con que Claude reparte trabajo por su cuenta: lanzar un subagente (`Agent`, que el
+/// `init` de la CLI llama `Task`), hablar con otros agentes y lanzar uno en la nube. Con ellas en
+/// `--disallowedTools`, la CLI no se las ofrece al modelo (medido en 2.1.323).
+pub const OWN_DELEGATION: [&str; 5] = [
+    "Agent",
+    "Task",
+    "SendMessage",
+    "ListAgents",
+    "RemoteTrigger",
+];
 
 /// Los modos de Claude (Q16).
 const fn mode_flag(mode: ModoPermisos) -> &'static str {
@@ -95,9 +108,13 @@ pub fn args(request: &TurnRequest<'_>) -> Result<Vec<OsString>, ValueRejected> {
             args.push("mcp__agentforge".into());
         }
     }
-    if !request.disallowed.is_empty() {
+    let mut disallowed: Vec<&str> = request.disallowed.iter().map(String::as_str).collect();
+    if request.no_subagents {
+        disallowed.extend(OWN_DELEGATION);
+    }
+    if !disallowed.is_empty() {
         args.push("--disallowedTools".into());
-        args.push(request.disallowed.join(",").into());
+        args.push(disallowed.join(",").into());
     }
     let mut value = |flag: &str, value: Option<&str>| -> Result<(), ValueRejected> {
         if let Some(value) = value {
@@ -228,6 +245,32 @@ mod tests {
             args.windows(2)
                 .any(|w| w == ["--disallowedTools", "Write,Bash(rm:*)"])
         );
+    }
+
+    #[test]
+    fn without_subagents_its_own_delegation_joins_the_deny_rules() {
+        const OWN: &str = "Agent,Task,SendMessage,ListAgents,RemoteTrigger";
+        let deny_list = |request: &TurnRequest<'_>| {
+            let args = args(request).unwrap();
+            let args = text(&args);
+            args.iter()
+                .position(|arg| *arg == "--disallowedTools")
+                .map(|at| args[at + 1].to_owned())
+        };
+        let rules = ["Write".to_owned()];
+        let with_rules = deny_list(&TurnRequest {
+            disallowed: &rules,
+            no_subagents: true,
+            ..TurnRequest::default()
+        });
+        assert_eq!(with_rules, Some(format!("Write,{OWN}")));
+        let alone = deny_list(&TurnRequest {
+            no_subagents: true,
+            ..TurnRequest::default()
+        });
+        assert_eq!(alone.as_deref(), Some(OWN));
+        // En Directo no se le quita nada.
+        assert_eq!(deny_list(&TurnRequest::default()), None);
     }
 
     #[test]

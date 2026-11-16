@@ -30,6 +30,7 @@ AgentForge lanza CLIs de agentes (Claude Code, Codex, OpenCode y Agy) **con tus 
 | Un token de un turno terminado no vale | `a_token_of_a_finished_turn_is_refused` |
 | Sin núcleo, el puente deniega; una petición mal formada o recursiva se rechaza | `without_a_core_it_denies`, `a_malformed_request_or_recursion_is_rejected` y `without_a_core_it_denies_and_recursion_is_rejected` |
 | Cada papel recibe solo sus herramientas: un worker no recibe `delegate_task`, y el núcleo no se la acepta aunque use su token directamente | `each_role_gets_only_its_tools`, `a_worker_is_offered_submit_result_and_never_delegate` y `a_worker_cannot_delegate_and_a_push_asks_unless_the_user_asked_for_it` |
+| En Orquestar, Claude, Codex y OpenCode se lanzan sin sus subagentes: solo pueden delegar con `delegate_task`. Con Agy es solo una petición en el prompt | `an_orchestrator_can_only_delegate_with_agentforge` y `orchestrating_takes_from_each_cli_its_own_way_to_delegate`. Con las CLIs reales (Claude 2.1.323, Codex 0.164.0 y OpenCode 2.3.0), el modelo deja de tener esas herramientas (2026-11-15) |
 
 **El token de Agy va en el entorno de su proceso**, porque su perfil es compartido. Los comandos que ejecute Agy también lo ven. Solo sirve para las herramientas de su propio papel (`docs/roadmap/h8-informe.md`).
 
@@ -118,4 +119,5 @@ Las tarjetas siguen preguntando aunque el agente «crea» que algo está permiti
 - La DACL del pipe y los permisos del archivo del token: código, sin test propio.
 - Los campos de tarjeta y de códigos de un solo uso en el navegador.
 - El push con tarjeta con una CLI real: el host lo prueba, pero en real ningún worker llegó a intentarlo con tarjeta (`docs/roadmap/h8-informe.md`).
+- Que un orquestador no lance otra CLI de agentes desde la terminal (`claude -p`, `codex exec`): solo se le pide en el prompt, y el comando pasa por los permisos de siempre.
 - Que una CLI no cambie su comportamiento entre versiones. Las capacidades se midieron con versiones concretas; una versión nueva puede cambiar lo que hace cumplir.

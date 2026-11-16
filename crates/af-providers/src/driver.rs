@@ -124,6 +124,9 @@ pub struct TurnSpec<'a> {
     pub disallowed: &'a [String],
     /// Reglas `deny` para las CLIs que las aceptan en su configuración.
     pub denials: &'a Denials,
+    /// Sin sus formas propias de delegar: en Orquestar solo se delega con `delegate_task`. Cada familia
+    /// lo impide como puede; `headless-ndjson` no puede, y ahí solo se le pide en el prompt.
+    pub no_subagents: bool,
     /// Tope de gasto del turno, en dólares.
     pub max_budget_usd: Option<&'a str>,
     /// Si se carga la configuración del repositorio (Q23).
@@ -383,6 +386,10 @@ fn acp_permissions(spec: &TurnSpec<'_>) -> Option<Value> {
     for path in &spec.denials.read_paths {
         add_rule(&mut permission, "read", &format!("{path}/**"), "deny");
     }
+    // Con `deny`, la CLI ni siquiera ofrece la herramienta al modelo (medido en OpenCode 2.3.0).
+    if let (true, Some(key)) = (spec.no_subagents, &spec.manifest.acp.subagentes_en) {
+        permission.insert(key.clone(), json!("deny"));
+    }
     Some(Value::Object(permission))
 }
 
@@ -400,6 +407,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 mcp_config: spec.bridge.and_then(|bridge| bridge.config_file.as_deref()),
                 bridge_tools: spec.bridge.is_some_and(|bridge| bridge.tools),
                 disallowed: spec.disallowed,
+                no_subagents: spec.no_subagents,
                 resume: spec.resume,
                 model: spec.model,
                 effort: spec.effort,
@@ -455,6 +463,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     // Codex pregunta por su protocolo: el servidor solo hace falta para orquestar.
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
                     extra_mcp: spec.extra_mcp.to_vec(),
+                    no_subagents: spec.no_subagents,
                 })),
             })
         }
@@ -633,6 +642,7 @@ mod bridge_tests {
             extra_mcp,
             disallowed: &[],
             denials: &Denials::default(),
+            no_subagents: false,
             max_budget_usd: None,
             repo_settings: false,
             repo_mcp: false,
@@ -664,6 +674,69 @@ mod bridge_tests {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect::<Vec<_>>()
             .join(" ")
+    }
+
+    #[test]
+    fn orchestrating_takes_from_each_cli_its_own_way_to_delegate() {
+        let registry = Registry::load(None);
+        let dir = std::env::temp_dir();
+        let denials = Denials::default();
+        let spec = |id: &str, mode: ModoPermisos, no_subagents: bool| TurnSpec {
+            manifest: registry.get(id).unwrap(),
+            mode,
+            model: Some("m"),
+            effort: None,
+            resume: None,
+            prompt: "hola".to_owned(),
+            attachments: Vec::new(),
+            cwd: r"D:\p",
+            add_dirs: &[],
+            bridge: None,
+            extra_mcp: &[],
+            disallowed: &[],
+            denials: &denials,
+            no_subagents,
+            max_budget_usd: None,
+            repo_settings: false,
+            repo_mcp: false,
+            state_dir: &dir,
+        };
+        let ask = ModoPermisos::Preguntar;
+
+        // Claude: la CLI deja de ofrecérselas al modelo.
+        let claude = plan_turn(spec("claude", ask, true)).unwrap();
+        assert!(
+            argv(&claude)
+                .contains("--disallowedTools Agent,Task,SendMessage,ListAgents,RemoteTrigger")
+        );
+        let direct = plan_turn(spec("claude", ask, false)).unwrap();
+        assert!(!argv(&direct).contains("--disallowedTools"));
+
+        // Codex: sus agentes, apagados en la configuración del hilo.
+        let thread_config = |no_subagents: bool| {
+            let mut codex = plan_turn(spec("codex", ask, no_subagents)).unwrap();
+            let sent = stdin_of(&mut codex.driver, &[br#"{"id":1,"result":{}}"#]);
+            let thread: Value = serde_json::from_str(sent.lines().nth(2).unwrap()).unwrap();
+            assert_eq!(thread["method"], "thread/start");
+            thread["params"]["config"].clone()
+        };
+        assert_eq!(thread_config(true)["agents"], json!({"enabled": false}));
+        assert!(thread_config(false).get("agents").is_none());
+
+        // OpenCode: su herramienta de subagentes en `deny`, también en Acceso total.
+        let task = |mode: ModoPermisos, no_subagents: bool| {
+            acp_permissions(&spec("opencode", mode, no_subagents)).unwrap()["task"].clone()
+        };
+        assert_eq!(task(ask, true), "deny");
+        assert_eq!(task(ModoPermisos::AccesoTotal, true), "deny");
+        assert_eq!(task(ask, false), "ask");
+        assert_eq!(task(ModoPermisos::AccesoTotal, false), "allow");
+
+        // Agy no tiene con qué impedirlo: se lanza igual, y solo se le pide en el prompt.
+        assert_eq!(
+            argv(&plan_turn(spec("agy", ask, true)).unwrap()),
+            argv(&plan_turn(spec("agy", ask, false)).unwrap())
+        );
     }
 
     #[test]
@@ -911,6 +984,7 @@ mod coverage_tests {
                     extra_mcp: &[],
                     disallowed: &[],
                     denials: &Denials::default(),
+                    no_subagents: false,
                     max_budget_usd: None,
                     repo_settings: false,
                     repo_mcp: false,

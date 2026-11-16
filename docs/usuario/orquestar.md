@@ -9,6 +9,8 @@ El botón «Directo ▾» del cuadro de escribir elige cómo se trabaja en la co
 
 Cualquiera de las cuatro CLIs puede ser orquestador, y cualquiera puede ser worker.
 
+Mientras orquesta, el orquestador **solo reparte trabajo a los workers de AgentForge**. No tienes que decirle cómo: pídeselo con tus palabras («mándaselo a un worker», «que lo haga otro agente»). Los subagentes propios de su CLI quedan apagados: Claude, Codex y OpenCode se lanzan sin ellos. A Agy solo se le pide, porque AgentForge no puede quitarle nada. En Directo, cada CLI sigue usando los suyos.
+
 ## Roles
 
 Un **rol** es un tipo de worker: Frontend, Backend, QA… Se crean en **Ajustes → Roles** (o con «Editar roles» desde el Equipo) y valen para todos los proyectos. Cada uno tiene:
