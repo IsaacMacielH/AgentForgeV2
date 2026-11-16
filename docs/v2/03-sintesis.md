@@ -25,7 +25,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Q3 | Navegador | Real, con WebView2, en un panel y controlable por los agentes. Windows primero |
 | Q4 | Incomodidades de V1, por prioridad | 1) demasiadas decisiones antes de enviar; 2) tarjetas que interrumpen sin explicar; 3) abrir y cambiar de carpeta; 4) aspecto «de herramienta»; 5) texto y scroll distintos a una app web. Objetivo visual: Claude de escritorio y Antigravity |
 | Q5 | No-objetivos | Ver §3 |
-| Q7 | Modos | Dos controles: permisos (Solo lectura, Preguntar, Aceptar ediciones, Automático, Acceso total) y forma de trabajo (Directo u Orquestar). Acceso total exige confirmación por conversación y nunca se guarda como predeterminado |
+| Q7 | Modos | Dos controles: permisos (Solo lectura, Preguntar, Aceptar ediciones, Automático, Acceso total) y forma de trabajo (Directo, Orquestar o Anthill; Anthill desde 2026-11-16, ver `docs/plan/anthill/README.md`). Acceso total exige confirmación por conversación y nunca se guarda como predeterminado |
 | Q8 | Transcript y TUI | Protocolo por defecto, con la TUI nativa de la sesión en un panel de terminal. **Debe funcionar de verdad**, a diferencia de V1 |
 | Q9 | Núcleo | Proceso aparte comunicado por IPC, instalado junto con la app. Al cerrar la ventana se ofrece seguir en segundo plano o detener todo |
 | Q10 | Primer alcance | Lienzo con paneles, varias raíces, transcript, permisos, Inbox, selector de modelos, terminal, navegador, los cuatro proveedores, orquestador con workers. Se muestran los límites de uso. Lo demás, en [PROMPTPENDIENTE](PROMPTPENDIENTE.md) |

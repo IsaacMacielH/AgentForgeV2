@@ -1260,6 +1260,7 @@ mod tests {
             retirado: false,
             preparacion: Vec::new(),
             carpetas: Vec::new(),
+            anthill: af_core::model::EquipoAnthill::default(),
         }
     }
 
@@ -1300,6 +1301,8 @@ mod tests {
                 revision: None,
                 revisa_a: None,
                 bifurcada_de: None,
+                anthill: af_core::model::EquipoAnthill::default(),
+                hormiga: None,
             },
             turn,
             updated_at_ms: updated,

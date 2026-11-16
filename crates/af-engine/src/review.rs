@@ -2,8 +2,8 @@
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Acceso, Autor, Conversacion, ConversacionId, Equipo, EstadoRevision, FormaTrabajo, Mensaje,
-    ModoPermisos, RaizId, Revision, UsoConversacion,
+    Acceso, Autor, Conversacion, ConversacionId, Equipo, EquipoAnthill, EstadoRevision,
+    FormaTrabajo, Mensaje, ModoPermisos, RaizId, Revision, UsoConversacion,
 };
 
 use crate::{Actor, now_ms};
@@ -180,6 +180,8 @@ impl Actor {
             revision: None,
             revisa_a: Some(id.clone()),
             bifurcada_de: None,
+            anthill: EquipoAnthill::default(),
+            hormiga: None,
         };
 
         let revisor_info = ConversationInfo {

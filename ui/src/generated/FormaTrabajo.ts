@@ -3,4 +3,4 @@
 /**
  * Forma de trabajo de la conversación (Q7).
  */
-export type FormaTrabajo = "directo" | "orquestar";
+export type FormaTrabajo = "directo" | "orquestar" | "anthill";

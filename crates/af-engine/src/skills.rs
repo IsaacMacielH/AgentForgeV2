@@ -1045,6 +1045,7 @@ mod tests {
             retirado: false,
             preparacion: Vec::new(),
             carpetas: Vec::new(),
+            anthill: af_core::model::EquipoAnthill::default(),
         };
         storage.save_espacio(&espacio).unwrap();
         drop(storage);

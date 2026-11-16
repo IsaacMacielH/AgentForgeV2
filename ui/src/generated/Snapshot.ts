@@ -5,6 +5,7 @@ import type { Concesion } from "./Concesion";
 import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
 import type { GrupoParalelo } from "./GrupoParalelo";
+import type { Hormiguero } from "./Hormiguero";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModeloReserva } from "./ModeloReserva";
 import type { PendingApproval } from "./PendingApproval";
@@ -117,4 +118,8 @@ programadas: Array<TareaProgramada>,
 /**
  * Si el resumen y la sugerencia tras el turno están activos.
  */
-asistencia: boolean, };
+asistencia: boolean, 
+/**
+ * Los hormigueros vivos.
+ */
+hormigueros: Array<Hormiguero>, };

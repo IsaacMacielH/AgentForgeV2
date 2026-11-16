@@ -15,10 +15,12 @@ import type { ConversacionId } from "./ConversacionId";
 import type { DondeEjecutar } from "./DondeEjecutar";
 import type { Efecto } from "./Efecto";
 import type { Equipo } from "./Equipo";
+import type { EquipoAnthill } from "./EquipoAnthill";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { GitOp } from "./GitOp";
 import type { GrupoId } from "./GrupoId";
+import type { HormigueroId } from "./HormigueroId";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModeloReserva } from "./ModeloReserva";
@@ -198,7 +200,11 @@ forma: FormaTrabajo,
 /**
  * Quién puede trabajar.
  */
-equipo: Equipo, } | { "type": "save_role", 
+equipo: Equipo, 
+/**
+ * En Anthill, los modelos que puede usar para los workers.
+ */
+anthill: EquipoAnthill, } | { "type": "save_role", 
 /**
  * El rol.
  */
@@ -914,4 +920,16 @@ base: string,
 /**
  * Si se abre como borrador.
  */
-borrador: boolean, };
+borrador: boolean, } | { "type": "get_board", 
+/**
+ * El hormiguero.
+ */
+hormiguero: HormigueroId, 
+/**
+ * Solo los mensajes posteriores a este `seq`. 0: desde el principio.
+ */
+since: number, 
+/**
+ * Cuántos, como máximo.
+ */
+limit: number, };

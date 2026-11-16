@@ -13,16 +13,17 @@ use crate::agent::ProviderErrorKind;
 use crate::model::{
     AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, CommitGit, Concesion,
     ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId, DetalleGitHub,
-    DondeEjecutar, Efecto, Equipo, Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo,
-    GrupoId, GrupoParalelo, ItemGitHub, LimiteUso, Mensaje, MensajeEnCola, MensajeId,
-    ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos, OrigenModelos, Preset, PresetId,
-    ProgramadaId, RaizId, RamaGit, Recorrido, RepositorioGitHub, Rol, RolId, ServidorMcp,
-    ServidorMcpId, SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit, Sujeto, Tarea,
-    TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    DondeEjecutar, Efecto, Equipo, EquipoAnthill, Espacio, EspacioId, EstadoGit, EstadoProveedor,
+    FormaTrabajo, GrupoId, GrupoParalelo, Hormiguero, HormigueroId, ItemGitHub, LimiteUso, Mensaje,
+    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
+    OrigenModelos, PostTablero, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido,
+    RepositorioGitHub, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillCatalogItem,
+    SkillDraft, StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId,
+    WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 49;
+pub const PROTOCOL_VERSION: u32 = 50;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -203,6 +204,9 @@ pub enum Command {
         forma: FormaTrabajo,
         /// Quién puede trabajar.
         equipo: Equipo,
+        /// En Anthill, los modelos que puede usar para los workers.
+        #[serde(default)]
+        anthill: EquipoAnthill,
     },
     /// Crea un rol, con el id vacío, o cambia uno que existe.
     SaveRole {
@@ -850,6 +854,16 @@ pub enum Command {
         /// Si se abre como borrador.
         borrador: bool,
     },
+    /// Los mensajes del tablero posteriores a since, de más antiguo a más nuevo.
+    GetBoard {
+        /// El hormiguero.
+        hormiguero: HormigueroId,
+        /// Solo los mensajes posteriores a este `seq`. 0: desde el principio.
+        #[ts(type = "number")]
+        since: u64,
+        /// Cuántos, como máximo.
+        limit: u32,
+    },
 }
 
 /// Qué se le pide a Git.
@@ -1121,6 +1135,14 @@ pub enum CommandResult {
         /// La dirección web de la pull request.
         url: String,
     },
+    /// Los mensajes de un tablero y su cabeza.
+    Board {
+        /// Los mensajes, de más antiguo a más nuevo.
+        posts: Vec<PostTablero>,
+        /// El `seq` del último mensaje del tablero.
+        #[ts(type = "number")]
+        cabeza: u64,
+    },
     /// Falló.
     Error {
         /// Tipo de error.
@@ -1262,6 +1284,8 @@ pub struct Snapshot {
     pub programadas: Vec<TareaProgramada>,
     /// Si el resumen y la sugerencia tras el turno están activos.
     pub asistencia: bool,
+    /// Los hormigueros vivos.
+    pub hormigueros: Vec<Hormiguero>,
 }
 
 fn si() -> bool {
@@ -1860,6 +1884,18 @@ pub enum CoreEvent {
         /// Si la asistencia tras el turno está activa.
         activa: bool,
     },
+    /// Cambió un hormiguero: su título, sus miembros o su estado.
+    AnthillChanged {
+        /// El hormiguero, entero.
+        hormiguero: Hormiguero,
+    },
+    /// Un mensaje nuevo en un tablero.
+    BoardPosted {
+        /// El hormiguero.
+        hormiguero: HormigueroId,
+        /// El mensaje.
+        post: PostTablero,
+    },
     /// Progreso o resultado de una operación de Git en una conversación.
     GitProgress {
         /// La conversación.
@@ -2067,6 +2103,19 @@ mod tests {
                     modelos: vec![crate::model::ModelosRol {
                         rol: RolId("q".into()),
                         modelos: vec!["haiku".into()],
+                    }],
+                },
+                anthill: EquipoAnthill::default(),
+            },
+            Command::SetWorkMode {
+                conversation: ConversacionId("c".into()),
+                forma: FormaTrabajo::Anthill,
+                equipo: Equipo::default(),
+                anthill: EquipoAnthill {
+                    modelos: vec![crate::model::ModeloWorker {
+                        agente: "claude".into(),
+                        modelo: Some("sonnet".into()),
+                        esfuerzo: None,
                     }],
                 },
             },
@@ -2453,6 +2502,11 @@ mod tests {
                 base: "main".into(),
                 borrador: false,
             },
+            Command::GetBoard {
+                hormiguero: HormigueroId("c".into()),
+                since: 12,
+                limit: 20,
+            },
         ];
         for (id, command) in commands.into_iter().enumerate() {
             let message = ClientMessage {
@@ -2490,6 +2544,7 @@ mod tests {
                         reserva: None,
                         programadas: vec![],
                         asistencia: false,
+                        hormigueros: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),
@@ -2623,6 +2678,50 @@ mod tests {
             ServerMessage::Event {
                 seq: 13,
                 event: CoreEvent::ScheduledTasksChanged { tareas: vec![] },
+            },
+            ServerMessage::Response {
+                id: 16,
+                result: CommandResult::Board {
+                    posts: vec![PostTablero {
+                        seq: 1,
+                        autor: "coordinator".into(),
+                        texto: "@parser hola".into(),
+                        ms: 1,
+                        tipo: crate::model::TipoPost::Encargo,
+                        menciones: vec!["parser".into()],
+                        todos: false,
+                    }],
+                    cabeza: 1,
+                },
+            },
+            ServerMessage::Event {
+                seq: 14,
+                event: CoreEvent::AnthillChanged {
+                    hormiguero: Hormiguero {
+                        id: HormigueroId("c".into()),
+                        coordinador: ConversacionId("c".into()),
+                        titulo: "Prueba".into(),
+                        miembros: vec![],
+                        cabeza: 1,
+                        terminado: false,
+                        creado_ms: 1,
+                    },
+                },
+            },
+            ServerMessage::Event {
+                seq: 15,
+                event: CoreEvent::BoardPosted {
+                    hormiguero: HormigueroId("c".into()),
+                    post: PostTablero {
+                        seq: 1,
+                        autor: "coordinator".into(),
+                        texto: "hola".into(),
+                        ms: 2,
+                        tipo: crate::model::TipoPost::Normal,
+                        menciones: vec![],
+                        todos: true,
+                    },
+                },
             },
         ];
         for message in messages {

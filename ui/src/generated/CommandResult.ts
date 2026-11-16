@@ -10,6 +10,7 @@ import type { GrupoParalelo } from "./GrupoParalelo";
 import type { ItemGitHub } from "./ItemGitHub";
 import type { Mensaje } from "./Mensaje";
 import type { MessageHit } from "./MessageHit";
+import type { PostTablero } from "./PostTablero";
 import type { RamaGit } from "./RamaGit";
 import type { Recorrido } from "./Recorrido";
 import type { RepositorioGitHub } from "./RepositorioGitHub";
@@ -200,7 +201,15 @@ detalle: DetalleGitHub, } | { "type": "pull_request",
 /**
  * La dirección web de la pull request.
  */
-url: string, } | { "type": "error", 
+url: string, } | { "type": "board", 
+/**
+ * Los mensajes, de más antiguo a más nuevo.
+ */
+posts: Array<PostTablero>, 
+/**
+ * El `seq` del último mensaje del tablero.
+ */
+cabeza: number, } | { "type": "error", 
 /**
  * Tipo de error.
  */

@@ -56,9 +56,9 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
-    ConversacionId, Efecto, Espacio, EspacioId, EstadoConfig, EstadoProveedor, FormaTrabajo,
-    Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, ServidorMcp, SessionId,
-    Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
+    ConversacionId, Efecto, EquipoAnthill, Espacio, EspacioId, EstadoConfig, EstadoProveedor,
+    FormaTrabajo, Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, ServidorMcp,
+    SessionId, Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -834,7 +834,13 @@ impl Actor {
                 conversation,
                 forma,
                 equipo,
-            } => self.set_work_mode(&conversation, forma, equipo),
+                anthill,
+            } => self.set_work_mode(&conversation, forma, equipo, anthill),
+            // El tablero llega con la fase 2: aún no hay mensajes.
+            Command::GetBoard { .. } => CommandResult::Board {
+                posts: Vec::new(),
+                cabeza: 0,
+            },
             Command::SaveRole { rol } => self.save_role(rol),
             Command::RemoveRole { rol } => self.remove_role(&rol),
             Command::SetOrchestratorInstructions { instrucciones } => {
@@ -1156,6 +1162,7 @@ impl Actor {
                 reserva: self.fallback.clone(),
                 programadas: self.scheduled.clone(),
                 asistencia: self.assist,
+                hormigueros: Vec::new(),
             })
         };
         match read() {
@@ -2201,6 +2208,7 @@ impl Actor {
                     retirado: false,
                     preparacion: Vec::new(),
                     carpetas: Vec::new(),
+                    anthill: EquipoAnthill::default(),
                 };
                 if let Err(error) = self.storage.save_espacio(&espacio) {
                     return internal(&error.to_string());
@@ -2238,6 +2246,7 @@ impl Actor {
                 retirado: false,
                 preparacion: Vec::new(),
                 carpetas: Vec::new(),
+                anthill: EquipoAnthill::default(),
             };
             if let Err(error) = self.storage.save_espacio(&espacio) {
                 return internal(&error.to_string());
@@ -2332,6 +2341,8 @@ impl Actor {
                 revision: None,
                 revisa_a: None,
                 bifurcada_de: None,
+                anthill: EquipoAnthill::default(),
+                hormiga: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),

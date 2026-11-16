@@ -2,6 +2,7 @@
 import type { AccionProyecto } from "./AccionProyecto";
 import type { CarpetaConversaciones } from "./CarpetaConversaciones";
 import type { Equipo } from "./Equipo";
+import type { EquipoAnthill } from "./EquipoAnthill";
 import type { EspacioId } from "./EspacioId";
 
 /**
@@ -57,4 +58,8 @@ preparacion: Array<string>,
 /**
  * Carpetas para agrupar conversaciones dentro de este proyecto.
  */
-carpetas: Array<CarpetaConversaciones>, };
+carpetas: Array<CarpetaConversaciones>, 
+/**
+ * Los modelos de worker que se eligieron la última vez en este proyecto.
+ */
+anthill: EquipoAnthill, };

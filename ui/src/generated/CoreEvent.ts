@@ -9,12 +9,15 @@ import type { ConversationInfo } from "./ConversationInfo";
 import type { Espacio } from "./Espacio";
 import type { EspacioId } from "./EspacioId";
 import type { GrupoParalelo } from "./GrupoParalelo";
+import type { Hormiguero } from "./Hormiguero";
+import type { HormigueroId } from "./HormigueroId";
 import type { Mensaje } from "./Mensaje";
 import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModeloReserva } from "./ModeloReserva";
 import type { OutputLine } from "./OutputLine";
 import type { PendingApproval } from "./PendingApproval";
+import type { PostTablero } from "./PostTablero";
 import type { Preset } from "./Preset";
 import type { ProviderInfo } from "./ProviderInfo";
 import type { Rol } from "./Rol";
@@ -190,7 +193,19 @@ tareas: Array<TareaProgramada>, } | { "type": "session_assist_changed",
 /**
  * Si la asistencia tras el turno está activa.
  */
-activa: boolean, } | { "type": "git_progress", 
+activa: boolean, } | { "type": "anthill_changed", 
+/**
+ * El hormiguero, entero.
+ */
+hormiguero: Hormiguero, } | { "type": "board_posted", 
+/**
+ * El hormiguero.
+ */
+hormiguero: HormigueroId, 
+/**
+ * El mensaje.
+ */
+post: PostTablero, } | { "type": "git_progress", 
 /**
  * La conversación.
  */

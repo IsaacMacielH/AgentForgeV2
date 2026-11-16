@@ -84,6 +84,9 @@ pub struct Espacio {
     /// Carpetas para agrupar conversaciones dentro de este proyecto.
     #[serde(default)]
     pub carpetas: Vec<CarpetaConversaciones>,
+    /// Los modelos de worker que se eligieron la última vez en este proyecto.
+    #[serde(default)]
+    pub anthill: EquipoAnthill,
 }
 
 /// Un comando guardado de un proyecto, que se lanza con un clic.
@@ -195,6 +198,185 @@ impl Equipo {
     }
 }
 
+id!(
+    /// Identificador de un hormiguero: el de la conversación de su coordinador.
+    HormigueroId,
+);
+
+/// Un modelo que el coordinador puede dar a un worker de su hormiguero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ModeloWorker {
+    /// La CLI: el identificador de su manifiesto.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+    /// Su nivel de esfuerzo. Sin valor, el predeterminado de la CLI.
+    pub esfuerzo: Option<String>,
+}
+
+/// En Anthill, los modelos que el coordinador puede dar a los workers. Vacío: no se puede pasar a Anthill.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct EquipoAnthill {
+    /// Los modelos, en orden. Sin `modelo`, su CLI con el modelo predeterminado.
+    #[serde(default)]
+    pub modelos: Vec<ModeloWorker>,
+}
+
+/// Si una conversación es el hilo de un worker de un hormiguero, cuál y con qué nombre.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Hormiga {
+    /// El hormiguero al que pertenece.
+    pub hormiguero: HormigueroId,
+    /// El nombre corto que le puso el coordinador.
+    pub nombre: String,
+}
+
+/// Qué papel tiene un miembro de un hormiguero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum PapelMiembro {
+    /// El coordinador. En el tablero se llama `coordinator`.
+    Coordinador,
+    /// Un worker, con su conversación propia.
+    Worker,
+    /// El monitor. No tiene conversación: lo mueve el motor.
+    Monitor,
+}
+
+/// Con qué se despierta a un miembro.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Despertar {
+    /// Solo con los mensajes que lo mencionan a él o a `@todos`.
+    Menciones,
+    /// Con cualquier mensaje nuevo.
+    Cualquiera,
+}
+
+/// En qué punto está un miembro de un hormiguero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoMiembro {
+    /// Aparcado: no está en un turno y no gasta nada.
+    Esperando,
+    /// En un turno.
+    Trabajando,
+    /// Detenido, a la espera de que se le despierte.
+    Detenido,
+    /// Se eliminó. Su nombre no se reutiliza.
+    Eliminado,
+}
+
+/// Un miembro de un hormiguero: el coordinador, un worker o el monitor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Miembro {
+    /// Su nombre corto, el que se usa en el tablero.
+    pub nombre: String,
+    /// Su papel.
+    pub papel: PapelMiembro,
+    /// Su conversación. Sin valor, solo en el monitor.
+    pub conversacion: Option<ConversacionId>,
+    /// La CLI con la que trabaja: el identificador de su manifiesto.
+    pub agente: String,
+    /// El modelo. Sin valor, el predeterminado de la CLI.
+    pub modelo: Option<String>,
+    /// En qué punto está.
+    pub estado: EstadoMiembro,
+    /// Con qué se le despierta.
+    pub despertar: Despertar,
+    /// El `since` de su última espera.
+    #[ts(type = "number")]
+    pub espera_desde: u64,
+    /// Su cursor de lectura: hasta qué `seq` ha leído.
+    #[ts(type = "number")]
+    pub leido_hasta: u64,
+    /// El último `seq` por el que se le despertó.
+    #[ts(type = "number")]
+    pub avisado_hasta: u64,
+    /// La última cabeza por la que no se le dejó aparcar.
+    #[ts(type = "number")]
+    pub guardia_hasta: u64,
+    /// El `seq` de su último mensaje, si publicó alguno.
+    #[ts(type = "number | null")]
+    pub ultimo_post: Option<u64>,
+    /// Cuándo publicó su último mensaje, en milisegundos desde 1970.
+    #[ts(type = "number | null")]
+    pub ultimo_post_ms: Option<u64>,
+    /// El nombre del miembro que lo añadió.
+    pub anadido_por: String,
+    /// El `seq` de su encargo, si se le añadió con uno.
+    #[ts(type = "number | null")]
+    pub encargo: Option<u64>,
+    /// Su worktree, si trabaja en uno.
+    pub worktree: Option<String>,
+    /// Si se eliminó. Es definitivo: su nombre no se reutiliza.
+    pub eliminado: bool,
+}
+
+/// Un hormiguero: un coordinador, sus workers y su tablero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Hormiguero {
+    /// Su identificador: el de la conversación de su coordinador.
+    pub id: HormigueroId,
+    /// La conversación del coordinador.
+    pub coordinador: ConversacionId,
+    /// Su título.
+    pub titulo: String,
+    /// Sus miembros, en orden de alta: el coordinador primero.
+    pub miembros: Vec<Miembro>,
+    /// El `seq` del último mensaje del tablero.
+    #[ts(type = "number")]
+    pub cabeza: u64,
+    /// El coordinador publicó `[done]`: el hormiguero terminó.
+    pub terminado: bool,
+    /// Cuándo se creó, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub creado_ms: u64,
+}
+
+/// Qué es un mensaje del tablero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TipoPost {
+    /// Un mensaje normal.
+    Normal,
+    /// El encargo con el que el coordinador añadió a un worker.
+    Encargo,
+    /// Un aviso del motor.
+    Sistema,
+}
+
+/// Un mensaje del tablero de un hormiguero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct PostTablero {
+    /// Su número en el tablero. Empieza en 1 y no se repite ni se salta.
+    #[ts(type = "number")]
+    pub seq: u64,
+    /// El nombre del miembro que lo publicó.
+    pub autor: String,
+    /// El texto, tal cual se publicó.
+    pub texto: String,
+    /// Cuándo se publicó, en milisegundos desde 1970.
+    #[ts(type = "number")]
+    pub ms: u64,
+    /// Qué es.
+    pub tipo: TipoPost,
+    /// Los nombres a los que menciona con `@`.
+    pub menciones: Vec<String>,
+    /// Lleva `@todos`.
+    pub todos: bool,
+}
+
 /// Permisos de la conversación (Q7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -223,6 +405,8 @@ pub enum FormaTrabajo {
     Directo,
     /// Orquestar.
     Orquestar,
+    /// Anthill.
+    Anthill,
 }
 
 /// Lo que consumió un turno, según su CLI.
@@ -388,6 +572,12 @@ pub struct Conversacion {
     /// De dónde salió la conversación si se creó bifurcando otra.
     #[serde(default)]
     pub bifurcada_de: Option<Bifurcacion>,
+    /// En Anthill, los modelos que el coordinador puede dar a los workers.
+    #[serde(default)]
+    pub anthill: EquipoAnthill,
+    /// Si es el hilo de un worker de un hormiguero, cuál y con qué nombre.
+    #[serde(default)]
+    pub hormiga: Option<Hormiga>,
 }
 
 /// En qué punto está la revisión de una conversación.
@@ -1465,6 +1655,47 @@ mod tests {
         serde_json::from_str(&json).unwrap()
     }
 
+    fn conversacion() -> Conversacion {
+        Conversacion {
+            id: ConversacionId("c".into()),
+            espacio: EspacioId("e".into()),
+            titulo: "t".into(),
+            titulo_manual: false,
+            raices: vec![Raiz {
+                id: RaizId("r".into()),
+                ruta: "D:\\Apps".into(),
+                es_git: false,
+                acceso: Acceso::LecturaEscritura,
+                origen: OrigenRaiz::Mensaje,
+                estado_config: EstadoConfig::SinConfiguracion,
+                elementos_config: vec![],
+            }],
+            forma_trabajo: FormaTrabajo::default(),
+            modo_permisos: ModoPermisos::default(),
+            agente: "claude".into(),
+            modelo: None,
+            esfuerzo: None,
+            sin_ver: false,
+            fijada: false,
+            archivada: false,
+            tarea: None,
+            equipo: Equipo::default(),
+            trabajadores: Vec::new(),
+            uso: UsoConversacion::default(),
+            objetivo: None,
+            grupo: None,
+            resumen: None,
+            sugerencia: None,
+            en_curso: false,
+            carpeta: None,
+            revision: None,
+            revisa_a: None,
+            bifurcada_de: None,
+            anthill: EquipoAnthill::default(),
+            hormiga: None,
+        }
+    }
+
     #[test]
     fn a_message_tree_round_trips_with_all_its_parts() {
         let mensaje = Mensaje {
@@ -1537,42 +1768,7 @@ mod tests {
     fn a_conversation_defaults_to_ask_and_direct() {
         assert_eq!(ModoPermisos::default(), ModoPermisos::Preguntar);
         assert_eq!(FormaTrabajo::default(), FormaTrabajo::Directo);
-        let conversacion = Conversacion {
-            id: ConversacionId("c".into()),
-            espacio: EspacioId("e".into()),
-            titulo: "t".into(),
-            titulo_manual: false,
-            raices: vec![Raiz {
-                id: RaizId("r".into()),
-                ruta: "D:\\Apps".into(),
-                es_git: false,
-                acceso: Acceso::LecturaEscritura,
-                origen: OrigenRaiz::Mensaje,
-                estado_config: EstadoConfig::SinConfiguracion,
-                elementos_config: vec![],
-            }],
-            forma_trabajo: FormaTrabajo::default(),
-            modo_permisos: ModoPermisos::default(),
-            agente: "claude".into(),
-            modelo: None,
-            esfuerzo: None,
-            sin_ver: false,
-            fijada: false,
-            archivada: false,
-            tarea: None,
-            equipo: Equipo::default(),
-            trabajadores: Vec::new(),
-            uso: UsoConversacion::default(),
-            objetivo: None,
-            grupo: None,
-            resumen: None,
-            sugerencia: None,
-            en_curso: false,
-            carpeta: None,
-            revision: None,
-            revisa_a: None,
-            bifurcada_de: None,
-        };
+        let conversacion = conversacion();
         let json = ida_y_vuelta(&conversacion);
         assert_eq!(json["modo_permisos"], "preguntar");
         assert!(json.get("trabajadores").is_none());
@@ -1583,6 +1779,22 @@ mod tests {
         let antigua: Conversacion = serde_json::from_value(antigua).unwrap();
         assert_eq!(antigua.trabajadores, ["codex"]);
         assert_eq!(antigua.equipo, Equipo::default());
+    }
+
+    #[test]
+    fn anthill_is_the_third_work_mode() {
+        assert_eq!(
+            serde_json::to_string(&FormaTrabajo::Anthill).unwrap(),
+            "\"anthill\""
+        );
+        // Una guardada antes de Anthill se lee con su equipo de workers vacío y sin hormiga.
+        let mut json = serde_json::to_value(conversacion()).unwrap();
+        let object = json.as_object_mut().unwrap();
+        object.remove("anthill");
+        object.remove("hormiga");
+        let antigua: Conversacion = serde_json::from_value(json).unwrap();
+        assert_eq!(antigua.anthill, EquipoAnthill::default());
+        assert_eq!(antigua.hormiga, None);
     }
 
     #[test]

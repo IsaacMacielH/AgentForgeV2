@@ -4,8 +4,9 @@
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Acceso, Autor, Carril, CarrilPedido, Conversacion, ConversacionId, Equipo, FormaTrabajo,
-    GrupoId, GrupoParalelo, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, UsoConversacion,
+    Acceso, Autor, Carril, CarrilPedido, Conversacion, ConversacionId, Equipo, EquipoAnthill,
+    FormaTrabajo, GrupoId, GrupoParalelo, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId,
+    UsoConversacion,
 };
 
 use crate::{Actor, ConversationState, Message, now_ms, title_from};
@@ -185,6 +186,8 @@ impl Actor {
                     revision: None,
                     revisa_a: None,
                     bifurcada_de: None,
+                    anthill: EquipoAnthill::default(),
+                    hormiga: None,
                 },
                 turn: TurnState::Idle,
                 updated_at_ms: now_ms(),

@@ -8,8 +8,8 @@ use af_core::grants::path_within;
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, TurnState};
 use af_core::model::{
     Acceso, Alcance, Ambito, Autor, CambioArchivo, Concesion, ConcesionId, Conversacion,
-    ConversacionId, Efecto, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje, OrigenRaiz, Parte,
-    Raiz, RaizId, Resultado, Sujeto, Tarea, TareaId,
+    ConversacionId, Efecto, EquipoAnthill, EstadoConfig, EstadoTarea, FormaTrabajo, Mensaje,
+    OrigenRaiz, Parte, Raiz, RaizId, Resultado, Sujeto, Tarea, TareaId,
 };
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -595,6 +595,8 @@ impl Actor {
                 revision: None,
                 revisa_a: None,
                 bifurcada_de: None,
+                anthill: EquipoAnthill::default(),
+                hormiga: None,
             },
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
@@ -1293,7 +1295,15 @@ impl Actor {
         id: &ConversacionId,
         forma: FormaTrabajo,
         equipo: af_core::model::Equipo,
+        _anthill: EquipoAnthill,
     ) -> CommandResult {
+        // Anthill llega con la fase 4: hasta entonces, el núcleo lo rechaza.
+        if forma == FormaTrabajo::Anthill {
+            return CommandResult::Error {
+                code: af_core::ipc::ErrorCode::BadRequest,
+                message: "Anthill aún no está disponible".to_owned(),
+            };
+        }
         let Some(state) = self.conversations.get_mut(id) else {
             return CommandResult::Error {
                 code: af_core::ipc::ErrorCode::NotFound,

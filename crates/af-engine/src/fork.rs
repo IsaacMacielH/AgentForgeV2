@@ -5,8 +5,8 @@ use std::collections::HashMap;
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Autor, Bifurcacion, Conversacion, ConversacionId, Equipo, FormaTrabajo, Mensaje, MensajeId,
-    ModoPermisos, Parte, RaizId, UsoConversacion,
+    Autor, Bifurcacion, Conversacion, ConversacionId, Equipo, EquipoAnthill, FormaTrabajo, Mensaje,
+    MensajeId, ModoPermisos, Parte, RaizId, UsoConversacion,
 };
 
 use crate::{Actor, ConversationState, now_ms};
@@ -250,6 +250,8 @@ impl Actor {
                 conversacion: id.clone(),
                 mensaje: message.clone(),
             }),
+            anthill: EquipoAnthill::default(),
+            hormiga: None,
         };
 
         let history = history_block(&messages);

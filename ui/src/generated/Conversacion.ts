@@ -2,9 +2,11 @@
 import type { Bifurcacion } from "./Bifurcacion";
 import type { ConversacionId } from "./ConversacionId";
 import type { Equipo } from "./Equipo";
+import type { EquipoAnthill } from "./EquipoAnthill";
 import type { EspacioId } from "./EspacioId";
 import type { FormaTrabajo } from "./FormaTrabajo";
 import type { GrupoId } from "./GrupoId";
+import type { Hormiga } from "./Hormiga";
 import type { ModoPermisos } from "./ModoPermisos";
 import type { Objetivo } from "./Objetivo";
 import type { Raiz } from "./Raiz";
@@ -115,4 +117,12 @@ revisa_a: ConversacionId | null,
 /**
  * De dónde salió la conversación si se creó bifurcando otra.
  */
-bifurcada_de: Bifurcacion | null, };
+bifurcada_de: Bifurcacion | null, 
+/**
+ * En Anthill, los modelos que el coordinador puede dar a los workers.
+ */
+anthill: EquipoAnthill, 
+/**
+ * Si es el hilo de un worker de un hormiguero, cuál y con qué nombre.
+ */
+hormiga: Hormiga | null, };

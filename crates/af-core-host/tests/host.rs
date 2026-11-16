@@ -15,11 +15,11 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
-    CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EstadoConfig, EstadoObjetivo,
-    EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje, ModeloAuxiliar,
-    ModeloReserva, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, ProgramadaId, Raiz,
-    RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
-    TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EquipoAnthill, EstadoConfig,
+    EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje,
+    ModeloAuxiliar, ModeloReserva, ModeloWorker, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz,
+    Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto,
+    Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -3981,6 +3981,7 @@ impl Client {
                 conversation: id.clone(),
                 forma: FormaTrabajo::Orquestar,
                 equipo: Equipo::default(),
+                anthill: EquipoAnthill::default(),
             })
             .await,
             CommandResult::Done
@@ -3995,6 +3996,7 @@ impl Client {
                 conversation: id.clone(),
                 forma: FormaTrabajo::Orquestar,
                 equipo,
+                anthill: EquipoAnthill::default(),
             })
             .await,
             CommandResult::Done
@@ -4118,6 +4120,7 @@ async fn an_orchestrator_can_only_delegate_with_agentforge() {
                 conversation: direct.clone(),
                 forma: FormaTrabajo::Directo,
                 equipo: Equipo::default(),
+                anthill: EquipoAnthill::default(),
             })
             .await,
         CommandResult::Done
@@ -4648,6 +4651,7 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
             conversation: tasks[0].conversacion.clone(),
             forma: FormaTrabajo::Orquestar,
             equipo: Equipo::default(),
+            anthill: EquipoAnthill::default(),
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
@@ -4670,6 +4674,55 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
         .await;
     let reply = client.wait_text(&boss, "no es un worker permitido").await;
     assert!(reply.contains("delegate_task (error): codex no es un worker permitido"));
+}
+
+/// Anthill es la tercera forma de trabajo, pero el núcleo la rechaza hasta la fase 4.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthill_is_refused_until_it_exists() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "claude").await;
+    let refused = client
+        .call(Command::SetWorkMode {
+            conversation: id.clone(),
+            forma: FormaTrabajo::Anthill,
+            equipo: Equipo::default(),
+            anthill: EquipoAnthill {
+                modelos: vec![ModeloWorker {
+                    agente: "claude".into(),
+                    modelo: None,
+                    esfuerzo: None,
+                }],
+            },
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    if let CommandResult::Error { message, .. } = &refused {
+        assert!(
+            message.contains("Anthill aún no está disponible"),
+            "{message}"
+        );
+    }
+    // La conversación sigue en Directo.
+    assert_eq!(
+        client.conversation(&id).await.forma_trabajo,
+        FormaTrabajo::Directo
+    );
+    // El tablero todavía no tiene mensajes: la fase 2 lo llena.
+    assert_eq!(
+        client
+            .call(Command::GetBoard {
+                hormiguero: af_core::model::HormigueroId(id.0.clone()),
+                since: 0,
+                limit: 20,
+            })
+            .await,
+        CommandResult::Board {
+            posts: Vec::new(),
+            cabeza: 0,
+        }
+    );
 }
 
 fn delegate_with(arguments: serde_json::Value) -> String {
