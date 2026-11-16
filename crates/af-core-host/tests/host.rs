@@ -16,10 +16,11 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
     CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EquipoAnthill, EstadoConfig,
-    EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Mensaje,
-    ModeloAuxiliar, ModeloReserva, ModeloWorker, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz,
-    Parte, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto,
-    Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId, TipoTexto, UsoConversacion, UsoTurno,
+    EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Hormiga,
+    HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva, ModeloWorker, ModelosRol, ModoPermisos,
+    Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol,
+    RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId,
+    TipoPost, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -4831,18 +4832,465 @@ async fn models_lists_only_what_the_user_chose() {
     let reply = client.wait_text(&id, "\"models\"").await;
     assert!(reply.contains("\"models\":[\"claude\"]"), "{reply}");
     assert!(reply.contains("\"default\":\"claude\""), "{reply}");
-    // Lo que aún no llega lo dice, en lugar de inventarse una respuesta.
+    // Sin hormiguero, `status` lo dice en lugar de inventarse miembros.
     client
         .say(
             &id,
             &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
         )
         .await;
-    let reply = client.wait_text(&id, "Aún no disponible").await;
+    let reply = client.wait_text(&id, "Aún no hay enjambre").await;
     assert!(
-        reply.contains("anthill (error): Aún no disponible."),
+        reply.contains(
+            "anthill: {\"status\":\"Aún no hay enjambre: añade un worker para crearlo.\"}"
+        ),
         "{reply}"
     );
+}
+
+/// Un `anthill add` con estos argumentos.
+fn anthill_add(name: &str, brief: &str) -> serde_json::Value {
+    serde_json::json!({"tool": "anthill", "arguments": {"action": "add", "name": name, "brief": brief}})
+}
+
+/// El tablero de un hormiguero y su cabeza.
+async fn anthill_board(client: &mut Client, id: &ConversacionId) -> (Vec<PostTablero>, u64) {
+    match client
+        .call(Command::GetBoard {
+            hormiguero: HormigueroId(id.0.clone()),
+            since: 0,
+            limit: 200,
+        })
+        .await
+    {
+        CommandResult::Board { posts, cabeza } => (posts, cabeza),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// El hilo de un worker de un hormiguero, por su nombre en el tablero.
+async fn anthill_thread(
+    client: &mut Client,
+    anthill: &ConversacionId,
+    name: &str,
+) -> ConversacionId {
+    let snapshot = client.snapshot().await;
+    snapshot
+        .conversations
+        .iter()
+        .find(|info| {
+            info.conversacion
+                .hormiga
+                .as_ref()
+                .is_some_and(|hormiga| hormiga.hormiguero.0 == anthill.0 && hormiga.nombre == name)
+        })
+        .unwrap_or_else(|| panic!("no hay hilo de {name}"))
+        .conversacion
+        .id
+        .clone()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "hola")])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"added\"").await;
+    assert!(reply.contains("\"name\":\"parser\""), "{reply}");
+    assert!(reply.contains("\"model\":\"claude\""), "{reply}");
+    assert!(reply.contains("#1"), "{reply}");
+
+    // El hormiguero tiene al coordinador, al monitor y al worker nuevo.
+    let snapshot = client.snapshot().await;
+    let hormiguero = snapshot
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .expect("hay hormiguero");
+    let names: Vec<&str> = hormiguero
+        .miembros
+        .iter()
+        .map(|miembro| miembro.nombre.as_str())
+        .collect();
+    assert_eq!(names, ["coordinator", "monitor", "parser"]);
+    assert_eq!(hormiguero.coordinador, id);
+    assert_eq!(hormiguero.cabeza, 1);
+    assert!(!hormiguero.terminado);
+
+    // La conversación del worker es suya y sabe de qué hormiguero es.
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let conversacion = client.conversation(&parser).await;
+    assert_eq!(conversacion.titulo, "Anthill · parser");
+    assert_eq!(conversacion.forma_trabajo, FormaTrabajo::Directo);
+    assert_eq!(
+        conversacion.hormiga,
+        Some(Hormiga {
+            hormiguero: HormigueroId(id.0.clone()),
+            nombre: "parser".into(),
+        })
+    );
+    assert_eq!(
+        conversacion.modo_permisos,
+        client.conversation(&id).await.modo_permisos
+    );
+
+    // El encargo es el #1, del coordinador, y nombra al worker.
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 1);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].seq, 1);
+    assert_eq!(posts[0].autor, "coordinator");
+    assert_eq!(posts[0].tipo, TipoPost::Encargo);
+    assert_eq!(posts[0].texto, "@parser hola");
+
+    // El worker no publica todavía: `post_message` llega con la fase 6. Cuando su turno acaba, el
+    // tablero sigue con el encargo.
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 1);
+    assert_eq!(posts.len(), 1);
+    // Su hilo lleva el encargo como aviso.
+    assert!(client.messages(&parser).await.iter().any(|mensaje| {
+        mensaje
+            .partes
+            .iter()
+            .any(|parte| matches!(parte, Parte::Notice { texto } if texto == "Encargo (#1): hola"))
+    }));
+
+    // `status` dice quién hay, con su papel y su estado.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"head\":1"), "{status}");
+    assert!(status.contains("\"done\":false"), "{status}");
+    assert!(status.contains("\"name\":\"coordinator\""), "{status}");
+    assert!(status.contains("\"role\":\"coordinator\""), "{status}");
+    assert!(status.contains("\"name\":\"monitor\""), "{status}");
+    assert!(status.contains("\"role\":\"monitor\""), "{status}");
+    assert!(status.contains("\"name\":\"parser\""), "{status}");
+    assert!(status.contains("\"role\":\"worker\""), "{status}");
+    assert!(status.contains("\"added_by\":\"coordinator\""), "{status}");
+
+    // El hormiguero y su tablero siguen ahí al reiniciar el núcleo.
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let snapshot = client.snapshot().await;
+    assert_eq!(snapshot.hormigueros.len(), 1);
+    assert_eq!(snapshot.hormigueros[0].id.0, id.0);
+    assert_eq!(snapshot.hormigueros[0].miembros.len(), 3);
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 1);
+    assert_eq!(posts[0].texto, "@parser hola");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_name_is_used_once_and_never_after_a_kill() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", "calla"),
+                anthill_add("parser", "otra vez"),
+                {"tool": "anthill", "arguments": {"action": "kill", "name": "parser"}},
+                anthill_add("parser", "después de matarlo"),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "no se puede reutilizar").await;
+    assert!(
+        reply.contains("El enjambre ya tiene un miembro llamado parser."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("parser fue eliminado y su nombre no se puede reutilizar."),
+        "{reply}"
+    );
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Cancelled);
+    // Solo hay un worker: los `add` que fallaron no crearon conversación.
+    assert_eq!(
+        client
+            .snapshot()
+            .await
+            .conversations
+            .iter()
+            .filter(|info| info.conversacion.hormiga.is_some())
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_the_listed_models_run() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "add", "name": "otro", "brief": "hola", "model": "codex"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "no está en la lista").await;
+    assert!(
+        reply.contains(
+            "codex no está en la lista de workers de esta conversación. Puedes usar: claude."
+        ),
+        "{reply}"
+    );
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.hormigueros.is_empty());
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .all(|info| info.conversacion.hormiga.is_none())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_cannot_add_kill_or_title() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante", "brief": "hola"}},
+        {"tool": "anthill", "arguments": {"action": "kill", "name": "parser"}},
+        {"tool": "anthill", "arguments": {"action": "title", "title": "mío"}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client
+        .wait_text(&parser, "Solo el coordinador puede usar add")
+        .await;
+    assert!(
+        reply
+            .contains("Solo el coordinador puede usar add. Pídeselo a @coordinator en el tablero."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("Solo el coordinador puede usar kill"),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("Solo el coordinador puede usar title"),
+        "{reply}"
+    );
+    // El worker no añadió a nadie.
+    let snapshot = client.snapshot().await;
+    assert!(
+        snapshot
+            .hormigueros
+            .iter()
+            .flat_map(|hormiguero| &hormiguero.miembros)
+            .all(|miembro| miembro.nombre != "ayudante")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_stops_the_worker_and_adds_nothing_to_the_board() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                "calla espera 5000"
+            ),])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let (_, before) = anthill_board(&mut client, &id).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "parser"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"killed\"").await;
+    assert!(reply.contains("\"name\":\"parser\""), "{reply}");
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Cancelled);
+    let (posts, after) = anthill_board(&mut client, &id).await;
+    assert_eq!(after, before);
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0].tipo, TipoPost::Encargo);
+    // Su hilo lo dice, y no se publicó nada.
+    assert!(client.messages(&parser).await.iter().any(|mensaje| {
+        mensaje.partes.iter().any(|parte| {
+            matches!(parte, Parte::Notice { texto } if texto == "Eliminado del enjambre por @coordinator")
+        })
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_ninth_worker_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let mut calls = Vec::new();
+    for n in 1..=9 {
+        calls.push(anthill_add(&format!("agente-{n}"), "calla"));
+    }
+    client.say(&id, &orquesta(&serde_json::json!(calls))).await;
+    let reply = client.wait_text(&id, "8 workers vivos").await;
+    assert!(
+        reply.contains(
+            "El enjambre ya tiene 8 workers vivos. Elimina alguno, o dale el trabajo a uno que espera."
+        ),
+        "{reply}"
+    );
+    let snapshot = client.snapshot().await;
+    let hormiguero = snapshot
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .expect("hay hormiguero");
+    assert_eq!(hormiguero.miembros.len(), 10);
+    assert!(
+        hormiguero
+            .miembros
+            .iter()
+            .all(|miembro| miembro.nombre != "agente-9")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_thread_is_read_only() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    for result in [
+        client
+            .call(Command::SendMessage {
+                conversation: parser.clone(),
+                text: "hola".to_owned(),
+                attachments: Vec::new(),
+            })
+            .await,
+        client
+            .call(Command::QueueMessage {
+                conversation: parser.clone(),
+                text: "hola".to_owned(),
+                attachments: Vec::new(),
+            })
+            .await,
+    ] {
+        assert_eq!(error_code(&result), Some(ErrorCode::BadRequest));
+        if let CommandResult::Error { message, .. } = result {
+            assert!(message.contains("solo lectura"), "{message}");
+        }
+    }
+    // Al coordinador sí se le escribe.
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_swarm_with_workers_stays_in_anthill() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let refused = client
+        .call(Command::SetWorkMode {
+            conversation: id.clone(),
+            forma: FormaTrabajo::Directo,
+            equipo: Equipo::default(),
+            anthill: EquipoAnthill::default(),
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    if let CommandResult::Error { message, .. } = refused {
+        assert!(
+            message.contains("elimina antes a los workers del enjambre"),
+            "{message}"
+        );
+    }
+    assert_eq!(
+        client.conversation(&id).await.forma_trabajo,
+        FormaTrabajo::Anthill
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn deleting_the_coordinator_takes_its_workers_and_its_board() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(
+        client
+            .call(Command::DeleteConversation {
+                conversation: id.clone()
+            })
+            .await,
+        CommandResult::Done
+    );
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.hormigueros.is_empty());
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .all(|info| info.conversacion.hormiga.is_none())
+    );
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 0);
+    assert!(posts.is_empty());
 }
 
 fn delegate_with(arguments: serde_json::Value) -> String {
