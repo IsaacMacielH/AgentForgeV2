@@ -1,6 +1,6 @@
 # Plan de Anthill
 
-**Escrito el 2026-11-16. Espera la aprobación del dueño.** Ninguna fase está ejecutada: este documento es el plan. La tarea de planificación es `AH-00` (rama `task/AH-00-plan-anthill`).
+**Escrito y aprobado por el dueño el 2026-11-16.** Ninguna fase está ejecutada: este documento es el plan. La tarea de planificación es `AH-00` (rama `task/AH-00-plan-anthill`).
 
 Anthill es la tercera forma de trabajo de una conversación, junto a Directo y Orquestar. Reimplementa la idea de `/swarm` de Antigravity 2.32.1: varios agentes trabajan a la vez, cada uno en su conversación, y se coordinan publicando en un **tablero** compartido. El usuario solo habla con el **coordinador**.
 
@@ -33,6 +33,8 @@ Antigravity es un solo programa con sus propios modelos. AgentForge lanza CLIs a
 ## Decisiones que debe tomar el dueño
 
 El plan ya propone una respuesta para cada una. Las fases 1 a 15 no dependen de ninguna salvo D1.
+
+**2026-11-16:** el dueño aprobó el plan con estas propuestas. Quedan aprobadas D1, D3, D5 y D8. D2, D4, D6 y D7 quedan como propone el plan: fuera de las fases 1 a 15. Sus fases opcionales (16 a 20) **no** están aprobadas: cada una necesita que el dueño la pida.
 
 | # | Decisión | Propuesta del plan |
 |---|---|---|
