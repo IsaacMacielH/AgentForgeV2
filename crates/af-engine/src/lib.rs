@@ -2306,6 +2306,8 @@ impl Actor {
             );
         // El último equipo que se eligió en este proyecto.
         let equipo = espacio.equipo.clone().unwrap_or_default();
+        // Y los últimos modelos de worker que se eligieron para Anthill.
+        let anthill = espacio.anthill.clone();
         let info = ConversationInfo {
             conversacion: Conversacion {
                 id: ConversacionId(self.next_id("c")),
@@ -2342,7 +2344,7 @@ impl Actor {
                 revision: None,
                 revisa_a: None,
                 bifurcada_de: None,
-                anthill: EquipoAnthill::default(),
+                anthill,
                 hormiga: None,
             },
             turn: TurnState::Idle,
@@ -2670,9 +2672,21 @@ impl Actor {
             af_workspace::config::instructions(Path::new(&cwd)),
             repo_settings && is_claude,
         );
-        // Quien orquesta solo delega con `delegate_task`: se le dice en cada turno y, donde la CLI lo
-        // permite, se le quitan sus subagentes. En Directo y en un worker no cambia nada.
-        let orchestrating = self.role_of(&id) == orchestration::Role::Orchestrator;
+        // Quien orquesta solo delega con `delegate_task` y el coordinador de un hormiguero reparte con las
+        // herramientas de Anthill: se les dice en cada turno y, donde la CLI lo permite, se les quitan sus
+        // subagentes. En Directo y en un worker no cambia nada.
+        let role = self.role_of(&id);
+        let rule = match role {
+            orchestration::Role::Orchestrator => Some(context::ORCHESTRATOR_RULE),
+            orchestration::Role::AnthillCoordinator => {
+                Some(crate::anthill::texts::COORDINATOR_RULE)
+            }
+            _ => None,
+        };
+        let no_subagents = matches!(
+            role,
+            orchestration::Role::Orchestrator | orchestration::Role::AnthillCoordinator
+        );
         // Lo que pediste en Ajustes para orquestar va con las instrucciones: se repite si cambia.
         let note = self.orchestrator_note(&id);
         let mut printed = selected.clone();
@@ -2791,13 +2805,7 @@ impl Actor {
             model: model.as_deref(),
             effort: effort.as_deref(),
             resume: resume.as_deref(),
-            prompt: context::prompt(
-                &manifest_roots,
-                &instructions,
-                orchestrating,
-                note.as_deref(),
-                &text,
-            ),
+            prompt: context::prompt(&manifest_roots, &instructions, rule, note.as_deref(), &text),
             attachments,
             cwd: &visible_cwd,
             add_dirs: &add_dirs,
@@ -2805,7 +2813,7 @@ impl Actor {
             extra_mcp: &extra_mcp,
             disallowed: &disallowed,
             denials: &denials,
-            no_subagents: orchestrating,
+            no_subagents,
             max_budget_usd: budget.as_deref(),
             repo_settings,
             repo_mcp,

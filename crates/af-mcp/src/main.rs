@@ -5,10 +5,11 @@
 //! ```
 //!
 //! El token del turno llega en `AF_BRIDGE_TOKEN`, y qué herramientas sirve en `AF_BRIDGE_TOOLS`:
-//! `approve`, `orquestar` (las del orquestador, §5), `worker` (`submit_result`), `navegador` (las del
-//! navegador, §6) y `conocimiento` (las notas, todos y planes del proyecto), separadas por comas.
-//! Sin token no sirve ninguna: así una CLI con la configuración fija en su perfil no recibe nada en
-//! Directo. El núcleo vuelve a comprobar el papel en cada llamada.
+//! `approve`, `orquestar` (las del orquestador, §5), `worker` (`submit_result`), `anthill` (las del
+//! coordinador y los workers de un hormiguero, §7), `navegador` (las del navegador, §6) y `conocimiento`
+//! (las notas, todos y planes del proyecto), separadas por comas. Sin token no sirve ninguna: así una CLI
+//! con la configuración fija en su perfil no recibe nada en Directo. El núcleo vuelve a comprobar el papel
+//! en cada llamada.
 //!
 //! `approve` espera la decisión sin plazo, porque una tarjeta puede esperar lo que haga falta. Si el
 //! núcleo no está o la petición no es válida, deniega: nunca se concede por un fallo.
@@ -215,6 +216,7 @@ struct Roles {
     approve: bool,
     orchestrator: bool,
     worker: bool,
+    anthill: bool,
     browser: bool,
     knowledge: bool,
 }
@@ -237,6 +239,7 @@ impl Roles {
             // Profundidad 1 (Q24): un worker nunca recibe las del orquestador.
             orchestrator: has("orquestar") && !has("worker"),
             worker: has("worker"),
+            anthill: has("anthill"),
             browser: has("navegador"),
             knowledge: has("conocimiento"),
         }
@@ -266,6 +269,8 @@ const ORCHESTRATOR_TOOLS: [&str; 10] = [
     "send_message_to_task",
 ];
 const WORKER_TOOLS: [&str; 1] = ["submit_result"];
+
+const ANTHILL_TOOLS: [&str; 4] = ["anthill", "post_message", "read_board", "anthill_wait"];
 
 fn orchestrator_definitions() -> Vec<Value> {
     let id = json!({"type": "string", "description": "El task_id que devolvió delegate_task."});
@@ -359,6 +364,49 @@ fn worker_definitions() -> Vec<Value> {
         }),
         &["summary"],
     )]
+}
+
+fn anthill_definitions() -> Vec<Value> {
+    vec![
+        define(
+            "anthill",
+            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker solo puede usar `status` y `models`.",
+            &json!({
+                "action": {"type": "string", "enum": ["status", "models", "add", "model", "kill", "title"], "description": "La acción."},
+                "name": {"type": "string", "description": "Nombre del worker en el tablero, para add, model y kill. Corto, en minúsculas, sin espacios: el de su trabajo."},
+                "brief": {"type": "string", "description": "El encargo, para add: qué es suyo, qué no debe tocar, qué significa terminado y a quién nombrar al publicar. Es público."},
+                "model": {"type": "string", "description": "Para add y model: un modelo de la lista de models. Sin valor en add, el primero de la lista."},
+                "title": {"type": "string", "description": "Para title: un título corto del enjambre."},
+            }),
+            &["action"],
+        ),
+        define(
+            "post_message",
+            "Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta.",
+            &json!({"text": {"type": "string", "description": "El mensaje."}}),
+            &["text"],
+        ),
+        define(
+            "read_board",
+            "Lee el tablero del enjambre, de más antiguo a más nuevo. Cada mensaje tiene un número (seq): pasa en since el último que has visto para leer solo lo posterior, o en seqs los que quieres y nada más. Sin since, los más recientes.",
+            &json!({
+                "since": {"type": "integer", "description": "Devuelve los mensajes más antiguos posteriores a este número."},
+                "limit": {"type": "integer", "description": "Cuántos como mucho. 20 si no se indica; 200 como máximo."},
+                "seqs": {"type": "array", "items": {"type": "integer"}, "description": "Exactamente estos mensajes, sin mirar since ni limit. Un número que no existe se omite."},
+                "status": {"type": "boolean", "description": "En lugar de mensajes, la lista de miembros: su estado, con qué despiertan y su último mensaje."},
+            }),
+            &[],
+        ),
+        define(
+            "anthill_wait",
+            "Aparca hasta que otro miembro publique algo que te atañe. Esperar no gasta nada. Después de llamarla, termina tu turno sin hacer nada más: si quieres publicar algo, hazlo antes, en la misma respuesta. Si vas a contestar al usuario no la necesitas: terminar el turno ya te aparca. Úsala en lugar de leer el tablero en bucle.",
+            &json!({
+                "since": {"type": "integer", "description": "El número más alto que has leído de verdad, no el último del tablero: así un mensaje publicado mientras trabajabas te despierta en vez de pasarse por alto."},
+                "mentions_only": {"type": "boolean", "description": "true por defecto: despiertas solo si un mensaje te nombra o nombra a @all. Con false despiertas con cualquier mensaje: úsalo cuando estés libre y busques trabajo."},
+            }),
+            &["since"],
+        ),
+    ]
 }
 
 const BROWSER_TOOLS: [&str; 5] = [
@@ -462,6 +510,9 @@ fn tools_for(roles: Roles) -> Vec<Value> {
     if roles.worker {
         tools.extend(worker_definitions());
     }
+    if roles.anthill {
+        tools.extend(anthill_definitions());
+    }
     if roles.browser {
         tools.extend(browser_definitions());
     }
@@ -475,6 +526,7 @@ fn tools_for(roles: Roles) -> Vec<Value> {
 fn serves(roles: Roles, name: &str) -> bool {
     (roles.orchestrator && ORCHESTRATOR_TOOLS.contains(&name))
         || (roles.worker && WORKER_TOOLS.contains(&name))
+        || (roles.anthill && ANTHILL_TOOLS.contains(&name))
         || (roles.browser && BROWSER_TOOLS.contains(&name))
         || (roles.knowledge && KNOWLEDGE_TOOLS.contains(&name))
 }
@@ -640,6 +692,7 @@ mod tests {
         for tool in orchestrator_definitions()
             .iter()
             .chain(&worker_definitions())
+            .chain(&anthill_definitions())
             .chain(&knowledge_definitions())
         {
             assert_eq!(tool["ttlMs"], 0, "{}", tool["name"]);
@@ -722,6 +775,27 @@ mod tests {
             Roles::parse(Some("t"), Some("worker,conocimiento")),
             "knowledge_set_done"
         ));
+    }
+
+    #[test]
+    fn the_anthill_group_serves_its_four_tools_and_only_them() {
+        let anthill = Roles::parse(Some("t"), Some("anthill"));
+        assert_eq!(names(anthill), ANTHILL_TOOLS);
+        assert!(!names(anthill).iter().any(|name| name == "delegate_task"));
+        for name in ANTHILL_TOOLS {
+            assert!(serves(anthill, name), "{name}");
+        }
+        // En Orquestar no llega ninguna de las cuatro.
+        let orchestrating = Roles::parse(Some("t"), Some("orquestar"));
+        for name in ANTHILL_TOOLS {
+            assert!(!names(orchestrating).iter().any(|known| known == name));
+            assert!(!serves(orchestrating, name), "{name}");
+        }
+        // Y aunque se pidan los dos grupos, cada uno tiene las suyas.
+        let both = Roles::parse(Some("t"), Some("orquestar,anthill"));
+        assert!(serves(both, "delegate_task"));
+        assert!(serves(both, "post_message"));
+        assert!(!serves(both, "submit_result"));
     }
 
     #[test]

@@ -4676,9 +4676,55 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
     assert!(reply.contains("delegate_task (error): codex no es un worker permitido"));
 }
 
-/// Anthill es la tercera forma de trabajo, pero el núcleo la rechaza hasta la fase 4.
+/// RA2: una conversación en Anthill, con un modelo de worker.
+async fn anthill(client: &mut Client, core: &Core) -> ConversacionId {
+    let id = client.conversation_with(&project(core), "claude").await;
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Anthill,
+                equipo: Equipo::default(),
+                anthill: worker_models(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    id
+}
+
+/// El modelo de worker de los tests: Claude con su modelo predeterminado.
+fn worker_models() -> EquipoAnthill {
+    EquipoAnthill {
+        modelos: vec![ModeloWorker {
+            agente: "claude".into(),
+            modelo: None,
+            esfuerzo: None,
+        }],
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn anthill_is_refused_until_it_exists() {
+async fn a_conversation_enters_anthill_with_its_worker_models() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let conversacion = client.conversation(&id).await;
+    assert_eq!(conversacion.forma_trabajo, FormaTrabajo::Anthill);
+    assert_eq!(conversacion.anthill, worker_models());
+    // El proyecto lo recuerda, y una conversación nueva nace con esa lista.
+    assert_eq!(client.snapshot().await.espacios[0].anthill, worker_models());
+    let next = client.new_conversation(&folder).await;
+    assert_eq!(client.conversation(&next).await.anthill, worker_models());
+    assert_eq!(
+        client.conversation(&next).await.forma_trabajo,
+        FormaTrabajo::Directo
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anthill_needs_at_least_one_worker_model() {
     let core = Core::start();
     let folder = project(&core);
     let mut client = core.client().await;
@@ -4688,40 +4734,114 @@ async fn anthill_is_refused_until_it_exists() {
             conversation: id.clone(),
             forma: FormaTrabajo::Anthill,
             equipo: Equipo::default(),
-            anthill: EquipoAnthill {
-                modelos: vec![ModeloWorker {
-                    agente: "claude".into(),
-                    modelo: None,
-                    esfuerzo: None,
-                }],
-            },
+            anthill: EquipoAnthill::default(),
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
     if let CommandResult::Error { message, .. } = &refused {
         assert!(
-            message.contains("Anthill aún no está disponible"),
+            message.contains("elige al menos un modelo para los workers"),
             "{message}"
         );
     }
-    // La conversación sigue en Directo.
-    assert_eq!(
-        client.conversation(&id).await.forma_trabajo,
-        FormaTrabajo::Directo
+    // La conversación sigue en Directo y no recibe ninguna de las cuatro herramientas.
+    let conversacion = client.conversation(&id).await;
+    assert_eq!(conversacion.forma_trabajo, FormaTrabajo::Directo);
+    assert!(conversacion.anthill.modelos.is_empty());
+    let direct = client.conversation_with(&folder, "claude").await;
+    client
+        .say(
+            &direct,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "models"}}])),
+        )
+        .await;
+    let reply = client.wait_text(&direct, "anthill").await;
+    assert!(reply.contains("herramienta desconocida"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_coordinator_is_told_its_rule() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let reply = client.last_text(&id).await;
+    assert!(reply.contains("la conversación está en Anthill"), "{reply}");
+    assert!(reply.contains("`anthill`"), "{reply}");
+    // En Directo no se le dice nada de Anthill.
+    let direct = client.new_conversation(&folder).await;
+    client.say(&direct, "context").await;
+    assert_eq!(client.wait_turn(&direct).await, TurnState::Idle);
+    let reply = client.last_text(&direct).await;
+    assert!(
+        !reply.contains("la conversación está en Anthill"),
+        "{reply}"
     );
-    // El tablero todavía no tiene mensajes: la fase 2 lo llena.
-    assert_eq!(
+    assert!(!reply.contains("`anthill`"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn neither_direct_nor_orquestar_receives_the_anthill_tools() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    // En Directo, Claude lleva el servidor para preguntar; las cuatro no están.
+    let direct = client.conversation_with(&folder, "claude").await;
+    for tool in ["anthill", "post_message", "read_board", "anthill_wait"] {
         client
-            .call(Command::GetBoard {
-                hormiguero: af_core::model::HormigueroId(id.0.clone()),
-                since: 0,
-                limit: 20,
-            })
-            .await,
-        CommandResult::Board {
-            posts: Vec::new(),
-            cabeza: 0,
-        }
+            .say(
+                &direct,
+                &orquesta(&serde_json::json!([{"tool": tool, "arguments": {"since": 0}}])),
+            )
+            .await;
+        client.wait_turn(&direct).await;
+        let reply = client.last_text(&direct).await;
+        assert!(reply.contains("herramienta desconocida"), "{tool}: {reply}");
+    }
+    // En Orquestar, tampoco: su grupo es el de `delegate_task`.
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Preguntar)
+        .await;
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "models"}}])),
+        )
+        .await;
+    let reply = client.wait_text(&boss, "anthill").await;
+    assert!(
+        reply.contains("anthill (error): herramienta desconocida"),
+        "{reply}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn models_lists_only_what_the_user_chose() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "models"}}])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"models\"").await;
+    assert!(reply.contains("\"models\":[\"claude\"]"), "{reply}");
+    assert!(reply.contains("\"default\":\"claude\""), "{reply}");
+    // Lo que aún no llega lo dice, en lugar de inventarse una respuesta.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "Aún no disponible").await;
+    assert!(
+        reply.contains("anthill (error): Aún no disponible."),
+        "{reply}"
     );
 }
 

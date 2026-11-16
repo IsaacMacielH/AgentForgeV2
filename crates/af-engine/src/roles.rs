@@ -3,7 +3,8 @@
 
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode};
 use af_core::model::{
-    ConversacionId, Equipo, EspacioId, EstadoProveedor, FormaTrabajo, ModoPermisos, Rol, RolId,
+    ConversacionId, Equipo, EquipoAnthill, EspacioId, EstadoProveedor, FormaTrabajo, ModoPermisos,
+    Rol, RolId,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -235,6 +236,25 @@ impl Actor {
         known.equipo = Some(equipo.clone());
         if let Err(error) = self.storage.save_espacio(&known) {
             tracing::error!(%error, "no se pudo guardar el equipo del espacio");
+            return;
+        }
+        self.emit(CoreEvent::EspacioChanged { espacio: known });
+    }
+
+    /// Guarda los modelos de worker como los de su espacio, para las conversaciones que vengan.
+    pub(crate) fn remember_anthill(&mut self, espacio: &EspacioId, anthill: &EquipoAnthill) {
+        let Ok(list) = self.storage.espacios() else {
+            return;
+        };
+        let Some(mut known) = list.into_iter().find(|known| known.id == *espacio) else {
+            return;
+        };
+        if known.anthill == *anthill {
+            return;
+        }
+        known.anthill = anthill.clone();
+        if let Err(error) = self.storage.save_espacio(&known) {
+            tracing::error!(%error, "no se pudieron guardar los modelos de worker del espacio");
             return;
         }
         self.emit(CoreEvent::EspacioChanged { espacio: known });

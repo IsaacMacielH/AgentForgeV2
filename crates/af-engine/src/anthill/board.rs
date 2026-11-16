@@ -151,7 +151,6 @@ pub(crate) fn validate_post(text: &str) -> Result<(), String> {
 }
 
 /// Un modelo de worker como texto: `agente:modelo`, o `agente` si no tiene modelo.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn model_key(model: &ModeloWorker) -> String {
     match &model.modelo {
         Some(modelo) => format!("{}:{modelo}", model.agente),

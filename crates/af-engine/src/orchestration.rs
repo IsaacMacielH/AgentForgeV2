@@ -29,6 +29,8 @@ pub(crate) enum Role {
     Direct,
     Orchestrator,
     Worker,
+    AnthillCoordinator,
+    AnthillWorker,
 }
 
 impl Role {
@@ -38,6 +40,7 @@ impl Role {
             Self::Direct => "",
             Self::Orchestrator => "orquestar",
             Self::Worker => "worker",
+            Self::AnthillCoordinator | Self::AnthillWorker => "anthill",
         }
     }
 }
@@ -288,10 +291,15 @@ impl Actor {
         let Some(state) = self.conversations.get(id) else {
             return Role::Direct;
         };
-        if state.info.conversacion.tarea.is_some() {
+        let conversacion = &state.info.conversacion;
+        if conversacion.tarea.is_some() {
             Role::Worker
-        } else if state.info.conversacion.forma_trabajo == FormaTrabajo::Orquestar {
+        } else if conversacion.hormiga.is_some() {
+            Role::AnthillWorker
+        } else if conversacion.forma_trabajo == FormaTrabajo::Orquestar {
             Role::Orchestrator
+        } else if conversacion.forma_trabajo == FormaTrabajo::Anthill {
+            Role::AnthillCoordinator
         } else {
             Role::Direct
         }
@@ -331,6 +339,11 @@ impl Actor {
             return;
         }
         let role = self.role_of(&id);
+        // Las cuatro herramientas de Anthill las atiende su módulo, que comprueba el papel.
+        if crate::anthill::TOOLS.contains(&tool) {
+            let _ = reply.send(self.anthill_tool(&id, role, tool, &arguments));
+            return;
+        }
         let result = match (role, tool) {
             (Role::Worker, "submit_result") => self.submit_result(&id, &arguments),
             // Profundidad 1 (Q24): aunque lo pida, un worker no delega.
@@ -382,6 +395,9 @@ impl Actor {
                 }
             }
             (Role::Orchestrator, _) => tool_error("Herramienta desconocida."),
+            (Role::AnthillCoordinator | Role::AnthillWorker, _) => {
+                tool_error("Herramienta desconocida.")
+            }
             (Role::Direct, _) => tool_error("Esta conversación no está en Orquestar."),
         };
         let _ = reply.send(result);
@@ -1289,20 +1305,50 @@ impl Actor {
         self.waiters = keep;
     }
 
-    /// Directo u Orquestar, y quién trabaja. El equipo queda como el de su espacio.
+    /// Directo, Orquestar o Anthill, y quién trabaja. El equipo y los modelos de worker quedan como los
+    /// de su espacio.
     pub(crate) fn set_work_mode(
         &mut self,
         id: &ConversacionId,
         forma: FormaTrabajo,
         equipo: af_core::model::Equipo,
-        _anthill: EquipoAnthill,
+        anthill: EquipoAnthill,
     ) -> CommandResult {
-        // Anthill llega con la fase 4: hasta entonces, el núcleo lo rechaza.
-        if forma == FormaTrabajo::Anthill {
+        let bad_request = |message: String| CommandResult::Error {
+            code: af_core::ipc::ErrorCode::BadRequest,
+            message,
+        };
+        let Some(known) = self.conversations.get(id) else {
             return CommandResult::Error {
-                code: af_core::ipc::ErrorCode::BadRequest,
-                message: "Anthill aún no está disponible".to_owned(),
+                code: af_core::ipc::ErrorCode::NotFound,
+                message: "la conversación no existe".to_owned(),
             };
+        };
+        let mut anthill = anthill;
+        if forma == FormaTrabajo::Anthill {
+            let conversacion = &known.info.conversacion;
+            if conversacion.tarea.is_some() || conversacion.hormiga.is_some() {
+                return bad_request("un worker no coordina (Q24)".to_owned());
+            }
+            if anthill.modelos.is_empty() {
+                return bad_request("elige al menos un modelo para los workers".to_owned());
+            }
+            for model in &anthill.modelos {
+                if self.registry.get(&model.agente).is_none() {
+                    return bad_request(format!("no hay ninguna CLI llamada {}", model.agente));
+                }
+            }
+            // El mismo modelo dos veces no se distingue al elegirlo: se queda el primero.
+            let mut seen: Vec<String> = Vec::new();
+            anthill.modelos.retain(|model| {
+                let key = crate::anthill::board::model_key(model);
+                if seen.contains(&key) {
+                    false
+                } else {
+                    seen.push(key);
+                    true
+                }
+            });
         }
         let Some(state) = self.conversations.get_mut(id) else {
             return CommandResult::Error {
@@ -1311,10 +1357,7 @@ impl Actor {
             };
         };
         if state.info.conversacion.tarea.is_some() && forma == FormaTrabajo::Orquestar {
-            return CommandResult::Error {
-                code: af_core::ipc::ErrorCode::BadRequest,
-                message: "un worker no orquesta (Q24)".to_owned(),
-            };
+            return bad_request("un worker no orquesta (Q24)".to_owned());
         }
         if state.info.turn.is_busy() {
             return CommandResult::Error {
@@ -1324,12 +1367,18 @@ impl Actor {
         }
         state.info.conversacion.forma_trabajo = forma;
         state.info.conversacion.equipo = equipo.clone();
+        // Con otra forma, los modelos de worker de la conversación no se tocan.
+        if forma == FormaTrabajo::Anthill {
+            state.info.conversacion.anthill = anthill.clone();
+        }
         let espacio = state.info.conversacion.espacio.clone();
         let info = state.info.clone();
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
-        if forma == FormaTrabajo::Orquestar {
-            self.remember_team(&espacio, &equipo);
+        match forma {
+            FormaTrabajo::Orquestar => self.remember_team(&espacio, &equipo),
+            FormaTrabajo::Anthill => self.remember_anthill(&espacio, &anthill),
+            FormaTrabajo::Directo => {}
         }
         CommandResult::Done
     }
