@@ -8,8 +8,9 @@ use af_core::ipc::{
 };
 use af_core::model::{
     AprobacionId, Autor, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion,
-    ConversacionId, Espacio, EspacioId, Mensaje, MensajeEnCola, MensajeId, Parte, ProgramadaId,
-    RaizId, SessionId, Tarea, TareaId, TareaProgramada,
+    ConversacionId, Espacio, EspacioId, Hormiguero, HormigueroId, Mensaje, MensajeEnCola,
+    MensajeId, Parte, PostTablero, ProgramadaId, RaizId, SessionId, Tarea, TareaId,
+    TareaProgramada,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -120,6 +121,18 @@ const MIGRATIONS: &[M<'_>] = &[
         recorrido TEXT NOT NULL,
         generado_ms INTEGER NOT NULL,
         PRIMARY KEY (conversacion, raiz)
+    ) STRICT;",
+    ),
+    M::up(
+        "CREATE TABLE anthills (
+        id TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    ) STRICT;
+    CREATE TABLE anthill_posts (
+        anthill TEXT NOT NULL,
+        seq INTEGER NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (anthill, seq)
     ) STRICT;",
     ),
 ];
@@ -1197,6 +1210,144 @@ impl Storage {
         )?;
         Ok(deleted)
     }
+
+    /// Guarda un hormiguero, nuevo o ya existente.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn save_anthill(&self, anthill: &Hormiguero) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO anthills (id, data) VALUES (?1, ?2)
+             ON CONFLICT (id) DO UPDATE SET data = excluded.data",
+            params![anthill.id.0, serde_json::to_string(anthill)?],
+        )?;
+        Ok(())
+    }
+
+    /// Los hormigueros guardados, por identificador. Una fila cuyo JSON no se entienda se salta.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn anthills(&self) -> Result<Vec<Hormiguero>> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id, data FROM anthills ORDER BY id")?;
+        let mut rows = statement.query([])?;
+        let mut anthills = Vec::new();
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            let data: String = row.get(1)?;
+            match serde_json::from_str::<Hormiguero>(&data) {
+                Ok(anthill) => anthills.push(anthill),
+                Err(error) => {
+                    tracing::warn!(hormiguero = %id, %error, "hormiguero guardado no válido: se salta");
+                }
+            }
+        }
+        Ok(anthills)
+    }
+
+    /// Borra un hormiguero y sus mensajes, en una transacción.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla.
+    pub fn delete_anthill(&self, id: &HormigueroId) -> Result<()> {
+        let transaction = self.connection.unchecked_transaction()?;
+        transaction.execute("DELETE FROM anthill_posts WHERE anthill = ?1", [&id.0])?;
+        transaction.execute("DELETE FROM anthills WHERE id = ?1", [&id.0])?;
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Añade un mensaje al tablero. Si su `seq` ya existe, no lo sustituye: devuelve error.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla; por ejemplo, si ese `seq` ya está en el tablero.
+    pub fn append_post(&self, id: &HormigueroId, post: &PostTablero) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO anthill_posts (anthill, seq, data) VALUES (?1, ?2, ?3)",
+            params![id.0, seq_to_i64(post.seq)?, serde_json::to_string(post)?],
+        )?;
+        Ok(())
+    }
+
+    /// Los mensajes del tablero con `seq` mayor que `since`, del más antiguo al más reciente, hasta
+    /// `limit`.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn posts_since(
+        &self,
+        id: &HormigueroId,
+        since: u64,
+        limit: u32,
+    ) -> Result<Vec<PostTablero>> {
+        let mut statement = self.connection.prepare(
+            "SELECT data FROM anthill_posts WHERE anthill = ?1 AND seq > ?2
+             ORDER BY seq LIMIT ?3",
+        )?;
+        let rows = statement.query_map(params![id.0, seq_to_i64(since)?, limit], |row| {
+            row.get::<_, String>(0)
+        })?;
+        let mut posts = Vec::new();
+        for data in rows {
+            posts.push(serde_json::from_str::<PostTablero>(&data?)?);
+        }
+        Ok(posts)
+    }
+
+    /// Los `limit` mensajes más recientes del tablero, del más antiguo al más reciente.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn latest_posts(&self, id: &HormigueroId, limit: u32) -> Result<Vec<PostTablero>> {
+        let mut statement = self.connection.prepare(
+            "SELECT data FROM anthill_posts WHERE anthill = ?1 ORDER BY seq DESC LIMIT ?2",
+        )?;
+        let rows = statement.query_map(params![id.0, limit], |row| row.get::<_, String>(0))?;
+        let mut datas = Vec::new();
+        for data in rows {
+            datas.push(data?);
+        }
+        datas.reverse();
+        let mut posts = Vec::new();
+        for data in datas {
+            posts.push(serde_json::from_str::<PostTablero>(&data)?);
+        }
+        Ok(posts)
+    }
+
+    /// Los mensajes del tablero con esos `seq`, en orden ascendente. Los que no existen se omiten.
+    /// Sin `seqs`, no consulta y devuelve una lista vacía.
+    ///
+    /// # Errors
+    ///
+    /// Si SQLite falla o un dato guardado no es válido.
+    pub fn posts_by_seq(&self, id: &HormigueroId, seqs: &[u64]) -> Result<Vec<PostTablero>> {
+        if seqs.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut statement = self
+            .connection
+            .prepare("SELECT data FROM anthill_posts WHERE anthill = ?1 AND seq = ?2")?;
+        let mut posts = Vec::new();
+        for seq in seqs {
+            let data: Option<String> = statement
+                .query_row(params![id.0, seq_to_i64(*seq)?], |row| row.get(0))
+                .optional()?;
+            if let Some(data) = data {
+                posts.push(serde_json::from_str::<PostTablero>(&data)?);
+            }
+        }
+        posts.sort_by_key(|post| post.seq);
+        Ok(posts)
+    }
 }
 
 /// Sustituye lo indexado de un mensaje, dentro de la conexión o la transacción que se pase.
@@ -1236,6 +1387,13 @@ const fn to_i64(value: u64) -> i64 {
 
 const fn to_u64(value: i64) -> u64 {
     value as u64
+}
+
+/// Un `seq` como entero de SQLite, que solo tiene enteros con signo. Uno que no quepa es un fallo.
+fn seq_to_i64(seq: u64) -> Result<i64> {
+    i64::try_from(seq).map_err(|error| {
+        StorageError::Sqlite(rusqlite::Error::ToSqlConversionFailure(Box::new(error)))
+    })
 }
 
 #[cfg(test)]
@@ -2369,5 +2527,94 @@ mod tests {
             let root = RaizId(format!("r{i}"));
             assert!(storage.walkthrough(&conv_id, &root).unwrap().is_some());
         }
+    }
+
+    fn hormiguero(id: &str) -> Hormiguero {
+        Hormiguero {
+            id: HormigueroId(id.into()),
+            coordinador: ConversacionId(id.into()),
+            titulo: format!("Hormiguero {id}"),
+            miembros: Vec::new(),
+            cabeza: 0,
+            terminado: false,
+            creado_ms: 1,
+        }
+    }
+
+    fn post(seq: u64, texto: &str) -> PostTablero {
+        PostTablero {
+            seq,
+            autor: "coordinator".into(),
+            texto: texto.into(),
+            ms: seq * 10,
+            tipo: af_core::model::TipoPost::Normal,
+            menciones: Vec::new(),
+            todos: false,
+        }
+    }
+
+    fn seqs(posts: &[PostTablero]) -> Vec<u64> {
+        posts.iter().map(|post| post.seq).collect()
+    }
+
+    #[test]
+    fn an_anthill_is_saved_and_survives_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("af.db");
+        let mut anthill = hormiguero("h1");
+        {
+            let storage = Storage::open(&path).unwrap();
+            storage.save_anthill(&anthill).unwrap();
+            anthill.titulo = "Otro título".into();
+            anthill.cabeza = 3;
+            storage.save_anthill(&anthill).unwrap();
+        }
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(storage.anthills().unwrap(), [anthill]);
+    }
+
+    #[test]
+    fn posts_come_back_in_order_and_after_since() {
+        let (_dir, storage) = open();
+        let id = HormigueroId("h1".into());
+        for seq in 1..=5 {
+            storage
+                .append_post(&id, &post(seq, &format!("texto {seq}")))
+                .unwrap();
+        }
+        assert_eq!(seqs(&storage.posts_since(&id, 2, 10).unwrap()), [3, 4, 5]);
+        assert_eq!(seqs(&storage.posts_since(&id, 2, 2).unwrap()), [3, 4]);
+        assert_eq!(seqs(&storage.latest_posts(&id, 2).unwrap()), [4, 5]);
+        assert_eq!(
+            seqs(&storage.posts_by_seq(&id, &[5, 9, 1]).unwrap()),
+            [1, 5]
+        );
+        assert!(storage.posts_by_seq(&id, &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_repeated_seq_is_refused() {
+        let (_dir, storage) = open();
+        let id = HormigueroId("h1".into());
+        storage.append_post(&id, &post(1, "primero")).unwrap();
+        assert!(storage.append_post(&id, &post(1, "segundo")).is_err());
+        assert_eq!(storage.latest_posts(&id, 10).unwrap(), [post(1, "primero")]);
+    }
+
+    #[test]
+    fn deleting_an_anthill_deletes_its_posts_and_no_others() {
+        let (_dir, storage) = open();
+        let uno = HormigueroId("h1".into());
+        let otro = HormigueroId("h2".into());
+        storage.save_anthill(&hormiguero("h1")).unwrap();
+        storage.save_anthill(&hormiguero("h2")).unwrap();
+        for id in [&uno, &otro] {
+            storage.append_post(id, &post(1, "hola")).unwrap();
+            storage.append_post(id, &post(2, "adiós")).unwrap();
+        }
+        storage.delete_anthill(&uno).unwrap();
+        assert!(storage.posts_since(&uno, 0, 10).unwrap().is_empty());
+        assert_eq!(seqs(&storage.posts_since(&otro, 0, 10).unwrap()), [1, 2]);
+        assert_eq!(storage.anthills().unwrap(), [hormiguero("h2")]);
     }
 }
