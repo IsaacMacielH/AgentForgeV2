@@ -5,6 +5,8 @@
 //! | `orquesta [<json>]` | una lista de llamadas `{"tool": …, "arguments": …}` a AgentForge, en orden. `"$N"` es el `task_id` que devolvió la llamada `N`, empezando en 1. Responde con lo que devolvió cada una |
 //! | el prompt de un worker | entrega `submit_result` y sigue con el encargo como si fuera el prompt |
 //! | `<agentforge-tareas>` al principio | «Despertado.» y el prompt: los resultados nunca se leen como guion. Si dicen `espera-despertar`, tarda 4 s |
+//! | `Eres @<nombre>` al principio | primer turno de un worker de un hormiguero. Publica `@coordinator listo: <encargo>` con `post_message` y responde «Publicado.» |
+//! | `<agentforge-anthill>` al principio | «Despertado.»: el aviso del motor nunca se lee como guion |
 //!
 //! En el encargo de un worker:
 //!
@@ -15,6 +17,14 @@
 //! | `delega` | intenta antes `delegate_task` por su CLI |
 //! | `delega-directo` | lee su token y pide `delegate_task` al núcleo por el pipe, como un agente que se salta su CLI |
 //! | `espera <ms>` | espera antes de entregar |
+//!
+//! En el encargo de un worker de un hormiguero:
+//!
+//! | Palabra | Qué hace |
+//! |---|---|
+//! | `calla` | no publica nada |
+//! | `espera <ms>` | espera antes de publicar |
+//! | `guion [<json>]` | ejecuta esas llamadas en lugar de publicar, como `orquesta` |
 
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
@@ -36,6 +46,8 @@ enum Turn<'a> {
     Orchestrate(&'a str),
     /// El encargo de un worker.
     Worker(&'a str),
+    /// El primer turno de un worker de un hormiguero, con su encargo.
+    AnthillWorker(&'a str),
 }
 
 /// Lo que sigue tras mirar el prompt.
@@ -48,12 +60,15 @@ pub enum Next<'a> {
 
 /// Orquesta, trabaja o despierta. Lo demás sigue su guion de siempre.
 pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>> {
-    // Los resultados son datos: el despertar nunca se lee como un guion.
+    // Los resultados y los avisos del motor son datos: nunca se leen como un guion.
     if text.trim_start().starts_with("<agentforge-tareas>") {
         if text.contains("espera-despertar") {
             thread::sleep(Duration::from_secs(4));
         }
         return Ok(Next::Reply(format!("Despertado. {text}")));
+    }
+    if text.trim_start().starts_with("<agentforge-anthill>") {
+        return Ok(Next::Reply("Despertado.".to_owned()));
     }
     Ok(match classify(text) {
         Turn::Orchestrate(calls) => Next::Reply(orchestrate(server, calls)?),
@@ -61,21 +76,52 @@ pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>>
             work(server, brief)?;
             Next::Go(brief)
         }
+        Turn::AnthillWorker(brief) => Next::Reply(anthill_worker(server, brief)?),
         Turn::Plain(text) => Next::Go(text),
     })
 }
 
 /// Lo que pide un prompt, ya sin el bloque de contexto.
 fn classify(text: &str) -> Turn<'_> {
+    // El primer prompt de un worker de un hormiguero empieza con sus reglas: «Eres @parser, …».
+    if let Some(brief) = anthill_brief(text) {
+        return Turn::AnthillWorker(brief);
+    }
     if text.contains(WORKER)
         && let Some((_, brief)) = text.split_once(BRIEF)
     {
         return Turn::Worker(brief.trim());
     }
-    if let Some((_, rest)) = text.split_once("orquesta [") {
-        return Turn::Orchestrate(text[text.len() - rest.len() - 1..].trim());
+    if let Some(calls) = calls_after(text, "orquesta [") {
+        return Turn::Orchestrate(calls);
     }
     Turn::Plain(text)
+}
+
+/// Las llamadas de `<marca> [<json>]`, desde el corchete.
+fn calls_after<'a>(text: &'a str, marker: &str) -> Option<&'a str> {
+    let (_, rest) = text.split_once(marker)?;
+    Some(text[text.len() - rest.len() - 1..].trim())
+}
+
+/// El encargo de un worker de un hormiguero, si el prompt es su primer turno: lo que hay entre la
+/// línea que acaba en `):` y `</agentforge-anthill>`.
+fn anthill_brief(text: &str) -> Option<&str> {
+    if !text.trim_start().starts_with("Eres @") {
+        return None;
+    }
+    let body = match text.find("</agentforge-anthill>") {
+        Some(end) => &text[..end],
+        None => text,
+    };
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        if line.trim_end().ends_with("):") {
+            return Some(body[offset + line.len()..].trim());
+        }
+        offset += line.len();
+    }
+    Some(body.trim())
 }
 
 /// Sustituye `"$N"` por el `task_id` de la llamada `N`.
@@ -160,6 +206,38 @@ pub fn annotate(server: Option<&Value>) -> io::Result<String> {
         "knowledge_write{}: {text}",
         if failed { " (error)" } else { "" }
     ))
+}
+
+/// Lo que hace un worker de un hormiguero en su primer turno: publica su resultado en el tablero.
+fn anthill_worker(server: Option<&Value>, brief: &str) -> io::Result<String> {
+    let words: Vec<&str> = brief.split_whitespace().collect();
+    let has = |word: &str| words.contains(&word);
+    if let Some(ms) = words
+        .windows(2)
+        .find(|pair| pair[0] == "espera")
+        .and_then(|pair| pair[1].parse().ok())
+    {
+        thread::sleep(Duration::from_millis(ms));
+    }
+    if let Some(calls) = calls_after(brief, "guion [") {
+        return orchestrate(server, calls);
+    }
+    if has("calla") {
+        return Ok("Sin publicar.".to_owned());
+    }
+    let Some(server) = server.filter(|server| !server.is_null()) else {
+        return Ok("Sin el servidor agentforge.".to_owned());
+    };
+    let mut mcp = Mcp::spawn(server)?;
+    let (text, failed) = mcp.call(
+        "post_message",
+        &json!({"text": format!("@coordinator listo: {brief}")}),
+    )?;
+    Ok(if failed {
+        format!("No publicado: {text}")
+    } else {
+        "Publicado.".to_owned()
+    })
 }
 
 /// Lo que hace un worker antes de su encargo. Devuelve lo que anota.
