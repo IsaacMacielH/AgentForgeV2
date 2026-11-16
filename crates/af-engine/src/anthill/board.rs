@@ -5,10 +5,9 @@
 
 use af_core::model::{Despertar, EstadoMiembro, ModeloWorker, PostTablero};
 
-use super::{MAX_NAME_CHARS, MAX_POST_BYTES};
+use super::MAX_POST_BYTES;
 
 /// Los nombres que no puede llevar un worker.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) const RESERVED: [&str; 5] = ["all", "coordinator", "monitor", "main", "here"];
 
 /// Si un carácter puede formar parte de un nombre.
@@ -16,36 +15,29 @@ pub(crate) const RESERVED: [&str; 5] = ["all", "coordinator", "monitor", "main",
 /// Acepta letras ASCII en mayúscula o minúscula, cifras, `-` y `_`: la tabla de `mentions` exige que
 /// `@Parser` nombre a `parser`, y para eso la racha tras la `@` tiene que incluir la mayúscula. Lo
 /// que no vale como nombre lo rechazan las comprobaciones de `validate_name`.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn is_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
 /// Comprueba el nombre de un worker nuevo. El error es el texto E5 o E6 de `02-textos.md`.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn validate_name(name: &str) -> Result<(), String> {
     if RESERVED.contains(&name) {
-        return Err(format!(
-            "{name} está reservado. No uses all, coordinator, monitor, main ni here."
-        ));
+        return Err(super::texts::e06(name));
     }
     let mut chars = name.chars();
     let first_ok = chars
         .next()
         .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit());
     let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if first_ok && rest_ok && name.chars().count() <= MAX_NAME_CHARS {
+    if first_ok && rest_ok && name.chars().count() <= super::MAX_NAME_CHARS {
         Ok(())
     } else {
-        Err(format!(
-            "Nombre no válido: {name}. Usa de 1 a {MAX_NAME_CHARS} caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su trabajo."
-        ))
+        Err(super::texts::e05(name))
     }
 }
 
 /// A quién nombra un texto. `names` son los nombres de los miembros. Devuelve los nombrados, sin
 /// repetir y en el orden de `names`, y si nombra a `@all`.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn mentions(text: &str, names: &[&str]) -> (Vec<String>, bool) {
     let chars: Vec<char> = text.chars().collect();
     let mut candidates: Vec<String> = Vec::new();
@@ -160,7 +152,6 @@ pub(crate) fn model_key(model: &ModeloWorker) -> String {
 
 /// El modelo de la lista que corresponde a un texto. Compara con `model_key`, sin distinguir
 /// mayúsculas.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn find_model<'a>(asked: &str, allowed: &'a [ModeloWorker]) -> Option<&'a ModeloWorker> {
     let asked = asked.trim();
     allowed
@@ -170,7 +161,6 @@ pub(crate) fn find_model<'a>(asked: &str, allowed: &'a [ModeloWorker]) -> Option
 
 /// El estado de un miembro. `busy`: está en un turno. `stopped`: no se ha movido desde el último
 /// arranque.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn state_of(killed: bool, busy: bool, stopped: bool) -> EstadoMiembro {
     if killed {
         EstadoMiembro::Eliminado

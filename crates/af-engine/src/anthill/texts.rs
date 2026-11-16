@@ -79,17 +79,14 @@ pub(crate) const E01: &str = "Esta conversación no está en Anthill.";
 pub(crate) const E02: &str = "Falta action. Usa una de: status, models, add, model, kill, title.";
 
 /// E04: falta `brief`.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) const E04: &str =
     "Falta brief: un worker empieza de cero y no hace nada sin su encargo.";
 
 /// E10: el enjambre está lleno.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) const E10: &str =
     "El enjambre ya tiene 8 workers vivos. Elimina alguno, o dale el trabajo a uno que espera.";
 
 /// E12: el coordinador no se elimina.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) const E12: &str = "El coordinador es esta conversación y no se puede eliminar.";
 
 /// E14: el mensaje está vacío.
@@ -115,7 +112,6 @@ pub(crate) const E17: &str =
 pub(crate) const E18: &str = "Falta since: el número más alto que has leído.";
 
 /// E21: todavía no hay hormiguero.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) const E21: &str = "Aún no hay enjambre: añade un worker para crearlo.";
 
 /// E03: una acción que no existe.
@@ -124,7 +120,6 @@ pub(crate) fn e03(accion: &str) -> String {
 }
 
 /// E05: el nombre de un worker no vale.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e05(nombre: &str) -> String {
     format!(
         "Nombre no válido: {nombre}. Usa de 1 a {} caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su trabajo.",
@@ -133,19 +128,16 @@ pub(crate) fn e05(nombre: &str) -> String {
 }
 
 /// E06: el nombre de un worker está reservado.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e06(nombre: &str) -> String {
     format!("{nombre} está reservado. No uses all, coordinator, monitor, main ni here.")
 }
 
 /// E07: ya hay un miembro con ese nombre.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e07(nombre: &str) -> String {
     format!("El enjambre ya tiene un miembro llamado {nombre}.")
 }
 
 /// E08: el nombre era de un miembro eliminado.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e08(nombre: &str) -> String {
     format!(
         "{nombre} fue eliminado y su nombre no se puede reutilizar. Añade un worker con otro nombre."
@@ -153,19 +145,16 @@ pub(crate) fn e08(nombre: &str) -> String {
 }
 
 /// E09: el modelo no está en la lista de workers de la conversación.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e09(modelo: &str, lista: &str) -> String {
     format!("{modelo} no está en la lista de workers de esta conversación. Puedes usar: {lista}.")
 }
 
 /// E11: no hay ningún miembro con ese nombre.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e11(nombre: &str) -> String {
     format!("No hay ningún miembro llamado {nombre}.")
 }
 
 /// E13: esa acción es solo del coordinador.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-05"))]
 pub(crate) fn e13(accion: &str) -> String {
     format!("Solo el coordinador puede usar {accion}. Pídeselo a @coordinator en el tablero.")
 }
@@ -185,7 +174,6 @@ pub(crate) fn e20(nombre: &str, agente: &str) -> String {
 }
 
 /// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-07"))]
 pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) -> String {
     let push = if push {
         "Puedes hacer git push si tu encargo lo pide."

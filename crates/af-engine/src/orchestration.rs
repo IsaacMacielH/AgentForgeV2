@@ -691,7 +691,7 @@ impl Actor {
     }
 
     /// El usuario pidió push en su último mensaje al orquestador.
-    fn user_asked_push(&self, id: &ConversacionId) -> bool {
+    pub(crate) fn user_asked_push(&self, id: &ConversacionId) -> bool {
         let Ok((page, _)) = self.storage.messages_page(id, None, 20, usize::MAX) else {
             return false;
         };
@@ -705,7 +705,7 @@ impl Actor {
             })
     }
 
-    fn ask_before_push(&mut self, worker: &ConversacionId) {
+    pub(crate) fn ask_before_push(&mut self, worker: &ConversacionId) {
         for patron in ["git push", "git push *"] {
             let grant = Concesion {
                 id: ConcesionId(self.next_id("g")),
@@ -728,7 +728,12 @@ impl Actor {
     }
 
     /// Las concesiones de la conversación se comparten, y las raíces añadidas entran sin tarjeta.
-    fn share_grants(&mut self, parent: &ConversacionId, worker: &ConversacionId, roots: &[Raiz]) {
+    pub(crate) fn share_grants(
+        &mut self,
+        parent: &ConversacionId,
+        worker: &ConversacionId,
+        roots: &[Raiz],
+    ) {
         let copies: Vec<Concesion> = self
             .grants
             .iter()
@@ -799,14 +804,24 @@ impl Actor {
         }
     }
 
-    /// Si una es el orquestador de la otra.
+    /// Si una es el orquestador de la otra, o el coordinador del hormiguero de la otra: no se esperan.
     pub(crate) fn same_team(&self, a: &ConversacionId, b: &ConversacionId) -> bool {
         let orchestrator_of = |id: &ConversacionId| {
             self.task_of(id)
                 .and_then(|task| self.tasks.get(&task))
                 .map(|task| task.orquestador.clone())
         };
-        orchestrator_of(a).as_ref() == Some(b) || orchestrator_of(b).as_ref() == Some(a)
+        let hormiguero_of = |id: &ConversacionId| {
+            self.conversations
+                .get(id)
+                .and_then(|state| state.info.conversacion.hormiga.as_ref())
+                .map(|hormiga| hormiga.hormiguero.0.clone())
+        };
+        orchestrator_of(a).as_ref() == Some(b)
+            || orchestrator_of(b).as_ref() == Some(a)
+            // Un coordinador no espera a su worker: tiene que poder verlo y eliminarlo mientras trabaja.
+            || hormiguero_of(a).as_deref() == Some(b.0.as_str())
+            || hormiguero_of(b).as_deref() == Some(a.0.as_str())
     }
 
     fn task_of(&self, conversation: &ConversacionId) -> Option<TareaId> {
@@ -940,12 +955,16 @@ impl Actor {
         self.maybe_wake(&orchestrator);
     }
 
+    /// Si una conversación está en un turno o en la cola: después no se le puede pedir otro.
+    pub(crate) fn conversation_busy(&self, id: &ConversacionId) -> bool {
+        self.conversations
+            .get(id)
+            .is_none_or(|state| state.info.turn.is_busy() || self.turns.contains_key(id))
+    }
+
     /// Con todas sus tareas terminadas, o una fallida, el orquestador recibe los resultados.
     pub(crate) fn maybe_wake(&mut self, orchestrator: &ConversacionId) {
-        let busy = self
-            .conversations
-            .get(orchestrator)
-            .is_none_or(|state| state.info.turn.is_busy() || self.turns.contains_key(orchestrator));
+        let busy = self.conversation_busy(orchestrator);
         if busy || self.tui_of(orchestrator).is_some() {
             return;
         }
@@ -1324,6 +1343,18 @@ impl Actor {
                 message: "la conversación no existe".to_owned(),
             };
         };
+        // Un hormiguero con workers vivos se queda en Anthill: sus hilos no sobreviven a otra forma.
+        let with_workers = self
+            .anthills
+            .get(&af_core::model::HormigueroId(id.0.clone()))
+            .is_some_and(|anthill| {
+                anthill.miembros.iter().any(|member| {
+                    member.papel == af_core::model::PapelMiembro::Worker && !member.eliminado
+                })
+            });
+        if forma != FormaTrabajo::Anthill && with_workers {
+            return bad_request("elimina antes a los workers del enjambre".to_owned());
+        }
         let mut anthill = anthill;
         if forma == FormaTrabajo::Anthill {
             let conversacion = &known.info.conversacion;

@@ -206,10 +206,14 @@ impl Actor {
             .raices
             .first()
             .map(|raiz| raiz.ruta.clone());
-        let family = self.family_of(id);
+        let mut family = self.family_of(id);
+        // Los workers de un hormiguero se van con su coordinador.
+        family.extend(self.anthill_worker_threads(id));
         if let Some(blocked) = self.family_blocked(&family) {
             return blocked;
         }
+        // Se eliminan como `kill` y el hormiguero y su tablero se borran.
+        self.forget_anthill(id);
         // Las tareas de esta familia: las que delegó el orquestador o las que llevan sus hilos.
         let tasks: Vec<_> = self
             .tasks

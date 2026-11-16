@@ -240,6 +240,7 @@ impl Engine {
             terminals: terminals::Terminals::new(),
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
+            anthills: HashMap::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
@@ -268,6 +269,7 @@ impl Engine {
         actor.note_interrupted(&interrupted_turns);
         actor.restore_waiting();
         actor.load_tasks();
+        actor.load_anthills();
         actor.load_queue();
         let ids: Vec<ConversacionId> = actor.conversations.keys().cloned().collect();
         for id in ids {
@@ -530,6 +532,8 @@ struct Actor {
     attention: attention::Attention,
     /// Las tareas delegadas.
     tasks: orchestration::Tasks,
+    /// Los hormigueros vivos, por identificador.
+    anthills: anthill::Anthills,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.
@@ -837,11 +841,12 @@ impl Actor {
                 equipo,
                 anthill,
             } => self.set_work_mode(&conversation, forma, equipo, anthill),
-            // El tablero llega con la fase 2: aún no hay mensajes.
-            Command::GetBoard { .. } => CommandResult::Board {
-                posts: Vec::new(),
-                cabeza: 0,
-            },
+            // El tablero de un hormiguero, de `af-storage`.
+            Command::GetBoard {
+                hormiguero,
+                since,
+                limit,
+            } => self.get_board(&hormiguero, since, limit),
             Command::SaveRole { rol } => self.save_role(rol),
             Command::RemoveRole { rol } => self.remove_role(&rol),
             Command::SetOrchestratorInstructions { instrucciones } => {
@@ -1163,7 +1168,7 @@ impl Actor {
                 reserva: self.fallback.clone(),
                 programadas: self.scheduled.clone(),
                 asistencia: self.assist,
-                hormigueros: Vec::new(),
+                hormigueros: self.anthill_list(),
             })
         };
         match read() {
@@ -2390,6 +2395,17 @@ impl Actor {
             return CommandResult::Error {
                 code: ErrorCode::TurnInProgress,
                 message: "su terminal está abierta: ciérrala para seguir aquí".to_owned(),
+            };
+        }
+        // El hilo de un worker de un hormiguero es de solo lectura, como el de Orquestar.
+        if self
+            .conversations
+            .get(&id)
+            .is_some_and(|state| state.info.conversacion.hormiga.is_some())
+        {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: "el hilo de un worker es de solo lectura".to_owned(),
             };
         }
         let new_id = MensajeId(self.next_id("m"));

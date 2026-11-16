@@ -48,7 +48,8 @@ impl Actor {
         let Some((turn, is_worker, queued_len)) = self.conversations.get(&id).map(|state| {
             (
                 state.info.turn.clone(),
-                state.info.conversacion.tarea.is_some(),
+                state.info.conversacion.tarea.is_some()
+                    || state.info.conversacion.hormiga.is_some(),
                 state.info.en_cola.len(),
             )
         }) else {
