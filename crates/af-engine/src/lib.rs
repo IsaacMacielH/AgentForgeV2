@@ -5,6 +5,7 @@
 //! prueba de `fake-agent` siguen aquí porque cubren la supervisión.
 
 mod actions;
+mod anthill;
 mod approvals;
 mod assist;
 mod attachments;
