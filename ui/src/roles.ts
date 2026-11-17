@@ -91,9 +91,4 @@ export function blankRole(agent: string): Rol {
   return { id: "", nombre: "", descripcion: "", instrucciones: "", agente: agent, modelos: [], permisos: null };
 }
 
-/** El texto del botón de la forma de trabajo. */
-export function workModeLabel(orchestrating: boolean, rows: TeamRow[]): string {
-  if (!orchestrating) return "Directo";
-  const count = workingCount(rows);
-  return `Orquestar · ${count} ${count === 1 ? "rol" : "roles"}`;
-}
+
