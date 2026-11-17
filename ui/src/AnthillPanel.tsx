@@ -1,6 +1,7 @@
 // El panel de Anthill (AH-11): la cabecera del hormiguero y sus pestañas. El panel solo mira: nunca
 // publica ni manda nada a los agentes; el tablero se lee con `get_board` y lo demás llega por eventos.
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnthillGrafo } from "./AnthillGrafo";
 import { AnthillMiembros } from "./AnthillMiembros";
 import { AnthillTablero, horaDe } from "./AnthillTablero";
 import { liveCount } from "./anthillMembers";
@@ -185,9 +186,7 @@ export function AnthillPanel({
       ) : tab === "miembros" ? (
         <AnthillMiembros hormiguero={hormiguero} posts={posts} threads={threads} onOpen={onOpen} />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
-          Próximamente
-        </div>
+        <AnthillGrafo hormiguero={hormiguero} posts={posts} />
       )}
     </div>
   );

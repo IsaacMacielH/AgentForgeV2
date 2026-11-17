@@ -201,7 +201,6 @@ describe("el grafo del hormiguero", () => {
   it("el resumen cuenta los mensajes y el tiempo entre el primero y el último", () => {
     expect(summary([])).toBe("Sin mensajes todavía");
     expect(summary([post(1, "a", "hola", 0)])).toBe("1 mensaje");
-    const minuto = 60_000;
     const seis = [
       post(1, "a", "", 0),
       post(2, "b", "", 30_000),
