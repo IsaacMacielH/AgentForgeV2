@@ -58,8 +58,30 @@ pub enum Next<'a> {
     Go(&'a str),
 }
 
+/// Una llamada a AgentForge que hizo el turno, con lo que respondió: la que enseña un dialecto que cuenta sus
+/// herramientas en su flujo (el de Claude Code).
+pub struct Call {
+    /// El nombre de la herramienta, sin prefijo.
+    pub tool: String,
+    /// Sus argumentos.
+    pub arguments: Value,
+    /// Lo que respondió.
+    pub text: String,
+    /// Si respondió con un error.
+    pub failed: bool,
+}
+
 /// Orquesta, trabaja o despierta. Lo demás sigue su guion de siempre.
 pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>> {
+    handle_traced(server, text, &mut Vec::new())
+}
+
+/// Como [`handle`], y apunta en `trace` cada llamada que hizo a AgentForge.
+pub fn handle_traced<'a>(
+    server: Option<&Value>,
+    text: &'a str,
+    trace: &mut Vec<Call>,
+) -> io::Result<Next<'a>> {
     // Los resultados y los avisos del motor son datos: nunca se leen como un guion.
     if text.trim_start().starts_with("<agentforge-tareas>") {
         if text.contains("espera-despertar") {
@@ -71,12 +93,12 @@ pub fn handle<'a>(server: Option<&Value>, text: &'a str) -> io::Result<Next<'a>>
         return Ok(Next::Reply("Despertado.".to_owned()));
     }
     Ok(match classify(text) {
-        Turn::Orchestrate(calls) => Next::Reply(orchestrate(server, calls)?),
+        Turn::Orchestrate(calls) => Next::Reply(orchestrate(server, calls, trace)?),
         Turn::Worker(brief) => {
             work(server, brief)?;
             Next::Go(brief)
         }
-        Turn::AnthillWorker(brief) => Next::Reply(anthill_worker(server, brief)?),
+        Turn::AnthillWorker(brief) => Next::Reply(anthill_worker(server, brief, trace)?),
         Turn::Plain(text) => Next::Go(text),
     })
 }
@@ -142,8 +164,8 @@ fn resolve(value: &Value, ids: &[String]) -> Value {
     }
 }
 
-/// Hace las llamadas y devuelve lo que respondió cada una, una por línea.
-fn orchestrate(server: Option<&Value>, calls: &str) -> io::Result<String> {
+/// Hace las llamadas, las apunta en `trace` y devuelve lo que respondió cada una, una por línea.
+fn orchestrate(server: Option<&Value>, calls: &str, trace: &mut Vec<Call>) -> io::Result<String> {
     let Some(server) = server.filter(|server| !server.is_null()) else {
         return Ok("Sin el servidor agentforge.".to_owned());
     };
@@ -164,6 +186,12 @@ fn orchestrate(server: Option<&Value>, calls: &str) -> io::Result<String> {
             "{tool}{}: {text}",
             if failed { " (error)" } else { "" }
         ));
+        trace.push(Call {
+            tool: tool.to_owned(),
+            arguments,
+            text,
+            failed,
+        });
     }
     Ok(lines.join("\n"))
 }
@@ -209,7 +237,11 @@ pub fn annotate(server: Option<&Value>) -> io::Result<String> {
 }
 
 /// Lo que hace un worker de un hormiguero en su primer turno: publica su resultado en el tablero.
-fn anthill_worker(server: Option<&Value>, brief: &str) -> io::Result<String> {
+fn anthill_worker(
+    server: Option<&Value>,
+    brief: &str,
+    trace: &mut Vec<Call>,
+) -> io::Result<String> {
     let words: Vec<&str> = brief.split_whitespace().collect();
     let has = |word: &str| words.contains(&word);
     if let Some(ms) = words
@@ -220,7 +252,7 @@ fn anthill_worker(server: Option<&Value>, brief: &str) -> io::Result<String> {
         thread::sleep(Duration::from_millis(ms));
     }
     if let Some(calls) = calls_after(brief, "guion [") {
-        return orchestrate(server, calls);
+        return orchestrate(server, calls, trace);
     }
     if has("calla") {
         return Ok("Sin publicar.".to_owned());

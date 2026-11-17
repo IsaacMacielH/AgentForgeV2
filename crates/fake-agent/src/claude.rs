@@ -44,7 +44,9 @@
 //! | una línea `FAKE-CUMPLIDO-TRAS: N` | con `K` de la línea `Continuaciones enviadas: K`: `cumplido` («hecho») si `K >= N`; si no, `seguir` («falta trabajo») |
 //! | (ninguna) | `{"veredicto":"cumplido","nota":"hecho"}` |
 //!
-//! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `--mcp-config`.
+//! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `--mcp-config`. Las llamadas de Anthill
+//! (`anthill`, `post_message`, `read_board`, `anthill_wait`) las cuenta además en su flujo, como `tool_use` de
+//! `mcp__agentforge__<herramienta>` con su `tool_result`, igual que Claude Code: así se ven en el hilo.
 //!
 //! El contador de turnos se guarda por sesión en la carpeta temporal: es lo que simula la memoria.
 //! El bloque `<agentforge-contexto>` no cuenta para elegir el guion. Con `--setting-sources` que incluya
@@ -564,6 +566,33 @@ fn audit_reply(prompt: &str) -> Option<&'static str> {
     Some(CUMPLIDO)
 }
 
+/// Cuenta en el flujo las llamadas de Anthill que hizo el turno, con su resultado.
+fn announce(stream: &mut Stream, calls: &[orquesta::Call]) -> io::Result<()> {
+    for (index, call) in calls.iter().enumerate() {
+        if !matches!(
+            call.tool.as_str(),
+            "anthill" | "post_message" | "read_board" | "anthill_wait"
+        ) {
+            continue;
+        }
+        let id = format!("toolu_anthill{index}");
+        tool_use(
+            stream,
+            &id,
+            &format!("mcp__agentforge__{}", call.tool),
+            &call.arguments,
+        )?;
+        stream.line(&json!({
+            "type": "user",
+            "message": {"role": "user", "content": [{
+                "type": "tool_result", "tool_use_id": id,
+                "is_error": call.failed, "content": call.text,
+            }]},
+        }))?;
+    }
+    Ok(())
+}
+
 /// Ejecuta el turno y devuelve el código de salida.
 pub fn run(args: &[String]) -> io::Result<u8> {
     let mut whole = String::new();
@@ -597,8 +626,10 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     let turn = next_turn(&session);
     let server =
         option(args, "--mcp-config").and_then(|path| crate::mcp_client::server_in(path).ok());
-    let prompt = match orquesta::handle(server.as_ref(), prompt)? {
+    let mut trace = Vec::new();
+    let prompt = match orquesta::handle_traced(server.as_ref(), prompt, &mut trace)? {
         orquesta::Next::Reply(reply) => {
+            announce(&mut stream, &trace)?;
             stream.text(&reply, 64)?;
             stream.result(&reply, &json!([]))?;
             return Ok(0);
