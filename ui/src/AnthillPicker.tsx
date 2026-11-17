@@ -47,21 +47,20 @@ function ModelRow({
         />
         <span className="truncate">{label}</span>
       </label>
-      {checked &&
-        (isDefault ? (
-          <span data-testid="anthill-default" className="shrink-0 text-sm text-secondary-foreground">
-            Por defecto
-          </span>
-        ) : (
-          <Button
-            variant="ghost"
-            data-testid="anthill-make-default"
-            onClick={onDefault}
-            className="h-6! px-2! text-sm!"
-          >
-            Usar por defecto
-          </Button>
-        ))}
+      {/* Un solo botón, también cuando ya es el de por defecto: si se cambiara por un texto, el foco del
+          botón recién pulsado caería al body y Escape dejaría de cerrar el panel. */}
+      {checked && (
+        <Button
+          variant="ghost"
+          data-testid={isDefault ? "anthill-default" : "anthill-make-default"}
+          aria-pressed={isDefault}
+          aria-disabled={isDefault || undefined}
+          onClick={isDefault ? undefined : onDefault}
+          className={`h-6! px-2! text-sm! ${isDefault ? "enabled:hover:bg-transparent! enabled:hover:text-secondary-foreground!" : ""}`}
+        >
+          {isDefault ? "Por defecto" : "Usar por defecto"}
+        </Button>
+      )}
     </li>
   );
 }

@@ -413,10 +413,12 @@ function WorkMode({
     }
     send(value, team, anthill);
   };
-  const pickModels = (next: EquipoAnthill) => {
-    onPendingAnthill(false);
-    send("anthill", team, next);
-  };
+  // El «pendiente» se apaga cuando la conversación ya es Anthill, no al marcar el modelo: entre una cosa y
+  // la otra el panel enseñaría la forma anterior, el selector se desmontaría y el foco caería al body.
+  useEffect(() => {
+    if (pendingAnthill && forma === "anthill") onPendingAnthill(false);
+  }, [pendingAnthill, forma, onPendingAnthill]);
+  const pickModels = (next: EquipoAnthill) => send("anthill", team, next);
   return (
     <>
       <Tooltip content="Directo: la CLI trabaja sola. Orquestar: reparte tareas entre roles. Anthill: un enjambre que se coordina en un tablero.">

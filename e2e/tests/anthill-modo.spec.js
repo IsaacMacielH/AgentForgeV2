@@ -52,3 +52,65 @@ test("Anthill se elige en la forma de trabajo, marca sus modelos y /anthill enci
   // `fake-agent` repite el contexto que recibió, y ya es el del coordinador.
   await expect(page.getByTestId("transcript")).toContainText("la conversación está en Anthill");
 });
+
+// El foco no se pierde al marcar un modelo: Escape cierra el panel sin reenfocar nada antes.
+const focoEnPanel = () => document.activeElement?.closest('[data-testid="work-mode-panel"]') !== null;
+
+test("marcar modelos de worker deja el foco en el panel y Escape lo cierra devolviendo el foco al botón", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  await page.getByTestId("work-mode").click();
+  await page.getByTestId("work-mode-anthill").click();
+
+  // Marcar el primero: la conversación pasa a Anthill y el foco sigue en la casilla.
+  const sonnet = page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]');
+  await sonnet.click();
+  await expect(page.getByTestId("work-mode")).toHaveAttribute("data-forma", "anthill");
+  await expect(sonnet).toBeFocused();
+
+  // Marcar un segundo, y usarlo por defecto: el botón se vuelve «Por defecto» y el foco no cae al body.
+  const opus = page.locator('[data-testid="anthill-model"][data-key="claude:opus"]');
+  await opus.click();
+  await expect(opus).toHaveAttribute("data-checked", "true");
+  await expect(opus).toBeFocused();
+  await opus.locator("xpath=ancestor::li").getByTestId("anthill-make-default").click();
+  await expect(opus.locator("xpath=ancestor::li").getByTestId("anthill-default")).toBeVisible();
+  expect(await page.evaluate(focoEnPanel)).toBe(true);
+
+  // Desmarcar el que era por defecto.
+  await opus.click();
+  await expect(opus).toHaveAttribute("data-checked", "false");
+  await expect(opus).toBeFocused();
+
+  // Escape, sin reenfocar: cierra el panel y el foco vuelve al botón de la forma de trabajo.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("work-mode-panel")).toBeHidden();
+  await expect(page.getByTestId("work-mode")).toBeFocused();
+});
+
+test("el panel de Orquestar también conserva el foco al marcar un modelo y Escape lo cierra", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  await page.getByTestId("work-mode").click();
+  await page.getByTestId("work-mode-orquestar").click();
+  await expect(page.getByTestId("work-mode")).toHaveAttribute("data-forma", "orquestar");
+
+  // Apagar y encender un rol, y marcar un modelo del rol de Claude.
+  const rol = page.locator('[data-testid="team-role"][data-role="general-claude"]');
+  await rol.getByTestId("team-role-toggle").click();
+  await expect(rol.getByTestId("team-role-toggle")).not.toBeChecked();
+  expect(await page.evaluate(focoEnPanel)).toBe(true);
+  await rol.getByTestId("team-role-toggle").click();
+  await expect(rol.getByTestId("team-role-toggle")).toBeChecked();
+  expect(await page.evaluate(focoEnPanel)).toBe(true);
+  await rol.getByTestId("team-role-models").click();
+  const modelo = rol.locator('[data-testid="team-model"][data-model="sonnet"]');
+  await modelo.click();
+  await expect(modelo).toBeChecked();
+  await expect(modelo).toBeFocused();
+
+  // Escape, sin reenfocar.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("work-mode-panel")).toBeHidden();
+  await expect(page.getByTestId("work-mode")).toBeFocused();
+});
