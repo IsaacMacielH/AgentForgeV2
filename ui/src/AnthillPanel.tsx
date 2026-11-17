@@ -1,13 +1,15 @@
 // El panel de Anthill (AH-11): la cabecera del hormiguero y sus pestañas. El panel solo mira: nunca
 // publica ni manda nada a los agentes; el tablero se lee con `get_board` y lo demás llega por eventos.
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnthillMiembros } from "./AnthillMiembros";
 import { AnthillTablero, horaDe } from "./AnthillTablero";
+import { liveCount } from "./anthillMembers";
 import { hasGap } from "./anthillBoard";
 import { send } from "./core";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Hormiguero } from "./generated/Hormiguero";
 import type { PostTablero } from "./generated/PostTablero";
-import type { Action } from "./store";
+import type { Action, Thread } from "./store";
 import { Tabs } from "./ui/Tabs";
 
 /** Cuántos mensajes se piden de una vez. */
@@ -30,11 +32,17 @@ export function AnthillPanel({
   conversation,
   hormigueros,
   tableros,
+  threads,
+  onOpen,
   dispatch,
 }: {
   conversation: ConversationInfo;
   hormigueros: Hormiguero[];
   tableros: Record<string, PostTablero[]>;
+  /** Los hilos ya abiertos: los usa la pestaña Miembros para lo que hace ahora un worker en marcha. */
+  threads: Record<string, Thread>;
+  /** Abre una conversación, como al pulsarla en la barra lateral. */
+  onOpen: (conversation: string) => void;
   dispatch: (action: Action) => void;
 }): JSX.Element {
   const id = conversation.conversacion.id;
@@ -123,9 +131,9 @@ export function AnthillPanel({
   }
 
   // La línea de estado cuenta a los miembros vivos que no son el monitor.
-  const vivos = hormiguero.miembros.filter((miembro) => !miembro.eliminado && miembro.papel !== "monitor");
-  const trabajando = vivos.filter((miembro) => miembro.estado === "trabajando").length;
-  const esperando = vivos.filter((miembro) => miembro.estado === "esperando").length;
+  const vivosMiembros = hormiguero.miembros.filter((miembro) => !miembro.eliminado && miembro.papel !== "monitor");
+  const trabajando = vivosMiembros.filter((miembro) => miembro.estado === "trabajando").length;
+  const esperando = vivosMiembros.filter((miembro) => miembro.estado === "esperando").length;
   const ultimo = posts.at(-1);
   const estado = [
     ...(hormiguero.terminado ? ["Terminado"] : []),
@@ -161,7 +169,7 @@ export function AnthillPanel({
           onChange={chooseTab}
           tabs={[
             { id: "tablero", label: `Tablero ${posts.length}` },
-            { id: "miembros", label: `Miembros ${vivos.length}` },
+            { id: "miembros", label: `Miembros ${liveCount(hormiguero)}` },
             { id: "grafo", label: "Grafo" },
           ]}
         />
@@ -174,6 +182,8 @@ export function AnthillPanel({
           leidoHasta={mio?.leido_hasta ?? 0}
           cabeza={Math.max(hormiguero.cabeza, ultimo?.seq ?? 0)}
         />
+      ) : tab === "miembros" ? (
+        <AnthillMiembros hormiguero={hormiguero} posts={posts} threads={threads} onOpen={onOpen} />
       ) : (
         <div className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
           Próximamente

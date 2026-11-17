@@ -1490,6 +1490,8 @@ export function App() {
                     conversation={current}
                     hormigueros={state.hormigueros}
                     tableros={state.tableros}
+                    threads={state.threads}
+                    onOpen={select}
                     dispatch={dispatch}
                   />
                 );
