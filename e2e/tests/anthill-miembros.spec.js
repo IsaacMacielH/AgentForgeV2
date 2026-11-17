@@ -82,7 +82,7 @@ test("la pestaña Miembros enseña quién trabaja, quién espera y quién se ret
   // cierra con un clic fuera, como haría quien acaba de elegir.
   await page.getByTestId("composer-input").click();
   await expect(page.getByTestId("work-mode-panel")).toBeHidden();
-  await page.getByTestId("open-anthill").click();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-empty-state")).toBeVisible();
   const ancho = await panelA(page, 430, "anthill-empty-state");
   console.log(`miembros a ${ancho} px`);

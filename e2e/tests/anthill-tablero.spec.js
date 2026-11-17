@@ -74,7 +74,7 @@ test("el panel Anthill enseña el tablero del hormiguero y sus filtros", async (
   );
 
   // 2. El panel: su cabecera y los dos mensajes del tablero.
-  await page.getByTestId("open-anthill").click();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-header")).toContainText("prueba", { timeout: 30_000 });
   const mensajes = page.getByTestId("anthill-message");
   await expect(mensajes).toHaveCount(2, { timeout: 30_000 });
@@ -132,7 +132,7 @@ test("el panel Anthill enseña el tablero del hormiguero y sus filtros", async (
   // 4. En una conversación en Directo, el panel avisa de que no hay enjambre.
   await newConversation(page);
   await expect(page.getByTestId("composer-input")).toBeVisible();
-  await page.getByTestId("open-anthill").click();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-empty-state")).toBeVisible();
   await expect(page.getByTestId("anthill-empty-state")).toContainText("No hay enjambre en esta conversación");
 });

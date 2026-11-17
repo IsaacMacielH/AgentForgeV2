@@ -121,7 +121,7 @@ test("el grafo pinta las menciones del tablero y la repetición las recorre", as
       add("tres", `guion ${guionDe(`${menciona("coordinator")} terminado`)}`),
     ])}`,
   );
-  await page.getByTestId("open-anthill").click();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-header")).toContainText("grafo", { timeout: 30_000 });
   await expect(page.getByTestId("anthill-message")).toHaveCount(6, { timeout: 30_000 });
   await expect(page.getByTestId("anthill-tabs-miembros")).toContainText("Miembros 4");
@@ -209,7 +209,7 @@ test("con el coordinador y ocho workers el grafo cabe a 360 px y los nombres se 
   // 1. Un enjambre con un grupo de ocho workers callados: ocho encargos y ningún mensaje más.
   await modoAnthill(page);
   await say(page, `orquesta ${JSON.stringify([add("w", "calla", { n: 8 })])}`);
-  await page.getByTestId("open-anthill").click();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-message")).toHaveCount(8, { timeout: 30_000 });
   await expect(page.getByTestId("anthill-tabs-miembros")).toContainText("Miembros 9");
   await page.getByTestId("anthill-tabs-grafo").click();
