@@ -100,6 +100,14 @@ impl Core {
         Self { child, dir, pipe }
     }
 
+    /// Arranca el núcleo con el tic del monitor de Anthill en `ms`. Solo lo usan los tests del
+    /// monitor: `Core::start` lo deja en 180 s, para que no publique avisos en los tests de las fases
+    /// 5 a 7.
+    fn start_with_anthill_tick(ms: u64) -> Self {
+        let ms = ms.to_string();
+        Self::start_with(&[("AF_ANTHILL_TICK_MS", ms.as_str())])
+    }
+
     fn launch(dir: &Path, pipe: &str) -> Child {
         Self::launch_with(dir, pipe, &[])
     }
@@ -5985,6 +5993,189 @@ async fn a_worker_added_is_not_rung_for_its_own_brief() {
     assert_eq!(member.leido_hasta, 1);
     assert_eq!(member.avisado_hasta, 1);
     assert_eq!(member.encargo, Some(1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stalled_anthill_gets_a_monitor_post_that_wakes_the_coordinator() {
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([post_message("listo")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "uno",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(client.wait_turn(&uno).await, TurnState::Idle);
+
+    // El mensaje no nombra a nadie: el monitor lo ve en el siguiente tic y despierta al coordinador.
+    let start = Instant::now();
+    assert_eq!(client.wait_text(&id, "Despertado.").await, "Despertado.");
+    assert!(
+        start.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let aviso = posts
+        .iter()
+        .find(|post| post.autor == "monitor")
+        .unwrap_or_else(|| panic!("no hay aviso del monitor: {posts:#?}"));
+    assert!(aviso.texto.starts_with("@coordinator [stall]"), "{aviso:?}");
+    assert_eq!(aviso.tipo, TipoPost::Sistema);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_done_the_monitor_is_silent() {
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El worker no publica nada y el coordinador cierra el enjambre: no hay atasco que avisar.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("uno", "calla"),
+                post_message("[done] hecho"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(client.wait_turn(&uno).await, TurnState::Idle);
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let (posts, cabeza_despues) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza_despues, cabeza);
+    assert!(
+        posts.iter().all(|post| post.autor != "monitor"),
+        "{posts:#?}"
+    );
+    assert_eq!(client.turn_of(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chain_that_leaves_a_mention_unanswered_gets_the_monitor_alert() {
+    // La ficha pide que un enjambre que avanza no reciba ningún aviso del monitor, con el escenario de
+    // `a_chain_runs_to_the_end`. Con `fake-agent` ese escenario no avanza del todo: un worker despertado
+    // contesta «Despertado.» a su turno pero no publica nada en el tablero, así que `revisor` queda
+    // nombrado en #2 (el brief de `autor` lleva `@revisor` dentro del guion) y en #3 sin contestar.
+    // Para el monitor es un atasco y lo dice: eso es lo que comprueba este test, y es la diferencia con
+    // «Hecho cuando» que hay que resolver.
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([post_message("@revisor hecho")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("revisor", "calla"),
+                anthill_add("autor", &format!("guion {guion}")),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let revisor = anthill_thread(&mut client, &id, "revisor").await;
+    assert_eq!(
+        client.wait_text(&revisor, "Despertado.").await,
+        "Despertado."
+    );
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 3);
+    // La causa: `revisor` nunca publicó, así que lo que lo nombró sigue sin contestar.
+    assert!(
+        anthill_member(&mut client, &id, "revisor")
+            .await
+            .ultimo_post
+            .is_none()
+    );
+
+    // El monitor avisa a `revisor` y, en el tic siguiente, al coordinador: no ha contestado.
+    let end = Instant::now() + ORCHESTRATION_PATIENCE;
+    let avisos: Vec<PostTablero> = loop {
+        let (posts, _) = anthill_board(&mut client, &id).await;
+        let avisos: Vec<PostTablero> = posts
+            .iter()
+            .filter(|post| post.autor == "monitor")
+            .cloned()
+            .collect();
+        if avisos
+            .iter()
+            .any(|post| post.texto.starts_with("@coordinator [stall] @revisor"))
+        {
+            break avisos;
+        }
+        assert!(Instant::now() < end, "el monitor no avisó: {posts:#?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(
+        avisos
+            .iter()
+            .any(|post| post.texto.starts_with("@revisor [stall] #")
+                && post.texto.ends_with(" es para ti.")),
+        "{avisos:#?}"
+    );
+    assert!(
+        avisos.iter().any(|post| post
+            .texto
+            .starts_with("@coordinator [stall] @revisor no contesta a #")),
+        "{avisos:#?}"
+    );
+    assert!(
+        avisos.iter().all(|post| post.tipo == TipoPost::Sistema),
+        "{avisos:#?}"
+    );
+    // El aviso al coordinador le despierta.
+    assert_eq!(client.wait_text(&id, "Despertado.").await, "Despertado.");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn after_a_restart_members_are_stopped_and_a_mention_revives_them() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(client.wait_turn(&uno).await, TurnState::Idle);
+
+    // Al cerrar y volver a arrancar, nadie se ha movido: los vivos quedan detenidos.
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"name\":\"uno\""), "{status}");
+    assert!(status.contains("\"state\":\"stopped\""), "{status}");
+
+    // Nombrarlo lo revive.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@uno sigue")])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    assert_eq!(client.wait_text(&uno, "Despertado.").await, "Despertado.");
 }
 
 fn delegate_with(arguments: serde_json::Value) -> String {

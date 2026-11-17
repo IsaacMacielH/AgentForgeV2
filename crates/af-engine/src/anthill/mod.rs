@@ -4,6 +4,7 @@
 //! fases posteriores añaden el alta y la baja de miembros, los avisos (`wake`) y el monitor.
 
 pub(crate) mod board;
+pub(crate) mod monitor;
 pub(crate) mod texts;
 pub(crate) mod wake;
 
@@ -12,9 +13,9 @@ use std::time::{Duration, Instant};
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, TurnState};
 use af_core::model::{
-    Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill, EstadoConfig, EstadoMiembro,
-    FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Miembro, ModeloWorker, OrigenRaiz,
-    PapelMiembro, Parte, PostTablero, RaizId, TipoPost, UsoConversacion,
+    Autor, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill, EstadoConfig,
+    EstadoMiembro, FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Mensaje, Miembro, ModeloWorker,
+    OrigenRaiz, PapelMiembro, Parte, PostTablero, RaizId, TipoPost, UsoConversacion,
 };
 use serde_json::{Value, json};
 
@@ -55,12 +56,12 @@ pub(crate) const READ_LIMIT_DEFAULT: usize = 20;
 pub(crate) const READ_LIMIT_MAX: usize = 200;
 
 /// Tic del monitor. Se lee de `config.anthill_tick`, como `config.schedule_tick`, para acortarlo en
-/// los tests.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-08"))]
-pub(crate) const MONITOR_EVERY: Duration = Duration::from_secs(180);
+/// los tests. Es el valor por defecto cuando no se fija otro.
+pub const MONITOR_EVERY: Duration = Duration::from_secs(180);
 
 impl Actor {
-    /// Lee los hormigueros guardados.
+    /// Lee los hormigueros guardados. Sus miembros vivos quedan detenidos hasta que un mensaje los
+    /// nombre, y un worker cuyo primer turno no llegó a empezar lo vuelve a pedir.
     pub(crate) fn load_anthills(&mut self) {
         match self.storage.anthills() {
             Ok(list) => {
@@ -69,6 +70,147 @@ impl Actor {
                 }
             }
             Err(error) => tracing::error!(%error, "no se pudieron leer los hormigueros"),
+        }
+        let ids: Vec<HormigueroId> = self.anthills.keys().cloned().collect();
+        for id in &ids {
+            let Some(anthill) = self.anthills.get(id).cloned() else {
+                continue;
+            };
+            for miembro in &anthill.miembros {
+                // El monitor no tiene conversación: no hay nada que detener.
+                if miembro.eliminado {
+                    continue;
+                }
+                if let Some(conversacion) = &miembro.conversacion {
+                    self.anthill_stopped.insert(conversacion.clone());
+                }
+            }
+            // Guardar recalcula el estado de cada miembro: los vivos salen `Detenido`.
+            self.save_anthill(id);
+            self.resume_first_turn(&anthill);
+        }
+    }
+
+    /// Si hay algún hormiguero que el monitor deba mirar: no terminado y con un worker vivo.
+    pub(crate) fn has_live_anthills(&self) -> bool {
+        self.anthills
+            .values()
+            .any(|anthill| !anthill.terminado && has_live_worker(anthill))
+    }
+
+    /// Un tic del monitor: mira cada hormiguero vivo y publica el aviso que toque.
+    pub(crate) fn check_anthills(&mut self) {
+        let ids: Vec<HormigueroId> = self
+            .anthills
+            .values()
+            .filter(|anthill| !anthill.terminado && has_live_worker(anthill))
+            .map(|anthill| anthill.id.clone())
+            .collect();
+        for id in ids {
+            self.check_anthill(&id);
+        }
+    }
+
+    /// Lo que decide el monitor para un hormiguero. Su memoria vive en el actor y no se guarda.
+    fn check_anthill(&mut self, id: &HormigueroId) {
+        let Some(anthill) = self.anthills.get(id).cloned() else {
+            return;
+        };
+        let limit = u32::try_from(READ_LIMIT_MAX).unwrap_or(u32::MAX);
+        let suficiente = u64::try_from(READ_LIMIT_MAX).unwrap_or(u64::MAX);
+        // Con más mensajes que el límite, basta con los últimos.
+        let posts = if anthill.cabeza > suficiente {
+            self.storage.latest_posts(id, limit)
+        } else {
+            self.storage.posts_since(id, 0, limit)
+        };
+        let posts = match posts {
+            Ok(posts) => posts,
+            Err(error) => {
+                tracing::error!(%error, "no se pudo leer el tablero para el monitor");
+                return;
+            }
+        };
+        let vistos: Vec<monitor::Visto<'_>> = anthill
+            .miembros
+            .iter()
+            .map(|miembro| monitor::Visto {
+                miembro,
+                ocupado: miembro
+                    .conversacion
+                    .as_ref()
+                    .is_some_and(|conversacion| self.conversation_busy(conversacion)),
+            })
+            .collect();
+        let offset = (self.config.local_offset_min)();
+        let hora = |ms: u64| {
+            let (_, _, _, hour, minute) = af_core::schedule::local_date_time(ms, offset);
+            format!("{hour:02}:{minute:02}")
+        };
+        let decision = {
+            let memoria = self.anthill_memory.entry(id.clone()).or_default();
+            monitor::tic(&anthill, &vistos, &posts, memoria, &hora)
+        };
+        match decision {
+            monitor::Tic::Nada => {}
+            monitor::Tic::Dormir => {
+                self.anthill_memory.remove(id);
+            }
+            monitor::Tic::Avisar { clave, texto } => {
+                tracing::debug!(hormiguero = %id.0, %clave, "el monitor de Anthill avisa");
+                if let Some(post) = self.anthill_append(id, "monitor", &texto, TipoPost::Sistema) {
+                    self.anthill_ring(id, &post);
+                }
+            }
+        }
+    }
+
+    /// Un worker cuyo primer turno no llegó a empezar antes de cerrar recibe su encargo otra vez, como
+    /// `resume_tasks` hace con las tareas de Orquestar.
+    fn resume_first_turn(&mut self, anthill: &Hormiguero) {
+        for miembro in &anthill.miembros {
+            let (PapelMiembro::Worker, Some(conversacion), Some(encargo)) =
+                (miembro.papel, &miembro.conversacion, miembro.encargo)
+            else {
+                continue;
+            };
+            if miembro.eliminado || miembro.leido_hasta != encargo {
+                continue;
+            }
+            match self
+                .storage
+                .messages_page(conversacion, None, 20, usize::MAX)
+            {
+                // El aviso de «interrumpido» también es del agente: no cuenta como respuesta.
+                Ok((messages, _)) if messages.iter().any(answered) => continue,
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::error!(%error, "no se pudo leer el hilo de un worker de Anthill");
+                    continue;
+                }
+            }
+            let posts = match self.storage.posts_by_seq(&anthill.id, &[encargo]) {
+                Ok(posts) => posts,
+                Err(error) => {
+                    tracing::error!(%error, "no se pudo leer el encargo de un worker de Anthill");
+                    continue;
+                }
+            };
+            let Some(texto) = posts.first().map(|post| post.texto.clone()) else {
+                continue;
+            };
+            let brief = texto
+                .strip_prefix(&format!("@{} ", miembro.nombre))
+                .unwrap_or(&texto)
+                .to_owned();
+            let push = self.user_asked_push(&anthill.coordinador);
+            let _ = self.request_turn(
+                conversacion.clone(),
+                vec![Parte::Notice {
+                    texto: format!("Encargo (#{encargo}): {brief}"),
+                }],
+                texts::first_prompt(&miembro.nombre, push, encargo, &brief),
+            );
         }
     }
 
@@ -89,7 +231,11 @@ impl Actor {
                 .conversacion
                 .as_ref()
                 .is_some_and(|conversacion| self.conversation_busy(conversacion));
-            member.estado = board::state_of(member.eliminado, busy, false);
+            let stopped = member
+                .conversacion
+                .as_ref()
+                .is_some_and(|conversacion| self.anthill_stopped.contains(conversacion));
+            member.estado = board::state_of(member.eliminado, busy, stopped);
         }
         if let Err(error) = self.storage.save_anthill(&anthill) {
             tracing::error!(%error, "no se pudo guardar el hormiguero");
@@ -256,6 +402,12 @@ impl Actor {
             hormiguero: id.clone(),
             post: post.clone(),
         });
+        // Cualquier mensaje que no sea del monitor rompe la quietud del atasco.
+        if autor != "monitor"
+            && let Some(memoria) = self.anthill_memory.get_mut(id)
+        {
+            memoria.quietos = 0;
+        }
         self.save_anthill(id);
         Some(post)
     }
@@ -827,6 +979,23 @@ impl Actor {
         }
         self.anthills.remove(&anthill_id);
     }
+}
+
+/// Si el hormiguero tiene algún worker vivo: no eliminado.
+fn has_live_worker(anthill: &Hormiguero) -> bool {
+    anthill
+        .miembros
+        .iter()
+        .any(|miembro| !miembro.eliminado && miembro.papel == PapelMiembro::Worker)
+}
+
+/// Si el mensaje es una respuesta del agente: suya y con algo que no es un aviso del motor.
+fn answered(message: &Mensaje) -> bool {
+    matches!(message.autor, Autor::Agente { .. })
+        && message
+            .partes
+            .iter()
+            .any(|parte| !matches!(parte, Parte::Notice { .. }))
 }
 
 /// Un mensaje del tablero como lo lee `read_board` (T8).

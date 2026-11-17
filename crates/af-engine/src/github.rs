@@ -295,6 +295,7 @@ mod tests {
             shell: None,
             notices: None,
             schedule_tick: Duration::from_secs(30),
+            anthill_tick: crate::MONITOR_EVERY,
             local_offset_min: || 0,
         })
         .unwrap();

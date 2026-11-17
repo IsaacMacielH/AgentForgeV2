@@ -59,8 +59,10 @@ impl Actor {
         }
     }
 
-    /// Empieza un turno de un miembro: deja de esperar y se anuncia, para que se le vea «trabajando».
+    /// Empieza un turno de un miembro: deja de esperar, se anuncia (para que se le vea «trabajando») y
+    /// deja de estar detenido por el último arranque.
     pub(crate) fn anthill_turn_started(&mut self, conv: &ConversacionId) {
+        self.anthill_stopped.remove(conv);
         let Some(id) = self.anthill_of(conv).map(|anthill| anthill.id.clone()) else {
             return;
         };

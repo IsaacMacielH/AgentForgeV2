@@ -168,6 +168,33 @@ pub(crate) fn e20(nombre: &str, agente: &str) -> String {
     )
 }
 
+/// M1: mensajes que el coordinador no ha leído y no nombran a nadie (T9). `lista` es
+/// `#41 (de parser), #42 (de docs)` y `hora` es la del último mensaje del tablero.
+pub(crate) fn m1(lista: &str, hora: &str) -> String {
+    format!(
+        "@coordinator [stall] {lista} no nombran a nadie y todos esperan desde las {hora}. Léelos y reparte el siguiente paso."
+    )
+}
+
+/// M2: un miembro aparcado fue nombrado y no ha contestado; primer aviso (T9).
+pub(crate) fn m2(nombre: &str, seq: u64) -> String {
+    format!("@{nombre} [stall] #{seq} es para ti.")
+}
+
+/// M3: lo mismo que M2, y ya se le avisó con M2 (T9).
+pub(crate) fn m3(nombre: &str, seq: u64, hora: &str) -> String {
+    format!(
+        "@coordinator [stall] @{nombre} no contesta a #{seq} desde las {hora}. Puede haberse quedado sin cuota o haber fallado: cámbiale el modelo, o da su trabajo a otro."
+    )
+}
+
+/// M4: todos esperan y no encaja lo anterior (T9). `lista` es `parser #5, verifier (ninguno)`.
+pub(crate) fn m4(lista: &str) -> String {
+    format!(
+        "@coordinator [stall] Todos esperan y el trabajo no consta como terminado. Último mensaje de cada uno: {lista}. Reparte el siguiente paso o publica [done]."
+    )
+}
+
 /// La respuesta de `anthill_wait` que espera solo menciones (T8).
 pub(crate) fn wait_mentions(since: u64) -> String {
     format!(
@@ -228,8 +255,8 @@ pub(crate) fn switched_prompt(quien: &str, modelo: &str) -> String {
 mod tests {
     use super::{
         COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, WORKER_RULE, e03, e05, e06,
-        e07, e08, e09, e11, e13, e19, e20, first_prompt, guard_prompt, switched_prompt,
-        wait_anything, wait_mentions, wait_pending, wake_prompt,
+        e07, e08, e09, e11, e13, e19, e20, first_prompt, guard_prompt, m1, m2, m3, m4,
+        switched_prompt, wait_anything, wait_mentions, wait_pending, wake_prompt,
     };
 
     #[test]
@@ -299,6 +326,24 @@ mod tests {
         assert_eq!(
             wait_pending(3, 5),
             "Hay mensajes posteriores a #3 que te atañen (hasta #5). Léelos con read_board{since:3} antes de esperar."
+        );
+    }
+
+    /// Los cuatro avisos del monitor (T9), palabra por palabra.
+    #[test]
+    fn the_monitor_texts_are_the_ones_in_the_guide() {
+        assert_eq!(
+            m1("#41 (de parser), #42 (de docs)", "20:31"),
+            "@coordinator [stall] #41 (de parser), #42 (de docs) no nombran a nadie y todos esperan desde las 20:31. Léelos y reparte el siguiente paso."
+        );
+        assert_eq!(m2("verifier", 4), "@verifier [stall] #4 es para ti.");
+        assert_eq!(
+            m3("verifier", 4, "20:31"),
+            "@coordinator [stall] @verifier no contesta a #4 desde las 20:31. Puede haberse quedado sin cuota o haber fallado: cámbiale el modelo, o da su trabajo a otro."
+        );
+        assert_eq!(
+            m4("parser #5, verifier (ninguno)"),
+            "@coordinator [stall] Todos esperan y el trabajo no consta como terminado. Último mensaje de cada uno: parser #5, verifier (ninguno). Reparte el siguiente paso o publica [done]."
         );
     }
 }

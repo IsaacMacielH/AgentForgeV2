@@ -58,8 +58,8 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, EquipoAnthill, Espacio, EspacioId, EstadoConfig, EstadoProveedor,
-    FormaTrabajo, Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId, ServidorMcp,
-    SessionId, Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
+    FormaTrabajo, HormigueroId, Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId,
+    ServidorMcp, SessionId, Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -72,6 +72,9 @@ use af_providers::{
 use af_storage::{Storage, StorageError};
 use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
 use transcript::Change;
+
+/// El tic por defecto del monitor de Anthill: 180 s, `docs/plan/anthill/00-guia-comun.md`.
+pub use anthill::MONITOR_EVERY;
 
 /// Cuánto puede atrasarse un cliente antes de recibir `Resync`.
 const EVENT_BUFFER: usize = 4096;
@@ -127,6 +130,9 @@ pub struct EngineConfig {
     pub notices: Option<mpsc::UnboundedSender<af_core::ipc::Aviso>>,
     /// Cada cuánto se miran las tareas programadas.
     pub schedule_tick: Duration,
+    /// Cada cuánto mira el monitor de Anthill si un enjambre se atascó. Por defecto,
+    /// [`MONITOR_EVERY`].
+    pub anthill_tick: Duration,
     /// Los minutos que el reloj local lleva de adelanto sobre UTC, ahora.
     pub local_offset_min: fn() -> i32,
 }
@@ -243,6 +249,8 @@ impl Engine {
             anthills: HashMap::new(),
             post_times: HashMap::new(),
             anthill_waited: std::collections::HashSet::new(),
+            anthill_memory: HashMap::new(),
+            anthill_stopped: std::collections::HashSet::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
@@ -540,6 +548,10 @@ struct Actor {
     post_times: anthill::PostTimes,
     /// Las conversaciones cuyo miembro está esperando en el tablero (lo usa AH-07).
     anthill_waited: std::collections::HashSet<ConversacionId>,
+    /// Lo que recuerda el monitor de cada hormiguero entre tics. No se guarda en disco.
+    anthill_memory: HashMap<HormigueroId, anthill::monitor::Memoria>,
+    /// Las conversaciones de los hormigueros que no se han movido desde el último arranque.
+    anthill_stopped: std::collections::HashSet<ConversacionId>,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.
@@ -571,6 +583,15 @@ impl Actor {
         let mut waits = tokio::time::interval(WAIT_CHECK_EVERY);
         let mut aux_deadlines = tokio::time::interval(AUX_CHECK_EVERY);
         let mut schedules = tokio::time::interval(self.config.schedule_tick);
+        // El primer tic del monitor no es inmediato: se mira cada `anthill_tick`, y un enjambre recién
+        // creado tiene su primer turno en marcha, no un atasco.
+        let mut anthill = tokio::time::interval_at(
+            tokio::time::Instant::now() + self.config.anthill_tick,
+            self.config.anthill_tick,
+        );
+        // Un tic perdido mientras no había hormigueros no se recupera de golpe: el monitor mira, no
+        // persigue.
+        anthill.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 message = inbox.recv() => {
@@ -748,6 +769,7 @@ impl Actor {
                 }
                 _ = aux_deadlines.tick(), if self.has_aux_jobs() => self.check_aux_deadlines(),
                 _ = schedules.tick(), if self.has_schedules() => self.check_schedules().await,
+                _ = anthill.tick(), if self.has_live_anthills() => self.check_anthills(),
             }
         }
         let _ = stopped.send(true);
@@ -3629,6 +3651,7 @@ mod tests {
             shell: None,
             notices: None,
             schedule_tick: Duration::from_secs(30),
+            anthill_tick: MONITOR_EVERY,
             local_offset_min: || 0,
         })
         .unwrap();

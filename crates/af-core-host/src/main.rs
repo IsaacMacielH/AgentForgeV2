@@ -91,6 +91,11 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
         discover: env::var_os("AF_NO_DISCOVERY").is_none(),
         notices: Some(toast::spawn()),
         schedule_tick,
+        anthill_tick: env::var("AF_ANTHILL_TICK_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(Duration::from_millis)
+            .unwrap_or(af_engine::MONITOR_EVERY),
         local_offset_min: clock::local_offset_min,
         shell: env::var_os("AF_SHELL")
             .filter(|path| !path.is_empty())
