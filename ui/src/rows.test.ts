@@ -53,6 +53,26 @@ describe("raíces y resultados", () => {
   });
 });
 
+describe("llamadas de Anthill", () => {
+  it("cada llamada permitida es su propia fila, fuera de la actividad que la rodea", () => {
+    const rows = buildRows([
+      agent(tool("Read"), tool("mcp__agentforge__anthill"), tool("mcp__agentforge__post_message"), tool("Bash"), text("listo")),
+    ]);
+    expect(rows.map((row) => row.kind)).toEqual(["activity", "anthill", "anthill", "activity", "text"]);
+    expect(rows[1]).toMatchObject({ tool: { herramienta: "mcp__agentforge__anthill" } });
+  });
+
+  it("una llamada de Anthill rechazada sigue siendo una denegación", () => {
+    const rows = buildRows([agent(tool("anthill", "rechazada"))]);
+    expect(rows.map((row) => row.kind)).toEqual(["denied"]);
+  });
+
+  it("otras herramientas del mismo servidor siguen en la actividad", () => {
+    const rows = buildRows([agent(tool("mcp__agentforge__delegate_task"))]);
+    expect(rows.map((row) => row.kind)).toEqual(["activity"]);
+  });
+});
+
 describe("filas", () => {
   it("un mensaje del usuario es una fila", () => {
     const rows = buildRows([

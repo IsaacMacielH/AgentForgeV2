@@ -1,4 +1,5 @@
 // De mensajes a filas del transcript. Cada fila se virtualiza por separado.
+import { isAnthillTool } from "./anthill";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Mensaje } from "./generated/Mensaje";
 import type { Parte } from "./generated/Parte";
@@ -19,6 +20,7 @@ export type Row = (
   | { kind: "root_added"; key: string; root: string; path: string }
   | { kind: "result"; key: string; roots: ResultadoRaiz[]; outside: string[] }
   | { kind: "delegation"; key: string; task: string }
+  | { kind: "anthill"; key: string; tool: ToolPart }
   | { kind: "error"; key: string; text: string }
   | { kind: "question"; key: string; text: string }
 ) & { end?: TurnEnd; messageId: string };
@@ -53,7 +55,8 @@ function isActivity(part: Parte): boolean {
   if (part.tipo === "thinking" || part.tipo === "file_change") {
     return true;
   }
-  return part.tipo === "tool_call" && part.aprobacion !== "rechazada";
+  // Las llamadas de Anthill no se pliegan: son lo que el coordinador le hace al enjambre y se ven siempre.
+  return part.tipo === "tool_call" && part.aprobacion !== "rechazada" && !isAnthillTool(part.herramienta);
 }
 
 export function buildRows(messages: Mensaje[]): Row[] {
@@ -99,8 +102,12 @@ export function buildRows(messages: Mensaje[]): Row[] {
           rows.push({ kind: "text", key, text: part.texto, messageId: message.id });
           break;
         case "tool_call":
-          // Una denegación se ve siempre, sin desplegar.
-          rows.push({ kind: "denied", key, tool: part, messageId: message.id });
+          // Una llamada de Anthill permitida es su propia fila; una denegación se ve siempre, sin desplegar.
+          rows.push(
+            isAnthillTool(part.herramienta) && part.aprobacion !== "rechazada"
+              ? { kind: "anthill", key, tool: part, messageId: message.id }
+              : { kind: "denied", key, tool: part, messageId: message.id },
+          );
           break;
         case "notice":
           rows.push({ kind: "notice", key, text: part.texto, messageId: message.id });
