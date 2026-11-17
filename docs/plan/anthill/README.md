@@ -36,6 +36,8 @@ El plan ya propone una respuesta para cada una. Las fases 1 a 15 no dependen de 
 
 **2026-11-16:** el dueño aprobó el plan con estas propuestas. Quedan aprobadas D1, D3, D5 y D8. D2, D4, D6 y D7 quedan como propone el plan: fuera de las fases 1 a 15. Sus fases opcionales (16 a 20) **no** están aprobadas: cada una necesita que el dueño la pida.
 
+**2026-11-17:** el dueño pidió que se ejecutaran todas las fases, de `AH-01` a `AH-20`, y delegó las decisiones en el orquestador de esa tarea. Con eso quedan aprobadas también D2, D4, D6 y D7: las fases opcionales 16 a 20 se ejecutan. `AH-17` cambia Q24 con su fecha, como dice su ficha.
+
 | # | Decisión | Propuesta del plan |
 |---|---|---|
 | D1 | Q7 dice «Directo u Orquestar». Anthill añade una tercera forma | Aprobar. `AH-01` edita Q7 en `docs/v2/03-sintesis.md` con la fecha |
