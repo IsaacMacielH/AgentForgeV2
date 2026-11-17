@@ -1,6 +1,7 @@
 // El chat de una conversación: transcripción, avisos, permisos y el cuadro de escribir.
 // Es lo mismo con una conversación sola que con la ventana dividida: cada panel lleva el suyo.
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { runningLine } from "./anthill";
 import { ApprovalCard } from "./ApprovalCard";
 import { Composer } from "./Composer";
 import { insertIntoComposer } from "./composerBus";
@@ -48,6 +49,7 @@ export function ConversationPane({
   onAddRoot,
   onOpenFile,
   onReview,
+  onOpenAnthill,
   projects,
   onNewIn,
   onOpenFolder,
@@ -76,6 +78,8 @@ export function ConversationPane({
   onOpenFile: (root: string, path: string) => void;
   /** Abre el diff de sus carpetas. */
   onReview: () => void;
+  /** Abre el panel de Anthill, o lo enfoca si ya está abierto. Sin él (la ventana pequeña no tiene paneles), no hay botón. */
+  onOpenAnthill?: () => void;
   /** Los proyectos conocidos, para el selector de proyecto del compositor. */
   projects: Project[];
   /** Una conversación nueva en esa carpeta. */
@@ -168,18 +172,59 @@ export function ConversationPane({
     ? state.conversations.find((info) => info.conversacion.id === workerTask.orquestador)
     : undefined;
 
+  // El hilo de un worker de un hormiguero también lo lleva su coordinador: aquí solo se mira.
+  const hormiga = current.conversacion.hormiga;
+  const coordinator = hormiga
+    ? state.conversations.find((info) => info.conversacion.id === hormiga.hormiguero)
+    : undefined;
+  const swarm = hormiga ? state.hormigueros.find((known) => known.id === hormiga.hormiguero) : undefined;
+  // El hormiguero de este coordinador: sus workers en marcha van bajo su último mensaje con una llamada.
+  const ownSwarm = state.hormigueros.find((known) => known.id === id);
+  const anthill = useMemo(
+    () =>
+      current.conversacion.forma_trabajo === "anthill"
+        ? { running: ownSwarm ? runningLine(ownSwarm) : null, onOpen: onOpenAnthill }
+        : undefined,
+    [current.conversacion.forma_trabajo, ownSwarm, onOpenAnthill],
+  );
+  const readOnly = workerTask !== undefined || hormiga !== null;
+
   const canAskReview =
-    !workerTask &&
+    !readOnly &&
     !current.conversacion.revisa_a &&
     current.conversacion.revision?.estado !== "en_curso";
-  const canFork = !workerTask && !current.conversacion.tarea;
+  const canFork = !readOnly && !current.conversacion.tarea;
   const forkOriginInfo = useMemo(() => forkOrigin(current, state.conversations), [current, state.conversations]);
 
   // Sin mensajes todavía, es el inicio: la marca y el saludo sobre el compositor.
-  const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !workerTask;
+  const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !readOnly;
 
   return (
     <div className={`relative flex min-h-0 flex-1 flex-col ${home ? "home-glow" : ""}`}>
+      {hormiga && (
+        <div className="mx-auto w-full max-w-[816px] px-6 pt-3">
+          <div
+            role="status"
+            data-testid="anthill-worker-thread"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-card-border bg-card px-4 py-3 text-base text-secondary-foreground"
+          >
+            <span className="min-w-0">
+              Worker @{hormiga.nombre} del enjambre{swarm && swarm.titulo.trim() !== "" ? ` «${swarm.titulo.trim()}»` : ""}.
+              Lo lleva su coordinador.
+            </span>
+            {coordinator && (
+              <button
+                type="button"
+                data-testid="anthill-worker-coordinator"
+                onClick={() => select(coordinator.conversacion.id)}
+                className="shrink-0 text-foreground underline"
+              >
+                Ir al coordinador
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       {home ? (
         <Home />
       ) : (
@@ -195,6 +240,7 @@ export function ConversationPane({
                 onFork={canFork ? (msgId) => setForkMessage(msgId) : undefined}
                 forkOriginInfo={forkOriginInfo}
                 onOpenConversation={select}
+                anthill={anthill}
               />
             </ChatActionsContext.Provider>
           </TasksContext.Provider>
@@ -321,7 +367,7 @@ export function ConversationPane({
           </div>
         </div>
       )}
-      {workerTask ? (
+      {hormiga ? null : workerTask ? (
         <div className="mx-auto w-full max-w-[816px] px-6 pb-5">
           <div
             role="status"

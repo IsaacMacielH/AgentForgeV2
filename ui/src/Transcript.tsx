@@ -1,9 +1,11 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { anthillAnchor, toolLabel } from "./anthill";
 import type { CambioArchivo } from "./generated/CambioArchivo";
 import type { Parte } from "./generated/Parte";
 import type { Tarea } from "./generated/Tarea";
 import {
+  IconAnthill,
   IconArrowDown,
   IconCheck,
   IconChevron,
@@ -479,6 +481,56 @@ function ToolOutput({ part }: { part: ToolPart }) {
   );
 }
 
+/**
+ * Una llamada de Anthill, siempre a la vista: dice lo que hizo el coordinador con el enjambre. Al
+ * desplegarla se ven su entrada y su salida, como las de cualquier herramienta.
+ */
+function AnthillCall({ part }: { part: ToolPart }) {
+  const label = toolLabel(part.herramienta, part.entrada, part.salida);
+  const rejected = label.endsWith("(rechazado)");
+  return (
+    <details className="group/tool" data-testid="anthill-call">
+      <summary
+        className={`${step} cursor-pointer list-none text-muted-foreground group-open/tool:bg-secondary [&::-webkit-details-marker]:hidden`}
+      >
+        <IconAnthill className="shrink-0" />
+        <span className={`min-w-0 truncate ${part.ok === null ? "shimmer" : ""}`}>{label}</span>
+        {part.ok === false && !rejected && <span className="shrink-0 text-error">falló</span>}
+        <IconChevron className="chevron ml-0.5 shrink-0 group-open/tool:rotate-90 group-hover/tool:text-secondary-foreground" />
+      </summary>
+      <div className="mt-0.5 overflow-hidden rounded-lg border border-border bg-background">
+        <div className="flex items-start gap-2 border-b border-border px-3 py-1.5 font-mono text-sm leading-4">
+          <span className="shrink-0 text-muted-foreground">{part.herramienta}</span>
+          <span className="min-w-0 flex-1 break-all whitespace-pre-wrap">{part.entrada}</span>
+        </div>
+        {part.salida && (
+          <pre className="max-h-[300px] overflow-auto px-3 py-2 font-mono text-sm leading-4 whitespace-pre-wrap break-words text-secondary-foreground">
+            {part.salida}
+          </pre>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Bajo el último mensaje del coordinador con una llamada de Anthill: el panel y cuántos workers trabajan. */
+function AnthillFooter({ anthill }: { anthill: AnthillThread }) {
+  return (
+    <div className="flex flex-col items-start gap-1 px-2 pt-1 pb-1">
+      {anthill.onOpen && (
+        <Button data-testid="open-anthill" icon={<IconAnthill />} onClick={anthill.onOpen}>
+          Abrir Anthill
+        </Button>
+      )}
+      {anthill.running && (
+        <p data-testid="anthill-running" role="status" className="text-base text-muted-foreground">
+          {anthill.running}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ActivityPart({ part }: { part: Parte }) {
   const { openFile } = useContext(ChatActionsContext);
   switch (part.tipo) {
@@ -750,6 +802,8 @@ const RowView = memo(function RowView({
       return <TurnResult row={row} isLastTurn={isLastTurn} onAskReview={onAskReview} />;
     case "delegation":
       return <Delegation row={row} />;
+    case "anthill":
+      return <AnthillCall part={row.tool} />;
   }
 });
 
@@ -798,6 +852,14 @@ function TurnNavigator({
   );
 }
 
+/** Lo que el hilo del coordinador dice de su hormiguero: cuántos workers trabajan y cómo abrir el panel. */
+export type AnthillThread = {
+  /** «2 workers trabajando», o `null` si no trabaja ninguno. */
+  running: string | null;
+  /** Abre el panel de Anthill, o lo enfoca si ya está abierto. Sin valor, no hay botón. */
+  onOpen?: () => void;
+};
+
 export function Transcript({
   thread,
   running,
@@ -807,6 +869,7 @@ export function Transcript({
   onFork,
   forkOriginInfo,
   onOpenConversation,
+  anthill,
 }: {
   thread: Thread | undefined;
   running: boolean;
@@ -816,6 +879,8 @@ export function Transcript({
   onFork?: (messageId: string) => void;
   forkOriginInfo?: { id: string; title: string } | { missing: true } | null;
   onOpenConversation?: (id: string) => void;
+  /** Solo en el hilo de un coordinador. */
+  anthill?: AnthillThread;
 }) {
   const rows = useMemo(() => buildRows(thread?.messages ?? []), [thread?.messages]);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -837,6 +902,8 @@ export function Transcript({
     return map;
   }, [rows]);
   const lastTurn = useMemo(() => turnKeys(rows).at(-1) ?? "inicio", [rows]);
+  /** La fila bajo la que van «Abrir Anthill» y los workers en marcha. */
+  const anchor = useMemo(() => (anthill ? anthillAnchor(shown) : null), [anthill, shown]);
   const users = useMemo(
     () => rows.flatMap((row) => (row.kind === "user" ? [{ key: row.key, text: row.text }] : [])),
     [rows],
@@ -989,6 +1056,7 @@ export function Transcript({
                         onFork={onFork}
                       />
                     )}
+                    {anthill && row.key === anchor && <AnthillFooter anthill={anthill} />}
                     {end && (
                       <TurnFooter
                         id={row.key}

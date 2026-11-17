@@ -1549,6 +1549,7 @@ export function App() {
                   onAddRoot={() => void addRoot()}
                   onOpenFile={openFile}
                   onReview={() => openPanel("diff")}
+                  onOpenAnthill={() => openPanel("anthill")}
                   projects={projects}
                   onNewIn={(folder) => void startIn(folder)}
                   onOpenFolder={() => void openFolder()}
