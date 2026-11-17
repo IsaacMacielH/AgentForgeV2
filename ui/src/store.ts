@@ -1,4 +1,5 @@
 // Estado de la vista: una instantánea del núcleo más sus eventos. Sin lógica de negocio.
+import { mergePosts } from "./anthillBoard";
 import type { CloseBehavior } from "./generated/CloseBehavior";
 import type { Avisos } from "./generated/Avisos";
 import type { Concesion } from "./generated/Concesion";
@@ -11,6 +12,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { ModeloAuxiliar } from "./generated/ModeloAuxiliar";
 import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { PendingApproval } from "./generated/PendingApproval";
+import type { PostTablero } from "./generated/PostTablero";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Rol } from "./generated/Rol";
@@ -83,6 +85,8 @@ export type State = {
   assist: boolean;
   /** Los hormigueros vivos. */
   hormigueros: Hormiguero[];
+  /** Los tableros que se han abierto, por id de hormiguero. No vienen en la instantánea. */
+  tableros: Record<string, PostTablero[]>;
   needsSnapshot: boolean;
 };
 
@@ -96,7 +100,8 @@ export type Action =
   | { type: "events"; events: SeqEvent[] }
   | { type: "select"; conversation: string | null }
   | { type: "messages"; conversation: string; messages: Mensaje[]; hasMore: boolean }
-  | { type: "older"; conversation: string; messages: Mensaje[]; hasMore: boolean };
+  | { type: "older"; conversation: string; messages: Mensaje[]; hasMore: boolean }
+  | { type: "board_loaded"; hormiguero: string; posts: PostTablero[] };
 
 export const initialState: State = {
   connection: { status: "connecting" },
@@ -135,6 +140,7 @@ export const initialState: State = {
   scheduled: [],
   assist: false,
   hormigueros: [],
+  tableros: {},
   needsSnapshot: false,
 };
 
@@ -249,9 +255,17 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
         : [...state.hormigueros, event.hormiguero];
       return { ...state, seq, hormigueros };
     }
-    // El tablero se lee con `get_board`: este aviso aún no cambia nada en la vista.
-    case "board_posted":
-      return { ...state, seq };
+    // El tablero se lee con `get_board`: el aviso solo añade a lo ya cargado, y de un tablero sin
+    // cargar no se sabe nada (lo trae la próxima carga).
+    case "board_posted": {
+      const known = state.tableros[event.hormiguero];
+      if (!known) return { ...state, seq };
+      return {
+        ...state,
+        seq,
+        tableros: { ...state.tableros, [event.hormiguero]: mergePosts(known, [event.post]) },
+      };
+    }
     case "conversation_removed": {
       const id = event.conversation;
       return {
@@ -376,6 +390,13 @@ export function reducer(state: State, action: Action): State {
             hasMore: action.hasMore,
           },
         },
+      };
+    }
+    case "board_loaded": {
+      const known = state.tableros[action.hormiguero] ?? [];
+      return {
+        ...state,
+        tableros: { ...state.tableros, [action.hormiguero]: mergePosts(known, action.posts) },
       };
     }
   }

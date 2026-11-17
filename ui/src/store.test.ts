@@ -7,6 +7,7 @@ import type { Mensaje } from "./generated/Mensaje";
 import type { Snapshot } from "./generated/Snapshot";
 import type { TurnState } from "./generated/TurnState";
 import type { PendingApproval } from "./generated/PendingApproval";
+import type { PostTablero } from "./generated/PostTablero";
 import type { ServidorMcp } from "./generated/ServidorMcp";
 import type { Tarea } from "./generated/Tarea";
 import type { TareaProgramada } from "./generated/TareaProgramada";
@@ -570,6 +571,29 @@ describe("tareas programadas", () => {
     ]);
     expect(state.seq).toBe(2);
     expect(state.hormigueros).toEqual([hormiguero]);
+  });
+
+  it("un tablero se carga mezclando, y los avisos lo mantienen sin duplicar", () => {
+    const post = (seq: number): PostTablero => ({
+      seq,
+      autor: "coordinator",
+      texto: `m${seq}`,
+      ms: seq,
+      tipo: "normal",
+      menciones: [],
+      todos: false,
+    });
+    // Un aviso de un tablero sin cargar no crea la clave.
+    let state = events(initialState, [1, { type: "board_posted", hormiguero: "h1", post: post(1) }]);
+    expect(state.tableros.h1).toBeUndefined();
+    // La carga llega desordenada y se mezcla.
+    state = reducer(state, { type: "board_loaded", hormiguero: "h1", posts: [post(2), post(1)] });
+    expect(state.tableros.h1.map((p) => p.seq)).toEqual([1, 2]);
+    // Los avisos añaden al tablero cargado, y uno repetido no duplica.
+    state = events(state, [2, { type: "board_posted", hormiguero: "h1", post: post(3) }]);
+    expect(state.tableros.h1.map((p) => p.seq)).toEqual([1, 2, 3]);
+    state = events(state, [3, { type: "board_posted", hormiguero: "h1", post: post(3) }]);
+    expect(state.tableros.h1.map((p) => p.seq)).toEqual([1, 2, 3]);
   });
 });
 
