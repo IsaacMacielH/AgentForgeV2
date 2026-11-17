@@ -203,7 +203,6 @@ pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) ->
 }
 
 /// Despertar a un miembro aparcado (T7b).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-07"))]
 pub(crate) fn wake_prompt(seq: u64, cabeza: u64, leido: u64) -> String {
     format!(
         "<agentforge-anthill>\n[anthill] mensaje nuevo en el tablero: #{seq}.\n[tablero] El último mensaje es #{cabeza} y has leído hasta #{leido}. Lee lo que te falte con read_board{{since:{leido}}} y, cuando no te quede nada por hacer, termina el turno.\n</agentforge-anthill>"
@@ -211,7 +210,6 @@ pub(crate) fn wake_prompt(seq: u64, cabeza: u64, leido: u64) -> String {
 }
 
 /// Guardia: acabó el turno con mensajes que lo nombran sin leer (T7c).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-07"))]
 pub(crate) fn guard_prompt(cabeza: u64, leido: u64) -> String {
     format!(
         "<agentforge-anthill>\n[tablero] Hay mensajes nuevos que te nombran (hasta #{cabeza}; has leído hasta #{leido}). Léelos con read_board{{since:{leido}}} antes de terminar el turno.\n</agentforge-anthill>"

@@ -1,10 +1,11 @@
 //! Anthill: un coordinador, sus workers y un tablero compartido (`docs/plan/anthill/`).
 //!
 //! Empieza por las reglas puras del tablero (`board`) y los textos que ven los agentes (`texts`). Las
-//! fases posteriores añaden el alta y la baja de miembros, los avisos y el monitor.
+//! fases posteriores añaden el alta y la baja de miembros, los avisos (`wake`) y el monitor.
 
 pub(crate) mod board;
 pub(crate) mod texts;
+pub(crate) mod wake;
 
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -332,6 +333,7 @@ impl Actor {
             anthill.terminado = text.trim_start().starts_with("[done]");
             self.save_anthill(&anthill_id);
         }
+        self.anthill_ring(&anthill_id, &post);
         tool_result(json!({"status": "posted", "seq": post.seq}).to_string())
     }
 
@@ -685,6 +687,9 @@ impl Actor {
             });
         }
         self.save_anthill(&anthill_id);
+        // El worker nuevo ya está en el hormiguero con su encargo leído y avisado: no se le timbra dos
+        // veces por él. A los demás, si el encargo los nombra, sí.
+        self.anthill_ring(&anthill_id, &post);
         let _ = self.request_turn(
             worker_id.clone(),
             vec![Parte::Notice {

@@ -875,6 +875,7 @@ impl Actor {
         if self.role_of(id) == Role::Orchestrator {
             self.maybe_wake(id);
         }
+        self.anthill_after_turn(id);
     }
 
     fn finish_task(&mut self, task_id: &TareaId, state: &TurnState, message: Option<&Mensaje>) {

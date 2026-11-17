@@ -2586,6 +2586,7 @@ impl Actor {
             },
         );
         self.task_started(&id);
+        self.anthill_turn_started(&id);
         // Localizar una CLI, sobre todo en WSL, puede tardar: no debe parar al actor.
         let located = Arc::clone(self.located.entry(provider.clone()).or_default());
         let donde = self.place_of(&provider);
