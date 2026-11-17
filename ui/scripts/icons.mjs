@@ -94,6 +94,10 @@ const ICONS = {
   Route: "route",
   School: "school",
   Anthill: "hive",
+  Play: "play_arrow",
+  Pause: "pause",
+  SkipPrevious: "skip_previous",
+  ChevronLeft: ["chevron_left", 14],
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;
