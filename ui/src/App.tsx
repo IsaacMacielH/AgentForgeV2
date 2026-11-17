@@ -1066,7 +1066,7 @@ export function App() {
     if (connected) {
       const id = current.conversacion.id;
       // Un worker no lanza multi-runs. Desde aquí, el texto es el borrador del compositor.
-      if (current.conversacion.tarea === null) {
+      if (current.conversacion.tarea === null && current.conversacion.hormiga === null) {
         paletteCommands.push({
           id: "multirun",
           label: "Ejecutar en varios agentes",

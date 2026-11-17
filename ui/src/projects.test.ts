@@ -37,6 +37,7 @@ function conversation(
       titulo: extra.titulo ?? "Arreglar el login",
       tarea: extra.tarea ?? null,
       archivada: extra.archivada ?? false,
+      hormiga: null,
     } as ConversationInfo["conversacion"],
     turn: extra.turn ?? { state: "idle" },
     updated_at_ms: extra.updated ?? 0,

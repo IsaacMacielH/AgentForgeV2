@@ -51,7 +51,10 @@ export function chatsOf(state: Pick<State, "espacios" | "conversations">): Conve
   return state.conversations
     .filter(
       (info) =>
-        info.conversacion.espacio === space.id && info.conversacion.tarea === null && !info.conversacion.archivada,
+        info.conversacion.espacio === space.id &&
+        info.conversacion.tarea === null &&
+        info.conversacion.hormiga === null &&
+        !info.conversacion.archivada,
     )
     .sort((a, b) => b.updated_at_ms - a.updated_at_ms);
 }

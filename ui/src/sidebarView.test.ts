@@ -58,6 +58,8 @@ function mkInfo(
     carpeta?: string | null;
     grupo?: string | null;
     revisa_a?: string | null;
+    /** Es el hilo de un worker de este hormiguero (el id de su coordinador). */
+    hormiguero?: string;
   } = {},
 ): ConversationInfo {
   return {
@@ -88,7 +90,7 @@ function mkInfo(
       revisa_a: opts.revisa_a ?? null,
       bifurcada_de: null,
       anthill: { modelos: [] },
-      hormiga: null,
+      hormiga: opts.hormiguero ? { hormiguero: opts.hormiguero, nombre: id } : null,
     },
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
@@ -201,6 +203,14 @@ describe("inWorkOf", () => {
     expect(result.map((c) => c.conversacion.id)).toEqual(["c2", "c1"]);
   });
 
+  it("un worker de un hormiguero en curso no está en inWorkOf", () => {
+    const convs = [
+      mkInfo("coord", "e1", { en_curso: true }),
+      mkInfo("parser", "e1", { en_curso: true, hormiguero: "coord" }),
+    ];
+    expect(inWorkOf(convs).map((c) => c.conversacion.id)).toEqual(["coord"]);
+  });
+
   it("un carril de multi-run en curso no está en inWorkOf", () => {
     const convs = [
       mkInfo("c1", "e1", { en_curso: true }),
@@ -280,6 +290,12 @@ describe("applyFilters", () => {
     });
     expect(result).toHaveLength(1);
     expect(result[0].conversacion.id).toBe("orq1");
+  });
+
+  it("filterHideWorkers: también oculta los workers de un hormiguero", () => {
+    const convs = [mkInfo("coord", "e1"), mkInfo("parser", "e1", { hormiguero: "coord" })];
+    const result = applyFilters(convs, noApprovals, [], { ...DEFAULT_VIEW, filterHideWorkers: true });
+    expect(result.map((c) => c.conversacion.id)).toEqual(["coord"]);
   });
 
   it("filtros combinados: sin ver y sin workers", () => {
@@ -565,6 +581,18 @@ describe("buildProjectTree", () => {
     expect(top).toHaveLength(1);
   });
 
+  it("los workers de un hormiguero cuelgan de su coordinador, el de su hormiguero", () => {
+    const convs = [mkInfo("coord", "e1"), mkInfo("parser", "e1", { hormiguero: "coord" })];
+    const { top, workersOf } = buildProjectTree(convs, []);
+    expect(top.map((c) => c.conversacion.id)).toEqual(["coord"]);
+    expect(workersOf("coord").map((c) => c.conversacion.id)).toEqual(["parser"]);
+  });
+
+  it("un worker de un hormiguero cuyo coordinador no está en la lista queda en top", () => {
+    const { top } = buildProjectTree([mkInfo("parser", "e1", { hormiguero: "coord" })], []);
+    expect(top).toHaveLength(1);
+  });
+
   it("separa top de revisiones", () => {
     const convs = [mkInfo("c1", "e1"), mkInfo("r1", "e1", { revisa_a: "c1" })];
     const { top, reviewsOf } = buildProjectTree(convs, []);
@@ -608,6 +636,12 @@ describe("isWorker / orchestratorIdOf", () => {
     const tarea = mkTarea("t1", "w1", "o1");
     const info = mkInfo("w1", "e1", { tarea: "t1" });
     expect(isWorker(info, [tarea])).toBe(true);
+  });
+
+  it("un worker de un hormiguero es worker y su padre es el id de su hormiguero", () => {
+    const info = mkInfo("parser", "e1", { hormiguero: "coord" });
+    expect(isWorker(info, [])).toBe(true);
+    expect(orchestratorIdOf(info, [])).toBe("coord");
   });
 
   it("orchestratorIdOf devuelve el orquestador correcto", () => {

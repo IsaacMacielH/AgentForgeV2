@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { hasLiveWorkers, workerOf, workerTitle } from "./anthill";
 import { type Attention, attentionOf, dotClass, type InboxItem, rollup } from "./attention";
 import type { CarpetaConversaciones } from "./generated/CarpetaConversaciones";
 import type { CommandResult } from "./generated/CommandResult";
@@ -6,6 +7,7 @@ import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { Espacio } from "./generated/Espacio";
 import type { GrupoParalelo } from "./generated/GrupoParalelo";
 import {
+  IconAnthill,
   IconArchive,
   IconBranch,
   IconCheck,
@@ -176,6 +178,9 @@ function ConversationButton({
   review,
   lane,
   projectLabel,
+  anthillTitle,
+  retired,
+  swarm,
   onMarkDone,
   editing,
   menuOpen,
@@ -196,6 +201,12 @@ function ConversationButton({
   worker?: string;
   /** Si esta conversación es una revisión de otra. */
   review?: boolean;
+  /** Su nombre en la fila, si es el hilo de un worker de un hormiguero: «Anthill · parser». */
+  anthillTitle?: string;
+  /** Es el hilo de un worker retirado de su hormiguero: va atenuado. */
+  retired?: boolean;
+  /** Es un coordinador con workers vivos: lleva el icono de Anthill. */
+  swarm?: boolean;
   /** Su CLI y su modelo, si es un carril de un multi-run: va bajo la fila del grupo y en lugar del título. */
   lane?: string;
   /**
@@ -255,6 +266,7 @@ function ConversationButton({
         data-waiting={waiting}
         data-attention={attention}
         data-worker={worker !== undefined}
+        data-retired={retired || undefined}
         title={
           review
             ? `Revisión · ${ATTENTION_LABEL[attention]}`
@@ -269,6 +281,8 @@ function ConversationButton({
             ? "group-hover/row:pr-[116px] group-focus-within/row:pr-[116px]"
             : "group-hover/row:pr-[88px] group-focus-within/row:pr-[88px]"
         } aria-[current=true]:bg-onyx-selected aria-[current=true]:text-foreground aria-[current=true]:shadow-row-selected ${
+          retired ? "opacity-60" : ""
+        } ${
           projectLabel ? "min-h-8 py-1" : "h-8"
         } ${menuOpen ? (onMarkDone ? "pr-[116px]" : "pr-[88px]") : ""} ${indent}`}
       >
@@ -291,6 +305,16 @@ function ConversationButton({
               <IconTarget size={14} />
             </span>
           )}
+          {swarm && (
+            <span
+              data-testid="anthill-mark"
+              role="img"
+              aria-label="Con workers de Anthill"
+              className="shrink-0 text-muted-foreground"
+            >
+              <IconAnthill size={14} />
+            </span>
+          )}
           {conversation.bifurcada_de && (
             <span data-testid="fork-mark" role="img" aria-label="Bifurcada" className="shrink-0 text-muted-foreground">
               <IconForkRight size={14} />
@@ -300,7 +324,7 @@ function ConversationButton({
             <span className="min-w-0 flex-1 truncate">
               {review
                 ? `Revisión · ${conversation.titulo.replace(/^Revisión:\s*/, "")}`
-                : conversation.titulo}
+                : (anthillTitle ?? conversation.titulo)}
             </span>
           ) : (
             <span className="min-w-0 flex-1 truncate">
@@ -891,32 +915,41 @@ export function Sidebar({
       attention?: Attention;
       onMarkDone?: () => void;
     },
-  ) => (
-    <ConversationButton
-      key={info.conversacion.id}
-      info={info}
-      now={now}
-      current={info.conversacion.id === state.selected}
-      waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
-      attention={extra?.attention ?? attentionOf(info, state.approvals)}
-      worker={extra?.worker}
-      review={extra?.review ?? Boolean(info.conversacion.revisa_a)}
-      lane={extra?.lane}
-      projectLabel={extra?.projectLabel}
-      onMarkDone={extra?.onMarkDone}
-      editing={renaming === info.conversacion.id}
-      menuOpen={rowMenu?.id === info.conversacion.id}
-      onSelect={() => onSelect(info.conversacion.id)}
-      onArchive={() => onArchive(info.conversacion.id, !info.conversacion.archivada)}
-      onPin={() => onPin(info.conversacion.id, !info.conversacion.fijada)}
-      onMenu={(button) => openRowMenu(info.conversacion.id, button)}
-      onRename={(title) => {
-        setRenaming(null);
-        onRename(info.conversacion.id, title);
-      }}
-      onCancelRename={() => setRenaming(null)}
-    />
-  );
+  ) => {
+    // Un worker de un hormiguero se llama como en el tablero; un coordinador con workers vivos lo lleva en el icono.
+    const hormiga = info.conversacion.hormiga;
+    const team = state.hormigueros.find((known) => known.id === (hormiga?.hormiguero ?? info.conversacion.id));
+    const own = hormiga === null ? team : undefined;
+    return (
+      <ConversationButton
+        key={info.conversacion.id}
+        info={info}
+        now={now}
+        current={info.conversacion.id === state.selected}
+        waiting={state.approvals.some((a) => a.conversation === info.conversacion.id)}
+        attention={extra?.attention ?? attentionOf(info, state.approvals)}
+        worker={extra?.worker}
+        review={extra?.review ?? Boolean(info.conversacion.revisa_a)}
+        lane={extra?.lane}
+        projectLabel={extra?.projectLabel}
+        anthillTitle={hormiga && team ? (workerTitle(team, info.conversacion.id) ?? undefined) : undefined}
+        retired={hormiga && team ? workerOf(team, info.conversacion.id)?.eliminado === true : false}
+        swarm={own ? hasLiveWorkers(own) : false}
+        onMarkDone={extra?.onMarkDone}
+        editing={renaming === info.conversacion.id}
+        menuOpen={rowMenu?.id === info.conversacion.id}
+        onSelect={() => onSelect(info.conversacion.id)}
+        onArchive={() => onArchive(info.conversacion.id, !info.conversacion.archivada)}
+        onPin={() => onPin(info.conversacion.id, !info.conversacion.fijada)}
+        onMenu={(button) => openRowMenu(info.conversacion.id, button)}
+        onRename={(title) => {
+          setRenaming(null);
+          onRename(info.conversacion.id, title);
+        }}
+        onCancelRename={() => setRenaming(null)}
+      />
+    );
+  };
 
   /** Las opciones de una conversación: lo que ofrece depende de si está archivada o es un worker. */
   /** Pide otra vez el título al modelo auxiliar. Llega con el cambio de la conversación. */
@@ -952,7 +985,7 @@ export function Sidebar({
         remove,
       ];
     }
-    const isWorker = conversation.tarea !== null;
+    const isWorker = conversation.tarea !== null || conversation.hormiga !== null;
     const copy: MenuItem = {
       kind: "flyout",
       label: "Copiar",
@@ -1165,10 +1198,12 @@ export function Sidebar({
       row(info),
       ...workers.map((worker) =>
         row(worker, {
-          worker: workerName(
-            taskOfConversation(state.tareas, worker.conversacion.id),
-            state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ?? worker.conversacion.agente,
-          ),
+          worker:
+            worker.conversacion.hormiga?.nombre ??
+            workerName(
+              taskOfConversation(state.tareas, worker.conversacion.id),
+              state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ?? worker.conversacion.agente,
+            ),
         }),
       ),
       ...reviews.map((rev) =>

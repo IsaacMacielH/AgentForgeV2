@@ -100,9 +100,12 @@ function isSortProjects(v: unknown): v is SortProjects {
 // Helpers de worker y conversaciones en curso
 // ---------------------------------------------------------------------------
 
-/** Devuelve el id del orquestador de una conversación, si es un worker. */
+/**
+ * Devuelve el id de la conversación que lleva a un worker, si lo es: el orquestador de su tarea o, en un
+ * hormiguero, su coordinador (el hormiguero tiene el id de esa conversación).
+ */
 export function orchestratorIdOf(info: ConversationInfo, tareas: Tarea[]): string | undefined {
-  return tareas.find((t) => t.id === info.conversacion.tarea)?.orquestador;
+  return tareas.find((t) => t.id === info.conversacion.tarea)?.orquestador ?? info.conversacion.hormiga?.hormiguero;
 }
 
 /** Cierto si la conversación es el hilo de un worker. */
@@ -120,6 +123,7 @@ export function inWorkOf(conversations: readonly ConversationInfo[]): Conversati
       (info) =>
         info.conversacion.en_curso &&
         info.conversacion.tarea === null &&
+        info.conversacion.hormiga === null &&
         info.conversacion.grupo === null &&
         info.conversacion.revisa_a === null &&
         !info.conversacion.archivada,
@@ -221,6 +225,7 @@ export function groupByProject(
         !showInWork ||
         !c.conversacion.en_curso ||
         c.conversacion.tarea !== null ||
+        c.conversacion.hormiga !== null ||
         c.conversacion.grupo !== null ||
         c.conversacion.revisa_a !== null ||
         c.conversacion.archivada,

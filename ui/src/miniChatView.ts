@@ -12,6 +12,7 @@ export function recentMiniConversations(conversations: ConversationInfo[]): Conv
       (c) =>
         !c.conversacion.archivada &&
         c.conversacion.tarea === null &&
+        c.conversacion.hormiga === null &&
         (c.conversacion.grupo === null || c.conversacion.grupo === undefined),
     )
     .sort((a, b) => b.updated_at_ms - a.updated_at_ms)
