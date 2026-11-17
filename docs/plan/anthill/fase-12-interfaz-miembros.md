@@ -47,7 +47,7 @@ Tests: `needsYou` con sus cuatro condiciones, una a una; `sections` en marcha, t
 
 ## Prueba de la ventana (`e2e/tests/anthill-miembros.spec.js`)
 
-1. Conversación en Anthill. `add` de `lento` con encargo `calla espera 4000` y de `rapido` con encargo `hola`.
+1. Conversación en Anthill. `add` de `rapido` con encargo `hola` y de `lento` con encargo `calla espera 30000`, en ese orden: la publicación de rapido se sirve antes de que el turno largo de lento acapare el núcleo (el pipe atiende una conexión cada vez), y así la cabecera se asienta en «1 trabajando · 2 esperando» con lento aún trabajando. La captura de «en marcha» se toma justo tras este paso, dentro de esa ventana estable.
 2. Pestaña Miembros: `lento` está en «ACTIVOS» con «Trabajando». `rapido` pasa a «EN ESPERA».
 3. Cuando `lento` termina y nadie trabaja, la fila del coordinador dice «Te necesita».
 4. `kill` de `rapido`: desaparece de «EN ESPERA», y «RETIRADOS 1» lo muestra al desplegarla.

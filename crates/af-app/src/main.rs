@@ -24,6 +24,16 @@ use tokio::sync::Mutex;
 #[cfg(feature = "e2e")]
 const DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
 
+/// Argumentos de las ventanas de e2e, que son las que abren CDP: sin el antialiasing de texto por
+/// subpíxeles (LCD, ClearType). Sobre fondo oscuro, el filtrado de los bordes de los glifos deja
+/// columnas de color saturado cuando caen en cierta fase —las dos marcas rojas que salían tras el
+/// título «Anthill» de las capturas de AH-12, medidas sin ningún elemento rojo en el DOM— y cada
+/// pantalla las pinta a su manera. En escala de grises las capturas salen limpias e iguales en
+/// cualquier máquina. Las ventanas de verdad no llevan este argumento: la referencia (Antigravity)
+/// también rasteriza con ClearType.
+#[cfg(feature = "e2e")]
+const E2E_BROWSER_ARGS: &str = "--disable-lcd-text";
+
 /// Colección de puentes con el núcleo, uno por cada ventana.
 #[derive(Default)]
 pub struct Bridges(std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<Bridge>>>);
@@ -96,7 +106,7 @@ async fn mini_toggle(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(feature = "e2e")]
     let builder = match std::env::var("AF_CDP_PORT") {
         Ok(port) if !port.is_empty() => builder.additional_browser_args(&format!(
-            "{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"
+            "{DEFAULT_BROWSER_ARGS} {E2E_BROWSER_ARGS} --remote-debugging-port={port}"
         )),
         _ => builder,
     };
@@ -263,7 +273,7 @@ fn open_window(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "e2e")]
     let builder = match std::env::var("AF_CDP_PORT") {
         Ok(port) if !port.is_empty() => builder.additional_browser_args(&format!(
-            "{DEFAULT_BROWSER_ARGS} --remote-debugging-port={port}"
+            "{DEFAULT_BROWSER_ARGS} {E2E_BROWSER_ARGS} --remote-debugging-port={port}"
         )),
         _ => builder,
     };

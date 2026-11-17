@@ -71,9 +71,9 @@ test("la pestaña Miembros enseña quién trabaja, quién espera y quién se ret
   await openConversation(page);
 
   // 1. Una conversación en Anthill con un modelo de worker. El panel se abre antes de lanzar el
-  //    enjambre —y se deja a unos 430 px de ancho, para que la captura de «en marcha» no compita
-  //    con los 4 s de lento—: sus pestañas aparecen cuando el primer add crea el hormiguero, y así
-  //    se ve la pestaña actualizarse sola con los eventos, sin recargar ni pedir nada.
+  //    enjambre —y se deja a unos 430 px de ancho—: sus pestañas aparecen cuando el primer add
+  //    crea el hormiguero, y así se ve la pestaña actualizarse sola con los eventos, sin recargar
+  //    ni pedir nada.
   await page.getByTestId("work-mode").click();
   await page.getByTestId("work-mode-anthill").click();
   await page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]').click();
@@ -87,22 +87,27 @@ test("la pestaña Miembros enseña quién trabaja, quién espera y quién se ret
   const ancho = await panelA(page, 430, "anthill-empty-state");
   console.log(`miembros a ${ancho} px`);
 
-  // Dos workers: lento tarda 4 s y no publica; rapido publica enseguida y se aparca.
+  // Dos workers, rapido primero: su publicación se sirve antes de que empiece el turno largo de
+  // lento, que acapara el servicio del núcleo (el pipe atiende una conexión cada vez) y dejaría su
+  // llamada esperando hasta el final. Así rapido aparca enseguida y la cabecera se asienta en
+  // «1 trabajando · 2 esperando» con lento aún trabajando, un estado que se queda estable decenas
+  // de segundos. lento tarda 30 s y no publica; si su turno se agotara antes de la captura, la
+  // espera de la cabecera falla y la prueba se entera en vez de guardar una captura tarde.
   await say(
     page,
-    'orquesta [{"tool":"anthill","arguments":{"action":"add","name":"lento","brief":"calla espera 4000"}},{"tool":"anthill","arguments":{"action":"add","name":"rapido","brief":"hola"}}]',
+    'orquesta [{"tool":"anthill","arguments":{"action":"add","name":"rapido","brief":"hola"}},{"tool":"anthill","arguments":{"action":"add","name":"lento","brief":"calla espera 30000"}}]',
   );
   await expect(page.getByTestId("anthill-tabs-miembros")).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("anthill-tabs-miembros").click();
   await expect(page.getByTestId("anthill-miembros")).toBeVisible();
 
-  // 2. lento está en «ACTIVOS» con su encargo debajo; rapido pasa a «EN ESPERA» en cuanto publica.
-  //    Mientras alguien trabaja, el coordinador no necesita a nadie.
+  // 2. lento está en «ACTIVOS» con su encargo debajo; rapido pasa a «EN ESPERA» en cuanto publica
+  //    y su turno termina. Mientras alguien trabaja, el coordinador no necesita a nadie.
   const lento = page.locator('[data-testid="anthill-member-row"][data-name="lento"]');
   await expect(lento).toBeVisible({ timeout: 30_000 });
   await expect(lento).toHaveAttribute("data-state", "trabajando");
   await expect(lento).toContainText("Trabajando");
-  await expect(lento).toContainText("calla espera 4000");
+  await expect(lento).toContainText("calla espera 30000");
   const rapido = page
     .getByTestId("anthill-section-espera")
     .locator('[data-testid="anthill-member-row"][data-name="rapido"]');
@@ -115,8 +120,15 @@ test("la pestaña Miembros enseña quién trabaja, quién espera y quién se ret
   await expect(page.getByTestId("anthill-member-row")).toHaveCount(3);
   await expect(page.getByTestId("anthill-tabs-miembros")).toContainText("Miembros 3");
 
-  // Captura del cierre, en marcha.
+  // Captura del cierre, en marcha: con lento aún trabajando, justo tras las comprobaciones del
+  // paso 2. La primera versión la tomaba más tarde y llegaba con el turno de lento terminado: la
+  // cabecera decía «0 trabajando · 3 esperando» y lento ya estaba en «EN ESPERA». Se espera
+  // además al reposo de la cabecera: mientras el coordinador cierra su propio turno cuenta
+  // «2 trabajando», con él dentro; el reposo con lento en marcha es «1 trabajando · 2 esperando».
   mkdirSync(capturas, { recursive: true });
+  await expect(page.getByTestId("anthill-header")).toContainText("1 trabajando · 2 esperando", {
+    timeout: 30_000,
+  });
   expect(await desbordes(page)).toEqual([]);
   await page.waitForTimeout(300);
   await page.getByTestId("anthill-panel").screenshot({ path: join(capturas, "ah-12-miembros-en-marcha.png") });
