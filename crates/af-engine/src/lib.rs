@@ -251,6 +251,7 @@ impl Engine {
             anthill_waited: std::collections::HashSet::new(),
             anthill_memory: HashMap::new(),
             anthill_stopped: std::collections::HashSet::new(),
+            anthill_worktrees_pending: std::collections::HashSet::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
@@ -398,6 +399,12 @@ enum Message {
     /// Se creó, o no, el worktree de una tarea.
     WorktreeReady {
         task: af_core::model::TareaId,
+        result: Result<String, String>,
+    },
+    /// Se creó, o no, el worktree propio de un worker de un hormiguero.
+    AnthillWorktreeReady {
+        hormiguero: HormigueroId,
+        nombre: String,
         result: Result<String, String>,
     },
     /// Se crearon, o no, los worktrees de un carril: cada par es una raíz y la ruta de su worktree.
@@ -552,6 +559,9 @@ struct Actor {
     anthill_memory: HashMap<HormigueroId, anthill::monitor::Memoria>,
     /// Las conversaciones de los hormigueros que no se han movido desde el último arranque.
     anthill_stopped: std::collections::HashSet<ConversacionId>,
+    /// Los workers cuyo worktree se está creando: (hormiguero, nombre). Su primer turno espera a
+    /// tenerlo.
+    anthill_worktrees_pending: std::collections::HashSet<(HormigueroId, String)>,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.
@@ -743,6 +753,11 @@ impl Actor {
                         Message::WorktreeReady { task, result } => {
                             self.worktree_ready(&task, result);
                         }
+                        Message::AnthillWorktreeReady {
+                            hormiguero,
+                            nombre,
+                            result,
+                        } => self.anthill_worktree_ready(&hormiguero, &nombre, result),
                         Message::LaneReady { grupo, conversation, result } => {
                             self.lane_ready(grupo, conversation, result).await;
                         }

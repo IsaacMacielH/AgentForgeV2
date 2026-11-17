@@ -121,7 +121,6 @@ pub(crate) fn concerns(post: &PostTablero, member: &str, wake: Despertar) -> boo
 }
 
 /// Los nombres de un grupo numerado: base-1 … base-k.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-09"))]
 pub(crate) fn numbered(base: &str, k: usize) -> Vec<String> {
     (1..=k).map(|n| format!("{base}-{n}")).collect()
 }

@@ -377,6 +377,9 @@ fn anthill_definitions() -> Vec<Value> {
                 "brief": {"type": "string", "description": "El encargo, para add: qué es suyo, qué no debe tocar, qué significa terminado y a quién nombrar al publicar. Es público."},
                 "model": {"type": "string", "description": "Para add y model: un modelo de la lista de models. Sin valor en add, el primero de la lista."},
                 "title": {"type": "string", "description": "Para title: un título corto del enjambre."},
+                "n": {"type": "integer", "minimum": 1, "description": "Para add: número de copias iguales (<name>-1 … <name>-<n>). Solo si el usuario pide varios agentes con el mismo papel."},
+                "tasks": {"type": "array", "items": {"type": "string"}, "description": "Para add: un trozo por worker (<name>-1 … <name>-<k>). Cada uno recibe su trozo y, debajo, el brief común."},
+                "workspace": {"type": "string", "enum": ["inherit", "share"], "description": "Para add: inherit (por defecto) trabaja en tus carpetas; share le da un worktree de Git propio, para quien escribe a la vez que otros."},
             }),
             &["action"],
         ),
@@ -796,6 +799,19 @@ mod tests {
         assert!(serves(both, "delegate_task"));
         assert!(serves(both, "post_message"));
         assert!(!serves(both, "submit_result"));
+    }
+
+    #[test]
+    fn the_anthill_tool_takes_groups_and_a_workspace() {
+        let tools = anthill_definitions();
+        let tool = tools
+            .iter()
+            .find(|tool| tool["name"] == "anthill")
+            .expect("hay herramienta anthill");
+        let properties = &tool["inputSchema"]["properties"];
+        assert_eq!(properties["n"]["minimum"], 1);
+        assert_eq!(properties["tasks"]["items"]["type"], "string");
+        assert_eq!(properties["workspace"]["enum"], json!(["inherit", "share"]));
     }
 
     #[test]

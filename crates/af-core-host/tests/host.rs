@@ -4687,14 +4687,19 @@ async fn in_direct_mode_there_are_no_orchestration_tools_and_a_worker_cannot_orc
 
 /// RA2: una conversación en Anthill, con un modelo de worker.
 async fn anthill(client: &mut Client, core: &Core) -> ConversacionId {
-    let id = client.conversation_with(&project(core), "claude").await;
+    anthill_in(client, &project(core), worker_models()).await
+}
+
+/// Una conversación en Anthill dentro de esta carpeta, con estos modelos de worker.
+async fn anthill_in(client: &mut Client, folder: &Path, models: EquipoAnthill) -> ConversacionId {
+    let id = client.conversation_with(folder, "claude").await;
     assert_eq!(
         client
             .call(Command::SetWorkMode {
                 conversation: id.clone(),
                 forma: FormaTrabajo::Anthill,
                 equipo: Equipo::default(),
-                anthill: worker_models(),
+                anthill: models,
             })
             .await,
         CommandResult::Done
@@ -4710,6 +4715,29 @@ fn worker_models() -> EquipoAnthill {
             modelo: None,
             esfuerzo: None,
         }],
+    }
+}
+
+/// Dos modelos de la misma CLI y uno de otra, para el cambio de modelo de AH-09.
+fn mixed_worker_models() -> EquipoAnthill {
+    EquipoAnthill {
+        modelos: vec![
+            ModeloWorker {
+                agente: "claude".into(),
+                modelo: None,
+                esfuerzo: None,
+            },
+            ModeloWorker {
+                agente: "claude".into(),
+                modelo: Some("sonnet".into()),
+                esfuerzo: None,
+            },
+            ModeloWorker {
+                agente: "codex".into(),
+                modelo: None,
+                esfuerzo: None,
+            },
+        ],
     }
 }
 
@@ -5551,6 +5579,467 @@ async fn killing_stops_the_worker_and_adds_nothing_to_the_board() {
             matches!(parte, Parte::Notice { texto } if texto == "Eliminado del enjambre por @coordinator")
         })
     }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn n_adds_numbered_copies_and_a_base_mention_reaches_them_all() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "add", "name": "lint", "n": 2, "brief": "calla"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"added\"").await;
+    assert!(
+        reply.contains("\"names\":[\"lint-1\",\"lint-2\"]"),
+        "{reply}"
+    );
+    assert!(reply.contains("\"model\":\"claude\""), "{reply}");
+    // Cada copia es un worker con su nombre y su encargo.
+    let one = anthill_thread(&mut client, &id, "lint-1").await;
+    let two = anthill_thread(&mut client, &id, "lint-2").await;
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    assert!(posts.iter().any(|post| post.texto == "@lint-1 calla"));
+    assert!(posts.iter().any(|post| post.texto == "@lint-2 calla"));
+    assert_eq!(
+        client.wait_text(&one, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    assert_eq!(
+        client.wait_text(&two, "Sin publicar.").await,
+        "Sin publicar."
+    );
+
+    // `@lint` nombra a todo el grupo: despierta a las dos copias.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@lint hola")])),
+        )
+        .await;
+    assert_eq!(client.wait_text(&one, "Despertado.").await, "Despertado.");
+    assert_eq!(client.wait_text(&two, "Despertado.").await, "Despertado.");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tasks_give_each_copy_its_slice_above_the_shared_brief() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "mod", "brief": "el brief común",
+                    "tasks": ["a", "b"],
+                },
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"added\"").await;
+    assert!(reply.contains("\"names\":[\"mod-1\",\"mod-2\"]"), "{reply}");
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let second = posts
+        .iter()
+        .find(|post| post.texto.starts_with("@mod-2 "))
+        .unwrap_or_else(|| panic!("no hay encargo de mod-2: {posts:#?}"));
+    assert!(second.texto.contains("Tu parte: b"), "{}", second.texto);
+    assert!(second.texto.contains("el brief común"), "{}", second.texto);
+    assert!(!second.texto.contains("Tu parte: a"), "{}", second.texto);
+    // El worker recibe el mismo texto que está en el tablero.
+    let two = anthill_thread(&mut client, &id, "mod-2").await;
+    assert_eq!(client.wait_text(&two, "Publicado.").await, "Publicado.");
+    let messages = client.messages(&two).await;
+    assert!(
+        notices(&messages)
+            .iter()
+            .any(|texto| texto.starts_with("Encargo (#2): Tu parte: b")),
+        "{messages:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_group_is_all_or_nothing() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let mut calls = Vec::new();
+    for n in 1..=7 {
+        calls.push(anthill_add(&format!("agente-{n}"), "calla"));
+    }
+    calls.push(serde_json::json!({
+        "tool": "anthill",
+        "arguments": {"action": "add", "name": "lint", "n": 2, "brief": "calla"},
+    }));
+    client.say(&id, &orquesta(&serde_json::json!(calls))).await;
+    let reply = client.wait_text(&id, "8 workers vivos").await;
+    assert!(
+        reply.contains(
+            "El enjambre ya tiene 8 workers vivos. Elimina alguno, o dale el trabajo a uno que espera."
+        ),
+        "{reply}"
+    );
+    // No se creó ninguno de los dos, ni su conversación.
+    let snapshot = client.snapshot().await;
+    let hormiguero = snapshot
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .expect("hay hormiguero");
+    assert_eq!(hormiguero.miembros.len(), 9);
+    assert!(
+        hormiguero
+            .miembros
+            .iter()
+            .all(|miembro| miembro.nombre != "lint-1" && miembro.nombre != "lint-2")
+    );
+    assert_eq!(
+        snapshot
+            .conversations
+            .iter()
+            .filter(|info| info.conversacion.hormiga.is_some())
+            .count(),
+        7
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_the_base_name_kills_the_group() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "add", "name": "lint", "n": 2, "brief": "calla"},
+            }])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let one = anthill_thread(&mut client, &id, "lint-1").await;
+    let two = anthill_thread(&mut client, &id, "lint-2").await;
+    assert_eq!(
+        client.wait_text(&one, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    assert_eq!(
+        client.wait_text(&two, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "lint"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"killed\"").await;
+    assert!(
+        reply.contains("\"names\":[\"lint-1\",\"lint-2\"]"),
+        "{reply}"
+    );
+    assert!(anthill_member(&mut client, &id, "lint-1").await.eliminado);
+    assert!(anthill_member(&mut client, &id, "lint-2").await.eliminado);
+    // Ya no despierta a nadie: los dos están eliminados.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@lint hola")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    let before = anthill_turns(&mut client, &one).await;
+    let before_two = anthill_turns(&mut client, &two).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &one).await, before);
+    assert_eq!(anthill_turns(&mut client, &two).await, before_two);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn share_gives_the_worker_its_own_worktree_and_kill_keeps_it() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "parser", "brief": "calla",
+                    "workspace": "share",
+                },
+            }])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    // Su primer turno no empieza hasta que hay worktree: su carpeta ya es la del worktree.
+    assert_eq!(
+        client.wait_text(&parser, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    let tree = client.conversation(&parser).await.raices[0].ruta.clone();
+    assert_ne!(tree, folder.to_string_lossy(), "{tree}");
+    assert!(tree.contains(".worktrees"), "{tree}");
+    assert!(Path::new(&tree).exists(), "{tree}");
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser")
+            .await
+            .worktree
+            .as_deref(),
+        Some(tree.as_str())
+    );
+    // `status` lo dice.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"worktree\":"), "{status}");
+
+    // `kill` no borra el worktree: lo dice y la carpeta sigue.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "parser"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"killed\"").await;
+    assert!(reply.contains("\"worktree\":"), "{reply}");
+    assert!(
+        reply.contains("Su worktree sigue ahí: fusiona o descarta su rama."),
+        "{reply}"
+    );
+    assert!(Path::new(&tree).exists(), "{tree}");
+    git(&folder, &["worktree", "remove", "--force", &tree]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn share_outside_git_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "parser", "brief": "hola",
+                    "workspace": "share",
+                },
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "workspace share necesita").await;
+    assert!(
+        reply.contains("workspace share necesita un repositorio de Git en la primera carpeta."),
+        "{reply}"
+    );
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.hormigueros.is_empty());
+    assert!(
+        snapshot
+            .conversations
+            .iter()
+            .all(|info| info.conversacion.hormiga.is_none())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_worker_changes_model_within_its_cli_and_wakes() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &project(&core), mixed_worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(
+        client.wait_text(&uno, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "model", "name": "uno", "model": "claude:sonnet"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"switched\"").await;
+    assert!(reply.contains("\"name\":\"uno\""), "{reply}");
+    assert!(reply.contains("\"model\":\"claude:sonnet\""), "{reply}");
+    // El cambio está en su conversación y en el miembro.
+    assert_eq!(
+        client.conversation(&uno).await.modelo.as_deref(),
+        Some("sonnet")
+    );
+    assert_eq!(
+        anthill_member(&mut client, &id, "uno")
+            .await
+            .modelo
+            .as_deref(),
+        Some("sonnet")
+    );
+    // Y recibe un turno con el aviso del cambio.
+    assert_eq!(client.wait_text(&uno, "Despertado.").await, "Despertado.");
+    assert!(
+        notices(&client.messages(&uno).await)
+            .iter()
+            .any(|texto| texto == "Modelo cambiado a claude:sonnet"),
+        "{:#?}",
+        client.messages(&uno).await
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_outside_the_list_or_of_another_cli_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &project(&core), mixed_worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(
+        client.wait_text(&uno, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {
+                    "tool": "anthill",
+                    "arguments": {"action": "model", "name": "uno", "model": "claude:opus"},
+                },
+                {
+                    "tool": "anthill",
+                    "arguments": {"action": "model", "name": "uno", "model": "codex"},
+                },
+                {
+                    "tool": "anthill",
+                    "arguments": {"action": "model", "name": "nadie", "model": "claude:sonnet"},
+                },
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "claude:opus no está").await;
+    assert!(
+        reply.contains(
+            "claude:opus no está en la lista de workers de esta conversación. Puedes usar: claude, claude:sonnet, codex."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "@uno usa la CLI claude: solo se le puede cambiar a otro modelo de esa CLI. Para otra CLI, añade un worker nuevo."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("No hay ningún miembro llamado nadie."),
+        "{reply}"
+    );
+    // Nada cambió: ni el modelo de su conversación ni el del miembro.
+    assert_eq!(client.conversation(&uno).await.modelo, None);
+    assert_eq!(anthill_member(&mut client, &id, "uno").await.modelo, None);
+    // El coordinador tampoco se cambia desde aquí.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "model", "name": "coordinator", "model": "claude:sonnet"},
+            }])),
+        )
+        .await;
+    let reply = client
+        .wait_text(&id, "Tu modelo lo cambia el usuario")
+        .await;
+    assert!(
+        reply.contains("Tu modelo lo cambia el usuario en el selector de la conversación."),
+        "{reply}"
+    );
+    // Sin `model` no hay nada que cambiar.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "model", "name": "uno"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "Falta model").await;
+    assert!(reply.contains("Falta model"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_worker_is_not_switched() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &project(&core), mixed_worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "lento",
+                "espera 5000 calla"
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let lento = anthill_thread(&mut client, &id, "lento").await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {"action": "model", "name": "lento", "model": "claude:sonnet"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "está a mitad de un turno").await;
+    assert!(
+        reply.contains(
+            "@lento está a mitad de un turno. Cámbiale el modelo cuando status diga que espera."
+        ),
+        "{reply}"
+    );
+    assert_eq!(client.conversation(&lento).await.modelo, None);
+    // Su turno termina sin el cambio.
+    assert_eq!(
+        client.wait_text(&lento, "Sin publicar.").await,
+        "Sin publicar."
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -155,13 +155,11 @@ pub(crate) fn e13(accion: &str) -> String {
 }
 
 /// E19: el worker está a mitad de un turno.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-09"))]
 pub(crate) fn e19(nombre: &str) -> String {
     format!("@{nombre} está a mitad de un turno. Cámbiale el modelo cuando status diga que espera.")
 }
 
 /// E20: el modelo no es de la CLI del worker.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-09"))]
 pub(crate) fn e20(nombre: &str, agente: &str) -> String {
     format!(
         "@{nombre} usa la CLI {agente}: solo se le puede cambiar a otro modelo de esa CLI. Para otra CLI, añade un worker nuevo."
@@ -244,7 +242,6 @@ pub(crate) fn guard_prompt(cabeza: u64, leido: u64) -> String {
 }
 
 /// Tras cambiarle el modelo a un worker (T7d).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-09"))]
 pub(crate) fn switched_prompt(quien: &str, modelo: &str) -> String {
     format!(
         "<agentforge-anthill>\n@{quien} te ha cambiado al modelo {modelo}. Si tu encargo no está terminado, sigue donde lo dejaste; si lo está, termina el turno.\n</agentforge-anthill>"

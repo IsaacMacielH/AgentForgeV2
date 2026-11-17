@@ -189,28 +189,10 @@ impl Actor {
                     continue;
                 }
             }
-            let posts = match self.storage.posts_by_seq(&anthill.id, &[encargo]) {
-                Ok(posts) => posts,
-                Err(error) => {
-                    tracing::error!(%error, "no se pudo leer el encargo de un worker de Anthill");
-                    continue;
-                }
-            };
-            let Some(texto) = posts.first().map(|post| post.texto.clone()) else {
+            let Some((seq, brief)) = self.anthill_encargo(&anthill.id, &miembro.nombre) else {
                 continue;
             };
-            let brief = texto
-                .strip_prefix(&format!("@{} ", miembro.nombre))
-                .unwrap_or(&texto)
-                .to_owned();
-            let push = self.user_asked_push(&anthill.coordinador);
-            let _ = self.request_turn(
-                conversacion.clone(),
-                vec![Parte::Notice {
-                    texto: format!("Encargo (#{encargo}): {brief}"),
-                }],
-                texts::first_prompt(&miembro.nombre, push, encargo, &brief),
-            );
+            self.anthill_first_turn(&anthill.id, conversacion, &miembro.nombre, seq, &brief);
         }
     }
 
@@ -452,8 +434,7 @@ impl Actor {
             "add" => self.anthill_add(id, role, arguments),
             "title" => self.anthill_title(id, role, arguments),
             "kill" => self.anthill_kill(id, role, arguments),
-            // `model` llega con la fase 9.
-            "model" => tool_error("Aún no disponible."),
+            "model" => self.anthill_model(id, role, arguments),
             other => tool_error(&texts::e03(other)),
         }
     }
@@ -673,6 +654,9 @@ impl Actor {
                     entry.insert("last_post_time".to_owned(), json!(local_time(ms, offset)));
                 }
                 entry.insert("added_by".to_owned(), json!(member.anadido_por));
+                if let Some(worktree) = &member.worktree {
+                    entry.insert("worktree".to_owned(), json!(worktree));
+                }
                 Value::Object(entry)
             })
             .collect();
@@ -687,7 +671,8 @@ impl Actor {
         )
     }
 
-    /// `anthill` con `action: "add"`: crea la conversación del worker, publica su encargo y lo arranca.
+    /// `anthill` con `action: "add"`: crea un worker y lo arranca. Con `n` o `tasks` crea un grupo
+    /// numerado; todas las comprobaciones van antes de crear a nadie.
     fn anthill_add(&mut self, id: &ConversacionId, role: Role, arguments: &Value) -> CommandResult {
         if role != Role::AnthillCoordinator {
             return tool_error(&texts::e13("add"));
@@ -701,15 +686,80 @@ impl Actor {
         if let Err(error) = board::validate_name(name) {
             return tool_error(&error);
         }
+        // Un grupo: `n` copias iguales, o un trozo por worker en `tasks`.
+        let has_n = arguments.get("n").is_some_and(|value| !value.is_null());
+        let has_tasks = arguments.get("tasks").is_some_and(|value| !value.is_null());
+        if has_n && has_tasks {
+            return tool_error("Usa n o tasks, no los dos.");
+        }
+        let n = if has_n {
+            match u64_arg(arguments, "n") {
+                Some(n) if n >= 1 => Some(usize::try_from(n).unwrap_or(usize::MAX)),
+                _ => return tool_error("n debe ser 1 o más."),
+            }
+        } else {
+            None
+        };
+        let tasks = if has_tasks {
+            let Some(list) = arguments.get("tasks").and_then(Value::as_array) else {
+                return tool_error("tasks debe ser una lista de textos.");
+            };
+            let mut tasks = Vec::with_capacity(list.len());
+            for (index, item) in list.iter().enumerate() {
+                let task = item.as_str().unwrap_or_default().trim();
+                if task.is_empty() {
+                    return tool_error(&format!(
+                        "tasks[{index}] está vacío: cada worker necesita su encargo."
+                    ));
+                }
+                tasks.push(task.to_owned());
+            }
+            // Sin trozos no hay grupo: al menos uno, como con `n`.
+            if tasks.is_empty() {
+                return tool_error("n debe ser 1 o más.");
+            }
+            Some(tasks)
+        } else {
+            None
+        };
+        let group = n.is_some() || tasks.is_some();
         let anthill_id = HormigueroId(id.0.clone());
-        if let Some(anthill) = self.anthills.get(&anthill_id)
-            && let Some(member) = anthill.miembros.iter().find(|member| member.nombre == name)
-        {
-            return tool_error(&if member.eliminado {
-                texts::e08(name)
-            } else {
-                texts::e07(name)
-            });
+        let count = tasks.as_ref().map_or_else(|| n.unwrap_or(1), Vec::len);
+        let live = self.anthills.get(&anthill_id).map_or(0, |anthill| {
+            anthill
+                .miembros
+                .iter()
+                .filter(|member| member.papel == PapelMiembro::Worker && !member.eliminado)
+                .count()
+        });
+        // El grupo entero cabe o no se crea ninguno.
+        if count > MAX_WORKERS.saturating_sub(live) {
+            return tool_error(texts::E10);
+        }
+        let names = if group {
+            board::numbered(name, count)
+        } else {
+            vec![name.to_owned()]
+        };
+        // Ni el nombre base ni ninguno del grupo puede estar cogido, vivo o eliminado: `@name` nombra a
+        // todo el grupo, y un miembro con el nombre base a secas lo taparía.
+        let mut checked: Vec<&str> = names.iter().map(String::as_str).collect();
+        if group {
+            checked.push(name);
+        }
+        for candidate in checked {
+            if let Some(member) = self.anthills.get(&anthill_id).and_then(|anthill| {
+                anthill
+                    .miembros
+                    .iter()
+                    .find(|member| member.nombre == candidate)
+            }) {
+                return tool_error(&if member.eliminado {
+                    texts::e08(candidate)
+                } else {
+                    texts::e07(candidate)
+                });
+            }
         }
         let models = self.anthill_models(id);
         let model = match text_arg(arguments, "model") {
@@ -726,18 +776,83 @@ impl Actor {
                 None => return tool_error("No hay modelos de worker en esta conversación."),
             },
         };
-        let live = self.anthills.get(&anthill_id).map_or(0, |anthill| {
-            anthill
-                .miembros
-                .iter()
-                .filter(|member| member.papel == PapelMiembro::Worker && !member.eliminado)
-                .count()
-        });
-        if live >= MAX_WORKERS {
-            return tool_error(texts::E10);
+        let share = match arguments.get("workspace") {
+            None | Some(Value::Null) => false,
+            Some(Value::String(text)) if text.trim() == "inherit" => false,
+            Some(Value::String(text)) if text.trim() == "share" => true,
+            Some(_) => return tool_error("workspace debe ser inherit o share."),
+        };
+        if share {
+            let first = self
+                .conversations
+                .get(id)
+                .and_then(|state| state.info.conversacion.raices.first().cloned());
+            if !first.is_some_and(|root| root.es_git) {
+                return tool_error(
+                    "workspace share necesita un repositorio de Git en la primera carpeta.",
+                );
+            }
         }
+        self.ensure_anthill(id);
+        let mut created: Vec<(ConversacionId, u64)> = Vec::new();
+        for (index, worker) in names.iter().enumerate() {
+            let encargo = match &tasks {
+                Some(tasks) => format!("Tu parte: {}\n\n{brief}", tasks[index]),
+                None => brief.to_owned(),
+            };
+            match self.anthill_create_worker(id, &anthill_id, worker, &encargo, &model, share) {
+                Ok(made) => created.push(made),
+                Err(error) => return tool_error(&error),
+            }
+        }
+        let model = board::model_key(&model);
+        if !group {
+            let (worker, seq) = &created[0];
+            return tool_result(
+                json!({
+                    "status": "added",
+                    "name": name,
+                    "model": model,
+                    "conversation_id": worker.0,
+                    "note": format!(
+                        "El encargo está en el tablero como #{seq}. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."
+                    ),
+                })
+                .to_string(),
+            );
+        }
+        let first = created[0].1;
+        let ids: Vec<&str> = created
+            .iter()
+            .map(|(worker, _)| worker.0.as_str())
+            .collect();
+        tool_result(
+            json!({
+                "status": "added",
+                "names": names,
+                "model": model,
+                "conversation_ids": ids,
+                "note": format!(
+                    "Los encargos están en el tablero desde #{first}. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."
+                ),
+            })
+            .to_string(),
+        )
+    }
+
+    /// Crea un worker ya comprobado: su conversación, su encargo en el tablero y su miembro. Sin
+    /// `worktree`, le pide el primer turno; con él, espera a que su worktree esté creado.
+    fn anthill_create_worker(
+        &mut self,
+        id: &ConversacionId,
+        anthill_id: &HormigueroId,
+        name: &str,
+        brief: &str,
+        model: &ModeloWorker,
+        worktree: bool,
+    ) -> Result<(ConversacionId, u64), String> {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
-            return tool_error(texts::E01);
+            return Err(texts::E01.to_owned());
         };
         self.ensure_anthill(id);
         // Mismas raíces y mismo modo que el coordinador, como un worker de Orquestar.
@@ -807,15 +922,17 @@ impl Actor {
             self.ask_before_push(&worker_id);
         }
         let Some(post) = self.anthill_append(
-            &anthill_id,
+            anthill_id,
             "coordinator",
             &format!("@{name} {brief}"),
             TipoPost::Encargo,
         ) else {
-            return tool_error("No se pudo guardar el encargo en el tablero. Vuelve a intentarlo.");
+            return Err(
+                "No se pudo guardar el encargo en el tablero. Vuelve a intentarlo.".to_owned(),
+            );
         };
         let seq = post.seq;
-        if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+        if let Some(anthill) = self.anthills.get_mut(anthill_id) {
             // Un worker nuevo reabre el enjambre: `[done]` se puede volver a publicar después.
             anthill.terminado = false;
             anthill.miembros.push(Miembro {
@@ -838,29 +955,230 @@ impl Actor {
                 eliminado: false,
             });
         }
-        self.save_anthill(&anthill_id);
+        self.save_anthill(anthill_id);
         // El worker nuevo ya está en el hormiguero con su encargo leído y avisado: no se le timbra dos
         // veces por él. A los demás, si el encargo los nombra, sí.
-        self.anthill_ring(&anthill_id, &post);
+        self.anthill_ring(anthill_id, &post);
+        if worktree {
+            let Some(base) = roots.first().map(|root| root.ruta.clone()) else {
+                return Err(
+                    "workspace share necesita un repositorio de Git en la primera carpeta."
+                        .to_owned(),
+                );
+            };
+            // Su worktree es lento: se crea fuera del actor (R6) y su primer turno espera a tenerlo.
+            let short: String = worker_id.0.chars().take(6).collect();
+            let folder = format!("{base}.worktrees\\anthill-{name}-{short}");
+            let branch = format!("anthill/{name}-{short}");
+            let git = self.git_at(&base);
+            let messages = self.messages.clone();
+            let hormiguero = anthill_id.clone();
+            let nombre = name.to_owned();
+            self.anthill_worktrees_pending
+                .insert((hormiguero.clone(), nombre.clone()));
+            tokio::spawn(async move {
+                let result = crate::writers::worktree_of(git, folder, branch)
+                    .await
+                    .map_err(|error| error.to_string());
+                let _ = messages
+                    .send(crate::Message::AnthillWorktreeReady {
+                        hormiguero,
+                        nombre,
+                        result,
+                    })
+                    .await;
+            });
+        } else {
+            self.anthill_first_turn(anthill_id, &worker_id, name, seq, brief);
+        }
+        Ok((worker_id, seq))
+    }
+
+    /// El primer turno de un worker: su encargo como aviso y sus reglas con el encargo (T7a).
+    fn anthill_first_turn(
+        &mut self,
+        id: &HormigueroId,
+        conversation: &ConversacionId,
+        name: &str,
+        seq: u64,
+        brief: &str,
+    ) {
+        let push = self.user_asked_push(&ConversacionId(id.0.clone()));
         let _ = self.request_turn(
-            worker_id.clone(),
+            conversation.clone(),
             vec![Parte::Notice {
                 texto: format!("Encargo (#{seq}): {brief}"),
             }],
             texts::first_prompt(name, push, seq, brief),
         );
-        tool_result(
-            json!({
-                "status": "added",
-                "name": name,
-                "model": board::model_key(&model),
-                "conversation_id": worker_id.0,
-                "note": format!(
-                    "El encargo está en el tablero como #{seq}. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."
-                ),
-            })
-            .to_string(),
-        )
+    }
+
+    /// El número y el texto del encargo de un worker, leídos del tablero.
+    fn anthill_encargo(&self, id: &HormigueroId, name: &str) -> Option<(u64, String)> {
+        let seq = self
+            .anthills
+            .get(id)?
+            .miembros
+            .iter()
+            .find(|member| member.nombre == name)?
+            .encargo?;
+        let posts = match self.storage.posts_by_seq(id, &[seq]) {
+            Ok(posts) => posts,
+            Err(error) => {
+                tracing::error!(%error, "no se pudo leer el encargo de un worker de Anthill");
+                return None;
+            }
+        };
+        let texto = posts.first()?.texto.clone();
+        let brief = texto
+            .strip_prefix(&format!("@{name} "))
+            .unwrap_or(&texto)
+            .to_owned();
+        Some((seq, brief))
+    }
+
+    /// El worktree propio de un worker está listo, o no se pudo crear. Si está, su primera raíz pasa a
+    /// ser la del worktree y empieza su primer turno; si no, el monitor avisa al coordinador y el worker
+    /// no arranca.
+    pub(crate) fn anthill_worktree_ready(
+        &mut self,
+        id: &HormigueroId,
+        name: &str,
+        result: Result<String, String>,
+    ) {
+        self.anthill_worktrees_pending
+            .remove(&(id.clone(), name.to_owned()));
+        let Some(miembro) = self.anthills.get(id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == name)
+                .cloned()
+        }) else {
+            return;
+        };
+        // Eliminado mientras se creaba: no arranca, y su worktree se queda donde esté.
+        if miembro.eliminado {
+            return;
+        }
+        let Some(conversation) = miembro.conversacion.clone() else {
+            return;
+        };
+        match result {
+            Ok(path) => {
+                if let Some(state) = self.conversations.get_mut(&conversation) {
+                    if let Some(root) = state.info.conversacion.raices.first_mut() {
+                        root.ruta.clone_from(&path);
+                        root.es_git = true;
+                    }
+                    let info = state.info.clone();
+                    self.save_conversation(&conversation);
+                    self.emit(CoreEvent::ConversationChanged { info });
+                }
+                if let Some(anthill) = self.anthills.get_mut(id)
+                    && let Some(member) = anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == name)
+                {
+                    member.worktree = Some(path);
+                }
+                self.save_anthill(id);
+                // Ahora sí: el primer turno, ya con su carpeta.
+                if let Some((seq, encargo)) = self.anthill_encargo(id, name) {
+                    self.anthill_first_turn(id, &conversation, name, seq, &encargo);
+                }
+            }
+            Err(error) => {
+                let texto = format!(
+                    "@coordinator no se pudo crear el worktree de @{name}: {error}. Elimínalo y añádelo sin workspace, o arregla el repositorio."
+                );
+                if let Some(post) = self.anthill_append(id, "monitor", &texto, TipoPost::Sistema) {
+                    self.anthill_ring(id, &post);
+                }
+            }
+        }
+    }
+
+    /// `anthill` con `action: "model"`: cambia el modelo de un worker que espera, a otro de su misma CLI
+    /// y de la lista de workers del coordinador, y le pide un turno.
+    fn anthill_model(
+        &mut self,
+        id: &ConversacionId,
+        role: Role,
+        arguments: &Value,
+    ) -> CommandResult {
+        if role != Role::AnthillCoordinator {
+            return tool_error(&texts::e13("model"));
+        }
+        let anthill_id = HormigueroId(id.0.clone());
+        if !self.anthills.contains_key(&anthill_id) {
+            return tool_error(texts::E21);
+        }
+        let name = arguments
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if name.is_empty() || name == "coordinator" {
+            return tool_error("Tu modelo lo cambia el usuario en el selector de la conversación.");
+        }
+        let Some(member) = self.anthills.get(&anthill_id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == name)
+                .cloned()
+        }) else {
+            return tool_error(&texts::e11(name));
+        };
+        if member.eliminado {
+            return tool_error(&texts::e08(name));
+        }
+        if member.papel != PapelMiembro::Worker {
+            return tool_error(&texts::e11(name));
+        }
+        let Some(asked) = text_arg(arguments, "model") else {
+            return tool_error("Falta model: el modelo al que cambiarlo.");
+        };
+        let models = self.anthill_models(id);
+        let Some(model) = board::find_model(asked, &models).cloned() else {
+            let list: Vec<String> = models.iter().map(board::model_key).collect();
+            return tool_error(&texts::e09(asked, &list.join(", ")));
+        };
+        if model.agente != member.agente {
+            return tool_error(&texts::e20(name, &member.agente));
+        }
+        let Some(conversation) = member.conversacion.clone() else {
+            return tool_error(&texts::e11(name));
+        };
+        if self.conversation_busy(&conversation) {
+            return tool_error(&texts::e19(name));
+        }
+        if let Some(state) = self.conversations.get_mut(&conversation) {
+            state.info.conversacion.modelo = model.modelo.clone();
+            state.info.conversacion.esfuerzo = model.esfuerzo.clone();
+            let info = state.info.clone();
+            self.save_conversation(&conversation);
+            self.emit(CoreEvent::ConversationChanged { info });
+        }
+        if let Some(anthill) = self.anthills.get_mut(&anthill_id)
+            && let Some(member) = anthill
+                .miembros
+                .iter_mut()
+                .find(|member| member.nombre == name)
+        {
+            member.modelo = model.modelo.clone();
+        }
+        self.save_anthill(&anthill_id);
+        let model = board::model_key(&model);
+        let _ = self.request_turn(
+            conversation,
+            vec![Parte::Notice {
+                texto: format!("Modelo cambiado a {model}"),
+            }],
+            texts::switched_prompt("coordinator", &model),
+        );
+        tool_result(json!({"status": "switched", "name": name, "model": model}).to_string())
     }
 
     /// `anthill` con `action: "title"`: el título del enjambre. Lo crea si aún no existe.
@@ -886,7 +1204,8 @@ impl Actor {
         tool_result(json!({"status": "titled", "title": title}).to_string())
     }
 
-    /// `anthill` con `action: "kill"`: elimina a un worker para siempre. No publica en el tablero.
+    /// `anthill` con `action: "kill"`: elimina a un worker para siempre. Con el nombre base de un grupo,
+    /// los elimina todos. No publica en el tablero. Su worktree, si tiene uno, se queda donde está.
     fn anthill_kill(
         &mut self,
         id: &ConversacionId,
@@ -904,10 +1223,56 @@ impl Actor {
             .get("name")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if let Some(names) = self.anthill_group_names(&anthill_id, name) {
+            let mut killed = Vec::new();
+            for member in names {
+                if let Err(error) = self.anthill_kill_member(&anthill_id, &member) {
+                    return tool_error(&error);
+                }
+                killed.push(member);
+            }
+            return tool_result(json!({"status": "killed", "names": killed}).to_string());
+        }
+        let worktree = self
+            .anthills
+            .get(&anthill_id)
+            .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
+            .and_then(|member| member.worktree.clone());
         match self.anthill_kill_member(&anthill_id, name) {
-            Ok(()) => tool_result(json!({"status": "killed", "name": name}).to_string()),
+            Ok(()) => {
+                let mut answer = json!({"status": "killed", "name": name});
+                if let Some(path) = worktree {
+                    answer["worktree"] = json!(path);
+                    answer["note"] = json!("Su worktree sigue ahí: fusiona o descarta su rama.");
+                }
+                tool_result(answer.to_string())
+            }
             Err(error) => tool_error(&error),
         }
+    }
+
+    /// Los miembros de un grupo numerado, por su nombre base: `name-1`, `name-2`… Si hay un miembro
+    /// llamado `name`, el grupo no existe: ese nombre es de otro.
+    fn anthill_group_names(&self, id: &HormigueroId, name: &str) -> Option<Vec<String>> {
+        let anthill = self.anthills.get(id)?;
+        if anthill.miembros.iter().any(|member| member.nombre == name) {
+            return None;
+        }
+        let names: Vec<String> = anthill
+            .miembros
+            .iter()
+            .filter(|member| {
+                member
+                    .nombre
+                    .strip_prefix(name)
+                    .and_then(|rest| rest.strip_prefix('-'))
+                    .is_some_and(|suffix| {
+                        !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
+                    })
+            })
+            .map(|member| member.nombre.clone())
+            .collect();
+        if names.is_empty() { None } else { Some(names) }
     }
 
     /// La baja de un miembro, como la hace `kill`: definitiva, sin publicar. `Err` es el texto del error.
@@ -918,6 +1283,8 @@ impl Actor {
         let Some(member) = anthill.miembros.iter().find(|member| member.nombre == name) else {
             return Err(texts::e11(name));
         };
+        self.anthill_worktrees_pending
+            .remove(&(id.clone(), name.to_owned()));
         if matches!(
             member.papel,
             PapelMiembro::Coordinador | PapelMiembro::Monitor
