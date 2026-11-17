@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
+  IconAnthill,
   IconCode,
   IconCommit,
   IconDiff,
@@ -38,6 +39,7 @@ const KIND_ICON: Record<PanelKind, ReactNode> = {
   knowledge: <IconNotes />,
   git: <IconCommit />,
   github: <IconCode />,
+  anthill: <IconAnthill />,
 };
 
 function zoneAt(event: React.DragEvent<HTMLElement>): Zone {

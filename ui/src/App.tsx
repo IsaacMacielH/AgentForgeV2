@@ -10,6 +10,7 @@ import { inboxItems, nextConversation } from "./attention";
 import { runningAction } from "./actions";
 import { ACTION_LABEL, type ErrorAction, type Problem, commandProblem, lastUserText } from "./errors";
 import type { AccionProyecto } from "./generated/AccionProyecto";
+import { AnthillPanel } from "./AnthillPanel";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import {
   type Editor,
@@ -64,6 +65,7 @@ import { back as historyBack, current as historyCurrent, emptyHistory, forward a
 import { GitPanel } from "./GitPanel";
 import { GithubPanel } from "./GithubPanel";
 import {
+  IconAnthill,
   IconBolt,
   IconCode,
   IconCommit,
@@ -162,6 +164,8 @@ function panelTitle(panel: Panel, terminals: TerminalInfo[], chat: string): stri
       return "Git";
     case "github":
       return "GitHub";
+    case "anthill":
+      return "Anthill";
     case "terminal":
       return terminals.find((terminal) => terminal.id === panel.terminal)?.titulo ?? "Terminal";
   }
@@ -1011,6 +1015,14 @@ export function App() {
         },
       },
       {
+        id: "anthill",
+        label: "Abrir Anthill",
+        run: () => {
+          showCanvas();
+          openPanel("anthill");
+        },
+      },
+      {
         id: "files",
         label: "Ver archivos",
         run: () => {
@@ -1251,6 +1263,13 @@ export function App() {
       >
         <IconRoute />
       </IconButton>
+      <IconButton
+        data-testid="open-anthill"
+        label="Anthill"
+        onClick={() => openPanel("anthill")}
+      >
+        <IconAnthill />
+      </IconButton>
       {current.conversacion.raices.some((raiz) => raiz.es_git) && (
         <IconButton
           data-testid="open-git"
@@ -1465,6 +1484,16 @@ export function App() {
               }
               if (panel.kind === "diff") return <DiffPanel conversation={current} />;
               if (panel.kind === "walkthrough") return <WalkthroughPanel conversation={current} />;
+              if (panel.kind === "anthill") {
+                return (
+                  <AnthillPanel
+                    conversation={current}
+                    hormigueros={state.hormigueros}
+                    tableros={state.tableros}
+                    dispatch={dispatch}
+                  />
+                );
+              }
               if (panel.kind === "git") {
                 return (
                   <GitPanel
