@@ -474,10 +474,9 @@ export function ConversationPane({
             onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
             onRefresh={() => void run({ type: "refresh_providers" })}
             disabled={!connected}
-            onSend={async (text, attachments) => {
-              const result = await run({ type: "send_message", conversation: id, text, attachments });
-              return result.type !== "error";
-            }}
+            onSend={async (text, attachments) =>
+              run({ type: "send_message", conversation: id, text, attachments })
+            }
             canUseGoals={state.auxiliar !== null}
             onOpenGoal={() => setGoalOpen(true)}
             onSendAsGoal={async (text, attachments) => {
@@ -497,8 +496,8 @@ export function ConversationPane({
             onRemoveRoot={removeRoot}
             onGitInit={(root) => void run({ type: "git_init", conversation: id, root })}
             onRepoConfig={(load) => void run({ type: "set_repo_config", conversation: id, load })}
-            onWorkMode={(forma, equipo) =>
-              void run({ type: "set_work_mode", conversation: id, forma, equipo, anthill: { modelos: [] } })
+            onWorkMode={(forma, equipo, anthill) =>
+              run({ type: "set_work_mode", conversation: id, forma, equipo, anthill })
             }
             roles={state.roles}
             onEditRoles={onEditRoles}

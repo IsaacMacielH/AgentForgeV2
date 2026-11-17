@@ -93,6 +93,7 @@ const ICONS = {
   VolumeUp: "volume_up",
   Route: "route",
   School: "school",
+  Anthill: "hive",
 };
 
 const base = `https://raw.githubusercontent.com/google/material-design-icons/${COMMIT}`;

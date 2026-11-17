@@ -7,6 +7,8 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { type ClipboardEvent, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { canAct, useShortcut } from "./shortcuts";
 import { AgentPicker } from "./AgentPicker";
+import { AnthillPicker } from "./AnthillPicker";
+import { modeLabel as workModeLabel, stripAnthill } from "./anthill";
 import { AttachmentStrip } from "./AttachmentStrip";
 import { addAttachments, type Attachment, inside, pastedImages, removeAttachment } from "./attachments";
 import { mergeText, onComposerInsert } from "./composerBus";
@@ -25,7 +27,9 @@ import {
   saveHistory,
 } from "./drafts";
 import type { ConversationInfo } from "./generated/ConversationInfo";
+import type { CommandResult } from "./generated/CommandResult";
 import type { Equipo } from "./generated/Equipo";
+import type { EquipoAnthill } from "./generated/EquipoAnthill";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { ModeloReserva } from "./generated/ModeloReserva";
@@ -37,6 +41,7 @@ import type { Skill } from "./generated/Skill";
 import type { TextoGuardado } from "./generated/TextoGuardado";
 import type { UsoTurno } from "./generated/UsoTurno";
 import {
+  IconAnthill,
   IconArrowForward,
   IconChevronDown,
   IconChevronUp,
@@ -73,7 +78,7 @@ import { filterTexts, findText, textsFor, toPickerItems } from "./savedTexts";
 import { inShellMode, shellCommand } from "./shellMode";
 import { MODES, modeLabel } from "./permissions";
 import type { Project } from "./projects";
-import { teamRows, workModeLabel } from "./roles";
+import { teamRows, workingCount } from "./roles";
 import type { FileEntry } from "./search";
 import { isBusy } from "./store";
 import { TeamPicker } from "./Team";
@@ -132,6 +137,14 @@ function skillItems(skills: Skill[], query: string): PickerItem[] {
 
 /** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
 type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
+
+/** La orden `/anthill`: siempre la primera fila de «/», aunque no haya comandos guardados. */
+const ANTHILL_ITEM: PickerItem = {
+  id: "anthill",
+  label: "anthill",
+  detail: "Enjambre de agentes en paralelo con un tablero compartido. Gasta más cuota.",
+  icon: <IconAnthill />,
+};
 
 /** Un selector en píldora de 28 px, como los del compositor de la referencia. */
 export const pickerPill =
@@ -348,12 +361,16 @@ function EnvironmentPicker({
   );
 }
 
-/** Directo u Orquestar, con su equipo: qué roles trabajan y con qué modelos. */
+/** Directo, Orquestar o Anthill, con su equipo o sus modelos de worker. */
 function WorkMode({
   conversation,
   providers,
   roles,
   disabled,
+  open,
+  onOpen,
+  pendingAnthill,
+  onPendingAnthill,
   onChange,
   onEditRoles,
 }: {
@@ -361,17 +378,48 @@ function WorkMode({
   providers: ProviderInfo[];
   roles: Rol[];
   disabled: boolean;
-  onChange: (forma: FormaTrabajo, equipo: Equipo) => void;
+  /** El panel abierto: el compositor también lo abre, si el núcleo pide los modelos de los workers. */
+  open: boolean;
+  onOpen: (open: boolean) => void;
+  /** Anthill elegido sin ningún modelo: no se envía hasta que se marque el primero. */
+  pendingAnthill: boolean;
+  onPendingAnthill: (pending: boolean) => void;
+  onChange: (forma: FormaTrabajo, equipo: Equipo, anthill: EquipoAnthill) => Promise<CommandResult>;
   onEditRoles: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const toast = useToast();
   const forma = conversation.conversacion.forma_trabajo;
   const team = conversation.conversacion.equipo;
+  const anthill = conversation.conversacion.anthill;
   const rows = teamRows(roles, team, providers);
+  // Lo que enseña el panel: Anthill puede estar elegido sin haberse enviado todavía.
+  const shown = pendingAnthill ? "anthill" : forma;
+  const close = () => {
+    onOpen(false);
+    onPendingAnthill(false);
+  };
+  const send = (next: FormaTrabajo, equipo: Equipo, modelos: EquipoAnthill) => {
+    void onChange(next, equipo, modelos).then((result) => {
+      if (result.type === "error") toast({ title: result.message, tone: "error" });
+    });
+  };
+  const pick = (value: FormaTrabajo) => {
+    onPendingAnthill(false);
+    // Sin modelos no se puede pasar a Anthill: se elige, se ve el selector y se envía al marcar uno.
+    if (value === "anthill" && anthill.modelos.length === 0) {
+      onPendingAnthill(true);
+      return;
+    }
+    send(value, team, anthill);
+  };
+  const pickModels = (next: EquipoAnthill) => {
+    onPendingAnthill(false);
+    send("anthill", team, next);
+  };
   return (
     <>
-      <Tooltip content="Directo: la CLI trabaja sola. Orquestar: reparte el trabajo entre otras.">
+      <Tooltip content="Directo: la CLI trabaja sola. Orquestar: reparte tareas entre roles. Anthill: un enjambre que se coordina en un tablero.">
         <button
           ref={trigger}
           type="button"
@@ -380,11 +428,11 @@ function WorkMode({
           aria-expanded={open}
           aria-haspopup="dialog"
           disabled={disabled}
-          onClick={() => setOpen((was) => !was)}
+          onClick={() => (open ? close() : onOpen(true))}
           className={`${pickerPill} text-sm`}
         >
-          <IconHub className="shrink-0" />
-          <span className="truncate">{workModeLabel(forma === "orquestar", rows)}</span>
+          {forma === "anthill" ? <IconAnthill className="shrink-0" /> : <IconHub className="shrink-0" />}
+          <span className="truncate">{workModeLabel(forma, workingCount(rows), anthill.modelos.length)}</span>
           <IconChevronDown className="shrink-0" />
         </button>
       </Tooltip>
@@ -396,34 +444,40 @@ function WorkMode({
           side="top"
           align="end"
           width={340}
-          onClose={() => setOpen(false)}
+          onClose={close}
           className="p-3"
         >
           <Segmented
             label="Forma de trabajo"
             optionTestId="work-mode"
-            value={forma}
-            onChange={(value) => onChange(value, team)}
+            value={shown}
+            onChange={pick}
             options={[
               { value: "directo", label: "Directo" },
               { value: "orquestar", label: "Orquestar" },
+              { value: "anthill", label: "Anthill", icon: <IconAnthill /> },
             ]}
           />
           <p className="mt-2 text-sm text-secondary-foreground">
-            {forma === "orquestar"
+            {shown === "orquestar"
               ? "Reparte tareas entre workers y recibe sus resultados."
-              : "La CLI trabaja sola en esta conversación."}
+              : shown === "anthill"
+                ? "Los workers trabajan a la vez y se coordinan en un tablero."
+                : "La CLI trabaja sola en esta conversación."}
           </p>
-          {forma === "orquestar" && (
+          {shown === "orquestar" && (
             <TeamPicker
               rows={rows}
               team={team}
-              onChange={(next) => onChange("orquestar", next)}
+              onChange={(next) => send("orquestar", next, anthill)}
               onEditRoles={() => {
-                setOpen(false);
+                onOpen(false);
                 onEditRoles();
               }}
             />
+          )}
+          {shown === "anthill" && (
+            <AnthillPicker conversation={conversation} providers={providers} value={anthill} onChange={pickModels} />
           )}
         </Popover>
       )}
@@ -552,8 +606,8 @@ export function Composer({
   /** Abre el lanzador de multi-runs con lo escrito. Resuelve `true` si se lanzó: entonces el compositor se vacía. */
   onMultiRun: (text: string) => Promise<boolean>;
   disabled: boolean;
-  /** Envía el mensaje. Resuelve `false` si el núcleo lo rechazó: entonces se recupera lo escrito. */
-  onSend: (text: string, attachments: string[]) => Promise<boolean>;
+  /** El mensaje. Resuelve con lo que contestó el núcleo: si es un error, se recupera lo escrito. */
+  onSend: (text: string, attachments: string[]) => Promise<CommandResult>;
   /** Fija el mensaje como objetivo y lo envía. Resuelve `false` si el núcleo lo rechazó. */
   onSendAsGoal: (text: string, attachments: string[]) => Promise<boolean>;
   /** Hay modelo auxiliar: sin él no hay objetivos. */
@@ -568,7 +622,7 @@ export function Composer({
   onRemoveRoot: (root: string) => void;
   onGitInit: (root: string) => void;
   onRepoConfig: (load: boolean) => void;
-  onWorkMode: (forma: FormaTrabajo, equipo: Equipo) => void;
+  onWorkMode: (forma: FormaTrabajo, equipo: Equipo, anthill: EquipoAnthill) => Promise<CommandResult>;
   /** Una conversación nueva en esa carpeta. */
   onNewIn: (folder: string) => void;
   /** Una conversación nueva en una carpeta que se elige. */
@@ -594,6 +648,9 @@ export function Composer({
   const [dictation, setDictation] = useState<DictationState>("idle");
   const [dictationError, setDictationError] = useState<string | null>(null);
   const [dropping, setDropping] = useState(false);
+  // El panel de la forma de trabajo y si Anthill está elegido sin modelos todavía.
+  const [workOpen, setWorkOpen] = useState(false);
+  const [pendingAnthill, setPendingAnthill] = useState(false);
   // El próximo mensaje será el objetivo de la conversación.
   const [armed, setArmed] = useState(false);
   const toast = useToast();
@@ -833,11 +890,11 @@ export function Composer({
   /** Tras cada cambio del texto o del cursor: abre, filtra o cierra el selector. */
   const updatePicker = (value: string, start: number, end: number) => {
     const trigger = start === end ? findTrigger(value, start, TRIGGERS) : null;
-    // Sin comandos (o snippets) que valgan en este proyecto, «/» (o «#») es texto normal.
+    // Sin snippets que valgan en este proyecto, «#» es texto normal. «/» siempre abre: lleva `/anthill`.
     const espacio = conversation.conversacion.espacio;
     const commands = trigger?.char === "/" ? textsFor(savedTexts, "comando", espacio) : [];
     const snippets = trigger?.char === "#" ? textsFor(savedTexts, "snippet", espacio) : [];
-    if (!trigger || (trigger.char === "/" && commands.length === 0) || (trigger.char === "#" && snippets.length === 0)) {
+    if (!trigger || (trigger.char === "#" && snippets.length === 0)) {
       if (pickerTrigger.current) closePicker();
       return;
     }
@@ -847,7 +904,14 @@ export function Composer({
     if (trigger.char === "/") {
       const found = filterTexts(commands, trigger.query);
       pickerTexts.current = new Map(found.map((texto) => [texto.id, texto]));
-      setPicker({ trigger, items: toPickerItems(found, "/"), active: 0, loading: false });
+      const commandsItems = toPickerItems(found, "/");
+      const showsAnthill = "anthill".includes(trigger.query.toLowerCase());
+      setPicker({
+        trigger,
+        items: showsAnthill ? [ANTHILL_ITEM, ...commandsItems] : commandsItems,
+        active: 0,
+        loading: false,
+      });
       return;
     }
     if (trigger.char === "#") {
@@ -902,10 +966,15 @@ export function Composer({
       replacement = snippet.texto;
       replaced = { ...trigger, start: trigger.start - 1 };
     } else if (trigger.char === "/") {
-      const texto = pickerTexts.current.get(item.id);
-      if (!texto) return;
-      // `applyTrigger` conserva la barra: se pone solo el nombre.
-      replacement = texto.nombre;
+      if (item.id === ANTHILL_ITEM.id) {
+        // La fila de `/anthill` no es un comando guardado: `applyTrigger` conserva la barra.
+        replacement = ANTHILL_ITEM.label;
+      } else {
+        const texto = pickerTexts.current.get(item.id);
+        if (!texto) return;
+        // `applyTrigger` conserva la barra: se pone solo el nombre.
+        replacement = texto.nombre;
+      }
     } else if (trigger.char === "$") {
       // `applyTrigger` conserva el $: se pone solo el nombre.
       replacement = item.id;
@@ -959,10 +1028,7 @@ export function Composer({
       if (running) toast({ title: "Un objetivo no se puede encolar: fíjalo cuando termine el turno.", tone: "warning" });
     }
     // Con un turno en curso, el mensaje va a la cola; si no, se envía.
-    void (running ? onQueue : asGoal ? onSendAsGoal : onSend)(
-      sentText,
-      sent.map((attachment) => attachment.ruta),
-    ).then((ok) => {
+    const done = (ok: boolean) => {
       if (!ok) {
         setText((current) => current || sentText);
         setAttachments((current) => (current.length > 0 ? current : sent));
@@ -970,7 +1036,35 @@ export function Composer({
       }
       saveDraft(id, "");
       saveHistory(pushSent(loadHistory(), sentText));
-    });
+    };
+    if (running) {
+      void onQueue(
+        sentText,
+        sent.map((attachment) => attachment.ruta),
+      ).then(done);
+    } else if (asGoal) {
+      void onSendAsGoal(
+        sentText,
+        sent.map((attachment) => attachment.ruta),
+      ).then(done);
+    } else {
+      void onSend(
+        sentText,
+        sent.map((attachment) => attachment.ruta),
+      ).then((result) => {
+        // `/anthill` sin modelos: el núcleo pide elegirlos. Se abre el selector con Anthill ya elegido y lo
+        // escrito sigue en el campo.
+        if (
+          result.type === "error" &&
+          stripAnthill(sentText) !== null &&
+          result.message.includes("elige antes los modelos")
+        ) {
+          setPendingAnthill(true);
+          setWorkOpen(true);
+        }
+        done(result.type !== "error");
+      });
+    }
   };
 
   // El lanzador empieza con lo escrito; si se lanzó, el encargo ya salió y el compositor se vacía.
@@ -1051,6 +1145,10 @@ export function Composer({
               providers={providers}
               roles={roles}
               disabled={disabled || running}
+              open={workOpen}
+              onOpen={setWorkOpen}
+              pendingAnthill={pendingAnthill}
+              onPendingAnthill={setPendingAnthill}
               onChange={onWorkMode}
               onEditRoles={onEditRoles}
             />
