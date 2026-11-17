@@ -55,6 +55,7 @@ export function inboxItems(
   const title = (id: string) => {
     const conversation = conversations.find((info) => info.conversacion.id === id)?.conversacion;
     if (!conversation) return "Conversación";
+    if (conversation.hormiga) return `Worker · ${conversation.hormiga.nombre}`;
     return conversation.tarea ? `Worker · ${conversation.titulo}` : conversation.titulo;
   };
   const items: InboxItem[] = [...approvals]

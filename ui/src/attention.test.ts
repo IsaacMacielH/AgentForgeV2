@@ -121,3 +121,25 @@ describe("el Inbox", () => {
     expect(nextConversation([], "a")).toBeNull();
   });
 });
+
+describe("el Inbox dice cuándo una petición es de un worker", () => {
+  it("el worker de Orquestar lleva «Worker ·» delante de su título", () => {
+    const worker = info("w", { state: "waiting_decision" });
+    worker.conversacion.tarea = "t1";
+    const [item] = inboxItems([worker], [approval("p", "w", 1)]);
+    expect(item.title).toBe("Worker · Título w");
+  });
+
+  it("el de un hormiguero, «Worker · parser»", () => {
+    const worker = info("w", { state: "waiting_decision" });
+    worker.conversacion.titulo = "Anthill · parser";
+    worker.conversacion.hormiga = { hormiguero: "coord", nombre: "parser" };
+    const [item] = inboxItems([worker], [approval("p", "w", 1)]);
+    expect(item.title).toBe("Worker · parser");
+  });
+
+  it("una conversación normal sigue con su título", () => {
+    const [item] = inboxItems([info("a", { state: "waiting_decision" })], [approval("p", "a", 1)]);
+    expect(item.title).toBe("Título a");
+  });
+});
