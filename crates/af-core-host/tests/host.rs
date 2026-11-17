@@ -15,12 +15,12 @@ use af_core::ipc::{
 };
 use af_core::model::{
     Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
-    CarrilPedido, ConversacionId, DondeEjecutar, Efecto, Equipo, EquipoAnthill, EstadoConfig,
-    EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Hormiga,
-    HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva, ModeloWorker, ModelosRol, ModoPermisos,
-    Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol,
-    RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId,
-    TipoPost, TipoTexto, UsoConversacion, UsoTurno,
+    CarrilPedido, ConversacionId, Despertar, DondeEjecutar, Efecto, Equipo, EquipoAnthill,
+    EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo,
+    GrupoParalelo, Hormiga, HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva, ModeloWorker,
+    ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId, Raiz, RaizId,
+    ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
+    TextoGuardado, TextoGuardadoId, TipoPost, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -4949,12 +4949,21 @@ async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
     assert_eq!(posts[0].tipo, TipoPost::Encargo);
     assert_eq!(posts[0].texto, "@parser hola");
 
-    // El worker no publica todavía: `post_message` llega con la fase 6. Cuando su turno acaba, el
-    // tablero sigue con el encargo.
+    // El worker publica su primer resultado al terminar: el #2, suyo, nombra al coordinador.
     assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
     let (posts, cabeza) = anthill_board(&mut client, &id).await;
-    assert_eq!(cabeza, 1);
-    assert_eq!(posts.len(), 1);
+    assert_eq!(cabeza, 2);
+    assert_eq!(posts.len(), 2);
+    assert_eq!(posts[1].seq, 2);
+    assert_eq!(posts[1].autor, "parser");
+    assert_eq!(posts[1].tipo, TipoPost::Normal);
+    assert!(posts[1].texto.starts_with("@coordinator listo:"));
+    assert!(
+        posts[1]
+            .menciones
+            .iter()
+            .any(|mencion| mencion == "coordinator")
+    );
     // Su hilo lleva el encargo como aviso.
     assert!(client.messages(&parser).await.iter().any(|mensaje| {
         mensaje
@@ -4971,7 +4980,7 @@ async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
         )
         .await;
     let status = client.wait_text(&id, "\"members\"").await;
-    assert!(status.contains("\"head\":1"), "{status}");
+    assert!(status.contains("\"head\":2"), "{status}");
     assert!(status.contains("\"done\":false"), "{status}");
     assert!(status.contains("\"name\":\"coordinator\""), "{status}");
     assert!(status.contains("\"role\":\"coordinator\""), "{status}");
@@ -4991,8 +5000,388 @@ async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
     assert_eq!(snapshot.hormigueros[0].id.0, id.0);
     assert_eq!(snapshot.hormigueros[0].miembros.len(), 3);
     let (posts, cabeza) = anthill_board(&mut client, &id).await;
-    assert_eq!(cabeza, 1);
+    assert_eq!(cabeza, 2);
     assert_eq!(posts[0].texto, "@parser hola");
+    assert!(posts[1].texto.starts_with("@coordinator listo:"));
+}
+
+/// Un `anthill title`, que crea el hormiguero sin añadir workers.
+async fn anthill_started(client: &mut Client, id: &ConversacionId) {
+    client
+        .say(
+            id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "title", "title": "prueba"}},
+            ])),
+        )
+        .await;
+    client.wait_text(id, "\"status\":\"titled\"").await;
+}
+
+/// Un `post_message` con este texto.
+fn post_message(text: &str) -> serde_json::Value {
+    serde_json::json!({"tool": "post_message", "arguments": {"text": text}})
+}
+
+/// Un `read_board` con estos argumentos.
+fn read_board(arguments: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"tool": "read_board", "arguments": arguments})
+}
+
+/// Un `anthill_wait` con estos argumentos.
+fn anthill_wait(arguments: serde_json::Value) -> serde_json::Value {
+    serde_json::json!({"tool": "anthill_wait", "arguments": arguments})
+}
+
+/// Un miembro del hormiguero de `id`, por su nombre.
+async fn anthill_member(
+    client: &mut Client,
+    id: &ConversacionId,
+    name: &str,
+) -> af_core::model::Miembro {
+    client
+        .snapshot()
+        .await
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .and_then(|hormiguero| {
+            hormiguero
+                .miembros
+                .iter()
+                .find(|miembro| miembro.nombre == name)
+                .cloned()
+        })
+        .unwrap_or_else(|| panic!("no hay miembro {name}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_post_gets_the_next_number_and_its_mentions() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", "calla"),
+                post_message("@parser y @all"),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"posted\"").await;
+    assert!(reply.contains("\"seq\":2"), "{reply}");
+
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 2);
+    assert_eq!(posts.len(), 2);
+    let post = &posts[1];
+    assert_eq!(post.seq, 2);
+    assert_eq!(post.autor, "coordinator");
+    assert_eq!(post.texto, "@parser y @all");
+    assert_eq!(post.menciones, ["parser"]);
+    assert!(post.todos);
+    assert_eq!(post.tipo, TipoPost::Normal);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_moves_the_cursor_and_seqs_does_not() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_message("uno"),
+                post_message("dos"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    assert_eq!(
+        anthill_member(&mut client, &id, "coordinator")
+            .await
+            .leido_hasta,
+        0
+    );
+
+    // `seqs` devuelve esos mensajes y no mueve el cursor.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(
+                serde_json::json!({"seqs": [1]})
+            )])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"messages\"").await;
+    assert!(reply.contains("\"seq\":1"), "{reply}");
+    assert!(!reply.contains("\"seq\":2"), "{reply}");
+    assert!(reply.contains("\"head\":2"), "{reply}");
+    assert_eq!(
+        anthill_member(&mut client, &id, "coordinator")
+            .await
+            .leido_hasta,
+        0
+    );
+
+    // `since` mueve el cursor hasta el mayor que devuelve.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(
+                serde_json::json!({"since": 0})
+            )])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"text\":\"dos\"").await;
+    assert!(reply.contains("\"seq\":2"), "{reply}");
+    let coordinator = anthill_member(&mut client, &id, "coordinator").await;
+    assert_eq!(coordinator.leido_hasta, 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn numbers_and_booleans_sent_as_text_are_understood() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_message("uno"),
+                post_message("dos"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(serde_json::json!({
+                "since": "0",
+                "limit": "1",
+            }))])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"messages\"").await;
+    assert!(reply.contains("\"seq\":1"), "{reply}");
+    assert!(!reply.contains("\"seq\":2"), "{reply}");
+    assert!(reply.contains("\"head\":2"), "{reply}");
+
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(serde_json::json!({
+                "status": "true",
+            }))])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"name\":\"coordinator\""), "{status}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_with_something_pending_says_so() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([anthill_wait(serde_json::json!({"since": 1}))]);
+    // El worker se retrasa lo justo para que el coordinador publique la mención antes.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", &format!("espera 1000 guion {guion}")),
+                post_message("@parser mira esto"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client.wait_text(&parser, "Hay mensajes posteriores").await;
+    assert!(
+        reply.contains("Hay mensajes posteriores a #1 que te atañen (hasta #2)."),
+        "{reply}"
+    );
+    assert!(reply.contains("read_board{since:1}"), "{reply}");
+    assert!(reply.contains("antes de esperar"), "{reply}");
+    // No se le dejó esperando: no cambió su forma de despertar.
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.despertar,
+        Despertar::Menciones
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_records_how_to_wake() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([anthill_wait(serde_json::json!({
+        "since": 1,
+        "mentions_only": false,
+    }))]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client
+        .wait_text(&parser, "Esperando cualquier mensaje posterior a #1")
+        .await;
+    assert!(reply.contains("Termina tu turno ahora."), "{reply}");
+    let member = anthill_member(&mut client, &id, "parser").await;
+    assert_eq!(member.despertar, Despertar::Cualquiera);
+    assert_eq!(member.espera_desde, 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn done_marks_the_anthill_finished_and_a_new_post_reopens_it() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("[done] hecho")])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":1").await;
+    assert!(client.snapshot().await.hormigueros[0].terminado);
+
+    client
+        .say(&id, &orquesta(&serde_json::json!([post_message("sigo")])))
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    assert!(!client.snapshot().await.hormigueros[0].terminado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_empty_or_huge_post_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+
+    client
+        .say(&id, &orquesta(&serde_json::json!([post_message("   ")])))
+        .await;
+    client.wait_text(&id, "El mensaje está vacío.").await;
+
+    let huge = "a".repeat(20_000);
+    client
+        .say(&id, &orquesta(&serde_json::json!([post_message(&huge)])))
+        .await;
+    let reply = client.wait_text(&id, "demasiado largo").await;
+    assert!(reply.contains("Publica un resumen"), "{reply}");
+
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert!(posts.is_empty());
+    assert_eq!(cabeza, 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_flood_of_posts_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+
+    // Treinta caben en el minuto; el trigésimo primero no.
+    let calls: Vec<serde_json::Value> = (1..=31)
+        .map(|n| post_message(&format!("mensaje {n}")))
+        .collect();
+    client.say(&id, &orquesta(&serde_json::json!(calls))).await;
+    let reply = client
+        .wait_text(&id, "Has publicado demasiados mensajes seguidos.")
+        .await;
+    assert!(reply.contains("post_message (error)"), "{reply}");
+    assert!(!reply.contains("\"seq\":31"), "{reply}");
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 30);
+    assert_eq!(posts.len(), 30);
+    assert_eq!(posts.last().map(|post| post.seq), Some(30));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_killed_worker_cannot_use_the_board() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([post_message("tarde")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", &format!("espera 5000 guion {guion}")),
+                {"tool": "anthill", "arguments": {"action": "kill", "name": "parser"}},
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"killed\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Cancelled);
+
+    // Su turno se canceló antes de publicar: el tablero no tiene nada suyo.
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 1);
+    assert!(posts.iter().all(|post| post.autor != "parser"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_workers_posting_at_once_keep_the_sequence_consecutive() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+
+    // Cada worker publica cuatro mensajes a la vez que el otro, tras arrancar juntos.
+    let posts_of = |name: &str| {
+        let calls: Vec<serde_json::Value> = (1..=4)
+            .map(|n| post_message(&format!("{name} {n}")))
+            .collect();
+        serde_json::json!(calls).to_string()
+    };
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add(
+                    "parser",
+                    &format!("espera 200 guion {}", posts_of("parser"))
+                ),
+                anthill_add("docs", &format!("espera 200 guion {}", posts_of("docs"))),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let docs = anthill_thread(&mut client, &id, "docs").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(client.wait_turn(&docs).await, TurnState::Idle);
+
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    // Dos encargos y ocho resultados.
+    assert_eq!(cabeza, 10);
+    let seqs: Vec<u64> = posts.iter().map(|post| post.seq).collect();
+    assert_eq!(seqs, (1..=cabeza).collect::<Vec<u64>>());
+    assert_eq!(
+        posts.iter().filter(|post| post.autor == "parser").count(),
+        4
+    );
+    assert_eq!(posts.iter().filter(|post| post.autor == "docs").count(), 4);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
