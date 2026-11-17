@@ -4951,6 +4951,8 @@ async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
 
     // El worker publica su primer resultado al terminar: el #2, suyo, nombra al coordinador.
     assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    // Y ese mensaje despierta al coordinador (AH-07): sus turnos acaban antes de escribirle otra cosa.
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
     let (posts, cabeza) = anthill_board(&mut client, &id).await;
     assert_eq!(cabeza, 2);
     assert_eq!(posts.len(), 2);
@@ -5690,6 +5692,299 @@ async fn deleting_the_coordinator_takes_its_workers_and_its_board() {
     let (posts, cabeza) = anthill_board(&mut client, &id).await;
     assert_eq!(cabeza, 0);
     assert!(posts.is_empty());
+}
+
+/// Los avisos del motor que recibió un hilo, en orden.
+fn notices(messages: &[Mensaje]) -> Vec<String> {
+    messages
+        .iter()
+        .flat_map(|message| &message.partes)
+        .filter_map(|parte| match parte {
+            Parte::Notice { texto } => Some(texto.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Los mensajes del agente de un hilo: uno por turno.
+async fn anthill_turns(client: &mut Client, id: &ConversacionId) -> usize {
+    client
+        .messages(id)
+        .await
+        .iter()
+        .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+        .count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_post_that_names_a_parked_member_wakes_it() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El worker se retrasa lo justo para publicar con el coordinador ya aparcado: así lo despierta el
+    // timbre y no la guardia.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "espera 1000 hola")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+
+    let reply = client.wait_text(&id, "Despertado.").await;
+    assert_eq!(reply, "Despertado.");
+    let messages = client.messages(&id).await;
+    assert!(
+        notices(&messages)
+            .iter()
+            .any(|texto| texto == "Tablero: mensaje nuevo #2"),
+        "{messages:#?}"
+    );
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 2);
+    assert_eq!(posts[1].autor, "uno");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_post_that_names_nobody_wakes_nobody() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([post_message("terminé")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "uno",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(client.wait_turn(&uno).await, TurnState::Idle);
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 2);
+    assert_eq!(posts[1].texto, "terminé");
+    assert!(!posts[1].todos);
+
+    // Nadie recibe un turno: el mensaje no nombra a nadie.
+    let before = anthill_turns(&mut client, &id).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &id).await, before);
+    assert_eq!(client.turn_of(&id).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_all_wakes_everyone_but_the_author() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("a", "calla"),
+                anthill_add("b", "calla"),
+                post_message("@all regla"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    let a = anthill_thread(&mut client, &id, "a").await;
+    let b = anthill_thread(&mut client, &id, "b").await;
+    assert_eq!(client.wait_text(&a, "Despertado.").await, "Despertado.");
+    assert_eq!(client.wait_text(&b, "Despertado.").await, "Despertado.");
+    for (name, thread) in [("a", &a), ("b", &b)] {
+        let messages = client.messages(thread).await;
+        assert!(
+            notices(&messages)
+                .iter()
+                .any(|texto| texto.starts_with("Tablero: ")),
+            "{name}: {messages:#?}"
+        );
+    }
+
+    // El autor de `@all` no se despierta solo.
+    let before = anthill_turns(&mut client, &id).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &id).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anything_mode_wakes_on_any_post() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([anthill_wait(serde_json::json!({
+        "since": 1,
+        "mentions_only": false,
+    }))]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "a",
+                &format!("espera 500 guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let a = anthill_thread(&mut client, &id, "a").await;
+    client
+        .wait_text(&a, "Esperando cualquier mensaje posterior a #1")
+        .await;
+    assert_eq!(anthill_turns(&mut client, &a).await, 1);
+
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("sin mención")])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    assert_eq!(client.wait_text(&a, "Despertado.").await, "Despertado.");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_guard_stops_a_member_from_sleeping_through_a_mention_once() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "lento",
+                "calla espera 2000"
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    // La mención llega mientras trabaja: el timbre la salta y la recoge la guardia al terminar.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@lento hola")])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    let lento = anthill_thread(&mut client, &id, "lento").await;
+    assert_eq!(client.wait_text(&lento, "Despertado.").await, "Despertado.");
+    let messages = client.messages(&lento).await;
+    let avisos = notices(&messages);
+    assert!(
+        avisos
+            .iter()
+            .any(|texto| texto == "Tablero: hay mensajes sin leer que te nombran"),
+        "{avisos:?}"
+    );
+    assert!(
+        !avisos
+            .iter()
+            .any(|texto| texto == "Tablero: mensaje nuevo #2"),
+        "{avisos:?}"
+    );
+
+    // Una sola vez por cabeza: no hay tercer turno.
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(anthill_turns(&mut client, &lento).await, 2);
+    assert_eq!(client.turn_of(&lento).await, TurnState::Idle);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_chain_runs_to_the_end() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    let guion = serde_json::json!([post_message("@revisor hecho")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("revisor", "calla"),
+                anthill_add("autor", &format!("guion {guion}")),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let revisor = anthill_thread(&mut client, &id, "revisor").await;
+    assert_eq!(
+        client.wait_text(&revisor, "Despertado.").await,
+        "Despertado."
+    );
+
+    // El mensaje de `autor` nombra a `revisor` y no al coordinador.
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 3);
+    let before = anthill_turns(&mut client, &id).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &id).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_killed_member_is_never_woken() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "muerto",
+                "calla espera 2000"
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "muerto"},
+            }])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"killed\"").await;
+    let muerto = anthill_thread(&mut client, &id, "muerto").await;
+    assert_eq!(client.wait_turn(&muerto).await, TurnState::Cancelled);
+    assert!(anthill_member(&mut client, &id, "muerto").await.eliminado);
+
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@muerto hola")])),
+        )
+        .await;
+    client.wait_text(&id, "\"seq\":2").await;
+    let before = anthill_turns(&mut client, &muerto).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &muerto).await, before);
+    assert_eq!(client.turn_of(&muerto).await, TurnState::Cancelled);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_added_is_not_rung_for_its_own_brief() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(client.wait_turn(&uno).await, TurnState::Idle);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &uno).await, 1);
+
+    // Su encargo cuenta como leído y avisado: no se le timbra por él.
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert_eq!(member.leido_hasta, 1);
+    assert_eq!(member.avisado_hasta, 1);
+    assert_eq!(member.encargo, Some(1));
 }
 
 fn delegate_with(arguments: serde_json::Value) -> String {
