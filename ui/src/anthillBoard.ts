@@ -44,6 +44,20 @@ export function recipients(post: PostTablero): string[] {
   return post.todos ? ["all"] : post.menciones;
 }
 
+/**
+ * A quién se dirige un mensaje en el tablero. Los encargos nacen sin menciones (el plan publica el
+ * encargo antes de dar de alta al worker): su destinatario es quien nombra su propio texto.
+ */
+export function addressedTo(post: PostTablero, names: string[]): string[] {
+  const direct = recipients(post);
+  if (direct.length > 0 || post.tipo !== "encargo") return direct;
+  const out: string[] = [];
+  for (const piece of pieces(post.texto, names, 0)) {
+    if (piece.kind === "mention" && !out.includes(piece.name)) out.push(piece.name);
+  }
+  return out;
+}
+
 /** Un grupo: mensajes seguidos del mismo autor, a menos de diez minutos el uno del otro. */
 export type Group = { autor: string; posts: PostTablero[] };
 

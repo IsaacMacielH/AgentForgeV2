@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PostTablero } from "./generated/PostTablero";
 import {
+  addressedTo,
   type Filter,
   filterPosts,
   firstUnread,
@@ -44,6 +45,21 @@ describe("el tablero en la interfaz", () => {
   it("los destinatarios son los nombrados, o todos", () => {
     expect(recipients(post(1, "a", "", 1000, { menciones: ["b", "c"] }))).toEqual(["b", "c"]);
     expect(recipients(post(1, "a", "", 1000, { todos: true }))).toEqual(["all"]);
+  });
+
+  it("un encargo sin menciones va dirigido a quien nombra su texto", () => {
+    const names = ["coordinator", "uno"];
+    // El núcleo publica el encargo antes de dar de alta al worker: llega sin menciones.
+    const encargo = post(1, "coordinator", "@uno hola", 0, { tipo: "encargo" });
+    expect(addressedTo(encargo, names)).toEqual(["uno"]);
+    // Los demás mensajes usan las menciones que resolvió el núcleo.
+    const normal = post(2, "uno", "@coordinator listo", 1_000, { menciones: ["coordinator"] });
+    expect(addressedTo(normal, names)).toEqual(["coordinator"]);
+    const todos = post(3, "coordinator", "@all ojo", 2_000, { todos: true });
+    expect(addressedTo(todos, names)).toEqual(["all"]);
+    // Un encargo que no nombra a nadie conocido no enseña destinatarios.
+    const raro = post(4, "coordinator", "@nadie hola", 3_000, { tipo: "encargo" });
+    expect(addressedTo(raro, names)).toEqual([]);
   });
 
   it("agrupa seguidos del mismo autor a menos de diez minutos, y otro autor corta", () => {

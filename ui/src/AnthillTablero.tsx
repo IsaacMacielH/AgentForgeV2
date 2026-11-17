@@ -4,7 +4,7 @@
 // Se llama `AnthillTablero.tsx` y no `AnthillBoard.tsx`, como decía la ficha: en Windows ambos nombres
 // solo se diferencian por mayúsculas de `anthillBoard.ts`, y la resolución de módulos no los distingue.
 import { Fragment, type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Filter, filterPosts, firstUnread, groupPosts, isNameChar, pieces, postCounts, recipients } from "./anthillBoard";
+import { addressedTo, type Filter, filterPosts, firstUnread, groupPosts, isNameChar, pieces, postCounts } from "./anthillBoard";
 import { IncrementalMarkdown } from "./markdown";
 import { IconArrowDown, IconFilter } from "./icons";
 import type { Miembro } from "./generated/Miembro";
@@ -152,7 +152,7 @@ function MessageRow({
   const paraMi = me !== "" && post.menciones.includes(me);
   const largo = post.texto.split("\n").length > FOLD_LINES;
   const shown = largo && !expanded ? post.texto.split("\n").slice(0, FOLD_LINES).join("\n") : post.texto;
-  const dest = recipients(post);
+  const dest = addressedTo(post, names);
   const etiqueta = post.tipo === "encargo" ? "Encargo" : post.tipo === "sistema" ? "Monitor" : null;
   return (
     <article
@@ -296,12 +296,7 @@ export function AnthillTablero({
     posts.length === 0 ? (
       <div className="p-8 text-center text-sm text-muted-foreground">Todavía no hay mensajes en el tablero</div>
     ) : visibles.length === 0 ? (
-      <div className="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
-        <p>Ningún mensaje con esos filtros</p>
-        <Button variant="ghost" data-testid="anthill-clear-filters" onClick={clearFilters}>
-          Quitar filtros
-        </Button>
-      </div>
+      <div className="p-8 text-center text-sm text-muted-foreground">Ningún mensaje con esos filtros</div>
     ) : (
       <div data-testid="anthill-feed" className="flex flex-col gap-2 p-4">
         {groups.map((group) => (
@@ -338,6 +333,11 @@ export function AnthillTablero({
           onChange={(event) => setQuery(event.target.value)}
           className="flex-1"
         />
+        {filtered && (
+          <Button variant="ghost" data-testid="anthill-clear-filters" className="shrink-0" onClick={clearFilters}>
+            Quitar filtros
+          </Button>
+        )}
         <IconButton
           ref={filterTrigger}
           data-testid="anthill-filter-toggle"
