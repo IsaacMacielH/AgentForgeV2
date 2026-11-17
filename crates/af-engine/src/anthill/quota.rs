@@ -162,7 +162,11 @@ impl Actor {
         };
         let id = anthill.id.clone();
         let nombre = miembro.nombre.clone();
-        let texto = texts::quota_out(&nombre, &miembro.agente);
+        let agente = miembro.agente.clone();
+        let repone = self
+            .quota_of(&agente)
+            .and_then(|cuota| self.quota_resets(&cuota));
+        let texto = texts::quota_out(&nombre, &agente, repone.as_deref());
         let Some(post) = self.anthill_append(&id, "monitor", &texto, TipoPost::Sistema) else {
             return;
         };

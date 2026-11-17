@@ -6863,7 +6863,7 @@ async fn a_worker_out_of_quota_is_reported_to_the_coordinator() {
     assert_eq!(post.tipo, TipoPost::Sistema);
     assert_eq!(
         post.texto,
-        "@coordinator @parser se ha quedado sin cuota en claude. Cámbiale a otro modelo de esa CLI con anthill{action:\"model\"}, o da su trabajo a otro."
+        "@coordinator @parser se ha quedado sin cuota en claude hasta 2033-05-18 03:33. Dale su trabajo a un worker de otra CLI con anthill{action:\"add\"}, o espera a que se reponga y nómbralo entonces."
     );
     assert!(
         post.menciones

@@ -275,9 +275,11 @@ pub(crate) fn quota_line(agente: &str, resto: &str, repone: Option<&str>) -> Str
 }
 
 /// El mensaje del monitor cuando el turno de un worker falla por límite de uso (AH-16).
-pub(crate) fn quota_out(nombre: &str, agente: &str) -> String {
+/// La cuota es de la CLI entera: `model` no saca a un worker de ella, así que se propone otra CLI.
+pub(crate) fn quota_out(nombre: &str, agente: &str, repone: Option<&str>) -> String {
+    let hasta = repone.map_or_else(String::new, |fecha| format!(" hasta {fecha}"));
     format!(
-        "@coordinator @{nombre} se ha quedado sin cuota en {agente}. Cámbiale a otro modelo de esa CLI con anthill{{action:\"model\"}}, o da su trabajo a otro."
+        "@coordinator @{nombre} se ha quedado sin cuota en {agente}{hasta}. Dale su trabajo a un worker de otra CLI con anthill{{action:\"add\"}}, o espera a que se reponga y nómbralo entonces."
     )
 }
 
@@ -396,8 +398,12 @@ mod tests {
             "[cuota] Tu CLI codex tiene poca cuota (0 % libre). Si te quedas sin ella, díselo a @coordinator antes de parar."
         );
         assert_eq!(
-            quota_out("parser", "claude"),
-            "@coordinator @parser se ha quedado sin cuota en claude. Cámbiale a otro modelo de esa CLI con anthill{action:\"model\"}, o da su trabajo a otro."
+            quota_out("parser", "claude", Some("2026-11-22 00:08")),
+            "@coordinator @parser se ha quedado sin cuota en claude hasta 2026-11-22 00:08. Dale su trabajo a un worker de otra CLI con anthill{action:\"add\"}, o espera a que se reponga y nómbralo entonces."
+        );
+        assert_eq!(
+            quota_out("parser", "claude", None),
+            "@coordinator @parser se ha quedado sin cuota en claude. Dale su trabajo a un worker de otra CLI con anthill{action:\"add\"}, o espera a que se reponga y nómbralo entonces."
         );
         assert_eq!(
             e22("claude:sonnet", Some("2026-11-22 00:08")),
