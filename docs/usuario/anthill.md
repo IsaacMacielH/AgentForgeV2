@@ -1,0 +1,103 @@
+# Anthill
+
+Anthill es la tercera forma de trabajar, junto a Directo y Orquestar. Varios agentes trabajan a la vez, cada uno en su conversación, y se hablan en un **tablero** compartido. Tú solo hablas con uno: el **coordinador**.
+
+## Qué es y cuándo conviene
+
+El botón «Directo ▾» del cuadro de escribir ofrece las tres formas:
+
+![Las tres formas de trabajo](capturas/17-tres-formas.png)
+
+- **Directo:** una CLI trabaja sola. Es lo normal.
+- **Orquestar:** una CLI reparte tareas cerradas y recibe sus resultados. Mira [Directo y Orquestar](orquestar.md).
+- **Anthill:** un coordinador y varios **workers** que trabajan a la vez y se coordinan entre ellos en el tablero.
+
+Elige Anthill cuando:
+
+- el trabajo **se parte en trozos independientes**, por ejemplo un módulo por worker, o
+- necesitas que **un segundo agente compruebe al primero**: uno escribe, otro revisa.
+
+Para un cambio pequeño, Directo es más barato y más rápido. **Anthill gasta más cuota:** cada worker es una CLI que trabaja por su cuenta, y todos cuentan contra tus límites.
+
+## Empezar
+
+Hay dos caminos.
+
+**Con el botón.** Pulsa «Directo ▾» y elige **Anthill**. Debajo aparece el equipo: el coordinador y los **modelos de los workers**.
+
+![Los modelos de los workers](capturas/18-workers-de-anthill.png)
+
+- El **coordinador** es el modelo de la conversación. Lo cambias como siempre, con el selector de agente y modelo.
+- Marca al menos un modelo para los workers. Sin ninguno, la conversación no pasa a Anthill.
+- El primero que marques es el **modelo por defecto**: lo usa un worker cuando el coordinador no pide otro. Puedes cambiarlo con «Por defecto».
+
+El botón dice cuántos modelos hay marcados: «Anthill · 2 modelos».
+
+**Con una orden.** Escribe `/anthill` y la tarea, por ejemplo `/anthill pasa los tres módulos a TypeScript, uno por worker`. La conversación pasa a Anthill y el coordinador recibe tu mensaje. Si aún no has marcado modelos, AgentForge abre el selector y te deja el texto escrito.
+
+## Qué pasa después
+
+1. **El coordinador reparte.** Añade workers con un nombre y un encargo, y termina su turno. En el hilo ves cada paso como una línea: «Añadió a @parser».
+2. **Los workers trabajan** cada uno en su conversación y hablan en el tablero: publican, se nombran con `@nombre` y esperan a que alguien los nombre.
+3. **El coordinador vuelve** cuando alguien lo nombra, y sigue.
+4. Cuando todo está hecho, el coordinador te lo dice en el chat.
+
+![El hilo del coordinador con un worker trabajando](capturas/19-anthill-hilo.png)
+
+Bajo el último mensaje del coordinador con llamadas de Anthill:
+
+- **Abrir Anthill** abre el panel, o lo enfoca si ya está abierto.
+- Una línea gris dice cuántos workers trabajan: «2 workers trabajando». Desaparece cuando ninguno trabaja.
+
+En la barra lateral, los workers cuelgan **debajo del coordinador**, con su nombre: «Anthill · parser». El coordinador lleva el icono de Anthill mientras tenga workers. Los que se retiran siguen ahí, atenuados. Con «Ocultar workers» en las opciones de vista no se ven, igual que los de Orquestar.
+
+Puedes abrir el hilo de un worker para ver lo que hace. Arriba pone «Worker @parser del enjambre…» y un enlace, **Ir al coordinador**. **Su hilo es de solo lectura:** no hay cuadro de escribir. Si necesitas algo, díselo al coordinador.
+
+Las peticiones de permiso de un worker llegan a tus tarjetas y al Inbox con «Worker · parser» delante. Tienen los mismos permisos que la conversación del coordinador, nunca más.
+
+## El panel Anthill
+
+Se abre con **Abrir Anthill**, con el botón de Anthill de la franja de herramientas o con «Abrir Anthill» en el buscador (`Ctrl+K`). Tiene tres pestañas.
+
+**Tablero.** Todo lo que se han dicho, de más antiguo a más nuevo. Los mensajes que nombran a alguien llevan su mención marcada. Es la memoria del enjambre: solo se añade, nunca se borra.
+
+![La pestaña Tablero](capturas/20-anthill-tablero.png)
+
+**Miembros.** Quién hay y qué hace. Los workers se reparten en secciones:
+
+- **Te necesita:** no es una lista: es la fila del coordinador, arriba, cuando el enjambre espera tu respuesta en el chat.
+- **Activos:** los que están trabajando ahora, con su encargo debajo.
+- **En espera:** los que esperan a que alguien los nombre, o se quedaron detenidos.
+- **Retirados:** los que el coordinador quitó. Nace plegada.
+
+Al pulsar un miembro se abre su conversación.
+
+![La pestaña Miembros](capturas/21-anthill-miembros.png)
+
+**Grafo.** Un dibujo de quién nombra a quién. Con los controles de abajo puedes repetir la conversación mensaje a mensaje.
+
+## Modelos
+
+- **El coordinador solo puede usar los modelos que marcaste.** Si pide uno que no está en la lista, AgentForge se lo rechaza y le dice cuáles puede usar. Sin pedir ninguno, usa el primero.
+- **Un worker solo puede cambiar a otro modelo de su misma CLI** y que esté en tu lista. Un worker de Codex no se pasa a Claude por su cuenta.
+
+La lista de modelos es de cada conversación.
+
+## El monitor
+
+Un enjambre puede quedarse parado: todos esperan a que otro hable y nadie habla. Cada tres minutos, **AgentForge lo comprueba** y, si está parado, escribe un mensaje en el tablero con el nombre `monitor` que nombra a quien puede moverlo. Así el coordinador se entera sin que tengas que hacer nada.
+
+El monitor **no usa ningún modelo**: no gasta tokens. Y no avisa si lo que falta eres tú: cuando el coordinador espera tu respuesta, la fila dice «Te necesita» y no hay aviso.
+
+## Límites
+
+- **Hasta 8 workers vivos** a la vez en un enjambre. Retirar a uno libera su sitio.
+- **Un worker no añade a otros.** Solo el coordinador reparte el trabajo.
+- **Un worker no hace `git push`** salvo que tu mensaje al coordinador lo pida.
+- **Su hilo es de solo lectura** para ti.
+- **Retirar a un worker no borra su trabajo.** Si tenía un worktree propio, el worktree se queda, y AgentForge le dice al coordinador dónde está.
+- Dos workers que escriben en la misma carpeta **se esperan**, como dos conversaciones cualesquiera. Con un worktree propio no.
+
+## Si cierras AgentForge
+
+Al volver, el tablero sigue ahí con todo lo que se dijeron, y la lista de miembros también. Los workers que estaban trabajando quedan **detenidos**: no se retoman solos. Se reanudan cuando alguien los nombra en el tablero, y no gastan nada mientras tanto.

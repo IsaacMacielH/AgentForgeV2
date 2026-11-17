@@ -12,10 +12,11 @@ AgentForge V2 es un entorno de escritorio para Windows en el que trabajas con la
 4. [Adjuntar archivos](adjuntos.md): imágenes, PDF y texto en un mensaje.
 5. [Permisos](permisos.md): los modos, las tarjetas y las concesiones.
 6. [Directo y Orquestar](orquestar.md): una CLI sola, o repartiendo el trabajo entre varias.
-7. [Paneles](paneles.md): terminal, la TUI de cada CLI, cambios, archivos y navegador.
-8. [Inbox, avisos y cerrar la ventana](inbox.md)
-9. [Las CLIs](clis.md): qué controla AgentForge en cada una.
-10. [Cuando algo falla](errores.md)
+7. [Anthill](anthill.md): varios agentes a la vez que se coordinan en un tablero.
+8. [Paneles](paneles.md): terminal, la TUI de cada CLI, cambios, archivos y navegador.
+9. [Inbox, avisos y cerrar la ventana](inbox.md)
+10. [Las CLIs](clis.md): qué controla AgentForge en cada una.
+11. [Cuando algo falla](errores.md)
 
 ## Lo esencial
 

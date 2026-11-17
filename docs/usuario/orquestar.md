@@ -1,5 +1,7 @@
 # Directo y Orquestar
 
+Hay una tercera forma, Anthill: mira [Anthill](anthill.md).
+
 El botón «Directo ▾» del cuadro de escribir elige cómo se trabaja en la conversación:
 
 ![Directo u Orquestar](capturas/05-directo-u-orquestar.png)

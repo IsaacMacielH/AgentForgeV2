@@ -43,8 +43,7 @@ test("el recorrido del manual: las tres formas, los workers, el hilo, el Tablero
   await page.getByTestId("work-mode-anthill").click();
   await expect(page.getByTestId("anthill-picker")).toBeVisible();
   await page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]').click();
-  const otro = page.locator('[data-testid="anthill-model"]:not([data-key="claude:sonnet"])').first();
-  await otro.click();
+  await page.locator('[data-testid="anthill-model"][data-key="claude:opus"]').click();
   await expect(page.getByTestId("work-mode")).toContainText("Anthill · 2 modelos");
   await capturar(page, "18-workers-de-anthill");
 
@@ -52,10 +51,21 @@ test("el recorrido del manual: las tres formas, los workers, el hilo, el Tablero
   await page.getByTestId("composer-input").click();
   await expect(page.getByTestId("work-mode-panel")).toBeHidden();
 
-  // 19. El hilo del coordinador: dos workers; lint publica enseguida y parser sigue trabajando.
+  // Un título de verdad, en lugar del primer mensaje, que es el guion de fake-agent.
+  const fila = page.getByTestId("conversation-row").first();
+  await fila.hover();
+  await fila.getByTestId("conversation-options").click();
+  await page.getByTestId("conversation-rename-menu-item").click();
+  const campo = page.getByTestId("conversation-rename");
+  await campo.fill("Pasar los módulos a TypeScript");
+  await campo.press("Enter");
+  await expect(page.getByTestId("title")).toHaveText("Pasar los módulos a TypeScript");
+
+  // 19. El hilo del coordinador: dos workers; lint va primero y publica enseguida, y parser, que va detrás
+  //     en la misma carpeta (Q18), sigue trabajando.
   await say(
     page,
-    'orquesta [{"tool":"anthill","arguments":{"action":"title","title":"Pasar los módulos a TypeScript"}},{"tool":"anthill","arguments":{"action":"add","name":"parser","brief":"calla espera 90000"}},{"tool":"anthill","arguments":{"action":"add","name":"lint","brief":"Pasa el linter al módulo de cuentas"}}]',
+    'orquesta [{"tool":"anthill","arguments":{"action":"title","title":"Pasar los módulos a TypeScript"}},{"tool":"anthill","arguments":{"action":"add","name":"lint","brief":"Pasa el linter al módulo de cuentas"}},{"tool":"anthill","arguments":{"action":"add","name":"parser","brief":"calla espera 90000"}}]',
   );
   const hilo = page.getByTestId("transcript");
   await expect(hilo.getByTestId("anthill-call")).toHaveCount(3);
