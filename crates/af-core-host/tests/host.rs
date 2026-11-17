@@ -6062,13 +6062,57 @@ async fn after_done_the_monitor_is_silent() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_turn_is_not_a_stall() {
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El worker no publica nada y tarda 2 s: unos siete tics de 300 ms.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "lento",
+                "calla espera 2000"
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let lento = anthill_thread(&mut client, &id, "lento").await;
+
+    // Mientras el turno siga en marcha, el tablero no recibe ningún aviso del monitor. Se lee el
+    // tablero antes de mirar el turno: si sigue en marcha, la lectura es suya, así que el final del
+    // turno no puede hacer fallar el test con un aviso que ya es legítimo.
+    let start = Instant::now();
+    loop {
+        let (posts, cabeza) = anthill_board(&mut client, &id).await;
+        if !client.turn_of(&lento).await.is_busy() {
+            break;
+        }
+        assert_eq!(cabeza, 1);
+        assert!(
+            posts.iter().all(|post| post.autor != "monitor"),
+            "{posts:#?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // Duró varios tics, que es lo que distingue un turno largo de un atasco.
+    assert!(
+        start.elapsed() >= Duration::from_millis(1500),
+        "{:?}",
+        start.elapsed()
+    );
+    // Después no se comprueba nada: el worker calló, así que el enjambre se para y el monitor avisará
+    // en el tic siguiente, como debe.
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_chain_that_leaves_a_mention_unanswered_gets_the_monitor_alert() {
-    // La ficha pide que un enjambre que avanza no reciba ningún aviso del monitor, con el escenario de
-    // `a_chain_runs_to_the_end`. Con `fake-agent` ese escenario no avanza del todo: un worker despertado
-    // contesta «Despertado.» a su turno pero no publica nada en el tablero, así que `revisor` queda
-    // nombrado en #2 (el brief de `autor` lleva `@revisor` dentro del guion) y en #3 sin contestar.
-    // Para el monitor es un atasco y lo dice: eso es lo que comprueba este test, y es la diferencia con
-    // «Hecho cuando» que hay que resolver.
+    // «Hecho cuando» pide que un enjambre que trabaja no reciba avisos, y `a_long_turn_is_not_a_stall`
+    // lo comprueba. Este escenario es otro: con `fake-agent`, un worker despertado contesta
+    // «Despertado.» a su turno pero no publica nada en el tablero, así que `revisor` queda nombrado en
+    // #2 (el brief de `autor` lleva `@revisor` dentro del guion) y en #3 sin contestar. Para el monitor
+    // eso es un atasco real y lo dice: M2 a `revisor` y M3 al coordinador. Es lo que espera la ficha
+    // corregida el 2026-11-17: un monitor que aquí no avisara se quedaría ciego ante un worker parado.
     let core = Core::start_with_anthill_tick(300);
     let mut client = core.client().await;
     let id = anthill(&mut client, &core).await;
@@ -6088,9 +6132,9 @@ async fn a_chain_that_leaves_a_mention_unanswered_gets_the_monitor_alert() {
         client.wait_text(&revisor, "Despertado.").await,
         "Despertado."
     );
-    let (_, cabeza) = anthill_board(&mut client, &id).await;
-    assert_eq!(cabeza, 3);
-    // La causa: `revisor` nunca publicó, así que lo que lo nombró sigue sin contestar.
+    // La causa: `revisor` nunca publicó, así que lo que lo nombró sigue sin contestar. La cabeza no se
+    // fija aquí: con el tic de 300 ms, en cuanto el revisor deja el turno el monitor publica M2 (#4), y
+    // a veces llega antes que esta lectura.
     assert!(
         anthill_member(&mut client, &id, "revisor")
             .await

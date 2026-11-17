@@ -98,4 +98,4 @@ cargo test -p af-core-host --test host
 
 ## Hecho cuando
 
-Los tests pasan. Con el tic de 300 ms y un enjambre que sí avanza (el test `a_chain_runs_to_the_end` de la fase 7), el monitor no publica nada.
+Los tests pasan. Con el tic de 300 ms, un enjambre que trabaja no recibe avisos: mientras un miembro está en un turno, aunque dure varios tics, el monitor no publica nada (test `a_long_turn_is_not_a_stall`). Con fake-agent, el escenario de `a_chain_runs_to_the_end` sí acaba con M2 a `@revisor`, porque un worker despertado no publica: es un atasco real y el monitor hace bien en avisar (test `a_chain_that_leaves_a_mention_unanswered_gets_the_monitor_alert`). Cambiado el 2026-11-17 por el orquestador: la frase anterior pedía que esa cadena no tuviera ningún aviso, lo que con fake-agent solo se consigue cegando al monitor.
