@@ -875,6 +875,7 @@ impl Actor {
         if self.role_of(id) == Role::Orchestrator {
             self.maybe_wake(id);
         }
+        self.anthill_quota_failed(id, state);
         self.anthill_after_turn(id);
     }
 

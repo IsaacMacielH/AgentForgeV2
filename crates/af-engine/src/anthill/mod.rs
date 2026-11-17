@@ -5,6 +5,7 @@
 
 pub(crate) mod board;
 pub(crate) mod monitor;
+pub(crate) mod quota;
 pub(crate) mod texts;
 pub(crate) mod wake;
 
@@ -425,6 +426,7 @@ impl Actor {
                     json!({
                         "models": keys,
                         "default": default,
+                        "quotas": self.quotas_json(&modelos),
                         "note": "Solo estos modelos. Sin model, add usa default.",
                     })
                     .to_string(),
@@ -776,6 +778,9 @@ impl Actor {
                 None => return tool_error("No hay modelos de worker en esta conversación."),
             },
         };
+        if let Some(error) = self.quota_refusal(&model) {
+            return tool_error(&error);
+        }
         let share = match arguments.get("workspace") {
             None | Some(Value::Null) => false,
             Some(Value::String(text)) if text.trim() == "inherit" => false,
@@ -1147,6 +1152,9 @@ impl Actor {
         };
         if model.agente != member.agente {
             return tool_error(&texts::e20(name, &member.agente));
+        }
+        if let Some(error) = self.quota_refusal(&model) {
+            return tool_error(&error);
         }
         let Some(conversation) = member.conversacion.clone() else {
             return tool_error(&texts::e11(name));

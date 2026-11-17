@@ -248,12 +248,52 @@ pub(crate) fn switched_prompt(quien: &str, modelo: &str) -> String {
     )
 }
 
+/// Cierra las etiquetas del aviso con una línea más: la de poca cuota (AH-16).
+pub(crate) fn with_quota(prompt: &str, linea: &str) -> String {
+    match prompt.strip_suffix(
+        "
+</agentforge-anthill>",
+    ) {
+        Some(cuerpo) => format!(
+            "{cuerpo}
+{linea}
+</agentforge-anthill>"
+        ),
+        None => format!(
+            "{prompt}
+{linea}"
+        ),
+    }
+}
+
+/// La línea de poca cuota de un aviso a un miembro (AH-16). Sin fecha de reposición, no la nombra.
+pub(crate) fn quota_line(agente: &str, resto: &str, repone: Option<&str>) -> String {
+    let hasta = repone.map_or_else(String::new, |fecha| format!("; se repone el {fecha}"));
+    format!(
+        "[cuota] Tu CLI {agente} tiene poca cuota ({resto} libre{hasta}). Si te quedas sin ella, díselo a @coordinator antes de parar."
+    )
+}
+
+/// El mensaje del monitor cuando el turno de un worker falla por límite de uso (AH-16).
+pub(crate) fn quota_out(nombre: &str, agente: &str) -> String {
+    format!(
+        "@coordinator @{nombre} se ha quedado sin cuota en {agente}. Cámbiale a otro modelo de esa CLI con anthill{{action:\"model\"}}, o da su trabajo a otro."
+    )
+}
+
+/// E22: el modelo es de una CLI sin cuota (AH-16).
+pub(crate) fn e22(modelo: &str, hasta: Option<&str>) -> String {
+    let cuando = hasta.map_or_else(|| "por ahora".to_owned(), |fecha| format!("hasta {fecha}"));
+    format!("{modelo} no tiene cuota {cuando}. Elige otro de anthill{{action:\"models\"}}.")
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, WORKER_RULE, e03, e05, e06,
-        e07, e08, e09, e11, e13, e19, e20, first_prompt, guard_prompt, m1, m2, m3, m4,
-        switched_prompt, wait_anything, wait_mentions, wait_pending, wake_prompt,
+        e07, e08, e09, e11, e13, e19, e20, e22, first_prompt, guard_prompt, m1, m2, m3, m4,
+        quota_line, quota_out, switched_prompt, wait_anything, wait_mentions, wait_pending,
+        wake_prompt, with_quota,
     };
 
     #[test]
@@ -342,5 +382,44 @@ mod tests {
             m4("parser #5, verifier (ninguno)"),
             "@coordinator [stall] Todos esperan y el trabajo no consta como terminado. Último mensaje de cada uno: parser #5, verifier (ninguno). Reparte el siguiente paso o publica [done]."
         );
+    }
+
+    /// Los textos de AH-16, palabra por palabra.
+    #[test]
+    fn the_quota_texts_are_the_ones_in_the_guide() {
+        assert_eq!(
+            quota_line("claude", "8 %", Some("2026-11-22 00:08")),
+            "[cuota] Tu CLI claude tiene poca cuota (8 % libre; se repone el 2026-11-22 00:08). Si te quedas sin ella, díselo a @coordinator antes de parar."
+        );
+        assert_eq!(
+            quota_line("codex", "0 %", None),
+            "[cuota] Tu CLI codex tiene poca cuota (0 % libre). Si te quedas sin ella, díselo a @coordinator antes de parar."
+        );
+        assert_eq!(
+            quota_out("parser", "claude"),
+            "@coordinator @parser se ha quedado sin cuota en claude. Cámbiale a otro modelo de esa CLI con anthill{action:\"model\"}, o da su trabajo a otro."
+        );
+        assert_eq!(
+            e22("claude:sonnet", Some("2026-11-22 00:08")),
+            "claude:sonnet no tiene cuota hasta 2026-11-22 00:08. Elige otro de anthill{action:\"models\"}."
+        );
+        assert_eq!(
+            e22("codex", None),
+            "codex no tiene cuota por ahora. Elige otro de anthill{action:\"models\"}."
+        );
+        // La línea va dentro de las etiquetas, en los dos avisos.
+        for prompt in [wake_prompt(3, 5, 2), guard_prompt(5, 2)] {
+            let with = with_quota(&prompt, "[cuota] x");
+            assert!(
+                with.ends_with(
+                    "
+[cuota] x
+</agentforge-anthill>"
+                ),
+                "{with}"
+            );
+            assert!(with.starts_with("<agentforge-anthill>"));
+            assert_eq!(with.matches("</agentforge-anthill>").count(), 1);
+        }
     }
 }

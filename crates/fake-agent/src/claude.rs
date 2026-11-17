@@ -26,7 +26,7 @@
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
 //! | `demora` | un trozo de texto cada 200 ms durante 3 s: un turno corto en curso (la cola de mensajes) | 0 |
 //! | `auth-error` | «Not logged in», con `result` de error | 1 |
-//! | `usage-limit` | «You've hit your usage limit», con `result` de error | 1 |
+//! | `usage-limit` | un `rate_limit_event` rechazado (5 horas, se repone en 2033) y «You've hit your usage limit», con `result` de error | 1 |
 //! | `crash` | un trozo de texto y sale sin `result` | 3 |
 //! | `diagrama` | tres líneas con un bloque mermaid (`graph TD; A-->B;`) | 0 |
 //! | `diagrama-roto` | tres líneas con un bloque mermaid roto (`esto no es mermaid ((`) | 0 |
@@ -491,6 +491,11 @@ fn auth_error(stream: &mut Stream) -> io::Result<u8> {
 }
 
 fn usage_limit(stream: &mut Stream) -> io::Result<u8> {
+    // Como la CLI de verdad, avisa del límite alcanzado antes de fallar: el motor lo apunta (AH-16).
+    stream.line(&json!({
+        "type": "rate_limit_event",
+        "rate_limit_info": {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 2_000_000_000},
+    }))?;
     failed(
         stream,
         "rate_limit",

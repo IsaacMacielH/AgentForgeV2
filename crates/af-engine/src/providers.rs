@@ -276,6 +276,14 @@ impl Actor {
         }
     }
 
+    /// Los límites de uso vigentes de una CLI: los que ya se reiniciaron no cuentan.
+    pub(crate) fn limits_of(&self, agent: &str) -> Vec<LimiteUso> {
+        self.providers
+            .known
+            .get(agent)
+            .map_or_else(Vec::new, |known| vigentes(&known.limites, now_ms()))
+    }
+
     /// Lo que se muestra de cada proveedor.
     pub(crate) fn provider_infos(&self) -> Vec<ProviderInfo> {
         self.registry

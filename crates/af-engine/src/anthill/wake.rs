@@ -45,14 +45,14 @@ impl Actor {
                 miembro.avisado_hasta = post.seq;
             }
             change = true;
+            let prompt = self.with_quota_line(
+                &miembro,
+                texts::wake_prompt(post.seq, cabeza, miembro.leido_hasta),
+            );
             let parts = vec![Parte::Notice {
                 texto: format!("Tablero: mensaje nuevo #{}", post.seq),
             }];
-            let _ = self.request_turn(
-                conversacion,
-                parts,
-                texts::wake_prompt(post.seq, cabeza, miembro.leido_hasta),
-            );
+            let _ = self.request_turn(conversacion, parts, prompt);
         }
         if change {
             self.save_anthill(id);
@@ -87,6 +87,7 @@ impl Actor {
         }
         let id = anthill.id.clone();
         let cabeza = anthill.cabeza;
+        let miembro_visto = miembro.clone();
         let nombre = miembro.nombre.clone();
         let leido_hasta = miembro.leido_hasta;
         let guardia_hasta = miembro.guardia_hasta;
@@ -122,11 +123,9 @@ impl Actor {
             let parts = vec![Parte::Notice {
                 texto: "Tablero: hay mensajes sin leer que te nombran".to_owned(),
             }];
-            let _ = self.request_turn(
-                conv.clone(),
-                parts,
-                texts::guard_prompt(cabeza, leido_hasta),
-            );
+            let prompt =
+                self.with_quota_line(&miembro_visto, texts::guard_prompt(cabeza, leido_hasta));
+            let _ = self.request_turn(conv.clone(), parts, prompt);
             return;
         }
         if !waited
