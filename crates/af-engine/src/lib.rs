@@ -2451,6 +2451,11 @@ impl Actor {
                 message: "el hilo de un worker es de solo lectura".to_owned(),
             };
         }
+        // `/anthill <tarea>` enciende el enjambre antes de nada, y el mensaje va sin el prefijo.
+        let text = match self.slash_anthill(&id, &text) {
+            Ok(text) => text,
+            Err(result) => return *result,
+        };
         let new_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return CommandResult::Error {

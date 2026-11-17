@@ -4797,6 +4797,103 @@ async fn anthill_needs_at_least_one_worker_model() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slash_anthill_switches_the_mode_and_sends_the_rest() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // De vuelta a Directo: los modelos de worker de la conversación se quedan.
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Directo,
+                equipo: Equipo::default(),
+                anthill: EquipoAnthill::default(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    client.say(&id, "/anthill haz x").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert_eq!(
+        client.conversation(&id).await.forma_trabajo,
+        FormaTrabajo::Anthill
+    );
+    let messages = client.messages(&id).await;
+    assert_eq!(text_of(&messages[0]), "haz x");
+    // El turno ya lleva la regla del coordinador: lo dice el contexto que repite `fake-agent`.
+    client.say(&id, "context").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let reply = client.last_text(&id).await;
+    assert!(reply.contains("la conversación está en Anthill"), "{reply}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slash_anthill_without_models_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.new_conversation(core.dir.path()).await;
+    let refused = client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: "/anthill haz x".to_owned(),
+            attachments: Vec::new(),
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    if let CommandResult::Error { message, .. } = &refused {
+        assert!(
+            message.contains("elige antes los modelos de los workers en Anthill"),
+            "{message}"
+        );
+    }
+    // No cambia de forma y el mensaje no llega a guardarse.
+    assert_eq!(
+        client.conversation(&id).await.forma_trabajo,
+        FormaTrabajo::Directo
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(client.messages(&id).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn slash_anthill_alone_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Directo,
+                equipo: Equipo::default(),
+                anthill: EquipoAnthill::default(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let refused = client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: "  /anthill".to_owned(),
+            attachments: Vec::new(),
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    if let CommandResult::Error { message, .. } = &refused {
+        assert!(
+            message.contains("escribe la tarea después de /anthill"),
+            "{message}"
+        );
+    }
+    assert_eq!(
+        client.conversation(&id).await.forma_trabajo,
+        FormaTrabajo::Directo
+    );
+    assert!(client.messages(&id).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_coordinator_is_told_its_rule() {
     let core = Core::start();
     let folder = project(&core);

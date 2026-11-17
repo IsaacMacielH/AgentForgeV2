@@ -71,6 +71,10 @@ impl Actor {
                 "el nombre lleva de 1 a 32 minúsculas, cifras o guiones, y no empieza por guion",
             );
         }
+        // `/anthill` es de AgentForge: un comando guardado con ese nombre no se alcanzaría.
+        if texto.tipo == TipoTexto::Comando && texto.nombre == "anthill" {
+            return bad_request("anthill es un comando de AgentForge");
+        }
         if texto.texto.trim().is_empty() {
             return bad_request("el texto está vacío");
         }

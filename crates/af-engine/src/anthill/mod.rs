@@ -11,7 +11,7 @@ pub(crate) mod wake;
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
-use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, TurnState};
+use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
     Autor, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill, EstadoConfig,
     EstadoMiembro, FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Mensaje, Miembro, ModeloWorker,
@@ -1346,6 +1346,78 @@ impl Actor {
         }
         self.anthills.remove(&anthill_id);
     }
+
+    /// `/anthill <tarea>`: enciende Anthill si hace falta y devuelve la tarea sin el prefijo. Sin
+    /// modelos para los workers se rechaza, y se rechaza antes de guardar el mensaje.
+    pub(crate) fn slash_anthill(
+        &mut self,
+        id: &ConversacionId,
+        text: &str,
+    ) -> Result<String, Box<CommandResult>> {
+        let Some(task) = anthill_command(text) else {
+            return Ok(text.to_owned());
+        };
+        if task.is_empty() {
+            return Err(Box::new(refused("escribe la tarea después de /anthill")));
+        }
+        let Some(state) = self.conversations.get(id) else {
+            return Ok(task.to_owned());
+        };
+        let conversacion = &state.info.conversacion;
+        let forma = conversacion.forma_trabajo;
+        let equipo = conversacion.equipo.clone();
+        let espacio = conversacion.espacio.clone();
+        let propios = conversacion.anthill.modelos.clone();
+        if forma == FormaTrabajo::Anthill {
+            return Ok(task.to_owned());
+        }
+        // Los de esta conversación y, si no tiene, los de su espacio: los que se eligieron la última vez.
+        let modelos = if propios.is_empty() {
+            let list = match self.storage.espacios() {
+                Ok(list) => list,
+                Err(error) => return Err(Box::new(internal(&error.to_string()))),
+            };
+            list.into_iter()
+                .find(|known| known.id == espacio)
+                .map(|known| known.anthill.modelos)
+                .unwrap_or_default()
+        } else {
+            propios
+        };
+        if modelos.is_empty() {
+            return Err(Box::new(refused(
+                "elige antes los modelos de los workers en Anthill",
+            )));
+        }
+        let result =
+            self.set_work_mode(id, FormaTrabajo::Anthill, equipo, EquipoAnthill { modelos });
+        if result != CommandResult::Done {
+            return Err(Box::new(result));
+        }
+        Ok(task.to_owned())
+    }
+}
+
+/// Un `BadRequest` con su texto.
+fn refused(message: &str) -> CommandResult {
+    CommandResult::Error {
+        code: ErrorCode::BadRequest,
+        message: message.to_owned(),
+    }
+}
+
+/// La tarea de `/anthill <tarea>`, o `None` si el texto no es esa orden. Tras `/anthill` tiene que
+/// venir un espacio, un salto de línea o el final: `/anthillx` no cuenta.
+fn anthill_command(text: &str) -> Option<&str> {
+    let rest = text.trim_start().strip_prefix("/anthill")?;
+    if rest.is_empty() {
+        return Some("");
+    }
+    let first = rest.chars().next()?;
+    if first != ' ' && first != '\n' && first != '\r' {
+        return None;
+    }
+    Some(rest.trim_start())
 }
 
 /// Si el hormiguero tiene algún worker vivo: no eliminado.
@@ -1459,7 +1531,7 @@ mod tests {
 
     use super::{
         MAX_NAME_CHARS, MAX_POST_BYTES, MAX_POSTS_PER_MINUTE, MAX_WORKERS, MONITOR_EVERY,
-        READ_LIMIT_DEFAULT, READ_LIMIT_MAX,
+        READ_LIMIT_DEFAULT, READ_LIMIT_MAX, anthill_command,
     };
 
     #[test]
@@ -1471,5 +1543,16 @@ mod tests {
         assert_eq!(READ_LIMIT_DEFAULT, 20);
         assert_eq!(READ_LIMIT_MAX, 200);
         assert_eq!(MONITOR_EVERY, Duration::from_secs(180));
+    }
+
+    #[test]
+    fn only_anthill_followed_by_a_separator_is_the_command() {
+        assert_eq!(anthill_command("/anthill haz x"), Some("haz x"));
+        assert_eq!(anthill_command("  /anthill\nhaz x"), Some("haz x"));
+        assert_eq!(anthill_command("/anthill"), Some(""));
+        assert_eq!(anthill_command("/anthill  "), Some(""));
+        assert_eq!(anthill_command("/anthillx haz x"), None);
+        assert_eq!(anthill_command("haz /anthill x"), None);
+        assert_eq!(anthill_command("/otro haz x"), None);
     }
 }
