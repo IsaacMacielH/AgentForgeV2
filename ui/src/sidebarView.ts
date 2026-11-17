@@ -347,31 +347,40 @@ export function espacioName(info: ConversationInfo, espacios: Espacio[]): string
  * Dentro de un grupo de proyecto, construye el árbol orquestador→workers.
  * Devuelve las conversaciones «top» (no son workers de nadie en este grupo)
  * y una función para obtener los workers de cada una.
+ *
+ * Con `showInWork`, un coordinador en curso sale en la sección «En curso» y no en su grupo: sus workers de
+ * hormiguero no quedan sueltos en el grupo, sino que `hormigasOf` los da para ponerlos bajo él, allí.
  */
 export function buildProjectTree(
   conversations: ConversationInfo[],
   tareas: Tarea[],
   allVisible?: readonly ConversationInfo[],
+  showInWork: boolean = false,
 ): {
   top: ConversationInfo[];
   workersOf: (id: string) => ConversationInfo[];
+  hormigasOf: (id: string) => ConversationInfo[];
   reviewsOf: (id: string) => ConversationInfo[];
 } {
   const pool = allVisible ?? conversations;
   const known = new Set(conversations.map((c) => c.conversacion.id));
   const poolIds = new Set(pool.map((c) => c.conversacion.id));
+  const inWorkIds = new Set(showInWork ? inWorkOf(pool).map((c) => c.conversacion.id) : []);
   const top = conversations.filter((c) => {
     const orch = orchestratorIdOf(c, tareas);
     if (orch && known.has(orch)) return false;
+    const queen = c.conversacion.hormiga?.hormiguero;
+    if (queen && inWorkIds.has(queen)) return false;
     const rev = c.conversacion.revisa_a;
     if (rev && poolIds.has(rev)) return false;
     return true;
   });
   const workersOf = (id: string) =>
     conversations.filter((c) => orchestratorIdOf(c, tareas) === id);
+  const hormigasOf = (id: string) => pool.filter((c) => c.conversacion.hormiga?.hormiguero === id);
   const reviewsOf = (id: string) =>
     pool.filter((c) => c.conversacion.revisa_a === id);
-  return { top, workersOf, reviewsOf };
+  return { top, workersOf, hormigasOf, reviewsOf };
 }
 
 // ---------------------------------------------------------------------------

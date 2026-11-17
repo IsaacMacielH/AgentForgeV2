@@ -588,6 +588,19 @@ describe("buildProjectTree", () => {
     expect(workersOf("coord").map((c) => c.conversacion.id)).toEqual(["parser"]);
   });
 
+  it("con el coordinador en curso, que sale en «En curso», sus workers no quedan sueltos en el grupo", () => {
+    const coord = mkInfo("coord", "e1", { en_curso: true });
+    const parser = mkInfo("parser", "e1", { hormiguero: "coord", en_curso: true });
+    // El grupo no tiene al coordinador: está en curso. Lo que se ve, sí.
+    const { top, hormigasOf } = buildProjectTree([parser], [], [coord, parser], true);
+    expect(top).toHaveLength(0);
+    expect(hormigasOf("coord").map((c) => c.conversacion.id)).toEqual(["parser"]);
+    // Sin «Mostrar En curso», el coordinador está en el grupo y sus workers cuelgan de él allí.
+    const grupo = buildProjectTree([coord, parser], [], [coord, parser], false);
+    expect(grupo.top.map((c) => c.conversacion.id)).toEqual(["coord"]);
+    expect(grupo.workersOf("coord").map((c) => c.conversacion.id)).toEqual(["parser"]);
+  });
+
   it("un worker de un hormiguero cuyo coordinador no está en la lista queda en top", () => {
     const { top } = buildProjectTree([mkInfo("parser", "e1", { hormiguero: "coord" })], []);
     expect(top).toHaveLength(1);

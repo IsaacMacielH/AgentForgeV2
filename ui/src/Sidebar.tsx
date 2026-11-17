@@ -803,7 +803,7 @@ export function Sidebar({
   const listed = state.conversations.filter((info) => !chatIds.has(info.conversacion.id));
   const visible = applyFilters(listed, state.approvals, state.tareas, view);
   const inWork = inWorkOf(visible);
-  const { reviewsOf } = buildProjectTree(visible, state.tareas);
+  const { reviewsOf, hormigasOf } = buildProjectTree(visible, state.tareas);
   const [inWorkCollapsed, setInWorkCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem(IN_WORK_COLLAPSED_KEY) === "true";
@@ -1183,6 +1183,16 @@ export function Sidebar({
         : []),
     ];
   };
+  /** La fila de un worker: el nombre de su rol en Orquestar, el de su tablero en un hormiguero. */
+  const workerRow = (worker: ConversationInfo) =>
+    row(worker, {
+      worker:
+        worker.conversacion.hormiga?.nombre ??
+        workerName(
+          taskOfConversation(state.tareas, worker.conversacion.id),
+          state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ?? worker.conversacion.agente,
+        ),
+    });
   /** Las filas de una entrada de la lista: una conversación suelta con sus workers, o un multi-run. */
   const entryRows = (
     entry: ListEntry,
@@ -1196,16 +1206,7 @@ export function Sidebar({
     const reviews = reviewsOf ? reviewsOf(info.conversacion.id) : [];
     return [
       row(info),
-      ...workers.map((worker) =>
-        row(worker, {
-          worker:
-            worker.conversacion.hormiga?.nombre ??
-            workerName(
-              taskOfConversation(state.tareas, worker.conversacion.id),
-              state.providers.find((p) => p.id === worker.conversacion.agente)?.nombre ?? worker.conversacion.agente,
-            ),
-        }),
-      ),
+      ...workers.map(workerRow),
       ...reviews.map((rev) =>
         row(rev, {
           review: true,
@@ -1217,7 +1218,12 @@ export function Sidebar({
   /** Las conversaciones de un proyecto o de un worktree, hasta «Ver todas» y con la que se mira. */
   const groupRows = (espacio: Espacio, conversations: ConversationInfo[]) => {
     // Los workers van debajo de su orquestador y las revisiones bajo la revisada.
-    const { top, workersOf, reviewsOf: projectReviewsOf } = buildProjectTree(conversations, state.tareas, visible);
+    const { top, workersOf, reviewsOf: projectReviewsOf } = buildProjectTree(
+      conversations,
+      state.tareas,
+      visible,
+      view.showInWork,
+    );
     // Los carriles de un multi-run van bajo la fila de su grupo.
     const entries = withMultiRuns(top, state.multiRuns);
     const all = showAll.has(espacio.id);
@@ -1642,6 +1648,8 @@ export function Sidebar({
                   projectLabel: espacioName(info, state.espacios) || null,
                   onMarkDone: () => void setInWork(info.conversacion.id, false),
                 }),
+                // Los workers de un hormiguero cuelgan de su coordinador también aquí, donde éste se ve en curso.
+                ...hormigasOf(info.conversacion.id).map(workerRow),
                 ...reviewsOf(info.conversacion.id).map((rev) =>
                   row(rev, {
                     review: true,
