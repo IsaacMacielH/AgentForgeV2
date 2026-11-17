@@ -10,6 +10,7 @@ import {
   teamRows,
   toggleModel,
   toggleRole,
+  workingCount,
 } from "./roles";
 
 const provider = (id: string, estado: ProviderInfo["estado"] = "disponible"): ProviderInfo => ({
@@ -55,6 +56,7 @@ describe("el equipo de un orquestador", () => {
       ["front", true, ["sonnet"]],
       ["qa", true, []],
     ]);
+    expect(workingCount(rows)).toBe(2);
   });
 
   it("apaga un rol, pero nunca el último que trabaja", () => {
@@ -64,6 +66,7 @@ describe("el equipo de un orquestador", () => {
     const left = teamRows(roles, team, providers);
     expect(toggleRole(team, left, "front")).toBe(team);
     expect(toggleRole(team, left, "qa").apagados).toEqual([]);
+    expect(workingCount(left)).toBe(1);
   });
 
   it("un rol cuya CLI falta no cuenta como alguien que trabaja", () => {

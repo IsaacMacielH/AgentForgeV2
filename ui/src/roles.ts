@@ -90,5 +90,3 @@ export function modelChoices(provider: ProviderInfo | undefined, chosen: string[
 export function blankRole(agent: string): Rol {
   return { id: "", nombre: "", descripcion: "", instrucciones: "", agente: agent, modelos: [], permisos: null };
 }
-
-
