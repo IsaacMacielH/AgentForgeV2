@@ -241,6 +241,8 @@ impl Engine {
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
             anthills: HashMap::new(),
+            post_times: HashMap::new(),
+            anthill_waited: std::collections::HashSet::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
@@ -534,6 +536,10 @@ struct Actor {
     tasks: orchestration::Tasks,
     /// Los hormigueros vivos, por identificador.
     anthills: anthill::Anthills,
+    /// Cuándo publicó cada miembro, para el límite de mensajes por minuto.
+    post_times: anthill::PostTimes,
+    /// Las conversaciones cuyo miembro está esperando en el tablero (lo usa AH-07).
+    anthill_waited: std::collections::HashSet<ConversacionId>,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.

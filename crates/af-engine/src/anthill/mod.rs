@@ -6,8 +6,8 @@
 pub(crate) mod board;
 pub(crate) mod texts;
 
-use std::collections::HashMap;
-use std::time::Duration;
+use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, TurnState};
 use af_core::model::{
@@ -26,11 +26,13 @@ pub(crate) const TOOLS: [&str; 4] = ["anthill", "post_message", "read_board", "a
 /// Los hormigueros vivos del actor, por identificador.
 pub(crate) type Anthills = HashMap<HormigueroId, Hormiguero>;
 
+/// Cuándo publicó cada miembro en cada hormiguero, para el límite por minuto.
+pub(crate) type PostTimes = HashMap<(HormigueroId, String), VecDeque<Instant>>;
+
 /// Workers vivos por hormiguero.
 pub(crate) const MAX_WORKERS: usize = 8;
 
 /// Tamaño máximo de un mensaje, en bytes.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const MAX_POST_BYTES: usize = 16 * 1024;
 
 /// Longitud máxima de un nombre, en caracteres.
@@ -40,11 +42,12 @@ pub(crate) const MAX_NAME_CHARS: usize = 24;
 const TITLE_CHARS: usize = 80;
 
 /// Mensajes por miembro y minuto.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const MAX_POSTS_PER_MINUTE: usize = 30;
 
+/// Ventana del límite de mensajes: un minuto.
+const POST_WINDOW: Duration = Duration::from_secs(60);
+
 /// Mensajes que devuelve `read_board` por defecto.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const READ_LIMIT_DEFAULT: usize = 20;
 
 /// Mensajes que devuelve `read_board` como mucho.
@@ -122,6 +125,27 @@ impl Actor {
             None => HormigueroId(id.0.clone()),
         };
         self.anthills.get(&key)
+    }
+
+    /// El hormiguero y el nombre de quien llama, si está en uno.
+    fn anthill_caller(&self, id: &ConversacionId) -> Option<(HormigueroId, String)> {
+        let conversacion = &self.conversations.get(id)?.info.conversacion;
+        let (anthill_id, nombre) = match &conversacion.hormiga {
+            Some(hormiga) => (hormiga.hormiguero.clone(), hormiga.nombre.clone()),
+            None => (HormigueroId(id.0.clone()), "coordinator".to_owned()),
+        };
+        self.anthills.get(&anthill_id)?;
+        Some((anthill_id, nombre))
+    }
+
+    /// Si el miembro de ese nombre fue eliminado del hormiguero.
+    fn anthill_killed(&self, id: &HormigueroId, nombre: &str) -> bool {
+        self.anthills.get(id).is_some_and(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .any(|member| member.nombre == nombre && member.eliminado)
+        })
     }
 
     /// Crea el hormiguero de una conversación coordinadora, si aún no lo tiene. No lo guarda: lo hace
@@ -246,9 +270,13 @@ impl Actor {
         if !matches!(role, Role::AnthillCoordinator | Role::AnthillWorker) {
             return tool_error(texts::E01);
         }
-        // De las cuatro, solo `anthill` responde: las demás son de la fase 6.
-        if tool != "anthill" {
-            return tool_error("Aún no disponible.");
+        // Las tres del tablero no llevan `action`: van cada una a su función.
+        match tool {
+            "post_message" => return self.anthill_post(id, arguments),
+            "read_board" => return self.anthill_read_board(id, arguments),
+            "anthill_wait" => return self.anthill_wait(id, arguments),
+            "anthill" => {}
+            other => return tool_error(&format!("Herramienta desconocida: {other}.")),
         }
         let Some(action) = text_arg(arguments, "action") else {
             return tool_error(texts::E02);
@@ -275,6 +303,169 @@ impl Actor {
             "model" => tool_error("Aún no disponible."),
             other => tool_error(&texts::e03(other)),
         }
+    }
+
+    /// `post_message`: publica en el tablero con el nombre de quien llama.
+    fn anthill_post(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
+        let Some((anthill_id, who)) = self.anthill_caller(id) else {
+            return tool_error(texts::E21);
+        };
+        if self.anthill_killed(&anthill_id, &who) {
+            return tool_error(texts::E17);
+        }
+        let text = text_arg(arguments, "text").unwrap_or_default();
+        if let Err(error) = board::validate_post(text) {
+            return tool_error(&error);
+        }
+        if !self.post_allowed(&anthill_id, &who) {
+            return tool_error(texts::E16);
+        }
+        let Some(post) = self.anthill_append(&anthill_id, &who, text, TipoPost::Normal) else {
+            return tool_error(
+                "No se pudo guardar el mensaje. Comprueba read_board antes de publicarlo otra vez.",
+            );
+        };
+        // Un `[done]` del coordinador cierra el enjambre; cualquier mensaje suyo posterior lo reabre.
+        if who == "coordinator"
+            && let Some(anthill) = self.anthills.get_mut(&anthill_id)
+        {
+            anthill.terminado = text.trim_start().starts_with("[done]");
+            self.save_anthill(&anthill_id);
+        }
+        tool_result(json!({"status": "posted", "seq": post.seq}).to_string())
+    }
+
+    /// Apunta una publicación del miembro y dice si cabe en el minuto.
+    fn post_allowed(&mut self, id: &HormigueroId, who: &str) -> bool {
+        let times = self
+            .post_times
+            .entry((id.clone(), who.to_owned()))
+            .or_default();
+        let now = Instant::now();
+        while let Some(first) = times.front() {
+            if now.duration_since(*first) > POST_WINDOW {
+                times.pop_front();
+            } else {
+                break;
+            }
+        }
+        if times.len() >= MAX_POSTS_PER_MINUTE {
+            return false;
+        }
+        times.push_back(now);
+        true
+    }
+
+    /// `read_board`: los mensajes del tablero, o la lista de miembros con `status`.
+    fn anthill_read_board(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
+        let Some((anthill_id, who)) = self.anthill_caller(id) else {
+            return tool_error(texts::E21);
+        };
+        if self.anthill_killed(&anthill_id, &who) {
+            return tool_error(texts::E17);
+        }
+        if bool_arg(arguments, "status") == Some(true) {
+            return self.anthill_status(id);
+        }
+        let default = u64::try_from(READ_LIMIT_DEFAULT).unwrap_or(u64::MAX);
+        let max = u64::try_from(READ_LIMIT_MAX).unwrap_or(u64::MAX);
+        let limit = u64_arg(arguments, "limit").unwrap_or(default).clamp(1, max);
+        let limit = u32::try_from(limit).unwrap_or(u32::MAX);
+        let seqs = seqs_arg(arguments);
+        let moves_cursor = seqs.is_empty();
+        let posts = if seqs.is_empty() {
+            match u64_arg(arguments, "since") {
+                Some(since) => self.storage.posts_since(&anthill_id, since, limit),
+                None => self.storage.latest_posts(&anthill_id, limit),
+            }
+        } else {
+            self.storage.posts_by_seq(&anthill_id, &seqs)
+        };
+        let posts = match posts {
+            Ok(posts) => posts,
+            Err(error) => return internal(&error.to_string()),
+        };
+        if moves_cursor {
+            let mayor = posts.iter().map(|post| post.seq).max().unwrap_or(0);
+            let moved = self
+                .anthills
+                .get_mut(&anthill_id)
+                .and_then(|anthill| {
+                    anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == who)
+                })
+                .is_some_and(|member| {
+                    if mayor > member.leido_hasta {
+                        member.leido_hasta = mayor;
+                        true
+                    } else {
+                        false
+                    }
+                });
+            if moved {
+                self.save_anthill(&anthill_id);
+            }
+        }
+        let offset = (self.config.local_offset_min)();
+        let cabeza = self
+            .anthills
+            .get(&anthill_id)
+            .map_or(0, |anthill| anthill.cabeza);
+        let messages: Vec<Value> = posts
+            .iter()
+            .map(|post| read_message(post, offset))
+            .collect();
+        tool_result(json!({"messages": messages, "head": cabeza}).to_string())
+    }
+
+    /// `anthill_wait`: dice con qué despierta el miembro y pide que termine el turno.
+    fn anthill_wait(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
+        let Some((anthill_id, who)) = self.anthill_caller(id) else {
+            return tool_error(texts::E21);
+        };
+        if self.anthill_killed(&anthill_id, &who) {
+            return tool_error(texts::E17);
+        }
+        let Some(since) = u64_arg(arguments, "since") else {
+            return tool_error(texts::E18);
+        };
+        let mentions_only = bool_arg(arguments, "mentions_only").unwrap_or(true);
+        let despertar = if mentions_only {
+            Despertar::Menciones
+        } else {
+            Despertar::Cualquiera
+        };
+        let limit = u32::try_from(READ_LIMIT_MAX).unwrap_or(u32::MAX);
+        let posts = match self.storage.posts_since(&anthill_id, since, limit) {
+            Ok(posts) => posts,
+            Err(error) => return internal(&error.to_string()),
+        };
+        let hasta = posts
+            .iter()
+            .filter(|post| board::concerns(post, &who, despertar))
+            .map(|post| post.seq)
+            .max();
+        if let Some(hasta) = hasta {
+            return tool_result(texts::wait_pending(since, hasta));
+        }
+        if let Some(anthill) = self.anthills.get_mut(&anthill_id)
+            && let Some(member) = anthill
+                .miembros
+                .iter_mut()
+                .find(|member| member.nombre == who)
+        {
+            member.despertar = despertar;
+            member.espera_desde = since;
+        }
+        self.anthill_waited.insert(id.clone());
+        self.save_anthill(&anthill_id);
+        tool_result(if mentions_only {
+            texts::wait_mentions(since)
+        } else {
+            texts::wait_anything(since)
+        })
     }
 
     /// Los modelos de worker que puede dar el coordinador: si la conversación es un worker, los de la
@@ -471,6 +662,8 @@ impl Actor {
         };
         let seq = post.seq;
         if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+            // Un worker nuevo reabre el enjambre: `[done]` se puede volver a publicar después.
+            anthill.terminado = false;
             anthill.miembros.push(Miembro {
                 nombre: name.to_owned(),
                 papel: PapelMiembro::Worker,
@@ -629,6 +822,60 @@ impl Actor {
         }
         self.anthills.remove(&anthill_id);
     }
+}
+
+/// Un mensaje del tablero como lo lee `read_board` (T8).
+fn read_message(post: &PostTablero, offset_min: i32) -> Value {
+    let mut message = json!({
+        "seq": post.seq,
+        "agent": post.autor,
+        "text": post.texto,
+        "time": local_time(post.ms, offset_min),
+    });
+    match post.tipo {
+        TipoPost::Encargo => message["kind"] = json!("brief"),
+        TipoPost::Sistema => message["kind"] = json!("system"),
+        TipoPost::Normal => {}
+    }
+    message
+}
+
+/// Un número de los argumentos, venga como número o como texto.
+fn u64_arg(arguments: &Value, key: &str) -> Option<u64> {
+    match arguments.get(key)? {
+        Value::Number(number) => number.as_u64(),
+        Value::String(text) => text.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// Un booleano de los argumentos, venga como booleano o como texto.
+fn bool_arg(arguments: &Value, key: &str) -> Option<bool> {
+    match arguments.get(key)? {
+        Value::Bool(value) => Some(*value),
+        Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
+            "true" => Some(true),
+            "false" => Some(false),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Los `seq` de los argumentos, vengan como números o como texto.
+fn seqs_arg(arguments: &Value) -> Vec<u64> {
+    arguments
+        .get("seqs")
+        .and_then(Value::as_array)
+        .map_or_else(Vec::new, |list| {
+            list.iter()
+                .filter_map(|item| match item {
+                    Value::Number(number) => number.as_u64(),
+                    Value::String(text) => text.trim().parse().ok(),
+                    _ => None,
+                })
+                .collect()
+        })
 }
 
 /// El nombre de un papel, como lo lee el agente en `status`.

@@ -90,25 +90,20 @@ pub(crate) const E10: &str =
 pub(crate) const E12: &str = "El coordinador es esta conversación y no se puede eliminar.";
 
 /// E14: el mensaje está vacío.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const E14: &str = "El mensaje está vacío.";
 
 /// E15: el mensaje es demasiado largo.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const E15: &str =
     "El mensaje es demasiado largo. Publica un resumen y escribe los detalles en un archivo.";
 
 /// E16: demasiados mensajes seguidos.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const E16: &str = "Has publicado demasiados mensajes seguidos. Espera un momento.";
 
 /// E17: un miembro eliminado ya no puede usar el tablero.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const E17: &str =
     "Has sido eliminado del enjambre: ya no puedes usar el tablero. Termina tu turno.";
 
 /// E18: falta `since`.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) const E18: &str = "Falta since: el número más alto que has leído.";
 
 /// E21: todavía no hay hormiguero.
@@ -173,6 +168,25 @@ pub(crate) fn e20(nombre: &str, agente: &str) -> String {
     )
 }
 
+/// La respuesta de `anthill_wait` que espera solo menciones (T8).
+pub(crate) fn wait_mentions(since: u64) -> String {
+    format!(
+        "Esperando un mensaje que te nombre, o que nombre a @all, posterior a #{since}. Termina tu turno ahora."
+    )
+}
+
+/// La respuesta de `anthill_wait` que espera cualquier mensaje (T8).
+pub(crate) fn wait_anything(since: u64) -> String {
+    format!("Esperando cualquier mensaje posterior a #{since}. Termina tu turno ahora.")
+}
+
+/// La respuesta de `anthill_wait` cuando ya hay algo que le atañe (T8).
+pub(crate) fn wait_pending(since: u64, hasta: u64) -> String {
+    format!(
+        "Hay mensajes posteriores a #{since} que te atañen (hasta #{hasta}). Léelos con read_board{{since:{since}}} antes de esperar."
+    )
+}
+
 /// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a).
 pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) -> String {
     let push = if push {
@@ -217,7 +231,7 @@ mod tests {
     use super::{
         COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, WORKER_RULE, e03, e05, e06,
         e07, e08, e09, e11, e13, e19, e20, first_prompt, guard_prompt, switched_prompt,
-        wake_prompt,
+        wait_anything, wait_mentions, wait_pending, wake_prompt,
     };
 
     #[test]
@@ -276,5 +290,17 @@ mod tests {
         let switched = switched_prompt("coordinator", "codex");
         assert!(switched.contains("@coordinator te ha cambiado al modelo codex."));
         assert!(switched.ends_with("</agentforge-anthill>"));
+        assert_eq!(
+            wait_mentions(3),
+            "Esperando un mensaje que te nombre, o que nombre a @all, posterior a #3. Termina tu turno ahora."
+        );
+        assert_eq!(
+            wait_anything(3),
+            "Esperando cualquier mensaje posterior a #3. Termina tu turno ahora."
+        );
+        assert_eq!(
+            wait_pending(3, 5),
+            "Hay mensajes posteriores a #3 que te atañen (hasta #5). Léelos con read_board{since:3} antes de esperar."
+        );
     }
 }

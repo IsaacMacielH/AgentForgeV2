@@ -111,7 +111,6 @@ fn is_group_member(name: &str, candidate: &str) -> bool {
 }
 
 /// Si un mensaje atañe a un miembro que espera.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) fn concerns(post: &PostTablero, member: &str, wake: Despertar) -> bool {
     if post.autor == member {
         return false;
@@ -128,16 +127,12 @@ pub(crate) fn numbered(base: &str, k: usize) -> Vec<String> {
 }
 
 /// Comprueba el texto de un mensaje. El error es E14 o E15.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa AH-06"))]
 pub(crate) fn validate_post(text: &str) -> Result<(), String> {
     if text.trim().is_empty() {
-        return Err("El mensaje está vacío.".to_string());
+        return Err(super::texts::E14.to_string());
     }
     if text.len() > MAX_POST_BYTES {
-        return Err(
-            "El mensaje es demasiado largo. Publica un resumen y escribe los detalles en un archivo."
-                .to_string(),
-        );
+        return Err(super::texts::E15.to_string());
     }
     Ok(())
 }
