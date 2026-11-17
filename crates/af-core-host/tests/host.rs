@@ -6808,6 +6808,164 @@ async fn after_a_restart_members_are_stopped_and_a_mention_revives_them() {
     assert_eq!(client.wait_text(&uno, "Despertado.").await, "Despertado.");
 }
 
+/// El hormiguero de un worker que se queda sin cuota nada más empezar: su encargo es `usage-limit`.
+async fn anthill_out_of_quota(
+    client: &mut Client,
+    core: &Core,
+) -> (ConversacionId, ConversacionId) {
+    let id = anthill_in(client, &project(core), mixed_worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "usage-limit")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(client, &id, "parser").await;
+    // El primer turno del worker aún puede no haber empezado: se espera a que falle.
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let state = client.turn_of(&parser).await;
+        if matches!(
+            state,
+            TurnState::Failed {
+                kind: af_core::agent::ProviderErrorKind::RateLimit,
+                ..
+            }
+        ) {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "el turno del worker no falla por límite de uso: {state:?} {:#?}",
+            client.messages(&parser).await
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    (id, parser)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_out_of_quota_is_reported_to_the_coordinator() {
+    let core = Core::start_with(&[("AF_TZ_OFFSET_MIN", "0")]);
+    let mut client = core.client().await;
+    let (id, parser) = anthill_out_of_quota(&mut client, &core).await;
+    // El monitor lo publica y nombra al coordinador y al worker.
+    let end = Instant::now() + PATIENCE;
+    let post = loop {
+        let (posts, _) = anthill_board(&mut client, &id).await;
+        if let Some(post) = posts.into_iter().find(|post| post.autor == "monitor") {
+            break post;
+        }
+        assert!(Instant::now() < end, "el monitor no avisa");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(post.tipo, TipoPost::Sistema);
+    assert_eq!(
+        post.texto,
+        "@coordinator @parser se ha quedado sin cuota en claude. Cámbiale a otro modelo de esa CLI con anthill{action:\"model\"}, o da su trabajo a otro."
+    );
+    assert!(
+        post.menciones
+            .iter()
+            .any(|mencion| mencion == "coordinator")
+    );
+    assert!(post.menciones.iter().any(|mencion| mencion == "parser"));
+    // El aviso despierta al coordinador: es el único mensaje nuevo, y nadie más escribe.
+    assert_eq!(client.wait_text(&id, "Despertado.").await, "Despertado.");
+    // Al worker no se le pide otro turno por ese mensaje: volvería a fallar.
+    let turns = anthill_turns(&mut client, &parser).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(anthill_turns(&mut client, &parser).await, turns);
+    let (posts, cabeza) = anthill_board(&mut client, &id).await;
+    assert_eq!(cabeza, 2, "{posts:#?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cli_out_of_quota_is_refused_by_add_and_model_and_listed_by_models() {
+    let core = Core::start_with(&[("AF_TZ_OFFSET_MIN", "0")]);
+    let mut client = core.client().await;
+    let (id, _) = anthill_out_of_quota(&mut client, &core).await;
+    client.wait_text(&id, "Despertado.").await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "models"}},
+                anthill_add("otro", "hola"),
+                {"tool": "anthill", "arguments": {"action": "model", "name": "parser", "model": "claude:sonnet"}},
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "claude:sonnet no tiene cuota").await;
+    // Claude consta como agotada hasta que se reponga; Codex no tiene dato.
+    assert!(
+        reply.contains(
+            "\"quotas\":{\"claude\":{\"remaining\":\"0 %\",\"resets\":\"2033-05-18 03:33\"},\"claude:sonnet\":{\"remaining\":\"0 %\",\"resets\":\"2033-05-18 03:33\"}}"
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "claude no tiene cuota hasta 2033-05-18 03:33. Elige otro de anthill{action:\"models\"}."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "claude:sonnet no tiene cuota hasta 2033-05-18 03:33. Elige otro de anthill{action:\"models\"}."
+        ),
+        "{reply}"
+    );
+    // No se creó ningún worker nuevo.
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.conversations.iter().all(|info| {
+        info.conversacion
+            .hormiga
+            .as_ref()
+            .is_none_or(|hormiga| hormiga.nombre != "otro")
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn models_reports_quota_only_where_it_is_known() {
+    use af_core::model::EstadoProveedor;
+    let core = Core::start_discovering(&[("AF_TZ_OFFSET_MIN", "0")]);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::Disponible)
+        .await;
+    // Codex dice que lleva el 25 % usado; Claude, Opencode y Agy no dicen nada.
+    let models = EquipoAnthill {
+        modelos: ["claude", "codex", "opencode", "agy"]
+            .into_iter()
+            .map(|agente| ModeloWorker {
+                agente: agente.into(),
+                modelo: None,
+                esfuerzo: None,
+            })
+            .collect(),
+    };
+    let id = anthill_in(&mut client, &project(&core), models).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "models"}}])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"quotas\"").await;
+    assert!(
+        reply.contains(
+            "\"quotas\":{\"codex\":{\"remaining\":\"75 %\",\"resets\":\"2033-05-18 03:33\"}}"
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("\"models\":[\"claude\",\"codex\",\"opencode\",\"agy\"]"),
+        "{reply}"
+    );
+}
+
 fn delegate_with(arguments: serde_json::Value) -> String {
     orquesta(&serde_json::json!([{"tool": "delegate_task", "arguments": arguments}]))
 }

@@ -23,6 +23,7 @@
 //! | Palabra | Qué hace |
 //! |---|---|
 //! | `calla` | no publica nada |
+//! | `usage-limit` | no publica: su turno falla por límite de uso, como el escenario de la CLI |
 //! | `espera <ms>` | espera antes de publicar |
 //! | `guion [<json>]` | ejecuta esas llamadas en lugar de publicar, como `orquesta` |
 
@@ -96,6 +97,12 @@ pub fn handle_traced<'a>(
         Turn::Orchestrate(calls) => Next::Reply(orchestrate(server, calls, trace)?),
         Turn::Worker(brief) => {
             work(server, brief)?;
+            Next::Go(brief)
+        }
+        // Un encargo con `usage-limit` sigue como un prompt cualquiera: el escenario de la CLI hace fallar el turno.
+        Turn::AnthillWorker(brief)
+            if brief.split_whitespace().any(|word| word == "usage-limit") =>
+        {
             Next::Go(brief)
         }
         Turn::AnthillWorker(brief) => Next::Reply(anthill_worker(server, brief, trace)?),
