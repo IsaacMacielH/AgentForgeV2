@@ -278,7 +278,6 @@ pub(crate) fn m4(lista: &str) -> String {
 
 /// M5: un canal cuyos apuntados se esperan unos a otros (T9, AH-19). `lista` es
 /// `parser, verifier` y `hora` la de su último mensaje.
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa el monitor de AH-19"))]
 pub(crate) fn m5(canal: &str, lista: &str, hora: &str) -> String {
     format!(
         "@coordinator [stall] El canal #{canal} está atascado: {lista} esperan desde las {hora} y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal."

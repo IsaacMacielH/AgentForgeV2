@@ -7,7 +7,7 @@
 //! No usan `Actor`, ni reloj, ni disco: reciben el hormiguero, sus miembros, los mensajes del tablero
 //! y la memoria del tic anterior, y devuelven qué hacer.
 
-use af_core::model::{Hormiguero, Miembro, PapelMiembro, PostTablero};
+use af_core::model::{Canal, Hormiguero, Miembro, PapelMiembro, PostTablero};
 
 use super::texts;
 
@@ -43,6 +43,18 @@ pub(crate) struct Visto<'a> {
     pub miembro: &'a Miembro,
     /// Si está en un turno.
     pub ocupado: bool,
+}
+
+/// Un canal atascado, con sus miembros y su último mensaje (AH-19).
+pub(crate) struct CanalAtascado<'a> {
+    /// El canal.
+    pub canal: &'a str,
+    /// Sus apuntados vivos.
+    pub miembros: Vec<&'a Miembro>,
+    /// El `seq` de su último mensaje.
+    pub seq: u64,
+    /// El `ms` de su último mensaje.
+    pub ms: u64,
 }
 
 /// Qué hacer en un tic.
@@ -97,9 +109,15 @@ pub(crate) fn tic(
     let coordinador = vistos
         .iter()
         .find(|visto| visto.miembro.papel == PapelMiembro::Coordinador);
+    // El leído del coordinador decide también si un canal está atascado (AH-19).
+    let leido = coordinador.map_or(0, |visto| visto.miembro.leido_hasta);
+    // El canal atascado no es «esperando al usuario»: lo calcula antes de ese retorno y lo
+    // cancela, como hace `espera` (AH-19).
+    let atasco = canal_atascado(&anthill.canales, vistos, posts, leido);
     // Espera al usuario: el coordinador lo ha leído todo y ningún worker tiene nada sin contestar.
     if coordinador.is_some_and(|visto| visto.miembro.leido_hasta == anthill.cabeza)
         && espera.is_none()
+        && atasco.is_none()
     {
         return Tic::Nada;
     }
@@ -118,15 +136,32 @@ pub(crate) fn tic(
         let texto = texts::m2(&nombre, seq);
         return aconsejar(memoria, format!("ping:{nombre}:{seq}"), texto);
     }
-    let leido = coordinador.map_or(0, |visto| visto.miembro.leido_hasta);
+    if let Some(atasco) = atasco {
+        let lista = atasco
+            .miembros
+            .iter()
+            .map(|miembro| miembro.nombre.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        let texto = texts::m5(atasco.canal, &lista, &hora(atasco.ms));
+        return aconsejar(
+            memoria,
+            format!("canal:{}:{}", atasco.canal, atasco.seq),
+            texto,
+        );
+    }
     let huerfanos: Vec<&PostTablero> = posts
         .iter()
         .filter(|post| post.seq > leido && suelto(post))
         .collect();
     if let Some(ultimo) = huerfanos.last() {
+        // La lista dice el canal de cada mensaje cuando no es main (AH-19).
         let lista = huerfanos
             .iter()
-            .map(|post| format!("#{} (de {})", post.seq, post.autor))
+            .map(|post| match &post.canal {
+                Some(canal) => format!("#{} (de {}, en #{})", post.seq, post.autor, canal),
+                None => format!("#{} (de {})", post.seq, post.autor),
+            })
             .collect::<Vec<_>>()
             .join(", ");
         let texto = texts::m1(&lista, &hora_ultima);
@@ -194,6 +229,61 @@ fn pendiente<'a>(workers: &[&'a Visto<'_>], posts: &[PostTablero]) -> Option<(&'
     espera
 }
 
+/// El primer canal atascado: uno con al menos dos apuntados vivos, todos aparcados, cuyo último
+/// mensaje es de uno de ellos y no nombra a nadie, y que el coordinador ya leyó (lo que no leyó
+/// es huérfano y va en M1). `leido_coordinador`: su cursor de lectura (AH-19).
+pub(crate) fn canal_atascado<'a>(
+    canales: &'a [Canal],
+    vistos: &[Visto<'a>],
+    posts: &[PostTablero],
+    leido_coordinador: u64,
+) -> Option<CanalAtascado<'a>> {
+    for canal in canales.iter().filter(|canal| !canal.archivado) {
+        // Sus apuntados vivos: workers con el canal entre los suyos.
+        let apuntados: Vec<&Visto<'a>> = vistos
+            .iter()
+            .filter(|visto| {
+                vivo(visto.miembro)
+                    && visto.miembro.papel == PapelMiembro::Worker
+                    && visto.miembro.canales.contains(&canal.nombre)
+            })
+            .collect();
+        // Menos de dos, o alguno ocupado: no está atascado.
+        if apuntados.len() < 2 || apuntados.iter().any(|visto| visto.ocupado) {
+            continue;
+        }
+        let Some(ultimo) = posts
+            .iter()
+            .rev()
+            .find(|post| post.canal.as_deref() == Some(canal.nombre.as_str()))
+        else {
+            continue;
+        };
+        // Lo que el coordinador no leyó es huérfano y va en M1.
+        if ultimo.seq > leido_coordinador {
+            continue;
+        }
+        // Su último mensaje tiene que ser de uno de los apuntados.
+        if !apuntados
+            .iter()
+            .any(|visto| visto.miembro.nombre == ultimo.autor)
+        {
+            continue;
+        }
+        // Y no nombrar a nadie.
+        if !ultimo.menciones.is_empty() || ultimo.todos {
+            continue;
+        }
+        return Some(CanalAtascado {
+            canal: &canal.nombre,
+            miembros: apuntados.iter().map(|visto| visto.miembro).collect(),
+            seq: ultimo.seq,
+            ms: ultimo.ms,
+        });
+    }
+    None
+}
+
 /// Apunta el aviso en la memoria y decide si toca publicarlo: el mismo atasco se avisa en los tics 1,
 /// 4 y 7, y nunca más.
 fn aconsejar(memoria: &mut Memoria, clave: String, texto: String) -> Tic {
@@ -215,11 +305,11 @@ fn aconsejar(memoria: &mut Memoria, clave: String, texto: String) -> Tic {
 #[cfg(test)]
 mod tests {
     use af_core::model::{
-        ConversacionId, Despertar, EstadoMiembro, Hormiguero, HormigueroId, Miembro, PapelMiembro,
-        PostTablero, TipoPost,
+        Canal, ConversacionId, Despertar, EstadoMiembro, Hormiguero, HormigueroId, Miembro,
+        PapelMiembro, PostTablero, TipoPost,
     };
 
-    use super::{Memoria, Tic, Visto, tic};
+    use super::{Memoria, Tic, Visto, canal_atascado, tic};
     use crate::anthill::texts;
 
     /// Un miembro de una tabla: solo importan su nombre, su papel y sus cursores.
@@ -267,6 +357,29 @@ mod tests {
         }
     }
 
+    /// Un canal de una tabla (AH-19).
+    fn canal(nombre: &str, archivado: bool) -> Canal {
+        Canal {
+            nombre: nombre.to_owned(),
+            tema: String::new(),
+            creado_por: "coordinator".to_owned(),
+            archivado,
+        }
+    }
+
+    /// Un worker apuntado a unos canales (AH-19).
+    fn worker_en(
+        nombre: &str,
+        encargo: u64,
+        ultimo_post: Option<u64>,
+        canales: &[&str],
+    ) -> Miembro {
+        Miembro {
+            canales: canales.iter().map(|canal| (*canal).to_owned()).collect(),
+            ..worker(nombre, encargo, ultimo_post)
+        }
+    }
+
     fn hormiguero(miembros: Vec<Miembro>, cabeza: u64) -> Hormiguero {
         Hormiguero {
             id: HormigueroId("c-boss".to_owned()),
@@ -308,6 +421,14 @@ mod tests {
                 .collect(),
             todos,
             canal: None,
+        }
+    }
+
+    /// Un mensaje de una tabla, en un canal (AH-19).
+    fn post_canal(seq: u64, autor: &str, canal: &str) -> PostTablero {
+        PostTablero {
+            canal: Some(canal.to_owned()),
+            ..post(seq, autor, "", &[], false)
         }
     }
 
@@ -575,5 +696,89 @@ mod tests {
             tic(&anthill, &lista, &posts, &mut memoria, &hora),
             Tic::Dormir
         ));
+    }
+
+    /// Un canal atascado (AH-19): dos apuntados a `ui`, aparcados, y su último mensaje de uno de
+    /// ellos sin menciones, ya leído por el coordinador.
+    #[test]
+    fn a_stuck_channel_is_reported_to_the_coordinator() {
+        let mut anthill = hormiguero(
+            vec![
+                coordinador(3),
+                miembro("monitor", PapelMiembro::Monitor),
+                worker_en("parser", 1, Some(2), &["ui"]),
+                worker_en("docs", 3, None, &["ui"]),
+            ],
+            3,
+        );
+        anthill.canales = vec![canal("ui", false)];
+        let posts = [
+            encargo(1, "parser"),
+            post_canal(2, "parser", "ui"),
+            encargo(3, "docs"),
+        ];
+        let mut memoria = Memoria::default();
+        assert!(matches!(
+            tic(&anthill, &vistos(&anthill), &posts, &mut memoria, &hora),
+            Tic::Avisar { clave, texto }
+                if clave == "canal:ui:2"
+                    && texto == texts::m5("ui", "parser, docs", "20:31")
+        ));
+    }
+
+    /// Lo que deshace un atasco de canal (AH-19): un apuntado ocupado, el último mensaje sin
+    /// leer, el canal archivado, un solo apuntado o un último mensaje que nombra a alguien.
+    #[test]
+    fn a_channel_is_not_stuck_when_busy_unread_archived_or_named() {
+        let mut anthill = hormiguero(
+            vec![
+                coordinador(2),
+                miembro("monitor", PapelMiembro::Monitor),
+                worker_en("parser", 1, Some(2), &["ui"]),
+                worker_en("docs", 1, None, &["ui"]),
+            ],
+            2,
+        );
+        anthill.canales = vec![canal("ui", false)];
+        let posts = [encargo(1, "parser"), post_canal(2, "parser", "ui")];
+        // Un apuntado ocupado.
+        let mut ocupados = vistos(&anthill);
+        for visto in &mut ocupados {
+            if visto.miembro.nombre == "docs" {
+                visto.ocupado = true;
+            }
+        }
+        assert!(canal_atascado(&anthill.canales, &ocupados, &posts, 2).is_none());
+        // El último mensaje sin leer: es huérfano y va en M1.
+        assert!(canal_atascado(&anthill.canales, &vistos(&anthill), &posts, 1).is_none());
+        // El canal archivado.
+        let mut archivado = anthill.clone();
+        archivado.canales = vec![canal("ui", true)];
+        assert!(canal_atascado(&archivado.canales, &vistos(&archivado), &posts, 2).is_none());
+        // Un solo apuntado.
+        let mut solo = anthill.clone();
+        solo.miembros.retain(|miembro| miembro.nombre != "docs");
+        assert!(canal_atascado(&solo.canales, &vistos(&solo), &posts, 2).is_none());
+        // El último mensaje nombra a alguien.
+        let nombrando = [
+            encargo(1, "parser"),
+            PostTablero {
+                canal: Some("ui".to_owned()),
+                ..post(2, "parser", "@docs mira", &["docs"], false)
+            },
+        ];
+        assert!(canal_atascado(&anthill.canales, &vistos(&anthill), &nombrando, 2).is_none());
+        // Y sin nada de eso, sí está atascado.
+        let atasco = canal_atascado(&anthill.canales, &vistos(&anthill), &posts, 2).unwrap();
+        assert_eq!(atasco.canal, "ui");
+        assert_eq!(atasco.seq, 2);
+        assert_eq!(
+            atasco
+                .miembros
+                .iter()
+                .map(|miembro| miembro.nombre.as_str())
+                .collect::<Vec<_>>(),
+            ["parser", "docs"]
+        );
     }
 }
