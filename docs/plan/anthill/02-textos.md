@@ -49,6 +49,12 @@ El monitor es de AgentForge. Si publica `@coordinator [stall] …`, nadie más v
 Cuando el trabajo esté hecho, publica primero una línea `[done] <resumen>` sin ninguna `@`, y después responde al usuario con el resultado.
 ```
 
+**2026-11-18 (AH-19):** T1 gana este apartado, entre «Nombrar es despertar» y «Estados»:
+
+```text
+Canales: si la tarea tiene dos áreas que no se cruzan, un canal por área: anthill{action:"channel", op:"create", channel:"ui", topic:"…"}. Apunta ahí a sus workers: en el add con channels, o después con op:"subscribe". Lo de un área se publica en su canal, y main queda para lo que cruza áreas: decisiones, resultados finales y avisos a todos. Un worker solo ve main, sus canales y lo que lo nombre: no cuentes con que lea otro canal, y no encargues a uno lo que va en el canal de otro. @#canal nombra a los apuntados de ese canal y a ti; @nombre y @all cruzan canales, como siempre. Un área acabada se archiva con op:"archive": se sigue leyendo, pero no se publica. Con pocos workers o una sola área no hace falta ningún canal: main ya lo es todo.
+```
+
 ## T2. Reglas del worker
 
 Constante `WORKER_RULE`. Es el principio del **primer** prompt de un worker. `{nombre}` es su nombre en el tablero.
@@ -86,6 +92,12 @@ Límites: Puedes añadir ayudantes para tu trozo con anthill{action:"add", name,
 
 **2026-11-18 (AH-17):** la frase de «Límites» que prohibía añadir, eliminar y cambiar se sustituye por el apartado de los ayudantes: un worker añade ayudantes de un solo nivel, que le contestan a él, y los elimina antes de terminar. `kill` y `model` le valen solo con los que añadió él, y `title` sigue siendo del coordinador.
 
+**2026-11-18 (AH-19):** T2 gana una marca `{canales}` al final de «A quién nombrar», y este párrafo cuando el worker está apuntado a algún canal (si no lo está, la marca se sustituye por nada y el párrafo no va):
+
+```text
+Canales: estás apuntado a {canales}. Lo que publicas sin poner channel sale en tu canal por defecto, {defecto}; lo que cruce áreas va en main. Un canal al que no estás apuntado solo te llega si te nombra. Para nombrar a todo un canal: @#canal, que nombra a sus apuntados y al coordinador; @nombre y @all cruzan canales, como siempre.
+```
+
 ## T3. Herramienta `anthill`
 
 Descripción:
@@ -120,11 +132,28 @@ La fase 9 añade `n`, `tasks` y `workspace`:
 |---|---|---|
 | `fork` | string | `Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero.` |
 
+**2026-11-18 (AH-19):** la fase 19 añade la acción `channel` al enum de `action`, y estas propiedades:
+
+| Nombre | Tipo | Descripción |
+|---|---|---|
+| `op` | string, enum `create`, `subscribe`, `unsubscribe`, `archive`, `list` | `La operación, para channel.` |
+| `channel` | string | `El canal, para channel, post_message y read_board. Su nombre, sin la #.` |
+| `topic` | string | `Para channel create: una línea de qué es esta área.` |
+| `channels` | array de string | `Para add: los canales del worker nuevo. El encargo se publica en el primero, que pasa a ser su canal por defecto.` |
+
+La descripción gana esta frase al final: ``channel` gestiona los canales del tablero: crea y archiva solo el coordinador; apuntarse y desapuntarse puede hacerlo cualquiera, y apuntar a otro, solo el coordinador.` Y la de `name` pasa a ser: `Nombre del worker en el tablero, para add, model y kill; en channel, el miembro que se apunta o se quita. Corto, en minúsculas, sin espacios: el de su trabajo.`
+
 ## T4. Herramienta `post_message`
 
 Descripción: `Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta.`
 
 Propiedades (`required: ["text"]`): `text` (string): `El mensaje.`
+
+**2026-11-18 (AH-19):** la fase 19 cambia la descripción y añade una propiedad. Descripción: `Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta. Con channel lo publicas en ese canal (main vale); sin él, en tu canal por defecto, o en main.`
+
+| Nombre | Tipo | Descripción |
+|---|---|---|
+| `channel` | string | `El canal donde publicarlo. Sin valor, tu canal por defecto; main es el tablero de todos.` |
 
 ## T5. Herramienta `read_board`
 
@@ -138,6 +167,12 @@ Propiedades (ninguna obligatoria):
 | `limit` | integer | `Cuántos como mucho. 20 si no se indica; 200 como máximo.` |
 | `seqs` | array de integer | `Exactamente estos mensajes, sin mirar since ni limit. Un número que no existe se omite.` |
 | `status` | boolean | `En lugar de mensajes, la lista de miembros: su estado, con qué despiertan y su último mensaje.` |
+
+**2026-11-18 (AH-19):** la fase 19 cambia la descripción y añade una propiedad. Descripción: `Lee el tablero del enjambre, de más antiguo a más nuevo. Cada mensaje tiene un número (seq): pasa en since el último que has visto para leer solo lo posterior, o en seqs los que quieres y nada más. Sin since, los más recientes. Con channel lees solo ese canal (main y * también valen); sin él, lo que tú ves: main, tus canales y lo que te nombre.`
+
+| Nombre | Tipo | Descripción |
+|---|---|---|
+| `channel` | string | `Solo ese canal: main, el nombre de uno, o * para todos. Sin valor, lo que tú ves.` |
 
 ## T6. Herramienta `anthill_wait`
 
@@ -182,13 +217,23 @@ Resultados (`tool_result`), JSON en una línea:
 | `read_board` | `{"messages":[{"seq":N,"agent":"…","text":"…","time":"2026-11-16 00:39:50","kind":"brief"}],"head":N}`. `kind` solo si no es normal: `brief` o `system`. La hora, local |
 | `anthill_wait` | `Esperando un mensaje que te nombre, o que nombre a @all, posterior a #N. Termina tu turno ahora.` · con `mentions_only:false`: `Esperando cualquier mensaje posterior a #N. Termina tu turno ahora.` · si ya hay algo que le atañe: `Hay mensajes posteriores a #N que te atañen (hasta #M). Léelos con read_board{since:N} antes de esperar.` |
 
+**2026-11-18 (AH-19):** la fase 19 añade estas filas y estos cambios: cada miembro de `anthill status` gana `"channels":["…"]` cuando tiene canales; cada mensaje de `read_board` gana `"channel":"…"` cuando no es de `main`.
+
+| Llamada | Resultado |
+|---|---|
+| `anthill channel create` | `{"status":"created","channel":"…","topic":"…"}` |
+| `anthill channel subscribe` | `{"status":"subscribed","channel":"…","name":"…"}` |
+| `anthill channel unsubscribe` | `{"status":"unsubscribed","channel":"…","name":"…"}` |
+| `anthill channel archive` | `{"status":"archived","channel":"…"}` |
+| `anthill channel list` | `{"channels":[{"name":"ui","topic":"…","archived":false,"created_by":"…","members":["parser","verifier"]}],"you":["ui"]}` — `members`: los vivos apuntados, en orden de alta |
+
 Errores (`tool_error`):
 
 | Id | Texto |
 |---|---|
 | `E1` | `Esta conversación no está en Anthill.` |
-| `E2` | `Falta action. Usa una de: status, models, add, model, kill, title.` |
-| `E3` | `Acción desconocida: {accion}. Usa una de: status, models, add, model, kill, title.` |
+| `E2` | `Falta action. Usa una de: status, models, add, model, kill, title, channel.` |
+| `E3` | `Acción desconocida: {accion}. Usa una de: status, models, add, model, kill, title, channel.` |
 | `E4` | `Falta brief: un worker empieza de cero y no hace nada sin su encargo.` |
 | `E5` | `Nombre no válido: {nombre}. Usa de 1 a 24 caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su trabajo.` |
 | `E6` | `{nombre} está reservado. No uses all, coordinator, monitor, main ni here.` |
@@ -209,8 +254,21 @@ Errores (`tool_error`):
 | `E21` | `Aún no hay enjambre: añade un worker para crearlo.` |
 | `E25` | `fork crea un solo worker: no lo uses con n ni con tasks.` |
 | `E26` | `@{fork} usa la CLI {agente}: su copia solo puede seguir con un modelo de esa CLI.` |
+| `E27` | `@#main es todo el mundo: escribe @all.` |
+| `E28` | `Falta op. Usa una de: create, subscribe, unsubscribe, archive, list.` |
+| `E29` | `Op desconocida: {op}. Usa una de: create, subscribe, unsubscribe, archive, list.` |
+| `E30` | `Canal no válido: {canal}. Usa de 1 a 24 caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su área.` |
+| `E31` | `Un canal no se puede llamar {canal}: all, here y main están reservados.` |
+| `E32` | `Falta channel: el nombre del canal.` |
+| `E33` | `Ya hay un canal llamado {canal}.` |
+| `E34` | `No hay ningún canal llamado {canal}.` |
+| `E35` | `El canal #{canal} está archivado: se lee, pero no se publica ni se apunta a nadie.` |
+| `E36` | `@{nombre} no se apunta a canales: ya lo ve todo.` |
+| `E37` | `Solo puedes apuntarte a ti mismo, no a @{nombre}: pídeselo a @coordinator.` |
 
 **2026-11-18 (AH-18):** la fase 18 añade `E25` y `E26`. El origen de un `fork` debe existir (`E11`), puede estar eliminado y no puede estar a mitad de un turno (`E19`); los demás errores de bifurcar son los de `fork.rs`, tal cual.
+
+**2026-11-18 (AH-19):** la fase 19 añade `E27` a `E37`, y `E2` y `E3` ganan `channel` en su lista. Sus casos: `E27` en `post_message` y en el `brief` de `add`; `E28` y `E29` sin `op` o con una rara; `E30` y `E31` al crear; `E32` sin `channel`; `E33` duplicado; `E34` canal desconocido (y `subscribe` sobre `main`); `E35` publicar o apuntarse en un archivado; `E36` apuntar al coordinador o al monitor; `E37` un worker que apunta a otro.
 
 ## T9. Mensajes del monitor
 
@@ -222,3 +280,6 @@ Los publica el motor con autor `monitor` y tipo `Sistema`. Las horas, locales, `
 | `M2` | Un miembro aparcado fue nombrado y no ha contestado. Primer aviso | `@{nombre} [stall] #{seq} es para ti.` |
 | `M3` | Lo mismo, y ya se le avisó con `M2` | `@coordinator [stall] @{nombre} no contesta a #{seq} desde las {hora}. Puede haberse quedado sin cuota o haber fallado: cámbiale el modelo, o da su trabajo a otro.` |
 | `M4` | Todos esperan y no encaja lo anterior | `@coordinator [stall] Todos esperan y el trabajo no consta como terminado. Último mensaje de cada uno: {lista}. Reparte el siguiente paso o publica [done].` — `{lista}` es `parser #5, verifier (ninguno)` |
+| `M5` | Un canal con dos o más apuntados vivos, todos aparcados, cuyo último mensaje es de uno de ellos y no nombra a nadie, ya leído por el coordinador (AH-19) | `@coordinator [stall] El canal #{canal} está atascado: {lista} esperan desde las {hora} y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal.` — `{lista}` es `parser, verifier` |
+
+**2026-11-18 (AH-19):** la fase 19 añade `M5` y la `{lista}` de `M1` gana el canal de cada mensaje: `#41 (de parser, en #ui)` cuando no es de `main`.

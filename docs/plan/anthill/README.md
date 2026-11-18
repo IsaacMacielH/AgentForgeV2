@@ -85,4 +85,6 @@ Una fase solo depende de fases con número menor. Tras `AH-09` el núcleo está 
 | `AH-17` | [Opcional: ayudantes de los workers](fase-17-opcional-ayudantes.md) | AH-09, D2 | núcleo |
 | `AH-18` | [Opcional: bifurcar un miembro](fase-18-opcional-bifurcar.md) | AH-09, D7 | núcleo |
 | `AH-19` | [Opcional: canales](fase-19-opcional-canales.md) | AH-14, D7 | núcleo, interfaz |
+| `AH-19` | [Canales: núcleo](fase-19a-canales-nucleo.md) | AH-14, D7 | núcleo |
+| `AH-19` | [Canales: interfaz](fase-19b-canales-interfaz.md) | AH-19a | interfaz, ventana, documentación |
 | `AH-20` | [Opcional: narrador y Resumen](fase-20-opcional-narrador.md) | AH-14, D4 | núcleo, interfaz |

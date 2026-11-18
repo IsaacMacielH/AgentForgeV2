@@ -1,5 +1,7 @@
 # Fase 19 (opcional). Canales
 
+**2026-11-18: partida en [fase-19a](fase-19a-canales-nucleo.md) y [fase-19b](fase-19b-canales-interfaz.md), que son las que se ejecutan.**
+
 **Tarea:** `AH-19` · **Rama:** `task/AH-19-canales` · **Depende de:** AH-14 y la decisión **D7** · **Toca:** `af-core`, `af-storage`, `af-mcp`, `af-engine`, `ui/src`
 
 **No empieces sin que D7 conste como aprobada en `README.md`.** Con el tope de 8 workers, los canales rara vez hacen falta: en Antigravity se recomiendan a partir de unos ocho workers o de dos áreas independientes. Esta ficha fija el diseño; si el dueño la aprueba, antes de ejecutarla hay que partirla en dos (núcleo e interfaz) con el mismo detalle que las fases 5 a 7.
