@@ -13,10 +13,6 @@ use super::MAX_POST_BYTES;
 pub(crate) const RESERVED: [&str; 5] = ["all", "coordinator", "monitor", "main", "here"];
 
 /// Los nombres que no puede llevar un canal.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa validate_channel de AH-19")
-)]
 pub(crate) const CHANNEL_RESERVED: [&str; 3] = ["main", "all", "here"];
 
 /// Si un carácter puede formar parte de un nombre.
@@ -51,10 +47,6 @@ pub(crate) fn validate_name(name: &str) -> Result<(), String> {
 }
 
 /// Comprueba el nombre de un canal nuevo. El error es E30 o E31 de `02-textos.md`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa channel create de AH-19")
-)]
 pub(crate) fn validate_channel(name: &str) -> Result<(), String> {
     if CHANNEL_RESERVED.contains(&name) {
         return Err(super::texts::e31(name));
@@ -143,10 +135,6 @@ fn is_group_member(name: &str, candidate: &str) -> bool {
 /// Los nombres tras una `@#` del texto: una `@` al principio de palabra seguida de `#` y una racha
 /// de caracteres de nombre, pasados a minúsculas y sin repetir, en el orden en que salen. La
 /// mención de miembro no cambia: `@#canal` no es una mención de miembro.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan names_main y channel_mentions de AH-19")
-)]
 fn hash_names(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut candidates: Vec<String> = Vec::new();
@@ -212,10 +200,6 @@ pub(crate) fn sees(miembro: &Miembro, post: &PostTablero) -> bool {
 /// Los miembros nombrados con `@#canal`: los apuntados vivos de ese canal y el coordinador. Un
 /// canal archivado, desconocido o `main` no nombra a nadie. Sin repetir y en el orden de
 /// `miembros`.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa anthill_append de AH-19")
-)]
 pub(crate) fn channel_mentions(
     texto: &str,
     canales: &[Canal],

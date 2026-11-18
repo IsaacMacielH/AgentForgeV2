@@ -167,7 +167,8 @@ impl Actor {
             .quota_of(&agente)
             .and_then(|cuota| self.quota_resets(&cuota));
         let texto = texts::quota_out(&nombre, &agente, repone.as_deref());
-        let Some(post) = self.anthill_append(&id, "monitor", &texto, TipoPost::Sistema) else {
+        let Some(post) = self.anthill_append(&id, "monitor", &texto, TipoPost::Sistema, None)
+        else {
             return;
         };
         if let Some(miembro) = self.anthills.get_mut(&id).and_then(|anthill| {

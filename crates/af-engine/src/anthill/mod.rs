@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Autor, Bifurcacion, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill,
+    Autor, Bifurcacion, Canal, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill,
     EstadoConfig, EstadoMiembro, FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Mensaje, Miembro,
     ModeloWorker, OrigenRaiz, PapelMiembro, Parte, PostTablero, RaizId, TipoPost, UsoConversacion,
 };
@@ -53,6 +53,9 @@ pub(crate) const MAX_NAME_CHARS: usize = 24;
 
 /// Longitud máxima del título de un hormiguero, en caracteres.
 const TITLE_CHARS: usize = 80;
+
+/// Longitud máxima del tema de un canal, en caracteres.
+const TOPIC_CHARS: usize = 80;
 
 /// Mensajes por miembro y minuto.
 pub(crate) const MAX_POSTS_PER_MINUTE: usize = 30;
@@ -169,7 +172,10 @@ impl Actor {
             }
             monitor::Tic::Avisar { clave, texto } => {
                 tracing::debug!(hormiguero = %id.0, %clave, "el monitor de Anthill avisa");
-                if let Some(post) = self.anthill_append(id, "monitor", &texto, TipoPost::Sistema) {
+                // Los avisos del monitor siempre van en main (AH-19).
+                if let Some(post) =
+                    self.anthill_append(id, "monitor", &texto, TipoPost::Sistema, None)
+                {
                     self.anthill_ring(id, &post);
                 }
             }
@@ -383,22 +389,34 @@ impl Actor {
         );
     }
 
-    /// Añade un mensaje al tablero y lo guarda. No despierta a nadie.
+    /// Añade un mensaje al tablero y lo guarda. No despierta a nadie. `canal`: `None` es `main`.
     fn anthill_append(
         &mut self,
         id: &HormigueroId,
         autor: &str,
         texto: &str,
         tipo: TipoPost,
+        canal: Option<&str>,
     ) -> Option<PostTablero> {
         let anthill = self.anthills.get(id)?;
-        let nombres: Vec<&str> = anthill
+        // Vivos y sin el monitor: sobre ellos van las menciones de miembro y las de canal (AH-19).
+        let vivos: Vec<&Miembro> = anthill
             .miembros
             .iter()
             .filter(|member| !member.eliminado && member.papel != PapelMiembro::Monitor)
-            .map(|member| member.nombre.as_str())
             .collect();
-        let (menciones, todos) = board::mentions(texto, &nombres);
+        let nombres: Vec<&str> = vivos.iter().map(|member| member.nombre.as_str()).collect();
+        let (directas, todos) = board::mentions(texto, &nombres);
+        let por_canal = board::channel_mentions(texto, &anthill.canales, &vivos);
+        // La unión de las dos, sin repetir y en el orden de la lista de miembros.
+        let mut menciones: Vec<String> = Vec::new();
+        for member in &vivos {
+            if (directas.contains(&member.nombre) || por_canal.contains(&member.nombre))
+                && !menciones.contains(&member.nombre)
+            {
+                menciones.push(member.nombre.clone());
+            }
+        }
         let seq = anthill.cabeza + 1;
         let ms = now_ms();
         let post = PostTablero {
@@ -409,7 +427,7 @@ impl Actor {
             tipo,
             menciones,
             todos,
-            canal: None,
+            canal: canal.map(str::to_owned),
         };
         if let Err(error) = self.storage.append_post(id, &post) {
             tracing::error!(%error, "no se pudo guardar el mensaje del tablero");
@@ -480,6 +498,7 @@ impl Actor {
             "title" => self.anthill_title(id, role, arguments),
             "kill" => self.anthill_kill(id, role, arguments),
             "model" => self.anthill_model(id, role, arguments),
+            "channel" => self.anthill_channel(id, role, arguments),
             other => tool_error(&texts::e03(other)),
         }
     }
@@ -499,7 +518,8 @@ impl Actor {
         if !self.post_allowed(&anthill_id, &who) {
             return tool_error(texts::E16);
         }
-        let Some(post) = self.anthill_append(&anthill_id, &who, text, TipoPost::Normal) else {
+        let Some(post) = self.anthill_append(&anthill_id, &who, text, TipoPost::Normal, None)
+        else {
             return tool_error(
                 "No se pudo guardar el mensaje. Comprueba read_board antes de publicarlo otra vez.",
             );
@@ -710,6 +730,9 @@ impl Actor {
                     entry.insert("last_post_time".to_owned(), json!(local_time(ms, offset)));
                 }
                 entry.insert("added_by".to_owned(), json!(member.anadido_por));
+                if !member.canales.is_empty() {
+                    entry.insert("channels".to_owned(), json!(member.canales));
+                }
                 if let Some(worktree) = &member.worktree {
                     entry.insert("worktree".to_owned(), json!(worktree));
                 }
@@ -1141,6 +1164,7 @@ impl Actor {
             &quien,
             &format!("@{name} {brief}"),
             TipoPost::Encargo,
+            None,
         ) else {
             return Err(
                 "No se pudo guardar el encargo en el tablero. Vuelve a intentarlo.".to_owned(),
@@ -1347,7 +1371,9 @@ impl Actor {
                 let texto = format!(
                     "@coordinator no se pudo crear el worktree de @{name}: {error}. Elimínalo y añádelo sin workspace, o arregla el repositorio."
                 );
-                if let Some(post) = self.anthill_append(id, "monitor", &texto, TipoPost::Sistema) {
+                if let Some(post) =
+                    self.anthill_append(id, "monitor", &texto, TipoPost::Sistema, None)
+                {
                     self.anthill_ring(id, &post);
                 }
             }
@@ -1440,6 +1466,191 @@ impl Actor {
             texts::switched_prompt(&quien, &model),
         );
         tool_result(json!({"status": "switched", "name": name, "model": model}).to_string())
+    }
+
+    /// `anthill` con `action:"channel"`: crea, apunta, desapunta, archiva o lista los canales. Crear
+    /// y archivar, solo el coordinador. Apuntarse y desapuntarse, cualquiera; apuntar o desapuntar
+    /// a otro, solo el coordinador.
+    fn anthill_channel(
+        &mut self,
+        id: &ConversacionId,
+        role: Role,
+        arguments: &Value,
+    ) -> CommandResult {
+        let Some(op) = text_arg(arguments, "op") else {
+            return tool_error(texts::E28);
+        };
+        match op {
+            // Crear un canal crea el hormiguero, como lo crea `title`.
+            "create" => {
+                if role != Role::AnthillCoordinator {
+                    return tool_error(&texts::e13("channel"));
+                }
+                let Some(nombre) = text_arg(arguments, "channel") else {
+                    return tool_error(texts::E32);
+                };
+                if let Err(error) = board::validate_channel(nombre) {
+                    return tool_error(&error);
+                }
+                self.ensure_anthill(id);
+                let anthill_id = HormigueroId(id.0.clone());
+                if self.anthills.get(&anthill_id).is_some_and(|anthill| {
+                    anthill.canales.iter().any(|canal| canal.nombre == nombre)
+                }) {
+                    return tool_error(&texts::e33(nombre));
+                }
+                let tema: String = text_arg(arguments, "topic")
+                    .unwrap_or_default()
+                    .trim()
+                    .chars()
+                    .take(TOPIC_CHARS)
+                    .collect();
+                if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+                    anthill.canales.push(Canal {
+                        nombre: nombre.to_owned(),
+                        tema: tema.clone(),
+                        creado_por: "coordinator".to_owned(),
+                        archivado: false,
+                    });
+                }
+                self.save_anthill(&anthill_id);
+                tool_result(
+                    json!({"status": "created", "channel": nombre, "topic": tema}).to_string(),
+                )
+            }
+            "subscribe" | "unsubscribe" => {
+                let subscribe = op == "subscribe";
+                let Some((anthill_id, quien)) = self.anthill_caller_of(id, role) else {
+                    return tool_error(&texts::e13("channel"));
+                };
+                // La misma comprobación que hacen `kill` y `model`: `anthill_caller_of` no la hace.
+                if !self.anthills.contains_key(&anthill_id) {
+                    return tool_error(texts::E21);
+                }
+                let Some(canal) = text_arg(arguments, "channel") else {
+                    return tool_error(texts::E32);
+                };
+                // `main` y los desconocidos no están en la lista: nadie se apunta a lo que ya ve.
+                let Some(known) = self
+                    .anthills
+                    .get(&anthill_id)
+                    .and_then(|anthill| anthill.canales.iter().find(|known| known.nombre == canal))
+                    .cloned()
+                else {
+                    return tool_error(&texts::e34(canal));
+                };
+                // Salir se puede siempre; apuntarse, no en un canal archivado.
+                if subscribe && known.archivado {
+                    return tool_error(&texts::e35(canal));
+                }
+                // Sin `name`, quien llama; con `name`, el miembro que se apunta o se quita.
+                let objetivo = text_arg(arguments, "name")
+                    .unwrap_or(quien.as_str())
+                    .to_owned();
+                let Some(member) = self.anthills.get(&anthill_id).and_then(|anthill| {
+                    anthill
+                        .miembros
+                        .iter()
+                        .find(|member| member.nombre == objetivo)
+                        .cloned()
+                }) else {
+                    return tool_error(&texts::e11(&objetivo));
+                };
+                if member.eliminado {
+                    return tool_error(&texts::e08(&objetivo));
+                }
+                if member.papel != PapelMiembro::Worker {
+                    return tool_error(&texts::e36(&objetivo));
+                }
+                if role == Role::AnthillWorker && objetivo != quien {
+                    return tool_error(&texts::e37(&objetivo));
+                }
+                if let Some(anthill) = self.anthills.get_mut(&anthill_id)
+                    && let Some(member) = anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == objetivo)
+                {
+                    if subscribe && !member.canales.contains(&canal.to_owned()) {
+                        member.canales.push(canal.to_owned());
+                    }
+                    if !subscribe {
+                        member.canales.retain(|suyo| suyo != canal);
+                    }
+                }
+                self.save_anthill(&anthill_id);
+                let status = if subscribe {
+                    "subscribed"
+                } else {
+                    "unsubscribed"
+                };
+                tool_result(
+                    json!({"status": status, "channel": canal, "name": objetivo}).to_string(),
+                )
+            }
+            // Archivar sin enjambre no tiene sentido: no lo crea.
+            "archive" => {
+                if role != Role::AnthillCoordinator {
+                    return tool_error(&texts::e13("channel"));
+                }
+                let anthill_id = HormigueroId(id.0.clone());
+                let Some(anthill) = self.anthills.get(&anthill_id) else {
+                    return tool_error(texts::E21);
+                };
+                let Some(canal) = text_arg(arguments, "channel") else {
+                    return tool_error(texts::E32);
+                };
+                if !anthill.canales.iter().any(|known| known.nombre == canal) {
+                    return tool_error(&texts::e34(canal));
+                }
+                if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+                    for known in &mut anthill.canales {
+                        if known.nombre == canal {
+                            known.archivado = true;
+                        }
+                    }
+                }
+                self.save_anthill(&anthill_id);
+                tool_result(json!({"status": "archived", "channel": canal}).to_string())
+            }
+            "list" => {
+                let Some((anthill_id, quien)) = self.anthill_caller_of(id, role) else {
+                    return tool_error(&texts::e13("channel"));
+                };
+                let Some(anthill) = self.anthills.get(&anthill_id) else {
+                    return tool_error(texts::E21);
+                };
+                let channels: Vec<Value> = anthill
+                    .canales
+                    .iter()
+                    .map(|canal| {
+                        let members: Vec<&str> = anthill
+                            .miembros
+                            .iter()
+                            .filter(|member| {
+                                !member.eliminado && member.canales.contains(&canal.nombre)
+                            })
+                            .map(|member| member.nombre.as_str())
+                            .collect();
+                        json!({
+                            "name": canal.nombre,
+                            "topic": canal.tema,
+                            "archived": canal.archivado,
+                            "created_by": canal.creado_por,
+                            "members": members,
+                        })
+                    })
+                    .collect();
+                let you: Vec<&str> = anthill
+                    .miembros
+                    .iter()
+                    .find(|member| member.nombre == quien)
+                    .map(|member| member.canales.iter().map(String::as_str).collect())
+                    .unwrap_or_default();
+                tool_result(json!({"channels": channels, "you": you}).to_string())
+            }
+            other => tool_error(&texts::e29(other)),
+        }
     }
 
     /// `anthill` con `action: "title"`: el título del enjambre. Lo crea si aún no existe.

@@ -123,11 +123,9 @@ pub(crate) const E25: &str = "fork crea un solo worker: no lo uses con n ni con 
 pub(crate) const E27: &str = "@#main es todo el mundo: escribe @all.";
 
 /// E28: falta `op` (AH-19).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
 pub(crate) const E28: &str = "Falta op. Usa una de: create, subscribe, unsubscribe, archive, list.";
 
 /// E32: falta `channel` (AH-19).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
 pub(crate) const E32: &str = "Falta channel: el nombre del canal.";
 
 /// E03: una acción que no existe.
@@ -208,16 +206,11 @@ pub(crate) fn e26(fork: &str, agente: &str) -> String {
 }
 
 /// E29: una operación de `channel` que no existe (AH-19).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
 pub(crate) fn e29(op: &str) -> String {
     format!("Op desconocida: {op}. Usa una de: create, subscribe, unsubscribe, archive, list.")
 }
 
 /// E30: el nombre de un canal no vale (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa validate_channel de AH-19")
-)]
 pub(crate) fn e30(canal: &str) -> String {
     format!(
         "Canal no válido: {canal}. Usa de 1 a {} caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su área.",
@@ -226,52 +219,31 @@ pub(crate) fn e30(canal: &str) -> String {
 }
 
 /// E31: el nombre de un canal está reservado (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa validate_channel de AH-19")
-)]
 pub(crate) fn e31(canal: &str) -> String {
     format!("Un canal no se puede llamar {canal}: all, here y main están reservados.")
 }
 
 /// E33: ya hay un canal con ese nombre (AH-19).
-#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
 pub(crate) fn e33(canal: &str) -> String {
     format!("Ya hay un canal llamado {canal}.")
 }
 
 /// E34: no hay ningún canal con ese nombre (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan channel, add y post_message de AH-19")
-)]
 pub(crate) fn e34(canal: &str) -> String {
     format!("No hay ningún canal llamado {canal}.")
 }
 
 /// E35: el canal está archivado (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan channel, add y post_message de AH-19")
-)]
 pub(crate) fn e35(canal: &str) -> String {
     format!("El canal #{canal} está archivado: se lee, pero no se publica ni se apunta a nadie.")
 }
 
 /// E36: ese miembro no se apunta a canales (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa channel subscribe de AH-19")
-)]
 pub(crate) fn e36(nombre: &str) -> String {
     format!("@{nombre} no se apunta a canales: ya lo ve todo.")
 }
 
 /// E37: un worker solo se apunta a sí mismo (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usa channel subscribe de AH-19")
-)]
 pub(crate) fn e37(nombre: &str) -> String {
     format!("Solo puedes apuntarte a ti mismo, no a @{nombre}: pídeselo a @coordinator.")
 }
