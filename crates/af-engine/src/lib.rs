@@ -252,6 +252,7 @@ impl Engine {
             anthill_memory: HashMap::new(),
             anthill_stopped: std::collections::HashSet::new(),
             anthill_worktrees_pending: std::collections::HashSet::new(),
+            anthill_forks_pending: HashMap::new(),
             waiters: Vec::new(),
             waking: HashMap::new(),
             browser: browser::Jobs::default(),
@@ -562,6 +563,9 @@ struct Actor {
     /// Los workers cuyo worktree se está creando: (hormiguero, nombre). Su primer turno espera a
     /// tenerlo.
     anthill_worktrees_pending: std::collections::HashSet<(HormigueroId, String)>,
+    /// Los workers bifurcados cuyo worktree se está creando (AH-18), y de qué miembro nacen. Su
+    /// primer turno espera a tenerlo, y la historia copiada se le entrega entonces.
+    anthill_forks_pending: HashMap<(HormigueroId, String), anthill::ForkPending>,
     /// Las herramientas que esperan a que pase algo.
     waiters: Vec<orchestration::Waiter>,
     /// Lo que recibe cada orquestador en su turno de despertar, hasta que ese turno acaba.

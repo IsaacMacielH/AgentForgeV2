@@ -14,9 +14,9 @@ use std::time::{Duration, Instant};
 
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
-    Autor, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill, EstadoConfig,
-    EstadoMiembro, FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Mensaje, Miembro, ModeloWorker,
-    OrigenRaiz, PapelMiembro, Parte, PostTablero, RaizId, TipoPost, UsoConversacion,
+    Autor, Bifurcacion, Conversacion, ConversacionId, Despertar, Equipo, EquipoAnthill,
+    EstadoConfig, EstadoMiembro, FormaTrabajo, Hormiga, Hormiguero, HormigueroId, Mensaje, Miembro,
+    ModeloWorker, OrigenRaiz, PapelMiembro, Parte, PostTablero, RaizId, TipoPost, UsoConversacion,
 };
 use serde_json::{Value, json};
 
@@ -25,6 +25,16 @@ use crate::{Actor, ConversationState, internal, now_ms};
 
 /// Las herramientas del grupo `anthill`, que reciben el coordinador y los workers de un hormiguero.
 pub(crate) const TOOLS: [&str; 4] = ["anthill", "post_message", "read_board", "anthill_wait"];
+
+/// Lo que un worker bifurcado espera mientras se crea su worktree (AH-18): de qué miembro nace y
+/// la historia copiada que llevará su primer turno, que no empieza hasta tenerlo.
+#[derive(Clone)]
+pub(crate) struct ForkPending {
+    /// El nombre del miembro origen, para el aviso T7e.
+    pub(crate) origen: String,
+    /// El bloque `<historia>` copiado de la conversación del origen.
+    pub(crate) historia: String,
+}
 
 /// Los hormigueros vivos del actor, por identificador.
 pub(crate) type Anthills = HashMap<HormigueroId, Hormiguero>;
@@ -193,7 +203,14 @@ impl Actor {
             let Some((seq, brief)) = self.anthill_encargo(&anthill.id, &miembro.nombre) else {
                 continue;
             };
-            self.anthill_first_turn(&anthill.id, conversacion, &miembro.nombre, seq, &brief);
+            self.anthill_first_turn(
+                &anthill.id,
+                conversacion,
+                &miembro.nombre,
+                seq,
+                &brief,
+                None,
+            );
         }
     }
 
@@ -734,6 +751,11 @@ impl Actor {
         if has_n && has_tasks {
             return tool_error("Usa n o tasks, no los dos.");
         }
+        // AH-18: bifurcar crea un solo worker, no un grupo.
+        let fork = arguments.get("fork").and_then(Value::as_str);
+        if fork.is_some() && (has_n || has_tasks) {
+            return tool_error(texts::E25);
+        }
         let n = if has_n {
             match u64_arg(arguments, "n") {
                 Some(n) if n >= 1 => Some(usize::try_from(n).unwrap_or(usize::MAX)),
@@ -803,6 +825,46 @@ impl Actor {
             }
         }
         let models = self.anthill_models(id);
+        // AH-18: con `fork`, el worker nuevo nace con una copia de la conversación de ese miembro.
+        // El origen puede ser el coordinador, un worker o un ayudante, vivo o eliminado: su historia
+        // sigue ahí. El monitor no tiene conversación, así que no se puede bifurcar. El coordinador se
+        // resuelve sin mirar el hormiguero: puede que aún no exista, porque un add lo crea.
+        let fork_source = match fork {
+            None => None,
+            Some(name) => {
+                let conversacion = if name == "coordinator" {
+                    match role {
+                        Role::AnthillCoordinator => Some(id.clone()),
+                        _ => self
+                            .anthills
+                            .get(&anthill_id)
+                            .map(|anthill| anthill.coordinador.clone()),
+                    }
+                } else {
+                    self.anthills
+                        .get(&anthill_id)
+                        .and_then(|anthill| {
+                            anthill
+                                .miembros
+                                .iter()
+                                .find(|miembro| miembro.nombre == name)
+                                .cloned()
+                        })
+                        .and_then(|miembro| miembro.conversacion.clone())
+                };
+                let Some(conversacion) = conversacion else {
+                    return tool_error(&texts::e11(name));
+                };
+                let Some(agente) = self
+                    .conversations
+                    .get(&conversacion)
+                    .map(|state| state.info.conversacion.agente.clone())
+                else {
+                    return tool_error(&texts::e11(name));
+                };
+                Some((conversacion, name.to_owned(), agente))
+            }
+        };
         let model = match text_arg(arguments, "model") {
             Some(asked) => match board::find_model(asked, &models) {
                 Some(model) => model.clone(),
@@ -811,12 +873,34 @@ impl Actor {
                     return tool_error(&texts::e09(asked, &list.join(", ")));
                 }
             },
-            None => match models.first() {
-                Some(model) => model.clone(),
-                // Anthill exige una lista con al menos un modelo: sin ella no hay worker que lanzar.
-                None => return tool_error("No hay modelos de worker en esta conversación."),
+            None => match &fork_source {
+                // AH-18: sin model, el primero de la lista que sea de la CLI del origen.
+                Some((_, name, agente)) => {
+                    match models.iter().find(|model| model.agente == *agente) {
+                        Some(model) => model.clone(),
+                        None => return tool_error(&texts::e26(name, agente)),
+                    }
+                }
+                None => match models.first() {
+                    Some(model) => model.clone(),
+                    // Anthill exige una lista con al menos un modelo: sin ella no hay worker que lanzar.
+                    None => return tool_error("No hay modelos de worker en esta conversación."),
+                },
             },
         };
+        // AH-18: bifurcar no cambia de CLI: el modelo pedido debe ser de la del origen.
+        if let Some((_, name, agente)) = &fork_source
+            && model.agente != *agente
+        {
+            return tool_error(&texts::e26(name, agente));
+        }
+        // AH-18: el origen no puede estar a mitad de un turno: su último mensaje aún se está
+        // escribiendo y no se puede copiar.
+        if let Some((conversacion, name, _)) = &fork_source
+            && self.conversation_busy(conversacion)
+        {
+            return tool_error(&texts::e19(name));
+        }
         if let Some(error) = self.quota_refusal(&model) {
             return tool_error(&error);
         }
@@ -847,7 +931,11 @@ impl Actor {
                 Some(tasks) => format!("Tu parte: {}\n\n{brief}", tasks[index]),
                 None => brief.to_owned(),
             };
-            match self.anthill_create_worker(id, &anthill_id, worker, &encargo, &model, share) {
+            // AH-18: de qué conversación se copia la historia, y de qué miembro.
+            let fork_arg = fork_source
+                .as_ref()
+                .map(|(conversacion, name, _)| (conversacion, name.as_str()));
+            match self.anthill_create_worker(id, worker, &encargo, &model, share, fork_arg) {
                 Ok(made) => created.push(made),
                 Err(error) => return tool_error(&error),
             }
@@ -884,44 +972,85 @@ impl Actor {
         )
     }
 
-    /// El nombre en el tablero de quien habla desde `id`: el suyo si es un worker, `coordinator` si
-    /// es la conversación del coordinador.
-    fn anthill_name_of(&self, id: &ConversacionId) -> Option<String> {
+    /// El hormiguero al que pertenece una conversación y el nombre de quien habla desde ella: el
+    /// suyo si es un worker, `coordinator` y el propio si es la del coordinador.
+    fn anthill_home_of(&self, id: &ConversacionId) -> Option<(HormigueroId, String)> {
         let conversacion = &self.conversations.get(id)?.info.conversacion;
         Some(match &conversacion.hormiga {
-            Some(hormiga) => hormiga.nombre.clone(),
-            None => "coordinator".to_owned(),
+            Some(hormiga) => (hormiga.hormiguero.clone(), hormiga.nombre.clone()),
+            None => (HormigueroId(id.0.clone()), "coordinator".to_owned()),
         })
     }
 
     /// Crea un worker ya comprobado: su conversación, su encargo en el tablero y su miembro. Sin
     /// `worktree`, le pide el primer turno; con él, espera a que su worktree esté creado. Quien lo
-    /// añade se deduce de `id`: firma el encargo y queda en `anadido_por` (AH-17).
+    /// añade se deduce de `id`: firma el encargo y queda en `anadido_por` (AH-17). Con `fork`
+    /// (AH-18) la conversación se bifurca de la del origen con la misma mecánica de la orden de
+    /// bifurcar, y su primer turno lleva la historia copiada y el aviso T7e.
     fn anthill_create_worker(
         &mut self,
         id: &ConversacionId,
-        anthill_id: &HormigueroId,
         name: &str,
         brief: &str,
         model: &ModeloWorker,
         worktree: bool,
+        fork: Option<(&ConversacionId, &str)>,
     ) -> Result<(ConversacionId, u64), String> {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
             return Err(texts::E01.to_owned());
         };
-        let quien = self
-            .anthill_name_of(id)
-            .ok_or_else(|| texts::E01.to_owned())?;
+        // El hormiguero y el nombre de quien añade, del mismo sitio del que salió la comprobación
+        // de `add`.
+        let Some((anthill_id, quien)) = self.anthill_home_of(id) else {
+            return Err(texts::E01.to_owned());
+        };
+        // AH-18: la historia del origen, sus raíces reescritas y el punto hasta el que se copió. El
+        // error es el de la orden de bifurcar, tal cual. Sin último mensaje (un origen recién creado,
+        // con su primer turno sin llegar a empezar) la copia nace con la historia vacía.
+        let forked = match fork {
+            Some((source, origen)) => {
+                let hasta = self
+                    .conversations
+                    .get(source)
+                    .and_then(|state| state.last_message.clone());
+                let bifurcada = hasta.clone().map(|mensaje| Bifurcacion {
+                    conversacion: source.clone(),
+                    mensaje,
+                });
+                match self.fork_material(source, hasta.as_ref()) {
+                    Ok(material) => Some((material, origen.to_owned(), bifurcada)),
+                    Err((_, message)) => return Err(message),
+                }
+            }
+            None => None,
+        };
         // Mismas raíces y mismo modo que quien lo añade, como un worker de Orquestar: así un
-        // ayudante hereda los permisos del coordinador y nunca más (invariante 2 de la guía).
-        let mut roots = parent.conversacion.raices.clone();
+        // ayudante hereda los permisos del coordinador y nunca más (invariante 2 de la guía). Con
+        // fork, las raíces son las de la conversación copiada (las mismas carpetas que las del
+        // coordinador) y el modo, el del coordinador.
+        let mut roots = match &forked {
+            Some((material, _, _)) => material.roots.clone(),
+            None => parent.conversacion.raices.clone(),
+        };
+        if forked.is_none() {
+            for root in &mut roots {
+                root.id = RaizId(self.next_id("r"));
+            }
+        }
         for root in &mut roots {
-            root.id = RaizId(self.next_id("r"));
             root.origen = OrigenRaiz::Concesion;
             if root.estado_config == EstadoConfig::SinCargar {
                 root.estado_config = EstadoConfig::Rechazada;
             }
         }
+        let modo_permisos = match &forked {
+            Some(_) => self
+                .conversations
+                .get(&ConversacionId(anthill_id.0.clone()))
+                .map(|state| state.info.conversacion.modo_permisos)
+                .unwrap_or(parent.conversacion.modo_permisos),
+            None => parent.conversacion.modo_permisos,
+        };
         let worker_id = ConversacionId(self.next_id("c"));
         let info = ConversationInfo {
             conversacion: Conversacion {
@@ -931,7 +1060,7 @@ impl Actor {
                 titulo_manual: false,
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
-                modo_permisos: parent.conversacion.modo_permisos,
+                modo_permisos,
                 agente: model.agente.clone(),
                 modelo: model.modelo.clone(),
                 esfuerzo: model.esfuerzo.clone(),
@@ -950,7 +1079,12 @@ impl Actor {
                 carpeta: None,
                 revision: None,
                 revisa_a: None,
-                bifurcada_de: None,
+                // AH-18: de qué conversación y de qué mensaje nació, como la copia de la orden de
+                // bifurcar.
+                bifurcada_de: match &forked {
+                    Some((_, _, bifurcada)) => bifurcada.clone(),
+                    None => None,
+                },
                 anthill: EquipoAnthill::default(),
                 hormiga: Some(Hormiga {
                     hormiguero: anthill_id.clone(),
@@ -973,6 +1107,10 @@ impl Actor {
             },
         );
         self.save_conversation(&worker_id);
+        // AH-18: los mensajes del origen se copian con la misma función de la orden de bifurcar.
+        if let Some((material, _, _)) = &forked {
+            self.fork_copy(&worker_id, material);
+        }
         self.emit(CoreEvent::ConversationChanged { info });
         self.share_grants(id, &worker_id, &roots);
         let push = self.user_asked_push(id);
@@ -980,7 +1118,7 @@ impl Actor {
             self.ask_before_push(&worker_id);
         }
         let Some(post) = self.anthill_append(
-            anthill_id,
+            &anthill_id,
             &quien,
             &format!("@{name} {brief}"),
             TipoPost::Encargo,
@@ -990,7 +1128,7 @@ impl Actor {
             );
         };
         let seq = post.seq;
-        if let Some(anthill) = self.anthills.get_mut(anthill_id) {
+        if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
             // Un worker nuevo reabre el enjambre: `[done]` se puede volver a publicar después.
             anthill.terminado = false;
             anthill.miembros.push(Miembro {
@@ -1013,10 +1151,10 @@ impl Actor {
                 eliminado: false,
             });
         }
-        self.save_anthill(anthill_id);
+        self.save_anthill(&anthill_id);
         // El worker nuevo ya está en el hormiguero con su encargo leído y avisado: no se le timbra dos
         // veces por él. A los demás, si el encargo los nombra, sí.
-        self.anthill_ring(anthill_id, &post);
+        self.anthill_ring(&anthill_id, &post);
         if worktree {
             let Some(base) = roots.first().map(|root| root.ruta.clone()) else {
                 return Err(
@@ -1032,6 +1170,16 @@ impl Actor {
             let messages = self.messages.clone();
             let hormiguero = anthill_id.clone();
             let nombre = name.to_owned();
+            // AH-18: la historia copiada espera con su primer turno a que el worktree esté.
+            if let Some((material, origen, _)) = &forked {
+                self.anthill_forks_pending.insert(
+                    (anthill_id.clone(), name.to_owned()),
+                    ForkPending {
+                        origen: origen.clone(),
+                        historia: material.history.clone(),
+                    },
+                );
+            }
             self.anthill_worktrees_pending
                 .insert((hormiguero.clone(), nombre.clone()));
             tokio::spawn(async move {
@@ -1047,12 +1195,17 @@ impl Actor {
                     .await;
             });
         } else {
-            self.anthill_first_turn(anthill_id, &worker_id, name, seq, brief);
+            // AH-18: con la historia copiada delante y el aviso de quién era.
+            let fork_turn = forked
+                .as_ref()
+                .map(|(material, origen, _)| (origen.as_str(), material.history.as_str()));
+            self.anthill_first_turn(&anthill_id, &worker_id, name, seq, brief, fork_turn);
         }
         Ok((worker_id, seq))
     }
 
-    /// El primer turno de un worker: su encargo como aviso y sus reglas con el encargo (T7a).
+    /// El primer turno de un worker: su encargo como aviso y sus reglas con el encargo (T7a). Con
+    /// `fork` (AH-18), delante van la historia copiada de su origen y el aviso T7e.
     fn anthill_first_turn(
         &mut self,
         id: &HormigueroId,
@@ -1060,14 +1213,21 @@ impl Actor {
         name: &str,
         seq: u64,
         brief: &str,
+        fork: Option<(&str, &str)>,
     ) {
         let push = self.user_asked_push(&ConversacionId(id.0.clone()));
+        let prompt = match fork {
+            Some((origen, history)) => {
+                texts::forked_first_prompt(name, origen, push, seq, brief, history)
+            }
+            None => texts::first_prompt(name, push, seq, brief),
+        };
         let _ = self.request_turn(
             conversation.clone(),
             vec![Parte::Notice {
                 texto: format!("Encargo (#{seq}): {brief}"),
             }],
-            texts::first_prompt(name, push, seq, brief),
+            prompt,
         );
     }
 
@@ -1122,6 +1282,14 @@ impl Actor {
         let Some(conversation) = miembro.conversacion.clone() else {
             return;
         };
+        // Su historia bifurcada espera aquí con el primer turno: se consuma llegue como llegue el
+        // worktree, porque sin él no hay turno (AH-18).
+        let fork = self
+            .anthill_forks_pending
+            .remove(&(id.clone(), name.to_owned()));
+        let fork_turn = fork
+            .as_ref()
+            .map(|pendiente| (pendiente.origen.as_str(), pendiente.historia.as_str()));
         match result {
             Ok(path) => {
                 if let Some(state) = self.conversations.get_mut(&conversation) {
@@ -1142,9 +1310,10 @@ impl Actor {
                     member.worktree = Some(path);
                 }
                 self.save_anthill(id);
-                // Ahora sí: el primer turno, ya con su carpeta.
+                // Ahora sí: el primer turno, ya con su carpeta. Con la historia copiada si nació
+                // bifurcado (AH-18), que esperaba aquí con él.
                 if let Some((seq, encargo)) = self.anthill_encargo(id, name) {
-                    self.anthill_first_turn(id, &conversation, name, seq, &encargo);
+                    self.anthill_first_turn(id, &conversation, name, seq, &encargo, fork_turn);
                 }
             }
             Err(error) => {
@@ -1410,6 +1579,9 @@ impl Actor {
             return Err(texts::e11(name));
         };
         self.anthill_worktrees_pending
+            .remove(&(id.clone(), name.to_owned()));
+        // Su historia bifurcada, si esperaba al worktree, ya no hace falta (AH-18).
+        self.anthill_forks_pending
             .remove(&(id.clone(), name.to_owned()));
         if matches!(
             member.papel,

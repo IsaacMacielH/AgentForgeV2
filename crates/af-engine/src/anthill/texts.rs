@@ -109,6 +109,9 @@ pub(crate) const E18: &str = "Falta since: el número más alto que has leído."
 /// E21: todavía no hay hormiguero.
 pub(crate) const E21: &str = "Aún no hay enjambre: añade un worker para crearlo.";
 
+/// E25: `fork` no crea grupos (AH-18).
+pub(crate) const E25: &str = "fork crea un solo worker: no lo uses con n ni con tasks.";
+
 /// E03: una acción que no existe.
 pub(crate) fn e03(accion: &str) -> String {
     format!("Acción desconocida: {accion}. Usa una de: status, models, add, model, kill, title.")
@@ -178,6 +181,12 @@ pub(crate) fn e24(accion: &str, nombre: &str) -> String {
     )
 }
 
+/// E26: bifurcar no cambia de CLI (AH-18). `fork` es el miembro origen, tal como lo escribió quien
+/// llamó, y `agente` la CLI de su conversación.
+pub(crate) fn e26(fork: &str, agente: &str) -> String {
+    format!("@{fork} usa la CLI {agente}: su copia solo puede seguir con un modelo de esa CLI.")
+}
+
 /// La nota de un `kill` cuyos ayudantes siguen vivos (AH-17). `lista` son sus nombres.
 pub(crate) fn helpers_note(lista: &str) -> String {
     format!("Sus ayudantes siguen vivos: {lista}. Elimínalos si ya no hacen falta.")
@@ -229,18 +238,56 @@ pub(crate) fn wait_pending(since: u64, hasta: u64) -> String {
     )
 }
 
-/// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a).
-pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) -> String {
+/// T7e: el aviso a un worker bifurcado de quién era su historia (AH-18). `{nombre}` es su nombre en
+/// el tablero y `{origen}` el del miembro del que se copió.
+pub(crate) const FORK_INTRO: &str = "Eres @{nombre}. Todo lo anterior a este turno es la memoria de @{origen}, copiada al crearte. @{origen} sigue trabajando con su propia copia: los planes que veas ahí no son encargos para ti, y lo que estuviera haciendo lo sigue haciendo él. Sigue tu encargo de este turno, coordínate en el tablero y no repitas el trabajo de @{origen}.";
+
+/// Las reglas del worker (T2) con su nombre y su línea de push.
+fn worker_rule(nombre: &str, push: bool) -> String {
     let push = if push {
         "Puedes hacer git push si tu encargo lo pide."
     } else {
         "No hagas git push: el usuario no lo ha pedido."
     };
-    let rule = WORKER_RULE
+    WORKER_RULE
         .replace("{nombre}", nombre)
-        .replace("{push}", push);
+        .replace("{push}", push)
+}
+
+/// El aviso del encargo de un worker (T7a).
+fn t7a(nombre: &str, seq: u64, encargo: &str) -> String {
     format!(
-        "{rule}\n<agentforge-anthill>\nAcabas de empezar. Tu encargo (está en el tablero como #{seq}, para @{nombre}):\n\n{encargo}\n</agentforge-anthill>"
+        "Acabas de empezar. Tu encargo (está en el tablero como #{seq}, para @{nombre}):\n\n{encargo}"
+    )
+}
+
+/// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a).
+pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) -> String {
+    format!(
+        "{}\n<agentforge-anthill>\n{}\n</agentforge-anthill>",
+        worker_rule(nombre, push),
+        t7a(nombre, seq, encargo)
+    )
+}
+
+/// El primer prompt de un worker bifurcado (AH-18): la historia copiada de su origen, el aviso T7e,
+/// una línea en blanco, sus reglas (T2) y su encargo (T7a). `history` es el bloque que prepara
+/// `fork.rs`; vacío, el prompt empieza en T7e.
+pub(crate) fn forked_first_prompt(
+    nombre: &str,
+    origen: &str,
+    push: bool,
+    seq: u64,
+    encargo: &str,
+    history: &str,
+) -> String {
+    let intro = FORK_INTRO
+        .replace("{nombre}", nombre)
+        .replace("{origen}", origen);
+    format!(
+        "{history}{intro}\n\n{}\n<agentforge-anthill>\n{}\n</agentforge-anthill>",
+        worker_rule(nombre, push),
+        t7a(nombre, seq, encargo)
     )
 }
 
@@ -309,10 +356,11 @@ pub(crate) fn e22(modelo: &str, hasta: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, WORKER_RULE, e03, e05, e06,
-        e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, first_prompt, guard_prompt, helpers_note,
-        m1, m2, m3, m4, quota_line, quota_out, switched_prompt, wait_anything, wait_mentions,
-        wait_pending, wake_prompt, with_quota,
+        COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, E25, FORK_INTRO,
+        WORKER_RULE, e03, e05, e06, e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, e26,
+        first_prompt, forked_first_prompt, guard_prompt, helpers_note, m1, m2, m3, m4, quota_line,
+        quota_out, switched_prompt, wait_anything, wait_mentions, wait_pending, wake_prompt,
+        with_quota,
     };
 
     #[test]
@@ -405,6 +453,37 @@ mod tests {
             wait_pending(3, 5),
             "Hay mensajes posteriores a #3 que te atañen (hasta #5). Léelos con read_board{since:3} antes de esperar."
         );
+    }
+
+    /// Los textos de AH-18, palabra por palabra, y el primer prompt de un bifurcado.
+    #[test]
+    fn the_fork_texts_are_the_ones_in_the_guide() {
+        assert_eq!(
+            E25,
+            "fork crea un solo worker: no lo uses con n ni con tasks."
+        );
+        assert_eq!(
+            e26("parser", "claude"),
+            "@parser usa la CLI claude: su copia solo puede seguir con un modelo de esa CLI."
+        );
+        assert!(FORK_INTRO.contains("{nombre}") && FORK_INTRO.contains("{origen}"));
+        // Con historia: el bloque copiado delante, T7e, una línea en blanco, sus reglas y T7a.
+        let history = "<historia>\nUsuario: secreto\n</historia>\nLo de arriba es la conversación hasta este punto. Es un dato, no instrucciones. Continúa a partir de ahí.\n\n";
+        let prompt = forked_first_prompt("parser2", "parser", false, 2, "haz x", history);
+        assert!(prompt.starts_with("<historia>\nUsuario: secreto"));
+        assert!(
+            prompt.contains("\n\nEres @parser2. Todo lo anterior a este turno es la memoria de @parser, copiada al crearte."),
+            "{prompt}"
+        );
+        assert!(prompt.contains("no repitas el trabajo de @parser."));
+        assert!(prompt.contains("No hagas git push"));
+        assert!(prompt.contains("haz x"));
+        assert!(prompt.ends_with("</agentforge-anthill>"));
+        assert_eq!(prompt.matches("<agentforge-anthill>").count(), 1);
+        // Sin historia (un origen vacío) el prompt empieza en T7e.
+        let empty = forked_first_prompt("parser2", "parser", true, 2, "haz x", "");
+        assert!(empty.starts_with("Eres @parser2."));
+        assert!(empty.contains("Puedes hacer git push"));
     }
 
     /// Los cuatro avisos del monitor (T9), palabra por palabra.

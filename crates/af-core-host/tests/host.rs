@@ -6178,6 +6178,218 @@ async fn share_outside_git_is_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_forked_worker_starts_with_its_source_history() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El encargo de parser hace que su respuesta quede solo en su hilo: el estado del enjambre
+    // tal como él lo leyó.
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "status"}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    // El coordinador bifurca a parser: parser2 nace con su conversación copiada.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "parser2", "brief": "calla", "fork": "parser",
+                },
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"name\":\"parser2\"").await;
+    assert!(reply.contains("\"status\":\"added\""), "{reply}");
+    let parser2 = anthill_thread(&mut client, &id, "parser2").await;
+    // Su primer turno lleva la historia copiada, y fake-agent la repite al responder: en ella está
+    // la respuesta de parser, un texto que solo estaba en la conversación del origen.
+    let fork_reply = client.wait_text(&parser2, "<historia>").await;
+    assert!(fork_reply.contains("Agente: anthill:"), "{fork_reply}");
+    assert!(fork_reply.contains("\"role\":\"monitor\""), "{fork_reply}");
+    assert!(
+        fork_reply.contains("la memoria de @parser, copiada al crearte"),
+        "{fork_reply}"
+    );
+    assert!(fork_reply.contains("Eres @parser2"), "{fork_reply}");
+    // La conversación del origen sigue ahí, con su respuesta entera.
+    assert!(client.messages(&parser).await.iter().any(|mensaje| {
+        mensaje.partes.iter().any(|parte| {
+            matches!(
+                parte,
+                Parte::Text { texto } if texto.contains("\"role\":\"monitor\"")
+            )
+        })
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forking_across_clis_is_refused() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, mixed_worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    // El modelo pedido es de otra CLI: la copia solo puede seguir en la del origen.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "parser2", "brief": "calla",
+                    "model": "codex", "fork": "parser",
+                },
+            }])),
+        )
+        .await;
+    let reply = client
+        .wait_text(&id, "solo puede seguir con un modelo de esa CLI")
+        .await;
+    assert!(
+        reply.contains(
+            "@parser usa la CLI claude: su copia solo puede seguir con un modelo de esa CLI."
+        ),
+        "{reply}"
+    );
+    // No se creó a nadie.
+    let snapshot = client.snapshot().await;
+    assert!(
+        snapshot
+            .hormigueros
+            .iter()
+            .flat_map(|hormiguero| &hormiguero.miembros)
+            .all(|miembro| miembro.nombre != "parser2")
+    );
+    // Sin model se coge el primero de la CLI del origen; si la lista no tiene ninguno, lo mismo.
+    let codex = client.conversation_with(&folder, "codex").await;
+    assert_eq!(
+        client
+            .call(Command::SetWorkMode {
+                conversation: codex.clone(),
+                forma: FormaTrabajo::Anthill,
+                equipo: Equipo::default(),
+                anthill: EquipoAnthill {
+                    modelos: vec![ModeloWorker {
+                        agente: "claude".into(),
+                        modelo: None,
+                        esfuerzo: None,
+                    }],
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+    client
+        .say(
+            &codex,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "ayudante", "brief": "calla", "fork": "coordinator",
+                },
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&codex, "usa la CLI codex").await;
+    assert!(
+        reply.contains(
+            "@coordinator usa la CLI codex: su copia solo puede seguir con un modelo de esa CLI."
+        ),
+        "{reply}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forking_a_busy_member_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "lento",
+                "espera 5000 calla"
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let lento = anthill_thread(&mut client, &id, "lento").await;
+    // Mientras lento trabaja, bifurcarlo se rechaza como el cambio de modelo.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "hijo", "brief": "calla", "fork": "lento",
+                },
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "está a mitad de un turno").await;
+    assert!(
+        reply.contains(
+            "@lento está a mitad de un turno. Cámbiale el modelo cuando status diga que espera."
+        ),
+        "{reply}"
+    );
+    // Y el coordinador tampoco puede bifurcarse a sí mismo: está en su propio turno.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill",
+                "arguments": {
+                    "action": "add", "name": "hijo", "brief": "calla", "fork": "coordinator",
+                },
+            }])),
+        )
+        .await;
+    let reply = client
+        .wait_text(&id, "@coordinator está a mitad de un turno")
+        .await;
+    assert!(
+        reply.contains("@coordinator está a mitad de un turno."),
+        "{reply}"
+    );
+    // No se creó a nadie, y lento termina su turno sin copias.
+    let snapshot = client.snapshot().await;
+    assert!(
+        snapshot
+            .hormigueros
+            .iter()
+            .flat_map(|hormiguero| &hormiguero.miembros)
+            .all(|miembro| miembro.nombre != "hijo")
+    );
+    assert_eq!(
+        client.wait_text(&lento, "Sin publicar.").await,
+        "Sin publicar."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_waiting_worker_changes_model_within_its_cli_and_wakes() {
     let core = Core::start();
     let mut client = core.client().await;
