@@ -370,10 +370,10 @@ fn anthill_definitions() -> Vec<Value> {
     vec![
         define(
             "anthill",
-            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él.",
+            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él. `channel` gestiona los canales del tablero: crea y archiva solo el coordinador; apuntarse y desapuntarse puede hacerlo cualquiera, y apuntar a otro, solo el coordinador.",
             &json!({
-                "action": {"type": "string", "enum": ["status", "models", "add", "model", "kill", "title"], "description": "La acción."},
-                "name": {"type": "string", "description": "Nombre del worker en el tablero, para add, model y kill. Corto, en minúsculas, sin espacios: el de su trabajo."},
+                "action": {"type": "string", "enum": ["status", "models", "add", "model", "kill", "title", "channel"], "description": "La acción."},
+                "name": {"type": "string", "description": "Nombre del worker en el tablero, para add, model y kill; en channel, el miembro que se apunta o se quita. Corto, en minúsculas, sin espacios: el de su trabajo."},
                 "brief": {"type": "string", "description": "El encargo, para add: qué es suyo, qué no debe tocar, qué significa terminado y a quién nombrar al publicar. Es público."},
                 "model": {"type": "string", "description": "Para add y model: un modelo de la lista de models. Sin valor en add, el primero de la lista."},
                 "title": {"type": "string", "description": "Para title: un título corto del enjambre."},
@@ -381,23 +381,31 @@ fn anthill_definitions() -> Vec<Value> {
                 "tasks": {"type": "array", "items": {"type": "string"}, "description": "Para add: un trozo por worker (<name>-1 … <name>-<k>). Cada uno recibe su trozo y, debajo, el brief común."},
                 "workspace": {"type": "string", "enum": ["inherit", "share"], "description": "Para add: inherit (por defecto) trabaja en tus carpetas; share le da un worktree de Git propio, para quien escribe a la vez que otros."},
                 "fork": {"type": "string", "description": "Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero."},
+                "op": {"type": "string", "enum": ["create", "subscribe", "unsubscribe", "archive", "list"], "description": "La operación, para channel."},
+                "channel": {"type": "string", "description": "El canal, para channel, post_message y read_board. Su nombre, sin la #."},
+                "topic": {"type": "string", "description": "Para channel create: una línea de qué es esta área."},
+                "channels": {"type": "array", "items": {"type": "string"}, "description": "Para add: los canales del worker nuevo. El encargo se publica en el primero, que pasa a ser su canal por defecto."},
             }),
             &["action"],
         ),
         define(
             "post_message",
-            "Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta.",
-            &json!({"text": {"type": "string", "description": "El mensaje."}}),
+            "Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta. Con channel lo publicas en ese canal (main vale); sin él, en tu canal por defecto, o en main.",
+            &json!({
+                "text": {"type": "string", "description": "El mensaje."},
+                "channel": {"type": "string", "description": "El canal donde publicarlo. Sin valor, tu canal por defecto; main es el tablero de todos."},
+            }),
             &["text"],
         ),
         define(
             "read_board",
-            "Lee el tablero del enjambre, de más antiguo a más nuevo. Cada mensaje tiene un número (seq): pasa en since el último que has visto para leer solo lo posterior, o en seqs los que quieres y nada más. Sin since, los más recientes.",
+            "Lee el tablero del enjambre, de más antiguo a más nuevo. Cada mensaje tiene un número (seq): pasa en since el último que has visto para leer solo lo posterior, o en seqs los que quieres y nada más. Sin since, los más recientes. Con channel lees solo ese canal (main y * también valen); sin él, lo que tú ves: main, tus canales y lo que te nombre.",
             &json!({
                 "since": {"type": "integer", "description": "Devuelve los mensajes más antiguos posteriores a este número."},
                 "limit": {"type": "integer", "description": "Cuántos como mucho. 20 si no se indica; 200 como máximo."},
                 "seqs": {"type": "array", "items": {"type": "integer"}, "description": "Exactamente estos mensajes, sin mirar since ni limit. Un número que no existe se omite."},
                 "status": {"type": "boolean", "description": "En lugar de mensajes, la lista de miembros: su estado, con qué despiertan y su último mensaje."},
+                "channel": {"type": "string", "description": "Solo ese canal: main, el nombre de uno, o * para todos. Sin valor, lo que tú ves."},
             }),
             &[],
         ),
@@ -817,6 +825,64 @@ mod tests {
         assert_eq!(
             properties["fork"]["description"],
             "Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero."
+        );
+        // AH-19: la acción channel, sus propiedades y las de post_message y read_board.
+        assert_eq!(
+            properties["action"]["enum"],
+            json!([
+                "status", "models", "add", "model", "kill", "title", "channel"
+            ])
+        );
+        assert_eq!(
+            properties["name"]["description"],
+            "Nombre del worker en el tablero, para add, model y kill; en channel, el miembro que se apunta o se quita. Corto, en minúsculas, sin espacios: el de su trabajo."
+        );
+        assert_eq!(
+            properties["op"]["enum"],
+            json!(["create", "subscribe", "unsubscribe", "archive", "list"])
+        );
+        assert_eq!(
+            properties["op"]["description"],
+            "La operación, para channel."
+        );
+        assert_eq!(properties["channel"]["type"], "string");
+        assert_eq!(
+            properties["channel"]["description"],
+            "El canal, para channel, post_message y read_board. Su nombre, sin la #."
+        );
+        assert_eq!(properties["topic"]["type"], "string");
+        assert_eq!(
+            properties["topic"]["description"],
+            "Para channel create: una línea de qué es esta área."
+        );
+        assert_eq!(properties["channels"]["items"]["type"], "string");
+        assert_eq!(
+            properties["channels"]["description"],
+            "Para add: los canales del worker nuevo. El encargo se publica en el primero, que pasa a ser su canal por defecto."
+        );
+        let post = tools
+            .iter()
+            .find(|tool| tool["name"] == "post_message")
+            .expect("hay herramienta post_message");
+        assert_eq!(
+            post["inputSchema"]["properties"]["channel"]["type"],
+            "string"
+        );
+        assert_eq!(
+            post["inputSchema"]["properties"]["channel"]["description"],
+            "El canal donde publicarlo. Sin valor, tu canal por defecto; main es el tablero de todos."
+        );
+        let read = tools
+            .iter()
+            .find(|tool| tool["name"] == "read_board")
+            .expect("hay herramienta read_board");
+        assert_eq!(
+            read["inputSchema"]["properties"]["channel"]["type"],
+            "string"
+        );
+        assert_eq!(
+            read["inputSchema"]["properties"]["channel"]["description"],
+            "Solo ese canal: main, el nombre de uno, o * para todos. Sin valor, lo que tú ves."
         );
     }
 
