@@ -2535,6 +2535,7 @@ mod tests {
             coordinador: ConversacionId(id.into()),
             titulo: format!("Hormiguero {id}"),
             miembros: Vec::new(),
+            canales: Vec::new(),
             cabeza: 0,
             terminado: false,
             creado_ms: 1,
@@ -2550,6 +2551,7 @@ mod tests {
             tipo: af_core::model::TipoPost::Normal,
             menciones: Vec::new(),
             todos: false,
+            canal: None,
         }
     }
 

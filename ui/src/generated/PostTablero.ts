@@ -32,4 +32,8 @@ menciones: Array<string>,
 /**
  * Lleva `@todos`.
  */
-todos: boolean, };
+todos: boolean, 
+/**
+ * Su canal (AH-19). Sin valor, `main`; los nombres van sin `#`.
+ */
+canal: string | null, };

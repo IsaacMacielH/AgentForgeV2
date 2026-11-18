@@ -73,6 +73,11 @@ encargo: number | null,
  */
 worktree: string | null, 
 /**
+ * Sus canales, en orden de apuntado (AH-19). El primero es su canal por defecto; vacío,
+ * publica en `main`.
+ */
+canales: Array<string>, 
+/**
  * Si se eliminó. Es definitivo: su nombre no se reutiliza.
  */
 eliminado: boolean, };

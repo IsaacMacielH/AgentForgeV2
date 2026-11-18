@@ -242,6 +242,7 @@ mod tests {
                 .map(|nombre| (*nombre).to_string())
                 .collect(),
             todos,
+            canal: None,
         }
     }
 

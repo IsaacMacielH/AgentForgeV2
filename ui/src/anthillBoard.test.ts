@@ -23,6 +23,7 @@ const post = (seq: number, autor: string, texto = "", ms = seq * 1000, extra: Pa
   tipo: "normal",
   menciones: [],
   todos: false,
+  canal: null,
   ...extra,
 });
 

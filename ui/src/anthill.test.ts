@@ -104,6 +104,7 @@ const miembro = (nombre: string, extra: Partial<Miembro> = {}): Miembro => ({
   anadido_por: "coordinator",
   encargo: null,
   worktree: null,
+  canales: [],
   eliminado: false,
   ...extra,
 });
@@ -113,6 +114,7 @@ const enjambre = (...miembros: Miembro[]): Hormiguero => ({
   coordinador: "h1",
   titulo: "prueba",
   miembros: [miembro("coordinator", { papel: "coordinador", conversacion: "h1" }), ...miembros],
+  canales: [],
   cabeza: 0,
   terminado: false,
   creado_ms: 0,

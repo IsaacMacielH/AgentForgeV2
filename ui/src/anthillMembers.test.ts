@@ -35,6 +35,7 @@ const miembro = (nombre: string, extra: Partial<Miembro> = {}): Miembro => ({
   anadido_por: "coordinator",
   encargo: null,
   worktree: null,
+  canales: [],
   eliminado: false,
   ...extra,
 });
@@ -47,6 +48,7 @@ const hormiguero = (miembros: Miembro[], extra: Partial<Hormiguero> = {}): Hormi
   coordinador: "c-coordinador",
   titulo: "prueba",
   miembros,
+  canales: [],
   cabeza: 3,
   terminado: false,
   creado_ms: 0,
@@ -218,6 +220,7 @@ describe("los miembros de un hormiguero", () => {
       tipo: "normal",
       menciones: [],
       todos: false,
+      canal: null,
     });
     const posts = [post(1, "coordinator", "uno"), post(2, "lento", "suyo"), post(3, "coordinator", "dos")];
     expect(lastPostOf(posts, "coordinator")?.texto).toBe("dos");
@@ -233,6 +236,7 @@ describe("los miembros de un hormiguero", () => {
       tipo,
       menciones: [],
       todos: false,
+      canal: null,
     });
     const posts = [
       post(1, "coordinator", "@lento calla espera 4000", "encargo"),

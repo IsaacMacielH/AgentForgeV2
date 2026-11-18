@@ -316,8 +316,28 @@ pub struct Miembro {
     pub encargo: Option<u64>,
     /// Su worktree, si trabaja en uno.
     pub worktree: Option<String>,
+    /// Sus canales, en orden de apuntado (AH-19). El primero es su canal por defecto; vacío,
+    /// publica en `main`.
+    #[serde(default)]
+    pub canales: Vec<String>,
     /// Si se eliminó. Es definitivo: su nombre no se reutiliza.
     pub eliminado: bool,
+}
+
+/// Un canal del tablero de un hormiguero: un área de trabajo. `main` no está en la lista: es el
+/// tablero entero.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Canal {
+    /// Su nombre, como se escribe en el tablero: `ui`.
+    pub nombre: String,
+    /// Una línea de qué es esta área. Puede estar vacía.
+    pub tema: String,
+    /// El nombre del miembro que lo creó.
+    pub creado_por: String,
+    /// Archivado: se sigue leyendo, pero no se publica.
+    #[serde(default)]
+    pub archivado: bool,
 }
 
 /// Un hormiguero: un coordinador, sus workers y su tablero.
@@ -332,6 +352,9 @@ pub struct Hormiguero {
     pub titulo: String,
     /// Sus miembros, en orden de alta: el coordinador primero.
     pub miembros: Vec<Miembro>,
+    /// Sus canales, en orden de creación (AH-19).
+    #[serde(default)]
+    pub canales: Vec<Canal>,
     /// El `seq` del último mensaje del tablero.
     #[ts(type = "number")]
     pub cabeza: u64,
@@ -375,6 +398,10 @@ pub struct PostTablero {
     pub menciones: Vec<String>,
     /// Lleva `@todos`.
     pub todos: bool,
+    /// Su canal (AH-19). Sin valor, `main`; los nombres van sin `#`.
+    #[serde(default)]
+    #[ts(type = "string | null")]
+    pub canal: Option<String>,
 }
 
 /// Permisos de la conversación (Q7).

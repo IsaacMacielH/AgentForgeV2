@@ -537,6 +537,7 @@ describe("tareas programadas", () => {
       coordinador: id,
       titulo,
       miembros: [],
+      canales: [],
       cabeza: 0,
       terminado: false,
       creado_ms: 1,
@@ -556,6 +557,7 @@ describe("tareas programadas", () => {
       coordinador: "c1",
       titulo: "Uno",
       miembros: [],
+      canales: [],
       cabeza: 1,
       terminado: false,
       creado_ms: 1,
@@ -566,7 +568,7 @@ describe("tareas programadas", () => {
       {
         type: "board_posted",
         hormiguero: "h1",
-        post: { seq: 1, autor: "coordinator", texto: "hola", ms: 2, tipo: "normal", menciones: [], todos: false },
+        post: { seq: 1, autor: "coordinator", texto: "hola", ms: 2, tipo: "normal", menciones: [], todos: false, canal: null },
       },
     ]);
     expect(state.seq).toBe(2);
@@ -582,6 +584,7 @@ describe("tareas programadas", () => {
       tipo: "normal",
       menciones: [],
       todos: false,
+      canal: null,
     });
     // Un aviso de un tablero sin cargar no crea la clave.
     let state = events(initialState, [1, { type: "board_posted", hormiguero: "h1", post: post(1) }]);

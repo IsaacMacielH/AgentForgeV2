@@ -9,7 +9,7 @@ const post = (
   texto = "",
   ms = seq * 1000,
   extra: Partial<PostTablero> = {},
-): PostTablero => ({ seq, autor, texto, ms, tipo: "normal", menciones: [], todos: false, ...extra });
+): PostTablero => ({ seq, autor, texto, ms, tipo: "normal", menciones: [], todos: false, canal: null, ...extra });
 
 const miembro = (nombre: string, extra: Partial<Miembro> = {}): Miembro => ({
   nombre,
@@ -28,6 +28,7 @@ const miembro = (nombre: string, extra: Partial<Miembro> = {}): Miembro => ({
   anadido_por: "coordinator",
   encargo: null,
   worktree: null,
+  canales: [],
   eliminado: false,
   ...extra,
 });

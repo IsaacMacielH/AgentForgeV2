@@ -345,6 +345,7 @@ impl Actor {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            canales: Vec::new(),
             eliminado: false,
         };
         let monitor = Miembro {
@@ -364,6 +365,7 @@ impl Actor {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            canales: Vec::new(),
             eliminado: false,
         };
         self.anthills.insert(
@@ -373,6 +375,7 @@ impl Actor {
                 coordinador: id.clone(),
                 titulo: String::new(),
                 miembros: vec![coordinador, monitor],
+                canales: Vec::new(),
                 cabeza: 0,
                 terminado: false,
                 creado_ms: now_ms(),
@@ -406,6 +409,7 @@ impl Actor {
             tipo,
             menciones,
             todos,
+            canal: None,
         };
         if let Err(error) = self.storage.append_post(id, &post) {
             tracing::error!(%error, "no se pudo guardar el mensaje del tablero");
@@ -1152,6 +1156,7 @@ impl Actor {
                 anadido_por: quien.to_owned(),
                 encargo: Some(seq),
                 worktree: None,
+                canales: Vec::new(),
                 eliminado: false,
             });
         }

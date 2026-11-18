@@ -244,6 +244,7 @@ mod tests {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            canales: Vec::new(),
             eliminado: false,
         }
     }
@@ -272,6 +273,7 @@ mod tests {
             coordinador: ConversacionId("c-boss".to_owned()),
             titulo: "prueba".to_owned(),
             miembros,
+            canales: Vec::new(),
             cabeza,
             terminado: false,
             creado_ms: 0,
@@ -305,6 +307,7 @@ mod tests {
                 .map(|nombre| (*nombre).to_owned())
                 .collect(),
             todos,
+            canal: None,
         }
     }
 
