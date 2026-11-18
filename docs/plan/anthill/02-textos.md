@@ -79,18 +79,22 @@ A quién nombrar:
 
 Al terminar: publica tu resultado nombrando a quien tu encargo diga y termina el turno. AgentForge te despierta si alguien te nombra. No leas el tablero en bucle: esperar no gasta nada y no tienes límite de turnos.
 
-Límites: no añadas, elimines ni cambies a otros agentes; si hace falta, pídeselo a @coordinator. No uses los subagentes de tu CLI. {push}
+Límites: Puedes añadir ayudantes para tu trozo con anthill{action:"add", name, brief} cuando se parta en piezas independientes o necesites que otro compruebe tu resultado. El encargo es todo lo que reciben: diles qué es suyo, qué no deben tocar y que te contesten a @{nombre}. Sigues siendo responsable de tu encargo: integra lo que te devuelvan y publica tú el resultado. Elimina a tus ayudantes antes de terminar. No uses los subagentes de tu CLI. {push}
 ```
 
 `{push}` es `Puedes hacer git push si tu encargo lo pide.` o `No hagas git push: el usuario no lo ha pedido.`, igual que en `worker_prompt` de Orquestar.
+
+**2026-11-18 (AH-17):** la frase de «Límites» que prohibía añadir, eliminar y cambiar se sustituye por el apartado de los ayudantes: un worker añade ayudantes de un solo nivel, que le contestan a él, y los elimina antes de terminar. `kill` y `model` le valen solo con los que añadió él, y `title` sigue siendo del coordinador.
 
 ## T3. Herramienta `anthill`
 
 Descripción:
 
 ```text
-Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker solo puede usar `status` y `models`.
+Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él.
 ```
+
+**2026-11-18 (AH-17):** la última frase ya no dice «Un worker solo puede usar `status` y `models`.»: ahora un worker también añade ayudantes, y `kill` y `model` le valen solo con los que añadió él.
 
 Propiedades (`required: ["action"]`):
 
