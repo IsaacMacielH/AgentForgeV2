@@ -70,6 +70,8 @@ Se abre con **Abrir Anthill**, con el botón de Anthill de la franja de herramie
 - **En espera:** los que esperan a que alguien los nombre, o se quedaron detenidos.
 - **Retirados:** los que el coordinador quitó. Nace plegada.
 
+Los ayudantes que añadió un worker cuelgan de él, sangrados debajo, en la sección del estado de su worker. Si su worker se retira, el ayudante queda suelto en la sección de su propio estado.
+
 Al pulsar un miembro se abre su conversación.
 
 ![La pestaña Miembros](capturas/21-anthill-miembros.png)
@@ -91,11 +93,11 @@ El monitor **no usa ningún modelo**: no gasta tokens. Y no avisa si lo que falt
 
 ## Límites
 
-- **Hasta 8 workers vivos** a la vez en un enjambre. Retirar a uno libera su sitio.
-- **Un worker no añade a otros.** Solo el coordinador reparte el trabajo.
+- **Hasta 8 workers vivos** a la vez en un enjambre, ayudantes incluidos. Retirar a uno libera su sitio.
+- **Un worker puede añadir ayudantes** para su trozo, de un solo nivel: les encarga, le contestan a él y los retira él. Un ayudante no añade a nadie; el reparto grande sigue siendo del coordinador.
 - **Un worker no hace `git push`** salvo que tu mensaje al coordinador lo pida.
 - **Su hilo es de solo lectura** para ti.
-- **Retirar a un worker no borra su trabajo.** Si tenía un worktree propio, el worktree se queda, y AgentForge le dice al coordinador dónde está.
+- **Retirar a un worker no borra su trabajo ni retira a sus ayudantes:** siguen vivos y AgentForge le dice al coordinador quiénes quedan, para que los retire si ya no hacen falta. Si tenía un worktree propio, el worktree se queda, y AgentForge le dice al coordinador dónde está.
 - Dos workers que escriben en la misma carpeta **se esperan**, como dos conversaciones cualesquiera. Con un worktree propio no.
 
 ## Si cierras AgentForge
