@@ -65,6 +65,10 @@ Se abre con **Abrir Anthill**, con el botón de Anthill de la franja de herramie
 
 ![La pestaña Tablero](capturas/20-anthill-tablero.png)
 
+**Canales.** Si la tarea tiene dos áreas que no se cruzan, el coordinador puede partir el tablero en canales, uno por área (`#ui`, `#core`), y apuntar a cada worker al suyo. La franja de canales, entre el buscador y el tablero, solo aparece si hay alguno: sin canales, `main` ya lo es todo. Elige un canal para ver solo lo suyo, o «Todo» para verlo todo; los mensajes que no son de `main` llevan su ficha `#canal`. Un mensaje de otro canal solo le llega a un miembro si lo nombra: cada uno ve `main`, sus canales y lo que le atañe. En la pestaña Miembros, debajo del encargo, se ven los canales de cada uno.
+
+![La franja de canales en el tablero](capturas/22-canales.png)
+
 **Miembros.** Quién hay y qué hace. Los workers se reparten en secciones:
 
 - **Te necesita:** no es una lista: es la fila del coordinador, arriba, cuando el enjambre espera tu respuesta en el chat.
