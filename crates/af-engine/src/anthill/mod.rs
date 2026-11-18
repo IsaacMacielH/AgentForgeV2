@@ -895,8 +895,12 @@ impl Actor {
             return tool_error(&texts::e26(name, agente));
         }
         // AH-18: el origen no puede estar a mitad de un turno: su último mensaje aún se está
-        // escribiendo y no se puede copiar.
+        // escribiendo y no se puede copiar. Salvo que el origen sea quien llama: quien llama a
+        // `add` siempre está en un turno, así que el coordinador con `fork:"coordinator"` y un
+        // worker con su propio nombre se permiten, y la copia lleva la historia guardada hasta
+        // ese momento.
         if let Some((conversacion, name, _)) = &fork_source
+            && conversacion != id
             && self.conversation_busy(conversacion)
         {
             return tool_error(&texts::e19(name));

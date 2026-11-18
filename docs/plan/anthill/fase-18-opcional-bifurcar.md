@@ -17,6 +17,7 @@ AgentForge ya sabe bifurcar una conversación (`crates/af-engine/src/fork.rs`). 
    - El miembro debe existir (`e11`). Puede estar eliminado: su historia sigue ahí.
    - **Misma CLI:** una conversación solo se bifurca dentro de su CLI. Si el modelo pedido es de otra: `tool_error("@{fork} usa la CLI {agente}: su copia solo puede seguir con un modelo de esa CLI.")`. Sin `model`, se usa el primero de la lista que sea de esa CLI; si no hay ninguno, el mismo error.
    - El miembro origen no puede estar a mitad de un turno: `e19`.
+   - Salvo que el origen sea quien llama: el coordinador o un worker pueden bifurcarse a sí mismos, con la historia guardada hasta ese turno. (Añadido el 2026-11-18 por el orquestador: quien llama a `add` siempre está en un turno.)
    - Si `fork.rs` dice que esa CLI no admite bifurcar, devuelve su error tal cual.
 3. Crea la conversación del worker bifurcando la del origen, con las mismas funciones que usa la orden de bifurcar, y ponle `hormiga`, el título `Anthill · {name}` y los permisos del coordinador.
 4. Su primer prompt no es `first_prompt` sino este, más `T7a`:
@@ -33,6 +34,7 @@ AgentForge ya sabe bifurcar una conversación (`crates/af-engine/src/fork.rs`). 
 - `a_forked_worker_starts_with_its_source_history`: con `fake-agent`, el contexto del worker nuevo incluye un texto que solo estaba en la conversación del origen.
 - `forking_across_clis_is_refused`.
 - `forking_a_busy_member_is_refused`.
+- `the_coordinator_can_fork_itself`: el coordinador se bifurca a sí mismo desde su propio turno, y el worker nuevo recibe su historia guardada. (Añadido el 2026-11-18 por el orquestador.)
 
 ## Verificación
 

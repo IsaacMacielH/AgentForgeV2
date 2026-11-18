@@ -6355,25 +6355,6 @@ async fn forking_a_busy_member_is_refused() {
         ),
         "{reply}"
     );
-    // Y el coordinador tampoco puede bifurcarse a sí mismo: está en su propio turno.
-    client
-        .say(
-            &id,
-            &orquesta(&serde_json::json!([{
-                "tool": "anthill",
-                "arguments": {
-                    "action": "add", "name": "hijo", "brief": "calla", "fork": "coordinator",
-                },
-            }])),
-        )
-        .await;
-    let reply = client
-        .wait_text(&id, "@coordinator está a mitad de un turno")
-        .await;
-    assert!(
-        reply.contains("@coordinator está a mitad de un turno."),
-        "{reply}"
-    );
     // No se creó a nadie, y lento termina su turno sin copias.
     let snapshot = client.snapshot().await;
     assert!(
@@ -6387,6 +6368,62 @@ async fn forking_a_busy_member_is_refused() {
         client.wait_text(&lento, "Sin publicar.").await,
         "Sin publicar."
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_coordinator_can_fork_itself() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El add va por un comando guardado: la CLI recibe el guion expandido, pero el transcript
+    // guarda «/bifurca», así la historia copiada no lleva un «orquesta …» que fake-agent leería
+    // como guion en el primer turno del worker nuevo.
+    let add = orquesta(&serde_json::json!([{
+        "tool": "anthill",
+        "arguments": {
+            "action": "add", "name": "gemelo", "brief": "calla", "fork": "coordinator",
+        },
+    }]));
+    assert_eq!(
+        save_text(&mut client, saved_text(TipoTexto::Comando, "bifurca", &add)).await,
+        CommandResult::Done
+    );
+    // En un turno anterior, un texto que solo está en la conversación del coordinador.
+    client
+        .say(&id, "apunta: la frase secreta es arrecife")
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    // Después, desde su propio turno, el coordinador se bifurca: quien llama a add siempre está
+    // en un turno, así que se permite y la copia lleva la historia guardada hasta ese momento.
+    client.say(&id, "/bifurca").await;
+    let reply = client.wait_text(&id, "\"name\":\"gemelo\"").await;
+    assert!(reply.contains("\"status\":\"added\""), "{reply}");
+    let gemelo = anthill_thread(&mut client, &id, "gemelo").await;
+    // El primer turno de gemelo lleva la historia copiada, y fake-agent la repite al responder:
+    // en ella está la frase secreta, que solo estaba en el hilo del coordinador.
+    let fork_reply = client.wait_text(&gemelo, "<historia>").await;
+    assert!(
+        fork_reply.contains("Usuario: apunta: la frase secreta es arrecife"),
+        "{fork_reply}"
+    );
+    assert!(
+        fork_reply.contains("Agente: Turno 1. Recibí: apunta: la frase secreta es arrecife"),
+        "{fork_reply}"
+    );
+    assert!(
+        fork_reply.contains("la memoria de @coordinator, copiada al crearte"),
+        "{fork_reply}"
+    );
+    assert!(fork_reply.contains("Eres @gemelo"), "{fork_reply}");
+    // La conversación del coordinador sigue ahí, con su frase entera.
+    assert!(client.messages(&id).await.iter().any(|mensaje| {
+        mensaje.partes.iter().any(|parte| {
+            matches!(
+                parte,
+                Parte::Text { texto } if texto.contains("arrecife")
+            )
+        })
+    }));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
