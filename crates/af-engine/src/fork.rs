@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use af_core::ipc::{CommandResult, ConversationInfo, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{
     Autor, Bifurcacion, Conversacion, ConversacionId, Equipo, EquipoAnthill, FormaTrabajo, Mensaje,
-    MensajeId, ModoPermisos, Parte, RaizId, UsoConversacion,
+    MensajeId, ModoPermisos, Parte, Raiz, RaizId, UsoConversacion,
 };
 
 use crate::{Actor, ConversationState, now_ms};
@@ -106,7 +106,110 @@ fn copy_part(part: &Parte, root_map: &HashMap<RaizId, RaizId>) -> Option<Parte> 
     }
 }
 
+/// Lo que hace falta para copiar una conversación en otra nueva: sus mensajes, sus raíces con
+/// identificadores nuevos (y el mapa de la vieja a la nueva, para las partes que citan una) y el
+/// bloque de historia que la copia recibirá en su primer turno. Lo comparten la orden de bifurcar
+/// y el `add` de Anthill con `fork` (AH-18).
+pub(crate) struct ForkMaterial {
+    /// Los mensajes de la origen, del más antiguo al último.
+    pub(crate) messages: Vec<Mensaje>,
+    /// Las raíces de la origen con identificadores nuevos.
+    pub(crate) roots: Vec<Raiz>,
+    /// La raíz nueva que corresponde a cada raíz vieja.
+    pub(crate) root_map: HashMap<RaizId, RaizId>,
+    /// El bloque `<historia>` de los mensajes: va en el primer turno de la copia.
+    pub(crate) history: String,
+}
+
 impl Actor {
+    /// Lee la historia de una conversación hasta ese mensaje (o entera, si no se indica) y prepara
+    /// su copia: los mensajes, sus raíces con identificadores nuevos y el bloque de historia. Es la
+    /// mecánica común de la orden de bifurcar y del `add` de Anthill con `fork` (AH-18). `Err`
+    /// lleva el código y el texto: la orden los devuelve tal cual y `add` se queda con el texto.
+    pub(crate) fn fork_material(
+        &mut self,
+        source: &ConversacionId,
+        hasta: Option<&MensajeId>,
+    ) -> Result<ForkMaterial, (ErrorCode, String)> {
+        let Some(state) = self.conversations.get(source) else {
+            return Err((ErrorCode::NotFound, "la conversación no existe".to_owned()));
+        };
+        let raices = state.info.conversacion.raices.clone();
+        let messages = match hasta {
+            Some(message) => match self.storage.messages_until(source, message) {
+                Ok(messages) => messages,
+                Err(error) => {
+                    return Err((
+                        ErrorCode::Internal,
+                        format!("error al leer los mensajes: {error}"),
+                    ));
+                }
+            },
+            // Sin último mensaje no hay nada que copiar: la copia nace con la historia vacía.
+            None => Vec::new(),
+        };
+        if hasta.is_some() && messages.is_empty() {
+            return Err((
+                ErrorCode::NotFound,
+                "el mensaje no pertenece a la conversación".to_owned(),
+            ));
+        }
+        if messages.len() > MAX_FORK_MESSAGES {
+            return Err((
+                ErrorCode::BadRequest,
+                format!(
+                    "la historia tiene {} mensajes: el tope para bifurcar es {MAX_FORK_MESSAGES}",
+                    messages.len()
+                ),
+            ));
+        }
+        let mut roots = raices.clone();
+        for root in &mut roots {
+            root.id = RaizId(self.next_id("r"));
+        }
+        let root_map: HashMap<RaizId, RaizId> = raices
+            .iter()
+            .zip(&roots)
+            .map(|(old, new)| (old.id.clone(), new.id.clone()))
+            .collect();
+        let history = history_block(&messages);
+        Ok(ForkMaterial {
+            messages,
+            roots,
+            root_map,
+            history,
+        })
+    }
+
+    /// Copia los mensajes de una bifurcación a la conversación nueva, en orden y con sus raíces
+    /// reescritas, y deja apuntado el último como su mensaje corriente. Lo comparten la orden de
+    /// bifurcar y el `add` de Anthill con `fork` (AH-18): no hay otra forma de copiarlos.
+    pub(crate) fn fork_copy(&mut self, destino: &ConversacionId, material: &ForkMaterial) {
+        let mut last_copied_id = None;
+        for msg in &material.messages {
+            let new_msg_id = MensajeId(self.next_id("m"));
+            let partes: Vec<Parte> = msg
+                .partes
+                .iter()
+                .filter_map(|part| copy_part(part, &material.root_map))
+                .collect();
+            let copied_message = Mensaje {
+                id: new_msg_id.clone(),
+                parent_id: last_copied_id.clone(),
+                autor: msg.autor.clone(),
+                partes,
+                creado_ms: msg.creado_ms,
+                uso: None,
+            };
+            self.save_message(destino, &copied_message);
+            self.index_message(destino, &copied_message);
+            last_copied_id = Some(new_msg_id);
+        }
+        if let Some(state) = self.conversations.get_mut(destino) {
+            state.last_message = last_copied_id;
+        }
+    }
+
     pub(crate) fn fork_conversation(
         &mut self,
         id: &ConversacionId,
@@ -154,48 +257,15 @@ impl Actor {
             };
         }
 
-        // Obtener los mensajes hasta el indicado
-        let messages = match self.storage.messages_until(id, message) {
-            Ok(msgs) => msgs,
-            Err(error) => {
-                return CommandResult::Error {
-                    code: ErrorCode::Internal,
-                    message: format!("error al leer los mensajes: {error}"),
-                };
-            }
+        // La historia hasta el mensaje indicado, con las raíces clonadas y el bloque para el primer
+        // turno de la copia.
+        let material = match self.fork_material(id, Some(message)) {
+            Ok(material) => material,
+            Err((code, message)) => return CommandResult::Error { code, message },
         };
 
-        // Regla 1: NotFound si el mensaje no es suyo
-        if messages.is_empty() {
-            return CommandResult::Error {
-                code: ErrorCode::NotFound,
-                message: "el mensaje no pertenece a la conversación".to_owned(),
-            };
-        }
-
-        // Regla 1: BadRequest si la historia tiene más de MAX_FORK_MESSAGES mensajes
-        if messages.len() > MAX_FORK_MESSAGES {
-            return CommandResult::Error {
-                code: ErrorCode::BadRequest,
-                message: format!(
-                    "la historia tiene {} mensajes: el tope para bifurcar es {MAX_FORK_MESSAGES}",
-                    messages.len()
-                ),
-            };
-        }
-
         // Regla 3: Crea la conversación como hace delegate, sin tarea
-        let mut roots = source_conv.raices.clone();
-        for root in &mut roots {
-            root.id = RaizId(self.next_id("r"));
-        }
-
-        let root_map: HashMap<RaizId, RaizId> = source_conv
-            .raices
-            .iter()
-            .zip(&roots)
-            .map(|(old, new)| (old.id.clone(), new.id.clone()))
-            .collect();
+        let roots = material.roots.clone();
 
         let modo_permisos = match source_conv.modo_permisos {
             ModoPermisos::AccesoTotal => ModoPermisos::AceptarEdiciones,
@@ -254,7 +324,6 @@ impl Actor {
             hormiga: None,
         };
 
-        let history = history_block(&messages);
         let info = ConversationInfo {
             conversacion,
             turn: TurnState::Idle,
@@ -272,37 +341,14 @@ impl Actor {
                 last_message: None,
                 retry: None,
                 fallback_used: false,
-                pending_history: Some(history),
+                pending_history: Some(material.history.clone()),
             },
         );
         // Guardar la conversación primero en la base de datos para satisfacer la clave foránea de mensajes
         self.save_conversation(&new_conv_id);
 
         // Regla 4: Copia los mensajes de messages_until a la conversación nueva, en orden
-        let mut last_copied_id = None;
-        for msg in &messages {
-            let new_msg_id = MensajeId(self.next_id("m"));
-            let partes: Vec<Parte> = msg
-                .partes
-                .iter()
-                .filter_map(|part| copy_part(part, &root_map))
-                .collect();
-            let copied_message = Mensaje {
-                id: new_msg_id.clone(),
-                parent_id: last_copied_id.clone(),
-                autor: msg.autor.clone(),
-                partes,
-                creado_ms: msg.creado_ms,
-                uso: None,
-            };
-            self.save_message(&new_conv_id, &copied_message);
-            self.index_message(&new_conv_id, &copied_message);
-            last_copied_id = Some(new_msg_id);
-        }
-
-        if let Some(state) = self.conversations.get_mut(&new_conv_id) {
-            state.last_message = last_copied_id;
-        }
+        self.fork_copy(&new_conv_id, &material);
 
         // Concesión de raíces adicionales (a partir de la segunda)
         for root in roots.iter().skip(1) {
