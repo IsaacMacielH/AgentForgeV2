@@ -98,6 +98,12 @@ export function stateLabel(m: Miembro): string {
   }
 }
 
+/** Los canales de un miembro, como se pintan: `#ui · #core`, o null si no tiene. */
+export function channelsLabel(m: Miembro): string | null {
+  if (m.canales.length === 0) return null;
+  return m.canales.map((canal) => `#${canal}`).join(" · ");
+}
+
 /** Los miembros vivos que no son el monitor: el número de la pestaña. */
 export function liveCount(h: Hormiguero): number {
   return h.miembros.filter((miembro) => !miembro.eliminado && miembro.papel !== "monitor").length;

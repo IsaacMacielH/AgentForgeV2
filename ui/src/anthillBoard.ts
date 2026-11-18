@@ -96,6 +96,17 @@ export function filterPosts(posts: PostTablero[], filter: Filter): PostTablero[]
   });
 }
 
+/** El canal de un mensaje: `main` si no tiene. */
+export function canalOf(post: PostTablero): string {
+  return post.canal ?? "main";
+}
+
+/** Los mensajes de un canal: `null` es «todo», `main` los de `main`. */
+export function postsOfCanal(posts: PostTablero[], canal: string | null): PostTablero[] {
+  if (canal === null) return posts;
+  return posts.filter((post) => canalOf(post) === canal);
+}
+
 /** Un trozo de texto: prosa, un `#seq` de este tablero, o una mención. */
 export type Piece = { kind: "text"; text: string } | { kind: "seq"; seq: number } | { kind: "mention"; name: string };
 

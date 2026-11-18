@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { PostTablero } from "./generated/PostTablero";
 import {
   addressedTo,
+  canalOf,
   type Filter,
   filterPosts,
   firstUnread,
@@ -12,6 +13,7 @@ import {
   mergePosts,
   pieces,
   postCounts,
+  postsOfCanal,
   recipients,
 } from "./anthillBoard";
 
@@ -151,6 +153,26 @@ describe("el tablero en la interfaz", () => {
     expect(pieces("#12", names, 12)).toEqual([{ kind: "seq", seq: 12 }]);
     expect(pieces("#0 y #13", names, 12)).toEqual([{ kind: "text", text: "#0 y #13" }]);
     expect(pieces("correo#12", names, 12)).toEqual([{ kind: "text", text: "correo#12" }]);
+  });
+
+  it("el canal de un mensaje: el suyo, o main si no tiene", () => {
+    expect(canalOf(post(1, "a"))).toBe("main");
+    expect(canalOf(post(1, "a", "", 1000, { canal: "ui" }))).toBe("ui");
+  });
+
+  it("los mensajes de un canal: null es todo, main solo los de main", () => {
+    const posts = [
+      post(1, "coordinator", "en main", 0),
+      post(2, "parser", "en ui", 1_000, { canal: "ui" }),
+      post(3, "coordinator", "otro en main", 2_000),
+      post(4, "verifier", "en core", 3_000, { canal: "core" }),
+    ];
+    expect(postsOfCanal(posts, null)).toEqual(posts);
+    expect(postsOfCanal(posts, "main")).toEqual([posts[0], posts[2]]);
+    expect(postsOfCanal(posts, "ui")).toEqual([posts[1]]);
+    expect(postsOfCanal(posts, "core")).toEqual([posts[3]]);
+    // Un canal sin mensajes no devuelve nada.
+    expect(postsOfCanal(posts, "docs")).toEqual([]);
   });
 
   it("el primer sin leer pasa de los propios", () => {

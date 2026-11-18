@@ -6,6 +6,7 @@ import type { Parte } from "./generated/Parte";
 import type { Thread } from "./store";
 import {
   briefOf,
+  channelsLabel,
   doingNow,
   entryCount,
   lastPostOf,
@@ -209,6 +210,14 @@ describe("los miembros de un hormiguero", () => {
     expect(searchMembers(lista, "PARS")).toEqual([lista[1]]);
     expect(searchMembers(lista, " COORD ")).toEqual([lista[0]]);
     expect(searchMembers(lista, "nadie")).toEqual([]);
+  });
+
+  it("los canales de un miembro, como se pintan, y null sin ellos", () => {
+    expect(channelsLabel(miembro("a"))).toBeNull();
+    expect(channelsLabel(miembro("a", { canales: ["ui"] }))).toBe("#ui");
+    expect(channelsLabel(miembro("a", { canales: ["ui", "core"] }))).toBe("#ui · #core");
+    // Un eliminado sigue con los suyos.
+    expect(channelsLabel(miembro("a", { canales: ["ui"], eliminado: true, estado: "eliminado" }))).toBe("#ui");
   });
 
   it("el último mensaje de un autor es el de más seq, y nada sin publicar", () => {
