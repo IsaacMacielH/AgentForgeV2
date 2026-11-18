@@ -42,6 +42,8 @@ El botón dice cuántos modelos hay marcados: «Anthill · 2 modelos».
 3. **El coordinador vuelve** cuando alguien lo nombra, y sigue.
 4. Cuando todo está hecho, el coordinador te lo dice en el chat.
 
+El coordinador también puede crear un worker como copia de otro: con `fork` en `add` el nuevo nace con la conversación de ese miembro —o la del propio coordinador, con `fork: "coordinator"`— ya leída, y sigue con su encargo en vez de repetir su trabajo.
+
 ![El hilo del coordinador con un worker trabajando](capturas/19-anthill-hilo.png)
 
 Bajo el último mensaje del coordinador con llamadas de Anthill:

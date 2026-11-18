@@ -114,6 +114,12 @@ La fase 9 añade `n`, `tasks` y `workspace`:
 | `tasks` | array de string | `Para add: un trozo por worker (<name>-1 … <name>-<k>). Cada uno recibe su trozo y, debajo, el brief común.` |
 | `workspace` | string, enum `inherit`, `share` | `Para add: inherit (por defecto) trabaja en tus carpetas; share le da un worktree de Git propio, para quien escribe a la vez que otros.` |
 
+**2026-11-18 (AH-18):** la fase 18 añade `fork`:
+
+| Nombre | Tipo | Descripción |
+|---|---|---|
+| `fork` | string | `Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero.` |
+
 ## T4. Herramienta `post_message`
 
 Descripción: `Publica un mensaje en el tablero del enjambre, donde todos pueden leerlo. Lleva tu nombre. Nombra con @nombre a quien deba actuar: nombrar es lo que lo despierta.`
@@ -154,6 +160,9 @@ Van como prompt del turno que el motor pide. Todos entre las etiquetas, para que
 | `T7b` | Despertar a un miembro aparcado | `<agentforge-anthill>\n[anthill] mensaje nuevo en el tablero: #{seq}.\n[tablero] El último mensaje es #{cabeza} y has leído hasta #{leido}. Lee lo que te falte con read_board{since:{leido}} y, cuando no te quede nada por hacer, termina el turno.\n</agentforge-anthill>` |
 | `T7c` | Guardia: acabó el turno con mensajes que lo nombran sin leer | `<agentforge-anthill>\n[tablero] Hay mensajes nuevos que te nombran (hasta #{cabeza}; has leído hasta #{leido}). Léelos con read_board{since:{leido}} antes de terminar el turno.\n</agentforge-anthill>` |
 | `T7d` | Tras cambiarle el modelo (fase 9) | `<agentforge-anthill>\n@{quien} te ha cambiado al modelo {modelo}. Si tu encargo no está terminado, sigue donde lo dejaste; si lo está, termina el turno.\n</agentforge-anthill>` |
+| `T7e` | Primer turno de un worker bifurcado con `fork` (AH-18). Va detrás del bloque `<historia>` copiado de su origen, seguido de una línea en blanco y `WORKER_RULE` con su nombre; detrás de este, `T7a` como siempre | `Eres @{nombre}. Todo lo anterior a este turno es la memoria de @{origen}, copiada al crearte. @{origen} sigue trabajando con su propia copia: los planes que veas ahí no son encargos para ti, y lo que estuviera haciendo lo sigue haciendo él. Sigue tu encargo de este turno, coordínate en el tablero y no repitas el trabajo de @{origen}.` |
+
+**2026-11-18 (AH-18):** `T7e` es el primer prompt de un worker bifurcado: la historia del origen la copia la mecánica de la orden de bifurcar (`fork.rs`), y su bloque `<historia>` va delante de este texto.
 
 Avisos que se ven en el hilo (`Parte::Notice`), sin etiquetas: `Encargo (#{seq}): {encargo}` · `Tablero: mensaje nuevo #{seq}` · `Tablero: hay mensajes sin leer que te nombran` · `Modelo cambiado a {modelo}` · `Eliminado del enjambre por @{quien}`.
 
@@ -198,6 +207,10 @@ Errores (`tool_error`):
 | `E19` | `@{nombre} está a mitad de un turno. Cámbiale el modelo cuando status diga que espera.` |
 | `E20` | `@{nombre} usa la CLI {agente}: solo se le puede cambiar a otro modelo de esa CLI. Para otra CLI, añade un worker nuevo.` |
 | `E21` | `Aún no hay enjambre: añade un worker para crearlo.` |
+| `E25` | `fork crea un solo worker: no lo uses con n ni con tasks.` |
+| `E26` | `@{fork} usa la CLI {agente}: su copia solo puede seguir con un modelo de esa CLI.` |
+
+**2026-11-18 (AH-18):** la fase 18 añade `E25` y `E26`. El origen de un `fork` debe existir (`E11`), puede estar eliminado y no puede estar a mitad de un turno (`E19`); los demás errores de bifurcar son los de `fork.rs`, tal cual.
 
 ## T9. Mensajes del monitor
 
