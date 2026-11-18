@@ -380,6 +380,7 @@ fn anthill_definitions() -> Vec<Value> {
                 "n": {"type": "integer", "minimum": 1, "description": "Para add: número de copias iguales (<name>-1 … <name>-<n>). Solo si el usuario pide varios agentes con el mismo papel."},
                 "tasks": {"type": "array", "items": {"type": "string"}, "description": "Para add: un trozo por worker (<name>-1 … <name>-<k>). Cada uno recibe su trozo y, debajo, el brief común."},
                 "workspace": {"type": "string", "enum": ["inherit", "share"], "description": "Para add: inherit (por defecto) trabaja en tus carpetas; share le da un worktree de Git propio, para quien escribe a la vez que otros."},
+                "fork": {"type": "string", "description": "Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero."},
             }),
             &["action"],
         ),
@@ -802,7 +803,7 @@ mod tests {
     }
 
     #[test]
-    fn the_anthill_tool_takes_groups_and_a_workspace() {
+    fn the_anthill_tool_takes_groups_a_workspace_and_a_fork() {
         let tools = anthill_definitions();
         let tool = tools
             .iter()
@@ -812,6 +813,11 @@ mod tests {
         assert_eq!(properties["n"]["minimum"], 1);
         assert_eq!(properties["tasks"]["items"]["type"], "string");
         assert_eq!(properties["workspace"]["enum"], json!(["inherit", "share"]));
+        assert_eq!(properties["fork"]["type"], "string");
+        assert_eq!(
+            properties["fork"]["description"],
+            "Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero."
+        );
     }
 
     #[test]
