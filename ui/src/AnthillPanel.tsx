@@ -179,6 +179,7 @@ export function AnthillPanel({
         <AnthillTablero
           posts={posts}
           miembros={hormiguero.miembros}
+          canales={hormiguero.canales}
           me={yo ?? ""}
           leidoHasta={mio?.leido_hasta ?? 0}
           cabeza={Math.max(hormiguero.cabeza, ultimo?.seq ?? 0)}

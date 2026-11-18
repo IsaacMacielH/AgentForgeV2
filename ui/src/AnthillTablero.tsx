@@ -4,9 +4,20 @@
 // Se llama `AnthillTablero.tsx` y no `AnthillBoard.tsx`, como decía la ficha: en Windows ambos nombres
 // solo se diferencian por mayúsculas de `anthillBoard.ts`, y la resolución de módulos no los distingue.
 import { Fragment, type JSX, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addressedTo, type Filter, filterPosts, firstUnread, groupPosts, isNameChar, pieces, postCounts } from "./anthillBoard";
+import {
+  addressedTo,
+  type Filter,
+  filterPosts,
+  firstUnread,
+  groupPosts,
+  isNameChar,
+  pieces,
+  postCounts,
+  postsOfCanal,
+} from "./anthillBoard";
 import { IncrementalMarkdown } from "./markdown";
 import { IconArrowDown, IconFilter } from "./icons";
+import type { Canal } from "./generated/Canal";
 import type { Miembro } from "./generated/Miembro";
 import type { PostTablero } from "./generated/PostTablero";
 import { Button } from "./ui/Button";
@@ -16,6 +27,7 @@ import { ScrollArea } from "./ui/ScrollArea";
 import { Select, type SelectOption } from "./ui/Select";
 import { Switch } from "./ui/Switch";
 import { TextInput } from "./ui/Field";
+import { Tooltip } from "./ui/Tooltip";
 
 /** Más de esto, plegado con «Ver más». */
 const FOLD_LINES = 12;
@@ -127,6 +139,63 @@ function Etiqueta({ texto }: { texto: string }) {
   );
 }
 
+/** La ficha del canal de un mensaje: el mismo aire que `Etiqueta`, y elegirla cambia la franja. */
+function CanalFicha({
+  canal,
+  tema,
+  onChoose,
+}: {
+  canal: string;
+  /** El tema del canal, si lo tiene y no es vacío. */
+  tema: string | null;
+  onChoose: (canal: string) => void;
+}): JSX.Element {
+  const ficha = (
+    <button
+      type="button"
+      data-testid="anthill-message-channel"
+      onClick={() => onChoose(canal)}
+      className="cursor-default rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium text-secondary-foreground hover:text-foreground"
+    >
+      #{canal}
+    </button>
+  );
+  return tema !== null ? <Tooltip content={tema}>{ficha}</Tooltip> : ficha;
+}
+
+/** Un botón de la franja de canales: la vista elegida lleva `aria-pressed`. */
+function CanalButton({
+  dato,
+  texto,
+  pressed,
+  archivado = false,
+  onChoose,
+}: {
+  /** Su `data-canal`: «*» es la vista de todo. */
+  dato: string;
+  texto: string;
+  pressed: boolean;
+  /** Los archivados van al final de la franja, a media luz. */
+  archivado?: boolean;
+  onChoose: () => void;
+}): JSX.Element {
+  const button = (
+    <button
+      type="button"
+      data-testid="anthill-channel"
+      data-canal={dato}
+      aria-pressed={pressed}
+      onClick={onChoose}
+      className={`h-7 shrink-0 cursor-default rounded-full px-2.5 text-sm whitespace-nowrap text-secondary-foreground hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground ${
+        archivado ? "opacity-50" : ""
+      }`}
+    >
+      {texto}
+    </button>
+  );
+  return archivado ? <Tooltip content="Archivado: se lee, pero no se publica">{button}</Tooltip> : button;
+}
+
 /** Una fila del tablero: la primera de su grupo enseña quién habla y a quién. */
 function MessageRow({
   post,
@@ -134,20 +203,26 @@ function MessageRow({
   me,
   names,
   head,
+  temas,
   expanded,
   highlighted,
   onMore,
   onSeq,
+  onCanal,
 }: {
   post: PostTablero;
   first: boolean;
   me: string;
   names: string[];
   head: number;
+  /** El tema de cada canal, por nombre, para la ficha del canal. */
+  temas: Map<string, string>;
   expanded: boolean;
   highlighted: boolean;
   onMore: (seq: number) => void;
   onSeq: (seq: number) => void;
+  /** Elige un canal en la franja. */
+  onCanal: (canal: string) => void;
 }) {
   const paraMi = me !== "" && post.menciones.includes(me);
   const largo = post.texto.split("\n").length > FOLD_LINES;
@@ -163,10 +238,13 @@ function MessageRow({
       } ${highlighted ? "bg-secondary" : ""}`}
     >
       <div className="min-w-0 flex-1">
-        {(first || etiqueta !== null) && (
+        {(first || etiqueta !== null || post.canal !== null) && (
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             {first && <span className="font-medium text-foreground">@{post.autor}</span>}
             {etiqueta !== null && <Etiqueta texto={etiqueta} />}
+            {post.canal !== null && (
+              <CanalFicha canal={post.canal} tema={temas.get(post.canal) ?? null} onChoose={onCanal} />
+            )}
             {first && dest.length > 0 && (
               <span className="min-w-0 truncate text-sm text-muted-foreground">
                 → {dest.map((name) => `@${name}`).join(" ")}
@@ -216,12 +294,15 @@ function UnreadDivider() {
 export function AnthillTablero({
   posts,
   miembros,
+  canales,
   me,
   leidoHasta,
   cabeza,
 }: {
   posts: PostTablero[];
   miembros: Miembro[];
+  /** Los canales del hormiguero: la franja solo se pinta si hay alguno. */
+  canales: Canal[];
   /** El nombre de «yo» en el hormiguero, o vacío si no es nadie. */
   me: string;
   leidoHasta: number;
@@ -236,6 +317,8 @@ export function AnthillTablero({
   const [follow, setFollow] = useState(true);
   const [expanded, setExpanded] = useState<number[]>([]);
   const [highlight, setHighlight] = useState<number | null>(null);
+  /** El canal elegido en la franja: `null` es «Todo». */
+  const [canal, setCanal] = useState<string | null>(null);
 
   const filterTrigger = useRef<HTMLButtonElement>(null);
   const viewport = useRef<HTMLDivElement | null>(null);
@@ -243,11 +326,23 @@ export function AnthillTablero({
 
   const names = useMemo(() => miembros.map((miembro) => miembro.nombre), [miembros]);
   const counts = useMemo(() => postCounts(posts), [posts]);
+  // El tema de cada canal con tema, para la ficha de los mensajes.
+  const temas = useMemo(
+    () => new Map(canales.filter((c) => c.tema !== "").map((c) => [c.nombre, c.tema])),
+    [canales],
+  );
+  // Los archivados van al final de la franja, cada grupo en su orden de creación.
+  const ordenCanales = useMemo(
+    () => [...canales].sort((a, b) => Number(a.archivado) - Number(b.archivado)),
+    [canales],
+  );
   const filter: Filter = { query, from, to, hidden };
-  const visibles = useMemo(() => filterPosts(posts, filter), [posts, query, from, to, hidden]);
+  // El canal filtra antes que los demás.
+  const delCanal = useMemo(() => postsOfCanal(posts, canal), [posts, canal]);
+  const visibles = useMemo(() => filterPosts(delCanal, filter), [delCanal, query, from, to, hidden]);
   const groups = useMemo(() => groupPosts(visibles), [visibles]);
   const unread = useMemo(() => firstUnread(visibles, leidoHasta, me), [visibles, leidoHasta, me]);
-  const filtered = query.trim() !== "" || from !== null || to !== null || hidden.length > 0;
+  const filtered = canal !== null || query.trim() !== "" || from !== null || to !== null || hidden.length > 0;
 
   // «Seguir»: la lista se queda en el último mensaje; subir a mano la suelta.
   useEffect(() => {
@@ -285,6 +380,7 @@ export function AnthillTablero({
     setFrom(null);
     setTo(null);
     setHidden([]);
+    setCanal(null);
   };
 
   const cualquiera: SelectOption<string>[] = [
@@ -310,10 +406,12 @@ export function AnthillTablero({
                   me={me}
                   names={names}
                   head={cabeza}
+                  temas={temas}
                   expanded={expanded.includes(post.seq)}
                   highlighted={highlight === post.seq}
                   onMore={onMore}
                   onSeq={goToSeq}
+                  onCanal={setCanal}
                 />
               </Fragment>
             ))}
@@ -352,6 +450,26 @@ export function AnthillTablero({
           {filtered && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-primary" />}
         </IconButton>
       </div>
+      {canales.length > 0 && (
+        <div
+          data-testid="anthill-channels"
+          aria-label="Canales"
+          className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-2"
+        >
+          <CanalButton dato="*" texto="Todo" pressed={canal === null} onChoose={() => setCanal(null)} />
+          <CanalButton dato="main" texto="#main" pressed={canal === "main"} onChoose={() => setCanal("main")} />
+          {ordenCanales.map((c) => (
+            <CanalButton
+              key={c.nombre}
+              dato={c.nombre}
+              texto={`#${c.nombre}`}
+              pressed={canal === c.nombre}
+              archivado={c.archivado}
+              onChoose={() => setCanal(c.nombre)}
+            />
+          ))}
+        </div>
+      )}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ScrollArea className="min-h-0 flex-1" viewportRef={viewport} onScroll={onScroll}>
           {feed}
