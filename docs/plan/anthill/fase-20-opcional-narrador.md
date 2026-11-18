@@ -1,5 +1,7 @@
 # Fase 20 (opcional). Narrador y Resumen
 
+**2026-11-18: partida en [fase-20a](fase-20a-narrador-nucleo.md) y [fase-20b](fase-20b-narrador-interfaz.md), que son las que se ejecutan.**
+
 **Tarea:** `AH-20` · **Rama:** `task/AH-20-narrador` · **Depende de:** AH-14 y la decisión **D4** · **Toca:** `af-core`, `af-mcp`, `af-engine`, `ui/src`
 
 **No empieces sin que D4 conste como aprobada en `README.md`.** En la prueba real de Antigravity 2.32.1 esto no apareció: está apagado por una bandera. Lo que sigue sale de leer su skill y el README de su panel, no de verlo funcionar. Esta ficha fija el diseño; si el dueño la aprueba, antes de ejecutarla hay que partirla en dos (núcleo e interfaz) con el mismo detalle que las fases 5 a 7.
