@@ -268,6 +268,28 @@ impl Actor {
         Some((anthill_id, nombre))
     }
 
+    /// Quién llama y a qué hormiguero según su papel: el coordinador en su conversación, un worker
+    /// en la suya (AH-17). A diferencia de `anthill_caller`, el hormiguero puede no existir aún:
+    /// `add` lo crea. `None` es un papel que no es de Anthill.
+    fn anthill_caller_of(&self, id: &ConversacionId, role: Role) -> Option<(HormigueroId, String)> {
+        match role {
+            Role::AnthillCoordinator => {
+                Some((HormigueroId(id.0.clone()), "coordinator".to_owned()))
+            }
+            Role::AnthillWorker => {
+                let hormiga = self
+                    .conversations
+                    .get(id)?
+                    .info
+                    .conversacion
+                    .hormiga
+                    .clone()?;
+                Some((hormiga.hormiguero, hormiga.nombre))
+            }
+            Role::Direct | Role::Orchestrator | Role::Worker => None,
+        }
+    }
+
     /// Si el miembro de ese nombre fue eliminado del hormiguero.
     fn anthill_killed(&self, id: &HormigueroId, nombre: &str) -> bool {
         self.anthills.get(id).is_some_and(|anthill| {
@@ -674,10 +696,28 @@ impl Actor {
     }
 
     /// `anthill` con `action: "add"`: crea un worker y lo arranca. Con `n` o `tasks` crea un grupo
-    /// numerado; todas las comprobaciones van antes de crear a nadie.
+    /// numerado; todas las comprobaciones van antes de crear a nadie. Lo añade el coordinador o uno
+    /// de sus workers; un ayudante no añade, porque solo hay un nivel (AH-17). El nuevo lleva en
+    /// `anadido_por` a quien lo añade, y su encargo lo firma ese miembro.
     fn anthill_add(&mut self, id: &ConversacionId, role: Role, arguments: &Value) -> CommandResult {
-        if role != Role::AnthillCoordinator {
+        let Some((anthill_id, quien)) = self.anthill_caller_of(id, role) else {
             return tool_error(&texts::e13("add"));
+        };
+        // Un ayudante no añade a otros: solo hay un nivel (AH-17).
+        if role == Role::AnthillWorker {
+            let member = self.anthills.get(&anthill_id).and_then(|anthill| {
+                anthill
+                    .miembros
+                    .iter()
+                    .find(|member| member.nombre == quien)
+            });
+            match member {
+                Some(member) if member.anadido_por != "coordinator" => {
+                    return tool_error(&texts::e23(&member.anadido_por));
+                }
+                Some(_) => {}
+                None => return tool_error(&texts::e11(&quien)),
+            }
         }
         let Some(brief) = text_arg(arguments, "brief") else {
             return tool_error(texts::E04);
@@ -725,7 +765,6 @@ impl Actor {
             None
         };
         let group = n.is_some() || tasks.is_some();
-        let anthill_id = HormigueroId(id.0.clone());
         let count = tasks.as_ref().map_or_else(|| n.unwrap_or(1), Vec::len);
         let live = self.anthills.get(&anthill_id).map_or(0, |anthill| {
             anthill
@@ -798,7 +837,10 @@ impl Actor {
                 );
             }
         }
-        self.ensure_anthill(id);
+        // El hormiguero del coordinador nace aquí; el de un worker ya existe, porque él es miembro.
+        if role == Role::AnthillCoordinator {
+            self.ensure_anthill(id);
+        }
         let mut created: Vec<(ConversacionId, u64)> = Vec::new();
         for (index, worker) in names.iter().enumerate() {
             let encargo = match &tasks {
@@ -811,6 +853,7 @@ impl Actor {
             }
         }
         let model = board::model_key(&model);
+        let tail = add_note_tail(&quien);
         if !group {
             let (worker, seq) = &created[0];
             return tool_result(
@@ -819,9 +862,7 @@ impl Actor {
                     "name": name,
                     "model": model,
                     "conversation_id": worker.0,
-                    "note": format!(
-                        "El encargo está en el tablero como #{seq}. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."
-                    ),
+                    "note": format!("El encargo está en el tablero como #{seq}. {tail}"),
                 })
                 .to_string(),
             );
@@ -837,16 +878,25 @@ impl Actor {
                 "names": names,
                 "model": model,
                 "conversation_ids": ids,
-                "note": format!(
-                    "Los encargos están en el tablero desde #{first}. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."
-                ),
+                "note": format!("Los encargos están en el tablero desde #{first}. {tail}"),
             })
             .to_string(),
         )
     }
 
+    /// El nombre en el tablero de quien habla desde `id`: el suyo si es un worker, `coordinator` si
+    /// es la conversación del coordinador.
+    fn anthill_name_of(&self, id: &ConversacionId) -> Option<String> {
+        let conversacion = &self.conversations.get(id)?.info.conversacion;
+        Some(match &conversacion.hormiga {
+            Some(hormiga) => hormiga.nombre.clone(),
+            None => "coordinator".to_owned(),
+        })
+    }
+
     /// Crea un worker ya comprobado: su conversación, su encargo en el tablero y su miembro. Sin
-    /// `worktree`, le pide el primer turno; con él, espera a que su worktree esté creado.
+    /// `worktree`, le pide el primer turno; con él, espera a que su worktree esté creado. Quien lo
+    /// añade se deduce de `id`: firma el encargo y queda en `anadido_por` (AH-17).
     fn anthill_create_worker(
         &mut self,
         id: &ConversacionId,
@@ -859,8 +909,11 @@ impl Actor {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
             return Err(texts::E01.to_owned());
         };
-        self.ensure_anthill(id);
-        // Mismas raíces y mismo modo que el coordinador, como un worker de Orquestar.
+        let quien = self
+            .anthill_name_of(id)
+            .ok_or_else(|| texts::E01.to_owned())?;
+        // Mismas raíces y mismo modo que quien lo añade, como un worker de Orquestar: así un
+        // ayudante hereda los permisos del coordinador y nunca más (invariante 2 de la guía).
         let mut roots = parent.conversacion.raices.clone();
         for root in &mut roots {
             root.id = RaizId(self.next_id("r"));
@@ -928,7 +981,7 @@ impl Actor {
         }
         let Some(post) = self.anthill_append(
             anthill_id,
-            "coordinator",
+            &quien,
             &format!("@{name} {brief}"),
             TipoPost::Encargo,
         ) else {
@@ -954,7 +1007,7 @@ impl Actor {
                 guardia_hasta: 0,
                 ultimo_post: None,
                 ultimo_post_ms: None,
-                anadido_por: "coordinator".to_owned(),
+                anadido_por: quien.to_owned(),
                 encargo: Some(seq),
                 worktree: None,
                 eliminado: false,
@@ -1106,17 +1159,17 @@ impl Actor {
     }
 
     /// `anthill` con `action: "model"`: cambia el modelo de un worker que espera, a otro de su misma CLI
-    /// y de la lista de workers del coordinador, y le pide un turno.
+    /// y de la lista de workers del coordinador, y le pide un turno. El coordinador cambia a
+    /// cualquiera; un worker, solo a los que añadió él (AH-17).
     fn anthill_model(
         &mut self,
         id: &ConversacionId,
         role: Role,
         arguments: &Value,
     ) -> CommandResult {
-        if role != Role::AnthillCoordinator {
+        let Some((anthill_id, quien)) = self.anthill_caller_of(id, role) else {
             return tool_error(&texts::e13("model"));
-        }
-        let anthill_id = HormigueroId(id.0.clone());
+        };
         if !self.anthills.contains_key(&anthill_id) {
             return tool_error(texts::E21);
         }
@@ -1141,6 +1194,10 @@ impl Actor {
         }
         if member.papel != PapelMiembro::Worker {
             return tool_error(&texts::e11(name));
+        }
+        // Un worker solo cambia a los que añadió él (AH-17); el coordinador, a todos.
+        if role == Role::AnthillWorker && member.anadido_por != quien {
+            return tool_error(&texts::e24("model", name));
         }
         let Some(asked) = text_arg(arguments, "model") else {
             return tool_error("Falta model: el modelo al que cambiarlo.");
@@ -1184,7 +1241,7 @@ impl Actor {
             vec![Parte::Notice {
                 texto: format!("Modelo cambiado a {model}"),
             }],
-            texts::switched_prompt("coordinator", &model),
+            texts::switched_prompt(&quien, &model),
         );
         tool_result(json!({"status": "switched", "name": name, "model": model}).to_string())
     }
@@ -1213,17 +1270,18 @@ impl Actor {
     }
 
     /// `anthill` con `action: "kill"`: elimina a un worker para siempre. Con el nombre base de un grupo,
-    /// los elimina todos. No publica en el tablero. Su worktree, si tiene uno, se queda donde está.
+    /// los elimina todos. No publica en el tablero. Su worktree, si tiene uno, se queda donde está, y
+    /// sus ayudantes también: nadie más los elimina (AH-17). El coordinador elimina a cualquiera; un
+    /// worker, solo a los que añadió él.
     fn anthill_kill(
         &mut self,
         id: &ConversacionId,
         role: Role,
         arguments: &Value,
     ) -> CommandResult {
-        if role != Role::AnthillCoordinator {
+        let Some((anthill_id, quien)) = self.anthill_caller_of(id, role) else {
             return tool_error(&texts::e13("kill"));
-        }
-        let anthill_id = HormigueroId(id.0.clone());
+        };
         if !self.anthills.contains_key(&anthill_id) {
             return tool_error(texts::E21);
         }
@@ -1232,31 +1290,84 @@ impl Actor {
             .and_then(Value::as_str)
             .unwrap_or_default();
         if let Some(names) = self.anthill_group_names(&anthill_id, name) {
+            // Un worker solo elimina a los que añadió él (AH-17).
+            if role == Role::AnthillWorker
+                && let Some(ajeno) = self.anthill_foreign(&anthill_id, &quien, &names)
+            {
+                return tool_error(&texts::e24("kill", &ajeno));
+            }
             let mut killed = Vec::new();
             for member in names {
-                if let Err(error) = self.anthill_kill_member(&anthill_id, &member) {
+                if let Err(error) = self.anthill_kill_member(&anthill_id, &member, &quien) {
                     return tool_error(&error);
                 }
                 killed.push(member);
             }
-            return tool_result(json!({"status": "killed", "names": killed}).to_string());
+            let mut answer = json!({"status": "killed", "names": killed});
+            if let Some(note) = self.anthill_live_helpers_note(&anthill_id, &killed) {
+                answer["note"] = json!(note);
+            }
+            return tool_result(answer.to_string());
         }
-        let worktree = self
-            .anthills
-            .get(&anthill_id)
-            .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
-            .and_then(|member| member.worktree.clone());
-        match self.anthill_kill_member(&anthill_id, name) {
+        let Some(member) = self.anthills.get(&anthill_id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == name)
+                .cloned()
+        }) else {
+            return tool_error(&texts::e11(name));
+        };
+        // Un worker solo elimina a los que añadió él (AH-17); el coordinador, a todos.
+        if role == Role::AnthillWorker && member.anadido_por != quien {
+            return tool_error(&texts::e24("kill", name));
+        }
+        let worktree = member.worktree.clone();
+        match self.anthill_kill_member(&anthill_id, name, &quien) {
             Ok(()) => {
                 let mut answer = json!({"status": "killed", "name": name});
+                let mut notes = Vec::new();
                 if let Some(path) = worktree {
                     answer["worktree"] = json!(path);
-                    answer["note"] = json!("Su worktree sigue ahí: fusiona o descarta su rama.");
+                    notes.push("Su worktree sigue ahí: fusiona o descarta su rama.".to_owned());
+                }
+                if let Some(note) = self
+                    .anthill_live_helpers_note(&anthill_id, std::slice::from_ref(&name.to_owned()))
+                {
+                    notes.push(note);
+                }
+                if !notes.is_empty() {
+                    answer["note"] = json!(notes.join(" "));
                 }
                 tool_result(answer.to_string())
             }
             Err(error) => tool_error(&error),
         }
+    }
+
+    /// El primero de `names` que no fue añadido por `quien`, si hay alguno: un worker solo usa `kill`
+    /// con los suyos (AH-17).
+    fn anthill_foreign(&self, id: &HormigueroId, quien: &str, names: &[String]) -> Option<String> {
+        let anthill = self.anthills.get(id)?;
+        names.iter().find_map(|name| {
+            let member = anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == *name)?;
+            (member.anadido_por != quien).then(|| name.clone())
+        })
+    }
+
+    /// La nota de un `kill` que deja ayudantes vivos (AH-17): eliminar a un worker no los elimina.
+    fn anthill_live_helpers_note(&self, id: &HormigueroId, names: &[String]) -> Option<String> {
+        let anthill = self.anthills.get(id)?;
+        let helpers: Vec<String> = anthill
+            .miembros
+            .iter()
+            .filter(|member| !member.eliminado && names.contains(&member.anadido_por))
+            .map(|member| member.nombre.clone())
+            .collect();
+        (!helpers.is_empty()).then(|| texts::helpers_note(&helpers.join(", ")))
     }
 
     /// Los miembros de un grupo numerado, por su nombre base: `name-1`, `name-2`… Si hay un miembro
@@ -1283,8 +1394,15 @@ impl Actor {
         if names.is_empty() { None } else { Some(names) }
     }
 
-    /// La baja de un miembro, como la hace `kill`: definitiva, sin publicar. `Err` es el texto del error.
-    fn anthill_kill_member(&mut self, id: &HormigueroId, name: &str) -> Result<(), String> {
+    /// La baja de un miembro, como la hace `kill`: definitiva, sin publicar. `quien` es quien la
+    /// ordena, para el aviso de su hilo. `Err` es el texto del error. No toca a los ayudantes del
+    /// miembro: eliminar a un worker no los elimina (AH-17).
+    fn anthill_kill_member(
+        &mut self,
+        id: &HormigueroId,
+        name: &str,
+        quien: &str,
+    ) -> Result<(), String> {
         let Some(anthill) = self.anthills.get(id) else {
             return Err(texts::E21.to_owned());
         };
@@ -1317,7 +1435,7 @@ impl Actor {
             self.add_notice(
                 conversacion,
                 &agente,
-                "Eliminado del enjambre por @coordinator".to_owned(),
+                format!("Eliminado del enjambre por @{quien}"),
             );
         }
         self.save_anthill(id);
@@ -1347,7 +1465,7 @@ impl Actor {
             if member.papel != PapelMiembro::Worker {
                 continue;
             }
-            let _ = self.anthill_kill_member(&anthill_id, &member.nombre);
+            let _ = self.anthill_kill_member(&anthill_id, &member.nombre, "coordinator");
         }
         if let Err(error) = self.storage.delete_anthill(&anthill_id) {
             tracing::error!(%error, "no se pudo borrar el hormiguero");
@@ -1411,6 +1529,18 @@ fn refused(message: &str) -> CommandResult {
     CommandResult::Error {
         code: ErrorCode::BadRequest,
         message: message.to_owned(),
+    }
+}
+
+/// La cola de la nota de `add` (AH-17): qué añadir y quién despierta a quien añade. El coordinador
+/// añade workers y despierta @coordinator; un worker, ayudantes, y lo despierta su propio nombre.
+fn add_note_tail(quien: &str) -> String {
+    if quien == "coordinator" {
+        "Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.".to_owned()
+    } else {
+        format!(
+            "Añade a los demás ayudantes en este mismo turno y termínalo: un mensaje que nombre a @{quien} te despierta."
+        )
     }
 }
 

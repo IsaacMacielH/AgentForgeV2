@@ -370,7 +370,7 @@ fn anthill_definitions() -> Vec<Value> {
     vec![
         define(
             "anthill",
-            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker solo puede usar `status` y `models`.",
+            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él.",
             &json!({
                 "action": {"type": "string", "enum": ["status", "models", "add", "model", "kill", "title"], "description": "La acción."},
                 "name": {"type": "string", "description": "Nombre del worker en el tablero, para add, model y kill. Corto, en minúsculas, sin espacios: el de su trabajo."},

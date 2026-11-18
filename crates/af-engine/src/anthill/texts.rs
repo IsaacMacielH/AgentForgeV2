@@ -69,7 +69,7 @@ A quién nombrar:
 
 Al terminar: publica tu resultado nombrando a quien tu encargo diga y termina el turno. AgentForge te despierta si alguien te nombra. No leas el tablero en bucle: esperar no gasta nada y no tienes límite de turnos.
 
-Límites: no añadas, elimines ni cambies a otros agentes; si hace falta, pídeselo a @coordinator. No uses los subagentes de tu CLI. {push}
+Límites: Puedes añadir ayudantes para tu trozo con anthill{action:"add", name, brief} cuando se parta en piezas independientes o necesites que otro compruebe tu resultado. El encargo es todo lo que reciben: diles qué es suyo, qué no deben tocar y que te contesten a @{nombre}. Sigues siendo responsable de tu encargo: integra lo que te devuelvan y publica tú el resultado. Elimina a tus ayudantes antes de terminar. No uses los subagentes de tu CLI. {push}
 "#;
 
 /// E01: la conversación no está en Anthill.
@@ -164,6 +164,23 @@ pub(crate) fn e20(nombre: &str, agente: &str) -> String {
     format!(
         "@{nombre} usa la CLI {agente}: solo se le puede cambiar a otro modelo de esa CLI. Para otra CLI, añade un worker nuevo."
     )
+}
+
+/// E23: un ayudante no añade a otros (AH-17). `quien` es quien lo añadió a él.
+pub(crate) fn e23(quien: &str) -> String {
+    format!("Un ayudante no añade a otros. Pídeselo a @{quien}.")
+}
+
+/// E24: un worker solo usa `kill` y `model` con los que añadió él (AH-17).
+pub(crate) fn e24(accion: &str, nombre: &str) -> String {
+    format!(
+        "Solo puedes usar {accion} con los workers que añadiste tú, no con @{nombre}. Pídeselo a @coordinator."
+    )
+}
+
+/// La nota de un `kill` cuyos ayudantes siguen vivos (AH-17). `lista` son sus nombres.
+pub(crate) fn helpers_note(lista: &str) -> String {
+    format!("Sus ayudantes siguen vivos: {lista}. Elimínalos si ya no hacen falta.")
 }
 
 /// M1: mensajes que el coordinador no ha leído y no nombran a nadie (T9). `lista` es
@@ -293,9 +310,9 @@ pub(crate) fn e22(modelo: &str, hasta: Option<&str>) -> String {
 mod tests {
     use super::{
         COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, WORKER_RULE, e03, e05, e06,
-        e07, e08, e09, e11, e13, e19, e20, e22, first_prompt, guard_prompt, m1, m2, m3, m4,
-        quota_line, quota_out, switched_prompt, wait_anything, wait_mentions, wait_pending,
-        wake_prompt, with_quota,
+        e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, first_prompt, guard_prompt, helpers_note,
+        m1, m2, m3, m4, quota_line, quota_out, switched_prompt, wait_anything, wait_mentions,
+        wait_pending, wake_prompt, with_quota,
     };
 
     #[test]
@@ -343,6 +360,28 @@ mod tests {
             e20("qa", "codex"),
             "@qa usa la CLI codex: solo se le puede cambiar a otro modelo de esa CLI. Para otra CLI, añade un worker nuevo."
         );
+        // Los textos de los ayudantes (AH-17), palabra por palabra.
+        assert_eq!(
+            e23("parser"),
+            "Un ayudante no añade a otros. Pídeselo a @parser."
+        );
+        assert_eq!(
+            e24("kill", "otro"),
+            "Solo puedes usar kill con los workers que añadiste tú, no con @otro. Pídeselo a @coordinator."
+        );
+        assert_eq!(
+            e24("model", "parser"),
+            "Solo puedes usar model con los workers que añadiste tú, no con @parser. Pídeselo a @coordinator."
+        );
+        assert_eq!(
+            helpers_note("uno, dos"),
+            "Sus ayudantes siguen vivos: uno, dos. Elimínalos si ya no hacen falta."
+        );
+        // T2 gana el apartado de los ayudantes y pierde la prohibición de añadir (AH-17).
+        assert!(WORKER_RULE.contains("Puedes añadir ayudantes para tu trozo"));
+        assert!(WORKER_RULE.contains("que te contesten a @{nombre}"));
+        assert!(WORKER_RULE.contains("Elimina a tus ayudantes antes de terminar"));
+        assert!(!WORKER_RULE.contains("no añadas"));
         let wake = wake_prompt(3, 5, 2);
         assert!(wake.starts_with("<agentforge-anthill>"));
         assert!(wake.contains("mensaje nuevo en el tablero: #3"));

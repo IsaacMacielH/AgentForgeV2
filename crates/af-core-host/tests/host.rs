@@ -5591,13 +5591,15 @@ async fn only_the_listed_models_run() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_worker_cannot_add_kill_or_title() {
+async fn a_worker_cannot_kill_or_model_what_it_did_not_add_nor_title() {
     let core = Core::start();
     let mut client = core.client().await;
     let id = anthill(&mut client, &core).await;
+    // El worker se prueba a sí mismo: no fue añadido por él (AH-17), y `title` sigue siendo del
+    // coordinador.
     let guion = serde_json::json!([
-        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante", "brief": "hola"}},
         {"tool": "anthill", "arguments": {"action": "kill", "name": "parser"}},
+        {"tool": "anthill", "arguments": {"action": "model", "name": "parser", "model": "claude"}},
         {"tool": "anthill", "arguments": {"action": "title", "title": "mío"}},
     ]);
     client
@@ -5612,30 +5614,244 @@ async fn a_worker_cannot_add_kill_or_title() {
     client.wait_text(&id, "\"status\":\"added\"").await;
     let parser = anthill_thread(&mut client, &id, "parser").await;
     let reply = client
-        .wait_text(&parser, "Solo el coordinador puede usar add")
+        .wait_text(
+            &parser,
+            "Solo puedes usar kill con los workers que añadiste tú",
+        )
         .await;
     assert!(
-        reply
-            .contains("Solo el coordinador puede usar add. Pídeselo a @coordinator en el tablero."),
+        reply.contains(
+            "Solo puedes usar kill con los workers que añadiste tú, no con @parser. Pídeselo a @coordinator."
+        ),
         "{reply}"
     );
     assert!(
-        reply.contains("Solo el coordinador puede usar kill"),
+        reply.contains(
+            "Solo puedes usar model con los workers que añadiste tú, no con @parser. Pídeselo a @coordinator."
+        ),
         "{reply}"
     );
     assert!(
         reply.contains("Solo el coordinador puede usar title"),
         "{reply}"
     );
-    // El worker no añadió a nadie.
+    // Nadie fue eliminado y el enjambre sigue sin título.
+    let parser_member = anthill_member(&mut client, &id, "parser").await;
+    assert!(!parser_member.eliminado);
+    let snapshot = client.snapshot().await;
+    let hormiguero = snapshot
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .expect("hay hormiguero");
+    assert_eq!(hormiguero.titulo, "");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_adds_a_helper_that_answers_to_it() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El ayudante contesta por guion a quien lo añadió: una mención a @parser.
+    let answer = serde_json::json!([post_message("@parser listo: mi trozo")]);
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante",
+         "brief": format!("guion {answer}")}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    // El worker añade desde su conversación, y la nota le dice quién lo despierta.
+    let reply = client.wait_text(&parser, "\"status\":\"added\"").await;
+    assert!(reply.contains("\"name\":\"ayudante\""), "{reply}");
+    assert!(
+        reply.contains("un mensaje que nombre a @parser te despierta"),
+        "{reply}"
+    );
+    // El encargo del ayudante lo firma el worker, y el miembro lleva quién lo añadió.
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let encargo = posts
+        .iter()
+        .find(|post| post.tipo == TipoPost::Encargo && post.texto.starts_with("@ayudante "))
+        .unwrap_or_else(|| panic!("no hay encargo de ayudante: {posts:#?}"));
+    assert_eq!(encargo.autor, "parser");
+    let miembro = anthill_member(&mut client, &id, "ayudante").await;
+    assert_eq!(miembro.anadido_por, "parser");
+    // La respuesta del ayudante despierta al worker, por el timbre o por la guardia…
+    assert_eq!(
+        client.wait_text(&parser, "Despertado.").await,
+        "Despertado."
+    );
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    assert!(
+        posts
+            .iter()
+            .any(|post| post.autor == "ayudante" && post.texto == "@parser listo: mi trozo"),
+        "{posts:#?}"
+    );
+    // …y no al coordinador.
+    let before = anthill_turns(&mut client, &id).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &id).await, before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_helper_cannot_add() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El guion del ayudante intenta añadir a un tercero: un ayudante no añade (un solo nivel).
+    let nieto = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "nieto", "brief": "hola"}},
+    ]);
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante",
+         "brief": format!("guion {nieto}")}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    client.wait_text(&parser, "\"status\":\"added\"").await;
+    let ayudante = anthill_thread(&mut client, &id, "ayudante").await;
+    let reply = client
+        .wait_text(&ayudante, "Un ayudante no añade a otros")
+        .await;
+    assert!(
+        reply.contains("Un ayudante no añade a otros. Pídeselo a @parser."),
+        "{reply}"
+    );
+    // No hay ningún nieto.
     let snapshot = client.snapshot().await;
     assert!(
         snapshot
             .hormigueros
             .iter()
             .flat_map(|hormiguero| &hormiguero.miembros)
-            .all(|miembro| miembro.nombre != "ayudante")
+            .all(|miembro| miembro.nombre != "nieto")
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_kills_only_its_own_helpers() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // parser añade y elimina a su ayudante; con un worker del coordinador no puede.
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante", "brief": "calla"}},
+        {"tool": "anthill", "arguments": {"action": "kill", "name": "ayudante"}},
+        {"tool": "anthill", "arguments": {"action": "kill", "name": "otro"}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("parser", &format!("guion {guion}")),
+                anthill_add("otro", "calla"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client
+        .wait_text(
+            &parser,
+            "Solo puedes usar kill con los workers que añadiste tú",
+        )
+        .await;
+    assert!(reply.contains("\"status\":\"killed\""), "{reply}");
+    assert!(reply.contains("\"name\":\"ayudante\""), "{reply}");
+    assert!(
+        reply.contains(
+            "Solo puedes usar kill con los workers que añadiste tú, no con @otro. Pídeselo a @coordinator."
+        ),
+        "{reply}"
+    );
+    // Su ayudante quedó eliminado por su mano; el otro sigue vivo.
+    let ayudante = anthill_thread(&mut client, &id, "ayudante").await;
+    let miembro = anthill_member(&mut client, &id, "ayudante").await;
+    assert!(miembro.eliminado);
+    let messages = client.messages(&ayudante).await;
+    assert!(
+        notices(&messages)
+            .iter()
+            .any(|texto| texto == "Eliminado del enjambre por @parser"),
+        "{messages:#?}"
+    );
+    let otro = anthill_member(&mut client, &id, "otro").await;
+    assert!(!otro.eliminado);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn killing_a_worker_leaves_its_helpers_and_says_so() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // parser añade a su ayudante; el coordinador elimina a parser.
+    let guion = serde_json::json!([
+        {"tool": "anthill", "arguments": {"action": "add", "name": "ayudante", "brief": "calla"}},
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    client.wait_text(&parser, "\"status\":\"added\"").await;
+    // El kill del coordinador no toca al ayudante, y lo dice en la respuesta.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "parser"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "Sus ayudantes siguen vivos").await;
+    assert!(
+        reply.contains("Sus ayudantes siguen vivos: ayudante. Elimínalos si ya no hacen falta."),
+        "{reply}"
+    );
+    let parser_member = anthill_member(&mut client, &id, "parser").await;
+    assert!(parser_member.eliminado);
+    let miembro = anthill_member(&mut client, &id, "ayudante").await;
+    assert!(!miembro.eliminado);
+    assert_eq!(miembro.anadido_por, "parser");
+    // El ayudante sigue vivo y es del coordinador si quiere eliminarlo.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{
+                "tool": "anthill", "arguments": {"action": "kill", "name": "ayudante"},
+            }])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"name\":\"ayudante\"").await;
+    assert!(reply.contains("\"status\":\"killed\""), "{reply}");
+    assert!(!reply.contains("Sus ayudantes siguen vivos"), "{reply}");
+    let miembro = anthill_member(&mut client, &id, "ayudante").await;
+    assert!(miembro.eliminado);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
