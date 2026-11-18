@@ -28,7 +28,7 @@ impl Actor {
             };
             if miembro.eliminado
                 || miembro.nombre == post.autor
-                || !board::concerns(post, &miembro.nombre, miembro.despertar)
+                || !board::concerns(post, &miembro, miembro.despertar)
                 || miembro.avisado_hasta >= post.seq
                 // Si está en un turno, lo recogerá la guardia al terminarlo.
                 || self.conversation_busy(&conversacion)
@@ -103,7 +103,7 @@ impl Actor {
         let pendiente = match self.storage.posts_since(&id, leido_hasta, limit) {
             Ok(posts) => posts
                 .iter()
-                .any(|post| board::concerns(post, &nombre, wake)),
+                .any(|post| board::concerns(post, &miembro_visto, wake)),
             Err(error) => {
                 tracing::error!(%error, "no se pudo leer el tablero al terminar un turno");
                 return;

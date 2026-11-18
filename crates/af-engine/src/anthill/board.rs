@@ -1,14 +1,23 @@
 //! Las reglas puras del tablero de un hormiguero: nombres, menciones, a quién atañe un mensaje,
-//! estados y modelos.
+//! estados, modelos y canales (AH-19).
 //!
 //! No usan `Actor`, ni reloj, ni disco: reciben datos y devuelven datos, y se prueban con tablas.
 
-use af_core::model::{Despertar, EstadoMiembro, ModeloWorker, PostTablero};
+use af_core::model::{
+    Canal, Despertar, EstadoMiembro, Miembro, ModeloWorker, PapelMiembro, PostTablero,
+};
 
 use super::MAX_POST_BYTES;
 
 /// Los nombres que no puede llevar un worker.
 pub(crate) const RESERVED: [&str; 5] = ["all", "coordinator", "monitor", "main", "here"];
+
+/// Los nombres que no puede llevar un canal.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa validate_channel de AH-19")
+)]
+pub(crate) const CHANNEL_RESERVED: [&str; 3] = ["main", "all", "here"];
 
 /// Si un carácter puede formar parte de un nombre.
 ///
@@ -19,20 +28,41 @@ pub(crate) fn is_name_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
-/// Comprueba el nombre de un worker nuevo. El error es el texto E5 o E6 de `02-textos.md`.
-pub(crate) fn validate_name(name: &str) -> Result<(), String> {
-    if RESERVED.contains(&name) {
-        return Err(super::texts::e06(name));
-    }
+/// Las comprobaciones de forma y longitud que comparten un nombre de worker y un canal.
+fn shape_ok(name: &str) -> bool {
     let mut chars = name.chars();
     let first_ok = chars
         .next()
         .is_some_and(|first| first.is_ascii_lowercase() || first.is_ascii_digit());
     let rest_ok = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-    if first_ok && rest_ok && name.chars().count() <= super::MAX_NAME_CHARS {
+    first_ok && rest_ok && name.chars().count() <= super::MAX_NAME_CHARS
+}
+
+/// Comprueba el nombre de un worker nuevo. El error es el texto E5 o E6 de `02-textos.md`.
+pub(crate) fn validate_name(name: &str) -> Result<(), String> {
+    if RESERVED.contains(&name) {
+        return Err(super::texts::e06(name));
+    }
+    if shape_ok(name) {
         Ok(())
     } else {
         Err(super::texts::e05(name))
+    }
+}
+
+/// Comprueba el nombre de un canal nuevo. El error es E30 o E31 de `02-textos.md`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa channel create de AH-19")
+)]
+pub(crate) fn validate_channel(name: &str) -> Result<(), String> {
+    if CHANNEL_RESERVED.contains(&name) {
+        return Err(super::texts::e31(name));
+    }
+    if shape_ok(name) {
+        Ok(())
+    } else {
+        Err(super::texts::e30(name))
     }
 }
 
@@ -110,14 +140,122 @@ fn is_group_member(name: &str, candidate: &str) -> bool {
     !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
 }
 
-/// Si un mensaje atañe a un miembro que espera.
-pub(crate) fn concerns(post: &PostTablero, member: &str, wake: Despertar) -> bool {
-    if post.autor == member {
+/// Los nombres tras una `@#` del texto: una `@` al principio de palabra seguida de `#` y una racha
+/// de caracteres de nombre, pasados a minúsculas y sin repetir, en el orden en que salen. La
+/// mención de miembro no cambia: `@#canal` no es una mención de miembro.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan names_main y channel_mentions de AH-19")
+)]
+fn hash_names(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut candidates: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '@'
+            || (i > 0 && is_name_char(chars[i - 1]))
+            || chars.get(i + 1) != Some(&'#')
+        {
+            i += 1;
+            continue;
+        }
+        let start = i + 2;
+        let mut end = start;
+        while end < chars.len() && is_name_char(chars[end]) {
+            end += 1;
+        }
+        if end > start {
+            let candidate: String = chars[start..end]
+                .iter()
+                .collect::<String>()
+                .to_ascii_lowercase();
+            if !candidates.contains(&candidate) {
+                candidates.push(candidate);
+            }
+        }
+        i = end.max(i + 1);
+    }
+    candidates
+}
+
+/// Si el texto nombra a `@#main`, que no se puede usar: lo rechazan `post_message` y el `brief`
+/// de `add` con E27.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan post_message y add de AH-19")
+)]
+pub(crate) fn names_main(text: &str) -> bool {
+    hash_names(text).iter().any(|name| name == "main")
+}
+
+/// Si un miembro ve un mensaje: el canal es `main`, o es uno suyo, o lo nombra, o es el
+/// coordinador o el monitor.
+pub(crate) fn sees(miembro: &Miembro, post: &PostTablero) -> bool {
+    if matches!(
+        miembro.papel,
+        PapelMiembro::Coordinador | PapelMiembro::Monitor
+    ) {
+        return true;
+    }
+    match &post.canal {
+        None => true,
+        Some(canal) => {
+            miembro.canales.iter().any(|suyo| suyo == canal)
+                || post
+                    .menciones
+                    .iter()
+                    .any(|mencion| mencion == &miembro.nombre)
+        }
+    }
+}
+
+/// Los miembros nombrados con `@#canal`: los apuntados vivos de ese canal y el coordinador. Un
+/// canal archivado, desconocido o `main` no nombra a nadie. Sin repetir y en el orden de
+/// `miembros`.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa anthill_append de AH-19")
+)]
+pub(crate) fn channel_mentions(
+    texto: &str,
+    canales: &[Canal],
+    miembros: &[&Miembro],
+) -> Vec<String> {
+    let mut nombrados: Vec<&Miembro> = Vec::new();
+    for candidate in hash_names(texto) {
+        let Some(canal) = canales
+            .iter()
+            .find(|canal| !canal.archivado && canal.nombre.eq_ignore_ascii_case(&candidate))
+        else {
+            continue;
+        };
+        for miembro in miembros {
+            let apuntado = !miembro.eliminado && miembro.canales.contains(&canal.nombre);
+            let coordinador = miembro.papel == PapelMiembro::Coordinador;
+            if (apuntado || coordinador) && !nombrados.contains(miembro) {
+                nombrados.push(miembro);
+            }
+        }
+    }
+    miembros
+        .iter()
+        .filter(|miembro| nombrados.contains(miembro))
+        .map(|miembro| miembro.nombre.clone())
+        .collect()
+}
+
+/// Si un mensaje atañe a un miembro que espera. Con `Menciones`, si lo nombra a él o a `@todos`;
+/// con `Cualquiera`, solo lo que ve (`sees`). Nunca el suyo propio.
+pub(crate) fn concerns(post: &PostTablero, miembro: &Miembro, wake: Despertar) -> bool {
+    if post.autor == miembro.nombre {
         return false;
     }
     post.todos
-        || post.menciones.iter().any(|mencion| mencion == member)
-        || wake == Despertar::Cualquiera
+        || post
+            .menciones
+            .iter()
+            .any(|mencion| mencion == &miembro.nombre)
+        || (wake == Despertar::Cualquiera && sees(miembro, post))
 }
 
 /// Los nombres de un grupo numerado: base-1 … base-k.
@@ -169,11 +307,14 @@ pub(crate) fn state_of(killed: bool, busy: bool, stopped: bool) -> EstadoMiembro
 
 #[cfg(test)]
 mod tests {
-    use af_core::model::{Despertar, EstadoMiembro, ModeloWorker, PostTablero, TipoPost};
+    use af_core::model::{
+        Canal, ConversacionId, Despertar, EstadoMiembro, Miembro, ModeloWorker, PapelMiembro,
+        PostTablero, TipoPost,
+    };
 
     use super::{
-        RESERVED, concerns, find_model, mentions, model_key, numbered, state_of, validate_name,
-        validate_post,
+        CHANNEL_RESERVED, RESERVED, channel_mentions, concerns, find_model, mentions, model_key,
+        names_main, numbered, sees, state_of, validate_channel, validate_name, validate_post,
     };
     use crate::anthill::{MAX_NAME_CHARS, MAX_POST_BYTES};
 
@@ -185,6 +326,53 @@ mod tests {
 
     fn e6(name: &str) -> String {
         format!("{name} está reservado. No uses all, coordinator, monitor, main ni here.")
+    }
+
+    fn e30(canal: &str) -> String {
+        format!(
+            "Canal no válido: {canal}. Usa de 1 a 24 caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su área."
+        )
+    }
+
+    fn e31(canal: &str) -> String {
+        format!("Un canal no se puede llamar {canal}: all, here y main están reservados.")
+    }
+
+    /// Un miembro de una tabla, con sus canales.
+    fn miembro(nombre: &str, papel: PapelMiembro, canales: &[&str]) -> Miembro {
+        Miembro {
+            nombre: nombre.to_owned(),
+            papel,
+            conversacion: match papel {
+                PapelMiembro::Monitor => None,
+                _ => Some(ConversacionId(format!("c-{nombre}"))),
+            },
+            agente: "claude".to_owned(),
+            modelo: None,
+            estado: EstadoMiembro::Esperando,
+            despertar: Despertar::Menciones,
+            espera_desde: 0,
+            leido_hasta: 0,
+            avisado_hasta: 0,
+            guardia_hasta: 0,
+            ultimo_post: None,
+            ultimo_post_ms: None,
+            anadido_por: "coordinator".to_owned(),
+            encargo: None,
+            worktree: None,
+            canales: canales.iter().map(|canal| (*canal).to_owned()).collect(),
+            eliminado: false,
+        }
+    }
+
+    /// Un canal de una tabla.
+    fn canal(nombre: &str, archivado: bool) -> Canal {
+        Canal {
+            nombre: nombre.to_owned(),
+            tema: String::new(),
+            creado_por: "coordinator".to_owned(),
+            archivado,
+        }
     }
 
     #[test]
@@ -199,6 +387,21 @@ mod tests {
         }
         for name in RESERVED {
             assert_eq!(validate_name(name), Err(e6(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn channel_names_follow_the_rules() {
+        let long_name = "c".repeat(MAX_NAME_CHARS);
+        for name in ["ui", "a", "core-2", long_name.as_str()] {
+            assert_eq!(validate_channel(name), Ok(()), "{name}");
+        }
+        let too_long = "c".repeat(MAX_NAME_CHARS + 1);
+        for name in ["", "UI", "mi canal", "-x", "a_b", too_long.as_str()] {
+            assert_eq!(validate_channel(name), Err(e30(name)), "{name}");
+        }
+        for name in CHANNEL_RESERVED {
+            assert_eq!(validate_channel(name), Err(e31(name)), "{name}");
         }
     }
 
@@ -230,6 +433,125 @@ mod tests {
         }
     }
 
+    #[test]
+    fn at_hash_main_is_detected_in_text() {
+        for texto in [
+            "@#main",
+            "@#Main hola",
+            "mira @#main",
+            "un @#main y otro @#main",
+        ] {
+            assert!(names_main(texto), "{texto}");
+        }
+        for texto in [
+            "@#maint",
+            "correo@#main",
+            "#main",
+            "@#ui",
+            "@main",
+            "sin marcas",
+        ] {
+            assert!(!names_main(texto), "{texto}");
+        }
+    }
+
+    #[test]
+    fn a_member_sees_main_its_channels_and_its_mentions() {
+        let coordinador = miembro("coordinator", PapelMiembro::Coordinador, &[]);
+        let monitor = miembro("monitor", PapelMiembro::Monitor, &[]);
+        let de_ui = miembro("parser", PapelMiembro::Worker, &["ui"]);
+        let en_main = post_canal("coordinator", &[], false, None);
+        let en_ui = post_canal("coordinator", &[], false, Some("ui"));
+        let en_core = post_canal("coordinator", &[], false, Some("core"));
+        // El coordinador y el monitor lo ven todo.
+        for post in [&en_main, &en_ui, &en_core] {
+            assert!(sees(&coordinador, post), "{:?}", post.canal);
+            assert!(sees(&monitor, post), "{:?}", post.canal);
+        }
+        // Un worker ve main, sus canales…
+        assert!(sees(&de_ui, &en_main));
+        assert!(sees(&de_ui, &en_ui));
+        // …y lo que lo nombra, esté en el canal que esté.
+        let nombra_en_core = post_canal("coordinator", &["parser"], false, Some("core"));
+        assert!(sees(&de_ui, &nombra_en_core));
+        // Un canal ajeno no lo ve.
+        assert!(!sees(&de_ui, &en_core));
+    }
+
+    #[test]
+    fn channel_mentions_name_the_subscribed_and_the_coordinator() {
+        let miembros = [
+            miembro("coordinator", PapelMiembro::Coordinador, &[]),
+            miembro("monitor", PapelMiembro::Monitor, &[]),
+            miembro("parser", PapelMiembro::Worker, &["ui"]),
+            miembro("verifier", PapelMiembro::Worker, &["ui", "core"]),
+            miembro("docs", PapelMiembro::Worker, &["core"]),
+        ];
+        let vivos: Vec<&Miembro> = miembros.iter().collect();
+        let canales = [canal("ui", false), canal("core", false)];
+        // @#ui nombra a los apuntados y al coordinador, en el orden de miembros.
+        assert_eq!(
+            channel_mentions("@#ui ojo", &canales, &vivos),
+            ["coordinator", "parser", "verifier"]
+        );
+        // El autor no se excluye aquí: lo excluye `concerns`.
+        assert_eq!(
+            channel_mentions("soy parser: @#ui", &canales, &vivos),
+            ["coordinator", "parser", "verifier"]
+        );
+        // Un canal archivado, desconocido o main no nombra a nadie.
+        let archivados = [canal("ui", true), canal("core", false)];
+        assert_eq!(
+            channel_mentions("@#ui ojo", &archivados, &vivos),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            channel_mentions("@#main ojo", &canales, &vivos),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            channel_mentions("@#nadie ojo", &canales, &vivos),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            channel_mentions("sin marcas", &canales, &vivos),
+            Vec::<String>::new()
+        );
+        // Dos canales en un mensaje: la unión.
+        assert_eq!(
+            channel_mentions("@#ui y @#core", &canales, &vivos),
+            ["coordinator", "parser", "verifier", "docs"]
+        );
+        // Un eliminado apuntado no cuenta.
+        let mut eliminado = miembro("fuera", PapelMiembro::Worker, &["ui"]);
+        eliminado.eliminado = true;
+        let mut vivos_con_eliminado = vivos.clone();
+        vivos_con_eliminado.push(&eliminado);
+        assert_eq!(
+            channel_mentions("@#ui ojo", &canales, &vivos_con_eliminado),
+            ["coordinator", "parser", "verifier"]
+        );
+    }
+
+    #[test]
+    fn anything_mode_concerns_only_what_it_sees() {
+        let de_ui = miembro("parser", PapelMiembro::Worker, &["ui"]);
+        let de_core = miembro("docs", PapelMiembro::Worker, &["core"]);
+        let en_main = post_canal("docs", &[], false, None);
+        let en_core = post_canal("docs", &[], false, Some("core"));
+        let nombra_en_core = post_canal("docs", &["parser"], false, Some("core"));
+        // Con Menciones es la de hoy: una mención cruza canales, y lo demás no atañe.
+        assert!(!concerns(&en_core, &de_ui, Despertar::Menciones));
+        assert!(concerns(&nombra_en_core, &de_ui, Despertar::Menciones));
+        // Con Cualquiera solo lo que ve: main sí, un canal ajeno no, y una mención sí.
+        assert!(concerns(&en_main, &de_ui, Despertar::Cualquiera));
+        assert!(!concerns(&en_core, &de_ui, Despertar::Cualquiera));
+        assert!(concerns(&nombra_en_core, &de_ui, Despertar::Cualquiera));
+        // El autor nunca.
+        assert!(!concerns(&en_core, &de_core, Despertar::Cualquiera));
+        assert!(!concerns(&en_core, &de_core, Despertar::Menciones));
+    }
+
     fn post(autor: &str, menciones: &[&str], todos: bool) -> PostTablero {
         PostTablero {
             seq: 1,
@@ -246,23 +568,44 @@ mod tests {
         }
     }
 
+    /// Un mensaje de una tabla, en un canal.
+    fn post_canal(
+        autor: &str,
+        menciones: &[&str],
+        todos: bool,
+        canal: Option<&str>,
+    ) -> PostTablero {
+        PostTablero {
+            canal: canal.map(str::to_owned),
+            ..post(autor, menciones, todos)
+        }
+    }
+
     #[test]
     fn a_post_concerns_who_it_names_and_never_its_author() {
         let con_mencion = post("parser", &["verifier"], false);
-        assert!(concerns(&con_mencion, "verifier", Despertar::Menciones));
-        assert!(!concerns(&con_mencion, "docs", Despertar::Menciones));
-        assert!(concerns(&con_mencion, "docs", Despertar::Cualquiera));
-        assert!(!concerns(&con_mencion, "parser", Despertar::Menciones));
-        assert!(!concerns(&con_mencion, "parser", Despertar::Cualquiera));
+        let verifier = miembro("verifier", PapelMiembro::Worker, &[]);
+        let docs = miembro("docs", PapelMiembro::Worker, &[]);
+        let parser = miembro("parser", PapelMiembro::Worker, &[]);
+        assert!(concerns(&con_mencion, &verifier, Despertar::Menciones));
+        assert!(!concerns(&con_mencion, &docs, Despertar::Menciones));
+        assert!(concerns(&con_mencion, &docs, Despertar::Cualquiera));
+        assert!(!concerns(&con_mencion, &parser, Despertar::Menciones));
+        assert!(!concerns(&con_mencion, &parser, Despertar::Cualquiera));
 
         let para_todos = post("parser", &[], true);
-        for member in ["coordinator", "verifier", "docs"] {
+        for member in [
+            miembro("coordinator", PapelMiembro::Coordinador, &[]),
+            verifier.clone(),
+            docs.clone(),
+        ] {
             assert!(
-                concerns(&para_todos, member, Despertar::Menciones),
-                "{member}"
+                concerns(&para_todos, &member, Despertar::Menciones),
+                "{}",
+                member.nombre
             );
         }
-        assert!(!concerns(&para_todos, "parser", Despertar::Menciones));
+        assert!(!concerns(&para_todos, &parser, Despertar::Menciones));
     }
 
     #[test]

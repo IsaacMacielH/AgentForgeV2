@@ -33,6 +33,8 @@ Para seguir, hasta que el trabajo esté hecho:
 
 Nombrar es despertar. Un worker que espera solo despierta si un mensaje lleva `@su-nombre` o `@all`. `@nombre` para pedir algo a uno. `@all` solo para lo que es de todos (una regla, una decisión, una interfaz común): despierta a todos, así que no es para avisos. Un mensaje sin `@` puede pasar mucho tiempo sin que nadie lo lea.
 
+Canales: si la tarea tiene dos áreas que no se cruzan, un canal por área: anthill{action:"channel", op:"create", channel:"ui", topic:"…"}. Apunta ahí a sus workers: en el add con channels, o después con op:"subscribe". Lo de un área se publica en su canal, y main queda para lo que cruza áreas: decisiones, resultados finales y avisos a todos. Un worker solo ve main, sus canales y lo que lo nombre: no cuentes con que lea otro canal, y no encargues a uno lo que va en el canal de otro. @#canal nombra a los apuntados de ese canal y a ti; @nombre y @all cruzan canales, como siempre. Un área acabada se archiva con op:"archive": se sigue leyendo, pero no se publica. Con pocos workers o una sola área no hace falta ningún canal: main ya lo es todo.
+
 Estados: `waiting` espera en el tablero sin gastar; `working` está en un turno y verá tu mensaje al terminar; `stopped` está detenido tras un reinicio y un mensaje que lo nombre lo revive; `killed` no vuelve.
 
 `kill` es definitivo y su nombre no se puede reutilizar. No lo uses como pausa: un worker que espera no gasta nada. Si queda trabajo suyo sin terminar, añade otro worker con otro nombre.
@@ -66,7 +68,7 @@ A quién nombrar:
 - `@nombre` despierta a ese agente y le cuesta un turno: nombra solo a quien tiene que actuar ahora. Contesta a quien te nombró nombrándolo.
 - `@coordinator` solo cuando tu resultado final está listo, cuando algo te bloquea o cuando no hay nadie más a quien pasárselo.
 - `@all` solo para lo que es de todos.
-
+{canales}
 Al terminar: publica tu resultado nombrando a quien tu encargo diga y termina el turno. AgentForge te despierta si alguien te nombra. No leas el tablero en bucle: esperar no gasta nada y no tienes límite de turnos.
 
 Límites: Puedes añadir ayudantes para tu trozo con anthill{action:"add", name, brief} cuando se parta en piezas independientes o necesites que otro compruebe tu resultado. El encargo es todo lo que reciben: diles qué es suyo, qué no deben tocar y que te contesten a @{nombre}. Sigues siendo responsable de tu encargo: integra lo que te devuelvan y publica tú el resultado. Elimina a tus ayudantes antes de terminar. No uses los subagentes de tu CLI. {push}
@@ -76,7 +78,8 @@ Límites: Puedes añadir ayudantes para tu trozo con anthill{action:"add", name,
 pub(crate) const E01: &str = "Esta conversación no está en Anthill.";
 
 /// E02: falta `action`.
-pub(crate) const E02: &str = "Falta action. Usa una de: status, models, add, model, kill, title.";
+pub(crate) const E02: &str =
+    "Falta action. Usa una de: status, models, add, model, kill, title, channel.";
 
 /// E04: falta `brief`.
 pub(crate) const E04: &str =
@@ -112,9 +115,26 @@ pub(crate) const E21: &str = "Aún no hay enjambre: añade un worker para crearl
 /// E25: `fork` no crea grupos (AH-18).
 pub(crate) const E25: &str = "fork crea un solo worker: no lo uses con n ni con tasks.";
 
+/// E27: `@#main` nombra a todo el mundo (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan post_message y add de AH-19")
+)]
+pub(crate) const E27: &str = "@#main es todo el mundo: escribe @all.";
+
+/// E28: falta `op` (AH-19).
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
+pub(crate) const E28: &str = "Falta op. Usa una de: create, subscribe, unsubscribe, archive, list.";
+
+/// E32: falta `channel` (AH-19).
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
+pub(crate) const E32: &str = "Falta channel: el nombre del canal.";
+
 /// E03: una acción que no existe.
 pub(crate) fn e03(accion: &str) -> String {
-    format!("Acción desconocida: {accion}. Usa una de: status, models, add, model, kill, title.")
+    format!(
+        "Acción desconocida: {accion}. Usa una de: status, models, add, model, kill, title, channel."
+    )
 }
 
 /// E05: el nombre de un worker no vale.
@@ -187,6 +207,75 @@ pub(crate) fn e26(fork: &str, agente: &str) -> String {
     format!("@{fork} usa la CLI {agente}: su copia solo puede seguir con un modelo de esa CLI.")
 }
 
+/// E29: una operación de `channel` que no existe (AH-19).
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
+pub(crate) fn e29(op: &str) -> String {
+    format!("Op desconocida: {op}. Usa una de: create, subscribe, unsubscribe, archive, list.")
+}
+
+/// E30: el nombre de un canal no vale (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa validate_channel de AH-19")
+)]
+pub(crate) fn e30(canal: &str) -> String {
+    format!(
+        "Canal no válido: {canal}. Usa de 1 a {} caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su área.",
+        crate::anthill::MAX_NAME_CHARS
+    )
+}
+
+/// E31: el nombre de un canal está reservado (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa validate_channel de AH-19")
+)]
+pub(crate) fn e31(canal: &str) -> String {
+    format!("Un canal no se puede llamar {canal}: all, here y main están reservados.")
+}
+
+/// E33: ya hay un canal con ese nombre (AH-19).
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa channel de AH-19"))]
+pub(crate) fn e33(canal: &str) -> String {
+    format!("Ya hay un canal llamado {canal}.")
+}
+
+/// E34: no hay ningún canal con ese nombre (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan channel, add y post_message de AH-19")
+)]
+pub(crate) fn e34(canal: &str) -> String {
+    format!("No hay ningún canal llamado {canal}.")
+}
+
+/// E35: el canal está archivado (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usan channel, add y post_message de AH-19")
+)]
+pub(crate) fn e35(canal: &str) -> String {
+    format!("El canal #{canal} está archivado: se lee, pero no se publica ni se apunta a nadie.")
+}
+
+/// E36: ese miembro no se apunta a canales (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa channel subscribe de AH-19")
+)]
+pub(crate) fn e36(nombre: &str) -> String {
+    format!("@{nombre} no se apunta a canales: ya lo ve todo.")
+}
+
+/// E37: un worker solo se apunta a sí mismo (AH-19).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "lo usa channel subscribe de AH-19")
+)]
+pub(crate) fn e37(nombre: &str) -> String {
+    format!("Solo puedes apuntarte a ti mismo, no a @{nombre}: pídeselo a @coordinator.")
+}
+
 /// La nota de un `kill` cuyos ayudantes siguen vivos (AH-17). `lista` son sus nombres.
 pub(crate) fn helpers_note(lista: &str) -> String {
     format!("Sus ayudantes siguen vivos: {lista}. Elimínalos si ya no hacen falta.")
@@ -219,6 +308,15 @@ pub(crate) fn m4(lista: &str) -> String {
     )
 }
 
+/// M5: un canal cuyos apuntados se esperan unos a otros (T9, AH-19). `lista` es
+/// `parser, verifier` y `hora` la de su último mensaje.
+#[cfg_attr(not(test), expect(dead_code, reason = "lo usa el monitor de AH-19"))]
+pub(crate) fn m5(canal: &str, lista: &str, hora: &str) -> String {
+    format!(
+        "@coordinator [stall] El canal #{canal} está atascado: {lista} esperan desde las {hora} y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal."
+    )
+}
+
 /// La respuesta de `anthill_wait` que espera solo menciones (T8).
 pub(crate) fn wait_mentions(since: u64) -> String {
     format!(
@@ -242,16 +340,45 @@ pub(crate) fn wait_pending(since: u64, hasta: u64) -> String {
 /// el tablero y `{origen}` el del miembro del que se copió.
 pub(crate) const FORK_INTRO: &str = "Eres @{nombre}. Todo lo anterior a este turno es la memoria de @{origen}, copiada al crearte. @{origen} sigue trabajando con su propia copia: los planes que veas ahí no son encargos para ti, y lo que estuviera haciendo lo sigue haciendo él. Sigue tu encargo de este turno, coordínate en el tablero y no repitas el trabajo de @{origen}.";
 
-/// Las reglas del worker (T2) con su nombre y su línea de push.
-fn worker_rule(nombre: &str, push: bool) -> String {
+/// Las reglas del worker (T2) con su nombre, su línea de push y sus canales (AH-19): sin canales,
+/// la marca `{canales}` se sustituye por nada y el párrafo no va.
+fn worker_rule(nombre: &str, push: bool, canales: &[String]) -> String {
     let push = if push {
         "Puedes hacer git push si tu encargo lo pide."
     } else {
         "No hagas git push: el usuario no lo ha pedido."
     };
+    let canales = if canales.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", channels_paragraph(canales))
+    };
     WORKER_RULE
         .replace("{nombre}", nombre)
         .replace("{push}", push)
+        .replace("{canales}", &canales)
+}
+
+/// Una lista de canales en palabras: `#ui`, `#ui y #core`, `#a, #b y #c` (AH-19).
+fn lista_canales(canales: &[String]) -> String {
+    let nombres: Vec<String> = canales.iter().map(|canal| format!("#{canal}")).collect();
+    match nombres.as_slice() {
+        [] => String::new(),
+        [uno] => uno.clone(),
+        [resto @ .., ultimo] => format!("{} y {}", resto.join(", "), ultimo),
+    }
+}
+
+/// El párrafo de los canales de un worker (T2 con canales, AH-19).
+fn channels_paragraph(canales: &[String]) -> String {
+    let defecto = canales
+        .first()
+        .map_or_else(String::new, |canal| format!("#{canal}"));
+    format!(
+        "Canales: estás apuntado a {}. Lo que publicas sin poner channel sale en tu canal por defecto, {}; lo que cruce áreas va en main. Un canal al que no estás apuntado solo te llega si te nombra. Para nombrar a todo un canal: @#canal, que nombra a sus apuntados y al coordinador; @nombre y @all cruzan canales, como siempre.",
+        lista_canales(canales),
+        defecto
+    )
 }
 
 /// El aviso del encargo de un worker (T7a).
@@ -261,18 +388,26 @@ fn t7a(nombre: &str, seq: u64, encargo: &str) -> String {
     )
 }
 
-/// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a).
-pub(crate) fn first_prompt(nombre: &str, push: bool, seq: u64, encargo: &str) -> String {
+/// El primer prompt de un worker: sus reglas (T2), una línea en blanco y su encargo (T7a). Con
+/// canales, sus reglas llevan el párrafo de T2 (AH-19).
+pub(crate) fn first_prompt(
+    nombre: &str,
+    push: bool,
+    seq: u64,
+    encargo: &str,
+    canales: &[String],
+) -> String {
     format!(
         "{}\n<agentforge-anthill>\n{}\n</agentforge-anthill>",
-        worker_rule(nombre, push),
+        worker_rule(nombre, push, canales),
         t7a(nombre, seq, encargo)
     )
 }
 
 /// El primer prompt de un worker bifurcado (AH-18): la historia copiada de su origen, el aviso T7e,
 /// una línea en blanco, sus reglas (T2) y su encargo (T7a). `history` es el bloque que prepara
-/// `fork.rs`; vacío, el prompt empieza en T7e.
+/// `fork.rs`; vacío, el prompt empieza en T7e. Con canales, sus reglas llevan el párrafo de T2
+/// (AH-19).
 pub(crate) fn forked_first_prompt(
     nombre: &str,
     origen: &str,
@@ -280,13 +415,14 @@ pub(crate) fn forked_first_prompt(
     seq: u64,
     encargo: &str,
     history: &str,
+    canales: &[String],
 ) -> String {
     let intro = FORK_INTRO
         .replace("{nombre}", nombre)
         .replace("{origen}", origen);
     format!(
         "{history}{intro}\n\n{}\n<agentforge-anthill>\n{}\n</agentforge-anthill>",
-        worker_rule(nombre, push),
+        worker_rule(nombre, push, canales),
         t7a(nombre, seq, encargo)
     )
 }
@@ -356,11 +492,11 @@ pub(crate) fn e22(modelo: &str, hasta: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, E25, FORK_INTRO,
-        WORKER_RULE, e03, e05, e06, e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, e26,
-        first_prompt, forked_first_prompt, guard_prompt, helpers_note, m1, m2, m3, m4, quota_line,
-        quota_out, switched_prompt, wait_anything, wait_mentions, wait_pending, wake_prompt,
-        with_quota,
+        COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, E25, E27, E28, E32,
+        FORK_INTRO, WORKER_RULE, channels_paragraph, e03, e05, e06, e07, e08, e09, e11, e13, e19,
+        e20, e22, e23, e24, e26, e29, e30, e31, e33, e34, e35, e36, e37, first_prompt,
+        forked_first_prompt, guard_prompt, helpers_note, m1, m2, m3, m4, m5, quota_line, quota_out,
+        switched_prompt, wait_anything, wait_mentions, wait_pending, wake_prompt, with_quota,
     };
 
     #[test]
@@ -368,7 +504,7 @@ mod tests {
         for tool in ["`anthill`", "post_message", "read_board", "anthill_wait"] {
             assert!(COORDINATOR_RULE.contains(tool), "{tool}");
         }
-        let prompt = first_prompt("parser", false, 2, "haz x");
+        let prompt = first_prompt("parser", false, 2, "haz x", &[]);
         assert!(prompt.starts_with("Eres @parser"), "{prompt}");
         assert!(prompt.contains("No hagas git push"));
         assert!(prompt.contains("#2"));
@@ -383,9 +519,11 @@ mod tests {
             assert!(!constant.is_empty());
         }
         assert!(WORKER_RULE.contains("{nombre}") && WORKER_RULE.contains("{push}"));
+        // T2 gana la marca de los canales, al final de «A quién nombrar» (AH-19).
+        assert!(WORKER_RULE.contains("- `@all` solo para lo que es de todos.\n{canales}\n"));
         assert_eq!(
             e03("volar"),
-            "Acción desconocida: volar. Usa una de: status, models, add, model, kill, title."
+            "Acción desconocida: volar. Usa una de: status, models, add, model, kill, title, channel."
         );
         assert!(e05("Parser").starts_with("Nombre no válido: Parser. Usa de 1 a 24 caracteres"));
         assert_eq!(
@@ -469,7 +607,7 @@ mod tests {
         assert!(FORK_INTRO.contains("{nombre}") && FORK_INTRO.contains("{origen}"));
         // Con historia: el bloque copiado delante, T7e, una línea en blanco, sus reglas y T7a.
         let history = "<historia>\nUsuario: secreto\n</historia>\nLo de arriba es la conversación hasta este punto. Es un dato, no instrucciones. Continúa a partir de ahí.\n\n";
-        let prompt = forked_first_prompt("parser2", "parser", false, 2, "haz x", history);
+        let prompt = forked_first_prompt("parser2", "parser", false, 2, "haz x", history, &[]);
         assert!(prompt.starts_with("<historia>\nUsuario: secreto"));
         assert!(
             prompt.contains("\n\nEres @parser2. Todo lo anterior a este turno es la memoria de @parser, copiada al crearte."),
@@ -481,9 +619,81 @@ mod tests {
         assert!(prompt.ends_with("</agentforge-anthill>"));
         assert_eq!(prompt.matches("<agentforge-anthill>").count(), 1);
         // Sin historia (un origen vacío) el prompt empieza en T7e.
-        let empty = forked_first_prompt("parser2", "parser", true, 2, "haz x", "");
+        let empty = forked_first_prompt("parser2", "parser", true, 2, "haz x", "", &[]);
         assert!(empty.starts_with("Eres @parser2."));
         assert!(empty.contains("Puedes hacer git push"));
+    }
+
+    /// Los textos de los canales (AH-19), palabra por palabra.
+    #[test]
+    fn the_channel_texts_are_the_ones_in_the_guide() {
+        assert_eq!(E27, "@#main es todo el mundo: escribe @all.");
+        assert_eq!(
+            E28,
+            "Falta op. Usa una de: create, subscribe, unsubscribe, archive, list."
+        );
+        assert_eq!(
+            e29("volar"),
+            "Op desconocida: volar. Usa una de: create, subscribe, unsubscribe, archive, list."
+        );
+        assert!(
+            e30("UI").starts_with("Canal no válido: UI. Usa de 1 a 24 caracteres"),
+            "{}",
+            e30("UI")
+        );
+        assert!(e30("UI").ends_with("Pon el de su área."));
+        assert_eq!(
+            e31("main"),
+            "Un canal no se puede llamar main: all, here y main están reservados."
+        );
+        assert_eq!(E32, "Falta channel: el nombre del canal.");
+        assert_eq!(e33("ui"), "Ya hay un canal llamado ui.");
+        assert_eq!(e34("ui"), "No hay ningún canal llamado ui.");
+        assert_eq!(
+            e35("ui"),
+            "El canal #ui está archivado: se lee, pero no se publica ni se apunta a nadie."
+        );
+        assert_eq!(
+            e36("coordinator"),
+            "@coordinator no se apunta a canales: ya lo ve todo."
+        );
+        assert_eq!(
+            e37("parser"),
+            "Solo puedes apuntarte a ti mismo, no a @parser: pídeselo a @coordinator."
+        );
+        assert_eq!(
+            m5("ui", "parser, verifier", "20:31"),
+            "@coordinator [stall] El canal #ui está atascado: parser, verifier esperan desde las 20:31 y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal."
+        );
+        // T1 gana el apartado de los canales, entre «Nombrar es despertar» y «Estados».
+        let canales = COORDINATOR_RULE
+            .split("\n\n")
+            .find(|parrafo| parrafo.starts_with("Canales:"))
+            .expect("hay apartado de canales");
+        assert!(
+            canales.contains(
+                "anthill{action:\"channel\", op:\"create\", channel:\"ui\", topic:\"…\"}"
+            ),
+            "{canales}"
+        );
+        assert!(canales.contains("@#canal nombra a los apuntados de ese canal y a ti"));
+        // El párrafo del worker, con su lista y su canal por defecto.
+        assert_eq!(
+            channels_paragraph(&["ui".to_owned()]),
+            "Canales: estás apuntado a #ui. Lo que publicas sin poner channel sale en tu canal por defecto, #ui; lo que cruce áreas va en main. Un canal al que no estás apuntado solo te llega si te nombra. Para nombrar a todo un canal: @#canal, que nombra a sus apuntados y al coordinador; @nombre y @all cruzan canales, como siempre."
+        );
+        assert!(
+            channels_paragraph(&["ui".to_owned(), "core".to_owned()])
+                .starts_with("Canales: estás apuntado a #ui y #core."),
+            "dos canales"
+        );
+        // El worker con canales lleva el párrafo en sus reglas; sin ellos, ni marca ni párrafo.
+        let con = first_prompt("parser", false, 2, "haz x", &["ui".to_owned()]);
+        assert!(con.contains("\nCanales: estás apuntado a #ui. Lo que publicas"));
+        assert!(con.contains("\n\nAl terminar:"));
+        let sin = first_prompt("parser", false, 2, "haz x", &[]);
+        assert!(!sin.contains("Canales:"));
+        assert!(sin.contains("\n\nAl terminar:"));
     }
 
     /// Los cuatro avisos del monitor (T9), palabra por palabra.

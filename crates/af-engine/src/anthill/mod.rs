@@ -617,6 +617,17 @@ impl Actor {
         } else {
             Despertar::Cualquiera
         };
+        // El miembro que llama ya está en el hormiguero: lo busca `concerns`, que quiere el miembro
+        // entero, con su papel y sus canales (AH-19).
+        let Some(miembro) = self.anthills.get(&anthill_id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == who)
+                .cloned()
+        }) else {
+            return tool_error(&texts::e11(&who));
+        };
         let limit = u32::try_from(READ_LIMIT_MAX).unwrap_or(u32::MAX);
         let posts = match self.storage.posts_since(&anthill_id, since, limit) {
             Ok(posts) => posts,
@@ -624,7 +635,7 @@ impl Actor {
         };
         let hasta = posts
             .iter()
-            .filter(|post| board::concerns(post, &who, despertar))
+            .filter(|post| board::concerns(post, &miembro, despertar))
             .map(|post| post.seq)
             .max();
         if let Some(hasta) = hasta {
@@ -1214,7 +1225,8 @@ impl Actor {
     }
 
     /// El primer turno de un worker: su encargo como aviso y sus reglas con el encargo (T7a). Con
-    /// `fork` (AH-18), delante van la historia copiada de su origen y el aviso T7e.
+    /// `fork` (AH-18), delante van la historia copiada de su origen y el aviso T7e. Con canales
+    /// (AH-19), sus reglas llevan el párrafo de T2.
     fn anthill_first_turn(
         &mut self,
         id: &HormigueroId,
@@ -1225,11 +1237,17 @@ impl Actor {
         fork: Option<(&str, &str)>,
     ) {
         let push = self.user_asked_push(&ConversacionId(id.0.clone()));
+        let canales: Vec<String> = self
+            .anthills
+            .get(id)
+            .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
+            .map(|member| member.canales.clone())
+            .unwrap_or_default();
         let prompt = match fork {
             Some((origen, history)) => {
-                texts::forked_first_prompt(name, origen, push, seq, brief, history)
+                texts::forked_first_prompt(name, origen, push, seq, brief, history, &canales)
             }
-            None => texts::first_prompt(name, push, seq, brief),
+            None => texts::first_prompt(name, push, seq, brief, &canales),
         };
         let _ = self.request_turn(
             conversation.clone(),
