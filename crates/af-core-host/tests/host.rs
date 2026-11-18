@@ -7435,6 +7435,816 @@ fn delegate_with(arguments: serde_json::Value) -> String {
     orquesta(&serde_json::json!([{"tool": "delegate_task", "arguments": arguments}]))
 }
 
+/// Un `anthill channel` con esta operación y estos otros argumentos (AH-19).
+fn channel_call(op: &str, extra: serde_json::Value) -> serde_json::Value {
+    let mut arguments = extra.as_object().cloned().unwrap_or_default();
+    arguments.insert("action".into(), serde_json::json!("channel"));
+    arguments.insert("op".into(), serde_json::json!(op));
+    serde_json::json!({"tool": "anthill", "arguments": arguments})
+}
+
+/// Un `anthill add` apuntado a estos canales (AH-19).
+fn anthill_add_in(name: &str, brief: &str, channels: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "tool": "anthill",
+        "arguments": {"action": "add", "name": name, "brief": brief, "channels": channels}
+    })
+}
+
+/// Un `post_message` en un canal (AH-19).
+fn post_in(text: &str, channel: &str) -> serde_json::Value {
+    serde_json::json!({"tool": "post_message", "arguments": {"text": text, "channel": channel}})
+}
+
+/// El hormiguero de una conversación, para mirar sus canales (AH-19).
+async fn hormiguero_of(client: &mut Client, id: &ConversacionId) -> af_core::model::Hormiguero {
+    client
+        .snapshot()
+        .await
+        .hormigueros
+        .iter()
+        .find(|hormiguero| hormiguero.id.0 == id.0)
+        .cloned()
+        .unwrap_or_else(|| panic!("no hay hormiguero {id:?}"))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn channels_are_created_listed_and_archived_by_the_coordinator_only() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // Los errores de la acción, en una tanda: sin op, op rara, sin channel, nombre no válido y
+    // reservado.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "channel"}},
+                channel_call("volar", serde_json::json!({})),
+                channel_call("create", serde_json::json!({})),
+                channel_call("create", serde_json::json!({"channel": "UI"})),
+                channel_call("create", serde_json::json!({"channel": "all"})),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "Falta op").await;
+    assert!(
+        reply.contains(
+            "anthill (error): Falta op. Usa una de: create, subscribe, unsubscribe, archive, list."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "anthill (error): Op desconocida: volar. Usa una de: create, subscribe, unsubscribe, archive, list."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("anthill (error): Falta channel: el nombre del canal."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "anthill (error): Canal no válido: UI. Usa de 1 a 24 caracteres: minúsculas, cifras y guiones, empezando por letra o cifra. Pon el de su área."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "anthill (error): Un canal no se puede llamar all: all, here y main están reservados."
+        ),
+        "{reply}"
+    );
+
+    // Crear dos veces el mismo, y la lista con su tema, su creador y sus miembros.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call(
+                    "create",
+                    serde_json::json!({"channel": "ui", "topic": "la interfaz"})
+                ),
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call("list", serde_json::json!({})),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"created\"").await;
+    assert!(reply.contains("\"channel\":\"ui\""), "{reply}");
+    assert!(reply.contains("\"topic\":\"la interfaz\""), "{reply}");
+    assert!(
+        reply.contains("anthill (error): Ya hay un canal llamado ui."),
+        "{reply}"
+    );
+    assert!(reply.contains("\"name\":\"ui\""), "{reply}");
+    assert!(reply.contains("\"created_by\":\"coordinator\""), "{reply}");
+    assert!(reply.contains("\"members\":[]"), "{reply}");
+
+    // Un worker con list también la ve, pero crear es solo del coordinador.
+    let guion = serde_json::json!([
+        channel_call("list", serde_json::json!({})),
+        channel_call("create", serde_json::json!({"channel": "core"})),
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add(
+                "parser",
+                &format!("guion {guion}")
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client.wait_text(&parser, "\"channels\"").await;
+    assert!(reply.contains("\"name\":\"ui\""), "{reply}");
+    assert!(
+        reply.contains(
+            "anthill (error): Solo el coordinador puede usar channel. Pídeselo a @coordinator en el tablero."
+        ),
+        "{reply}"
+    );
+
+    // El mensaje en el canal, el archivado dos veces con la misma respuesta, y la lista.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_in("lo de la interfaz", "ui"),
+                channel_call("archive", serde_json::json!({"channel": "ui"})),
+                channel_call("archive", serde_json::json!({"channel": "ui"})),
+                channel_call("list", serde_json::json!({})),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"archived\"").await;
+    assert_eq!(
+        reply.matches("\"status\":\"archived\"").count(),
+        2,
+        "{reply}"
+    );
+    assert!(reply.contains("\"archived\":true"), "{reply}");
+
+    // Al reiniciar, los canales del hormiguero y el canal de cada mensaje siguen en su sitio.
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart();
+    let mut client = core.client().await;
+    let hormiguero = hormiguero_of(&mut client, &id).await;
+    assert_eq!(hormiguero.canales.len(), 1, "{:?}", hormiguero.canales);
+    let canal = &hormiguero.canales[0];
+    assert_eq!(canal.nombre, "ui");
+    assert_eq!(canal.tema, "la interfaz");
+    assert_eq!(canal.creado_por, "coordinator");
+    assert!(canal.archivado);
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    assert!(
+        posts
+            .iter()
+            .any(|post| post.canal.as_deref() == Some("ui") && post.texto == "lo de la interfaz"),
+        "{posts:#?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_subscribes_itself_and_the_coordinator_moves_others() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([channel_call(
+                "create",
+                serde_json::json!({"channel": "ui"})
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    // parser se apunta por guion… e intenta apuntar a otro: solo puede a sí mismo.
+    let guion = serde_json::json!([
+        channel_call("subscribe", serde_json::json!({"channel": "ui"})),
+        channel_call(
+            "subscribe",
+            serde_json::json!({"channel": "ui", "name": "docs"})
+        ),
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("docs", "calla"),
+                anthill_add("parser", &format!("guion {guion}")),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client.wait_text(&parser, "\"status\":\"subscribed\"").await;
+    assert!(reply.contains("\"channel\":\"ui\""), "{reply}");
+    assert!(reply.contains("\"name\":\"parser\""), "{reply}");
+    assert!(
+        reply.contains("Solo puedes apuntarte a ti mismo, no a @docs: pídeselo a @coordinator."),
+        "{reply}"
+    );
+    // El coordinador apunta a otro por su nombre; ni el coordinador ni el monitor se apuntan, ni
+    // quien no existe.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "docs"})
+                ),
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "coordinator"})
+                ),
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "monitor"})
+                ),
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "nadie"})
+                ),
+                channel_call("list", serde_json::json!({})),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"subscribed\"").await;
+    assert!(reply.contains("\"name\":\"docs\""), "{reply}");
+    assert!(
+        reply.contains("@coordinator no se apunta a canales: ya lo ve todo."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("@monitor no se apunta a canales: ya lo ve todo."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("No hay ningún miembro llamado nadie."),
+        "{reply}"
+    );
+    // La lista lleva a los dos apuntados, en orden de alta, y a nadie más.
+    assert!(
+        reply.contains("\"members\":[\"docs\",\"parser\"]"),
+        "{reply}"
+    );
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.canales,
+        ["ui"]
+    );
+    assert_eq!(
+        anthill_member(&mut client, &id, "docs").await.canales,
+        ["ui"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_brief_of_an_add_with_channels_goes_to_the_first() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // El encargo va en el primer canal y el miembro queda apuntado a los dos.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call("create", serde_json::json!({"channel": "core"})),
+                anthill_add_in("parser", "calla", &["ui", "core"]),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let encargo = posts.first().expect("hay encargo");
+    assert_eq!(encargo.tipo, TipoPost::Encargo);
+    assert_eq!(encargo.canal.as_deref(), Some("ui"));
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.canales,
+        ["ui", "core"]
+    );
+
+    // Un canal desconocido y uno archivado no valen para el add, y status enseña los canales.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("archive", serde_json::json!({"channel": "core"})),
+                anthill_add_in("docs", "calla", &["nadie"]),
+                anthill_add_in("otro", "calla", &["core"]),
+                {"tool": "anthill", "arguments": {"action": "status"}},
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "\"channels\"").await;
+    assert!(
+        reply.contains("anthill (error): No hay ningún canal llamado nadie."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "anthill (error): El canal #core está archivado: se lee, pero no se publica ni se apunta a nadie."
+        ),
+        "{reply}"
+    );
+    assert!(reply.contains("\"channels\":[\"ui\",\"core\"]"), "{reply}");
+    // No se creó ninguno de los dos workers rechazados.
+    let snapshot = client.snapshot().await;
+    assert!(snapshot.conversations.iter().all(|info| {
+        info.conversacion
+            .hormiga
+            .as_ref()
+            .is_none_or(|hormiga| hormiga.nombre != "docs" && hormiga.nombre != "otro")
+    }));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_post_goes_to_the_default_channel_or_the_asked_one() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call("create", serde_json::json!({"channel": "core"})),
+                channel_call("archive", serde_json::json!({"channel": "core"})),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"archived\"").await;
+    // El worker apuntado publica: sin channel cae en su canal; con main, en main; y los canales
+    // desconocidos y archivados se rechazan.
+    let guion = serde_json::json!([
+        post_message("desde mi canal"),
+        post_in("a todos", "main"),
+        post_in("al desconocido", "nadie"),
+        post_in("al archivado", "core"),
+    ]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add_in(
+                "parser",
+                &format!("guion {guion}"),
+                &["ui"]
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client
+        .wait_text(&parser, "No hay ningún canal llamado nadie")
+        .await;
+    assert!(
+        reply.contains("post_message (error): No hay ningún canal llamado nadie."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "post_message (error): El canal #core está archivado: se lee, pero no se publica ni se apunta a nadie."
+        ),
+        "{reply}"
+    );
+    // El #1 es su encargo en ui; el #2, su publicación sin channel, también en ui; el #3, en main.
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    assert_eq!(posts.len(), 3, "{posts:#?}");
+    assert_eq!(posts[0].canal.as_deref(), Some("ui"));
+    assert_eq!(posts[1].autor, "parser");
+    assert_eq!(posts[1].texto, "desde mi canal");
+    assert_eq!(posts[1].canal.as_deref(), Some("ui"));
+    assert_eq!(posts[2].texto, "a todos");
+    assert_eq!(posts[2].canal, None);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reading_respects_channels_and_star_reads_all() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    // Dos canales y mensajes en los tres sitios; los workers esperan a que esté todo.
+    let lee_todo = serde_json::json!([
+        read_board(serde_json::json!({"since": 0, "channel": "core"})),
+        read_board(serde_json::json!({"since": 0, "channel": "*"})),
+        read_board(serde_json::json!({"since": 0})),
+    ]);
+    let lee_suyo = serde_json::json!([read_board(serde_json::json!({"since": 0}))]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call("create", serde_json::json!({"channel": "core"})),
+                anthill_add_in("vista", &format!("espera 3000 guion {lee_todo}"), &["ui"]),
+                anthill_add_in("cursor", &format!("espera 3000 guion {lee_suyo}"), &["ui"]),
+                post_in("en main", "main"),
+                post_in("en ui", "ui"),
+                post_in("en core", "core"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let vista = anthill_thread(&mut client, &id, "vista").await;
+    let reply = client.wait_text(&vista, "\"head\":5").await;
+    // El de ui no ve lo de core; con channel sí; y con * lo ve todo.
+    let lines: Vec<&str> = reply.split('\n').collect();
+    assert_eq!(lines.len(), 3, "{reply}");
+    assert!(lines[0].contains("en core"), "{reply}");
+    assert!(!lines[0].contains("en main"), "{reply}");
+    assert!(!lines[0].contains("en ui"), "{reply}");
+    assert!(
+        lines[1].contains("en main") && lines[1].contains("en ui") && lines[1].contains("en core"),
+        "{reply}"
+    );
+    assert!(
+        lines[2].contains("en main") && lines[2].contains("en ui"),
+        "{reply}"
+    );
+    assert!(!lines[2].contains("en core"), "{reply}");
+    // Su cursor solo avanza hasta lo devuelto: el #5 de core no lo ha leído.
+    let cur = anthill_thread(&mut client, &id, "cursor").await;
+    client.wait_text(&cur, "\"head\":5").await;
+    assert_eq!(
+        anthill_member(&mut client, &id, "cursor").await.leido_hasta,
+        4
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn at_hash_main_is_refused_and_channel_mentions_wake_the_subscribed() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([channel_call(
+                "create",
+                serde_json::json!({"channel": "ui"})
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    // Dos workers: uno apuntado a ui y otro no.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add_in("parser", "calla", &["ui"]),
+                anthill_add("docs", "calla"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let docs = anthill_thread(&mut client, &id, "docs").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(client.wait_turn(&docs).await, TurnState::Idle);
+
+    // @#main se rechaza en post_message y en el brief de add: es @all.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_message("mira @#main"),
+                anthill_add("x", "hazlo con @#main"),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "@#main es todo el mundo").await;
+    assert_eq!(
+        reply.matches("@#main es todo el mundo").count(),
+        2,
+        "{reply}"
+    );
+    assert!(
+        reply.contains("post_message (error): @#main es todo el mundo: escribe @all."),
+        "{reply}"
+    );
+    assert!(
+        reply.contains("anthill (error): @#main es todo el mundo: escribe @all."),
+        "{reply}"
+    );
+
+    // El coordinador nombra al canal: despierta al apuntado…
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_in("@#ui ojo", "ui")])),
+        )
+        .await;
+    assert_eq!(
+        client.wait_text(&parser, "Despertado.").await,
+        "Despertado."
+    );
+    // …y no al que no está apuntado.
+    let before = anthill_turns(&mut client, &docs).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &docs).await, before);
+    // El mensaje nombra al apuntado y al coordinador, no al otro worker.
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let post = posts.last().expect("hay mensaje");
+    assert_eq!(post.canal.as_deref(), Some("ui"));
+    assert_eq!(post.menciones, ["coordinator", "parser"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mention_crosses_channels() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([channel_call(
+                "create",
+                serde_json::json!({"channel": "ui"})
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add_in(
+                "parser",
+                "calla",
+                &["ui"]
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    // Una mención en main despierta al worker apuntado a ui.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@parser mira")])),
+        )
+        .await;
+    assert_eq!(
+        client.wait_text(&parser, "Despertado.").await,
+        "Despertado."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_member_in_anything_mode_wakes_only_for_what_it_sees() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call("create", serde_json::json!({"channel": "core"})),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    // El worker de ui aparca esperando cualquier mensaje posterior a su encargo.
+    let guion = serde_json::json!([anthill_wait(serde_json::json!({
+        "since": 1, "mentions_only": false
+    }))]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add_in(
+                "parser",
+                &format!("guion {guion}"),
+                &["ui"]
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.despertar,
+        Despertar::Cualquiera
+    );
+    // Un mensaje en core no lo despierta: no lo ve.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_in("en core", "core")])),
+        )
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let before = anthill_turns(&mut client, &parser).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(anthill_turns(&mut client, &parser).await, before);
+    // …ni su cursor se mueve: no lo ha leído.
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.leido_hasta,
+        1
+    );
+    // Un mensaje en main sí.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("en main")])),
+        )
+        .await;
+    assert_eq!(
+        client.wait_text(&parser, "Despertado.").await,
+        "Despertado."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_archived_channel_is_still_readable_but_not_writable() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                anthill_add_in("parser", "calla", &["ui"]),
+                post_in("lo de ui", "ui"),
+                channel_call("archive", serde_json::json!({"channel": "ui"})),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"archived\"").await;
+    // En un canal archivado no se publica ni se apunta nadie.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_in("ya no sale", "ui"),
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "parser"})
+                ),
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "El canal #ui está archivado").await;
+    assert_eq!(
+        reply.matches("El canal #ui está archivado").count(),
+        2,
+        "{reply}"
+    );
+    // …pero se sigue leyendo, y el apuntado de antes lo sigue estando.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(serde_json::json!({
+                "since": 0, "channel": "ui"
+            }))])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "lo de ui").await;
+    assert!(reply.contains("\"head\":2"), "{reply}");
+    assert!(reply.contains("\"channel\":\"ui\""), "{reply}");
+    assert_eq!(
+        anthill_member(&mut client, &id, "parser").await.canales,
+        ["ui"]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_result_in_a_channel_is_reported_with_its_channel() {
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([channel_call(
+                "create",
+                serde_json::json!({"channel": "ui"})
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    // El worker de ui publica su resultado en su canal, sin menciones.
+    let guion = serde_json::json!([post_message("terminé")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add_in(
+                "parser",
+                &format!("guion {guion}"),
+                &["ui"]
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    let (posts, _) = anthill_board(&mut client, &id).await;
+    let resultado = posts
+        .iter()
+        .find(|post| post.autor == "parser")
+        .unwrap_or_else(|| panic!("no hay resultado de parser: {posts:#?}"));
+    assert_eq!(resultado.canal.as_deref(), Some("ui"));
+    // El coordinador no lo ha leído: el aviso M1 cita su canal.
+    let end = Instant::now() + PATIENCE;
+    let aviso = loop {
+        let (posts, _) = anthill_board(&mut client, &id).await;
+        if let Some(post) = posts
+            .into_iter()
+            .find(|post| post.autor == "monitor" && post.texto.contains("no nombran a nadie"))
+        {
+            break post;
+        }
+        assert!(Instant::now() < end, "el monitor no avisa: sin M1");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert!(
+        aviso
+            .texto
+            .contains("#2 (de parser, en #ui) no nombran a nadie"),
+        "{aviso:?}"
+    );
+    assert_eq!(aviso.tipo, TipoPost::Sistema);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stuck_channel_is_reported_to_the_coordinator() {
+    let core = Core::start_with_anthill_tick(300);
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([channel_call(
+                "create",
+                serde_json::json!({"channel": "ui"})
+            )])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"created\"").await;
+    // Dos workers de ui publican su resultado sin menciones.
+    let uno = serde_json::json!([post_message("uno listo")]);
+    let dos = serde_json::json!([post_message("dos listo")]);
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add_in("parser", &format!("guion {uno}"), &["ui"]),
+                anthill_add_in("docs", &format!("guion {dos}"), &["ui"]),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let docs = anthill_thread(&mut client, &id, "docs").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    assert_eq!(client.wait_turn(&docs).await, TurnState::Idle);
+    // El coordinador lee el tablero con un turno del usuario y todos quedan aparcados.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([read_board(
+                serde_json::json!({"since": 0})
+            )])),
+        )
+        .await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    // El siguiente tic publica M5 con su texto exacto.
+    let end = Instant::now() + PATIENCE;
+    let aviso = loop {
+        let (posts, _) = anthill_board(&mut client, &id).await;
+        if let Some(post) = posts.into_iter().find(|post| {
+            post.autor == "monitor" && post.texto.contains("El canal #ui está atascado")
+        }) {
+            break post;
+        }
+        assert!(
+            Instant::now() < end,
+            "el monitor no avisa del canal atascado"
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert!(
+        aviso.texto.starts_with(
+            "@coordinator [stall] El canal #ui está atascado: parser, docs esperan desde las "
+        ),
+        "{aviso:?}"
+    );
+    assert!(
+        aviso.texto.ends_with(
+            " y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal."
+        ),
+        "{aviso:?}"
+    );
+    assert_eq!(aviso.tipo, TipoPost::Sistema);
+}
+
 /// H10-19: un rol solo usa los modelos que le permite el equipo y, sin pedir ninguno, el primero de ellos.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_worker_only_uses_the_models_its_team_allows() {
