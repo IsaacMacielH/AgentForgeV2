@@ -73,6 +73,19 @@ pub(crate) const READ_LIMIT_MAX: usize = 200;
 /// los tests. Es el valor por defecto cuando no se fija otro.
 pub const MONITOR_EVERY: Duration = Duration::from_secs(180);
 
+/// Lo que `add` ya comprobó para cada worker nuevo: el modelo, el worktree, la bifurcación y los
+/// canales (AH-09, AH-18 y AH-19).
+struct AltaWorker<'a> {
+    /// El modelo con el que trabajará.
+    modelo: &'a ModeloWorker,
+    /// Si le toca un worktree propio (`workspace share`).
+    worktree: bool,
+    /// De qué conversación y de qué miembro nace, si se bifurcó con `fork` (AH-18).
+    fork: Option<(&'a ConversacionId, &'a str)>,
+    /// Sus canales; el encargo se publica en el primero, que es su canal por defecto (AH-19).
+    canales: &'a [String],
+}
+
 impl Actor {
     /// Lee los hormigueros guardados. Sus miembros vivos quedan detenidos hasta que un mensaje los
     /// nombre, y un worker cuyo primer turno no llegó a empezar lo vuelve a pedir.
@@ -503,7 +516,8 @@ impl Actor {
         }
     }
 
-    /// `post_message`: publica en el tablero con el nombre de quien llama.
+    /// `post_message`: publica en el tablero con el nombre de quien llama. Con `channel` lo hace
+    /// en ese canal; sin él, en el canal por defecto del autor, o en `main` (AH-19).
     fn anthill_post(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
         let Some((anthill_id, who)) = self.anthill_caller(id) else {
             return tool_error(texts::E21);
@@ -515,10 +529,35 @@ impl Actor {
         if let Err(error) = board::validate_post(text) {
             return tool_error(&error);
         }
+        // `@#main` nombra a todo el mundo: es `@all` (E27).
+        if board::names_main(text) {
+            return tool_error(texts::E27);
+        }
         if !self.post_allowed(&anthill_id, &who) {
             return tool_error(texts::E16);
         }
-        let Some(post) = self.anthill_append(&anthill_id, &who, text, TipoPost::Normal, None)
+        // El canal: "main" explícito, uno de la lista, o el por defecto del autor.
+        let canal: Option<String> = match text_arg(arguments, "channel") {
+            Some("main") => None,
+            Some(canal) => {
+                let known = self
+                    .anthills
+                    .get(&anthill_id)
+                    .and_then(|anthill| anthill.canales.iter().find(|known| known.nombre == canal));
+                match known {
+                    None => return tool_error(&texts::e34(canal)),
+                    Some(known) if known.archivado => return tool_error(&texts::e35(canal)),
+                    Some(_) => Some(canal.to_owned()),
+                }
+            }
+            None => self
+                .anthills
+                .get(&anthill_id)
+                .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == who))
+                .and_then(|member| member.canales.first().cloned()),
+        };
+        let Some(post) =
+            self.anthill_append(&anthill_id, &who, text, TipoPost::Normal, canal.as_deref())
         else {
             return tool_error(
                 "No se pudo guardar el mensaje. Comprueba read_board antes de publicarlo otra vez.",
@@ -556,7 +595,8 @@ impl Actor {
         true
     }
 
-    /// `read_board`: los mensajes del tablero, o la lista de miembros con `status`.
+    /// `read_board`: los mensajes del tablero, o la lista de miembros con `status`. Con `channel`
+    /// solo los de ese canal (`*` es todo); sin él, lo que el miembro ve (AH-19).
     fn anthill_read_board(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
         let Some((anthill_id, who)) = self.anthill_caller(id) else {
             return tool_error(texts::E21);
@@ -567,6 +607,27 @@ impl Actor {
         if bool_arg(arguments, "status") == Some(true) {
             return self.anthill_status(id);
         }
+        // El canal pedido: "*" es todo; un nombre, ese canal, archivado incluido; sin él, lo que
+        // el miembro ve.
+        let canal = text_arg(arguments, "channel");
+        if let Some(pedir) = canal.filter(|canal| *canal != "*" && *canal != "main")
+            && !self
+                .anthills
+                .get(&anthill_id)
+                .is_some_and(|anthill| anthill.canales.iter().any(|known| known.nombre == pedir))
+        {
+            return tool_error(&texts::e34(pedir));
+        }
+        // El miembro que llama ya está en el hormiguero: lo busca el filtro de `sees`.
+        let Some(miembro) = self.anthills.get(&anthill_id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == who)
+                .cloned()
+        }) else {
+            return tool_error(&texts::e11(&who));
+        };
         let default = u64::try_from(READ_LIMIT_DEFAULT).unwrap_or(u64::MAX);
         let max = u64::try_from(READ_LIMIT_MAX).unwrap_or(u64::MAX);
         let limit = u64_arg(arguments, "limit").unwrap_or(default).clamp(1, max);
@@ -584,6 +645,23 @@ impl Actor {
         let posts = match posts {
             Ok(posts) => posts,
             Err(error) => return internal(&error.to_string()),
+        };
+        // El filtro se aplica al resultado de la consulta que toque.
+        let posts: Vec<PostTablero> = match canal {
+            // Sin channel, lo que el miembro ve: main, sus canales y lo que lo nombre.
+            None => posts
+                .into_iter()
+                .filter(|post| board::sees(&miembro, post))
+                .collect(),
+            Some("*") => posts,
+            Some("main") => posts
+                .into_iter()
+                .filter(|post| post.canal.is_none())
+                .collect(),
+            Some(canal) => posts
+                .into_iter()
+                .filter(|post| post.canal.as_deref() == Some(canal))
+                .collect(),
         };
         if moves_cursor {
             let mayor = posts.iter().map(|post| post.seq).max().unwrap_or(0);
@@ -777,6 +855,10 @@ impl Actor {
         let Some(brief) = text_arg(arguments, "brief") else {
             return tool_error(texts::E04);
         };
+        // AH-19: `@#main` en el encargo es `@all` (E27).
+        if board::names_main(brief) {
+            return tool_error(texts::E27);
+        }
         let Some(name) = arguments.get("name").and_then(Value::as_str) else {
             return tool_error(&texts::e05(""));
         };
@@ -963,21 +1045,56 @@ impl Actor {
                 );
             }
         }
+        // AH-19: los canales del worker nuevo. El encargo se publica en el primero, que pasa a ser
+        // su canal por defecto.
+        let channels: Vec<&str> = match arguments.get("channels") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(list)) => match list.iter().map(Value::as_str).collect() {
+                Some(names) => names,
+                None => return tool_error("channels debe ser una lista de canales."),
+            },
+            Some(_) => return tool_error("channels debe ser una lista de canales."),
+        };
+        // Cada nombre, tras trim, debe existir (E34) y no estar archivado (E35). Los repetidos se
+        // quitan: vale el primero.
+        let mut canales: Vec<String> = Vec::new();
+        for name in channels.iter().copied().map(str::trim) {
+            match self
+                .anthills
+                .get(&anthill_id)
+                .and_then(|anthill| anthill.canales.iter().find(|canal| canal.nombre == name))
+            {
+                Some(canal) if canal.archivado => return tool_error(&texts::e35(name)),
+                Some(_) => {
+                    if !canales.iter().any(|suyo| suyo == name) {
+                        canales.push(name.to_owned());
+                    }
+                }
+                None => return tool_error(&texts::e34(name)),
+            }
+        }
         // El hormiguero del coordinador nace aquí; el de un worker ya existe, porque él es miembro.
         if role == Role::AnthillCoordinator {
             self.ensure_anthill(id);
         }
+        // AH-18: de qué conversación se copia la historia, y de qué miembro.
+        let fork = fork_source
+            .as_ref()
+            .map(|(conversacion, name, _)| (conversacion, name.as_str()));
+        // Todo lo que piden las copias, que es lo mismo para el grupo entero.
+        let alta = AltaWorker {
+            modelo: &model,
+            worktree: share,
+            fork,
+            canales: &canales,
+        };
         let mut created: Vec<(ConversacionId, u64)> = Vec::new();
         for (index, worker) in names.iter().enumerate() {
             let encargo = match &tasks {
                 Some(tasks) => format!("Tu parte: {}\n\n{brief}", tasks[index]),
                 None => brief.to_owned(),
             };
-            // AH-18: de qué conversación se copia la historia, y de qué miembro.
-            let fork_arg = fork_source
-                .as_ref()
-                .map(|(conversacion, name, _)| (conversacion, name.as_str()));
-            match self.anthill_create_worker(id, worker, &encargo, &model, share, fork_arg) {
+            match self.anthill_create_worker(id, worker, &encargo, &alta) {
                 Ok(made) => created.push(made),
                 Err(error) => return tool_error(&error),
             }
@@ -1028,15 +1145,14 @@ impl Actor {
     /// `worktree`, le pide el primer turno; con él, espera a que su worktree esté creado. Quien lo
     /// añade se deduce de `id`: firma el encargo y queda en `anadido_por` (AH-17). Con `fork`
     /// (AH-18) la conversación se bifurca de la del origen con la misma mecánica de la orden de
-    /// bifurcar, y su primer turno lleva la historia copiada y el aviso T7e.
+    /// bifurcar, y su primer turno lleva la historia copiada y el aviso T7e. Con `canales` (AH-19),
+    /// el miembro queda apuntado a ellos y el encargo se publica en el primero.
     fn anthill_create_worker(
         &mut self,
         id: &ConversacionId,
         name: &str,
         brief: &str,
-        model: &ModeloWorker,
-        worktree: bool,
-        fork: Option<(&ConversacionId, &str)>,
+        alta: &AltaWorker<'_>,
     ) -> Result<(ConversacionId, u64), String> {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
             return Err(texts::E01.to_owned());
@@ -1049,7 +1165,7 @@ impl Actor {
         // AH-18: la historia del origen, sus raíces reescritas y el punto hasta el que se copió. El
         // error es el de la orden de bifurcar, tal cual. Sin último mensaje (un origen recién creado,
         // con su primer turno sin llegar a empezar) la copia nace con la historia vacía.
-        let forked = match fork {
+        let forked = match alta.fork {
             Some((source, origen)) => {
                 let hasta = self
                     .conversations
@@ -1103,9 +1219,9 @@ impl Actor {
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
                 modo_permisos,
-                agente: model.agente.clone(),
-                modelo: model.modelo.clone(),
-                esfuerzo: model.esfuerzo.clone(),
+                agente: alta.modelo.agente.clone(),
+                modelo: alta.modelo.modelo.clone(),
+                esfuerzo: alta.modelo.esfuerzo.clone(),
                 sin_ver: false,
                 fijada: false,
                 archivada: false,
@@ -1164,7 +1280,9 @@ impl Actor {
             &quien,
             &format!("@{name} {brief}"),
             TipoPost::Encargo,
-            None,
+            // AH-19: el encargo va en el primer canal del worker nuevo, que es su canal por
+            // defecto.
+            alta.canales.first().map(String::as_str),
         ) else {
             return Err(
                 "No se pudo guardar el encargo en el tablero. Vuelve a intentarlo.".to_owned(),
@@ -1178,8 +1296,8 @@ impl Actor {
                 nombre: name.to_owned(),
                 papel: PapelMiembro::Worker,
                 conversacion: Some(worker_id.clone()),
-                agente: model.agente.clone(),
-                modelo: model.modelo.clone(),
+                agente: alta.modelo.agente.clone(),
+                modelo: alta.modelo.modelo.clone(),
                 estado: EstadoMiembro::Esperando,
                 despertar: Despertar::Menciones,
                 espera_desde: seq,
@@ -1191,7 +1309,7 @@ impl Actor {
                 anadido_por: quien.to_owned(),
                 encargo: Some(seq),
                 worktree: None,
-                canales: Vec::new(),
+                canales: alta.canales.to_vec(),
                 eliminado: false,
             });
         }
@@ -1199,7 +1317,7 @@ impl Actor {
         // El worker nuevo ya está en el hormiguero con su encargo leído y avisado: no se le timbra dos
         // veces por él. A los demás, si el encargo los nombra, sí.
         self.anthill_ring(&anthill_id, &post);
-        if worktree {
+        if alta.worktree {
             let Some(base) = roots.first().map(|root| root.ruta.clone()) else {
                 return Err(
                     "workspace share necesita un repositorio de Git en la primera carpeta."
@@ -1985,7 +2103,8 @@ fn answered(message: &Mensaje) -> bool {
             .any(|parte| !matches!(parte, Parte::Notice { .. }))
 }
 
-/// Un mensaje del tablero como lo lee `read_board` (T8).
+/// Un mensaje del tablero como lo lee `read_board` (T8). El canal solo va cuando no es `main`
+/// (AH-19).
 fn read_message(post: &PostTablero, offset_min: i32) -> Value {
     let mut message = json!({
         "seq": post.seq,
@@ -1997,6 +2116,9 @@ fn read_message(post: &PostTablero, offset_min: i32) -> Value {
         TipoPost::Encargo => message["kind"] = json!("brief"),
         TipoPost::Sistema => message["kind"] = json!("system"),
         TipoPost::Normal => {}
+    }
+    if let Some(canal) = &post.canal {
+        message["channel"] = json!(canal);
     }
     message
 }

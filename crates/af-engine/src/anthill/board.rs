@@ -168,10 +168,6 @@ fn hash_names(text: &str) -> Vec<String> {
 
 /// Si el texto nombra a `@#main`, que no se puede usar: lo rechazan `post_message` y el `brief`
 /// de `add` con E27.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan post_message y add de AH-19")
-)]
 pub(crate) fn names_main(text: &str) -> bool {
     hash_names(text).iter().any(|name| name == "main")
 }

@@ -116,10 +116,6 @@ pub(crate) const E21: &str = "Aún no hay enjambre: añade un worker para crearl
 pub(crate) const E25: &str = "fork crea un solo worker: no lo uses con n ni con tasks.";
 
 /// E27: `@#main` nombra a todo el mundo (AH-19).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "lo usan post_message y add de AH-19")
-)]
 pub(crate) const E27: &str = "@#main es todo el mundo: escribe @all.";
 
 /// E28: falta `op` (AH-19).
