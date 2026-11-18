@@ -9,6 +9,7 @@
 import { type JSX, useMemo, useState } from "react";
 import {
   briefOf,
+  channelsLabel,
   doingNow,
   entryCount,
   lastPostOf,
@@ -114,6 +115,7 @@ function WorkerRow({
   const ultimo = lastPostOf(posts, m.nombre);
   const ahora = doingNow(thread);
   const detalle = active ? ahora : ultimo?.texto ?? null;
+  const canales = channelsLabel(m);
   return (
     <button
       type="button"
@@ -145,6 +147,11 @@ function WorkerRow({
         </span>
       </span>
       {encargo !== null && <span className="truncate pl-4 text-sm text-secondary-foreground">{encargo}</span>}
+      {canales !== null && (
+        <span data-testid="anthill-member-channels" className="truncate pl-4 text-sm text-muted-foreground">
+          Canales: {canales}
+        </span>
+      )}
       {detalle !== null && (
         <span className={`truncate pl-4 text-sm ${active ? "shimmer" : "text-muted-foreground"}`}>{detalle}</span>
       )}
