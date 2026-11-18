@@ -7,7 +7,19 @@
 // nombres solo se diferencian por mayúsculas de `anthillMembers.ts`, y la resolución de módulos no
 // los distingue. Lo mismo pasó en AH-11 con `AnthillTablero.tsx` frente a `anthillBoard.ts`.
 import { type JSX, useMemo, useState } from "react";
-import { briefOf, doingNow, lastPostOf, needsYou, searchMembers, type Sections, sections, stateLabel } from "./anthillMembers";
+import {
+  briefOf,
+  doingNow,
+  entryCount,
+  lastPostOf,
+  type MemberEntry,
+  needsYou,
+  searchEntries,
+  searchMembers,
+  type Sections,
+  sections,
+  stateLabel,
+} from "./anthillMembers";
 import { modelKey } from "./anthill";
 import { IconBranch, IconChevronDown } from "./icons";
 import type { EstadoMiembro } from "./generated/EstadoMiembro";
@@ -78,13 +90,15 @@ function CoordinatorRow({
 
 /**
  * La fila de un worker: punto de estado, nombre, etiqueta y modelo en la primera línea; su encargo
- * debajo; y en «ACTIVOS» lo que hace ahora, o su último mensaje en las demás secciones.
+ * debajo; y en «ACTIVOS» lo que hace ahora, o su último mensaje en las demás secciones. La de un
+ * ayudante (AH-17) va igual pero sangrada, colgada de su worker.
  */
 function WorkerRow({
   m,
   posts,
   thread,
   active,
+  sangrado = false,
   onOpen,
 }: {
   m: Miembro;
@@ -92,6 +106,8 @@ function WorkerRow({
   thread: Thread | undefined;
   /** Si va en «ACTIVOS»: la tercera línea es lo que hace ahora, y no su último mensaje. */
   active: boolean;
+  /** Si es un ayudante: la fila se sangra bajo quien lo añadió (AH-17). */
+  sangrado?: boolean;
   onOpen: (conversation: string) => void;
 }): JSX.Element {
   const encargo = briefOf(posts, m);
@@ -103,11 +119,12 @@ function WorkerRow({
       type="button"
       data-testid="anthill-member-row"
       data-name={m.nombre}
+      data-added-by={m.anadido_por}
       data-state={m.estado}
       onClick={() => {
         if (m.conversacion !== null) onOpen(m.conversacion);
       }}
-      className="flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-secondary"
+      className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left hover:bg-secondary ${sangrado ? "ml-3" : ""}`}
     >
       <span className="flex w-full items-center gap-2 text-base">
         <span aria-hidden className={`size-2 shrink-0 rounded-full ${DOT_CLASS[m.estado]}`} />
@@ -139,22 +156,23 @@ function WorkerRow({
 function Section({
   id,
   title,
-  members,
+  count,
   folded = false,
   onToggle,
   children,
 }: {
   id: string;
   title: string;
-  members: Miembro[];
+  /** Cuántos hay dentro, ayudantes incluidos: decide si la sección se pinta y su número. */
+  count: number;
   folded?: boolean;
   onToggle?: () => void;
   children: JSX.Element;
 }): JSX.Element | null {
-  if (members.length === 0) return null;
+  if (count === 0) return null;
   const label = (
     <span className="text-xs font-medium tracking-wider text-muted-foreground">
-      {title} <span className="tabular-nums">{members.length}</span>
+      {title} <span className="tabular-nums">{count}</span>
     </span>
   );
   return (
@@ -197,25 +215,32 @@ export function AnthillMiembros({
   const [retiredOpen, setRetiredOpen] = useState(false);
 
   const secs: Sections = useMemo(() => sections(hormiguero), [hormiguero]);
-  const active = useMemo(() => searchMembers(secs.active, query), [secs.active, query]);
-  const standingBy = useMemo(() => searchMembers(secs.standingBy, query), [secs.standingBy, query]);
-  const team = useMemo(() => searchMembers(secs.team, query), [secs.team, query]);
+  const active = useMemo(() => searchEntries(secs.active, query), [secs.active, query]);
+  const standingBy = useMemo(() => searchEntries(secs.standingBy, query), [secs.standingBy, query]);
+  const team = useMemo(() => searchEntries(secs.team, query), [secs.team, query]);
   const retired = useMemo(() => searchMembers(secs.retired, query), [secs.retired, query]);
   const coordinatorShown = useMemo(
     () => searchMembers([secs.coordinator], query).length > 0,
     [secs.coordinator, query],
   );
 
-  const fila = (m: Miembro, enActivo: boolean) => (
+  const fila = (m: Miembro, enActivo: boolean, sangrado: boolean) => (
     <WorkerRow
       key={m.nombre}
       m={m}
       posts={posts}
       thread={m.conversacion !== null ? threads[m.conversacion] : undefined}
       active={enActivo}
+      sangrado={sangrado}
       onOpen={onOpen}
     />
   );
+
+  // La entrada de un worker: su fila y debajo, sangradas, las de sus ayudantes (AH-17).
+  const grupo = (entry: MemberEntry, enActivo: boolean) => [
+    fila(entry.miembro, enActivo, false),
+    ...entry.ayudantes.map((a) => fila(a, a.estado === "trabajando", true)),
+  ];
 
   const empty =
     !coordinatorShown && active.length === 0 && standingBy.length === 0 && team.length === 0 && retired.length === 0;
@@ -238,23 +263,23 @@ export function AnthillMiembros({
         ) : (
           <div className="flex flex-col gap-2 p-2">
             {coordinatorShown && <CoordinatorRow hormiguero={hormiguero} posts={posts} onOpen={onOpen} />}
-            <Section id="activos" title="ACTIVOS" members={active}>
-              <>{active.map((m) => fila(m, true))}</>
+            <Section id="activos" title="ACTIVOS" count={entryCount(active)}>
+              <>{active.flatMap((entry) => grupo(entry, true))}</>
             </Section>
-            <Section id="espera" title="EN ESPERA" members={standingBy}>
-              <>{standingBy.map((m) => fila(m, false))}</>
+            <Section id="espera" title="EN ESPERA" count={entryCount(standingBy)}>
+              <>{standingBy.flatMap((entry) => grupo(entry, false))}</>
             </Section>
-            <Section id="equipo" title="EQUIPO" members={team}>
-              <>{team.map((m) => fila(m, false))}</>
+            <Section id="equipo" title="EQUIPO" count={entryCount(team)}>
+              <>{team.flatMap((entry) => grupo(entry, false))}</>
             </Section>
             <Section
               id="retirados"
               title="RETIRADOS"
-              members={retired}
+              count={retired.length}
               folded={!retiredOpen}
               onToggle={() => setRetiredOpen((open) => !open)}
             >
-              <>{retired.map((m) => fila(m, false))}</>
+              <>{retired.map((m) => fila(m, false, false))}</>
             </Section>
           </div>
         )}

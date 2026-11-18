@@ -1,6 +1,7 @@
 // Los miembros de un hormiguero en la interfaz (AH-12): si el enjambre espera al usuario, en qué
 // sección va cada uno, su etiqueta de estado y el buscador. Lógica pura, sin React: la pinta la
-// pestaña Miembros del panel de Anthill (AnthillMiembros.tsx).
+// pestaña Miembros del panel de Anthill (AnthillMiembros.tsx). Desde AH-17, cada worker lleva a sus
+// ayudantes debajo, sangrados.
 import type { Hormiguero } from "./generated/Hormiguero";
 import type { Miembro } from "./generated/Miembro";
 import type { PostTablero } from "./generated/PostTablero";
@@ -15,12 +16,15 @@ export function needsYou(h: Hormiguero): boolean {
   return !h.miembros.some((miembro) => miembro.papel === "worker" && miembro.estado === "trabajando");
 }
 
+/** Una fila de sección: un worker y, debajo, sus ayudantes (AH-17). */
+export type MemberEntry = { miembro: Miembro; ayudantes: Miembro[] };
+
 /** Las secciones de la pestaña: el coordinador aparte y los workers repartidos en cuatro listas. */
 export type Sections = {
   coordinator: Miembro;
-  active: Miembro[];
-  standingBy: Miembro[];
-  team: Miembro[];
+  active: MemberEntry[];
+  standingBy: MemberEntry[];
+  team: MemberEntry[];
   retired: Miembro[];
 };
 
@@ -37,24 +41,47 @@ function byName(a: Miembro, b: Miembro): number {
 /**
  * Cada miembro en su sitio. El monitor no sale en ninguna; los eliminados van a `retired`; terminado
  * el hormiguero, los vivos descansan juntos en `team`; si no, los `trabajando` en `active` y los
- * `esperando` y `detenido` en `standingBy`.
+ * `esperando` y `detenido` en `standingBy`. Los ayudantes (AH-17) van siempre bajo su worker,
+ * sangrados, aunque su estado sea otro: de quién son importa más que en qué estado están, y su
+ * punto y su etiqueta siguen contando lo suyo. Solo si su worker se retiró quedan sueltos, en la
+ * sección de su propio estado, para que nadie vivo se esconda en la lista plegada.
  */
 export function sections(h: Hormiguero): Sections {
   const workers = h.miembros.filter((miembro) => miembro.papel === "worker");
   const retired = workers.filter((miembro) => miembro.eliminado).sort(byName);
   const vivos = workers.filter((miembro) => !miembro.eliminado);
+  // Fila propia: quien lo añadió el coordinador y quien quedó sin su worker.
+  const vaArriba = (m: Miembro): boolean =>
+    m.anadido_por === "coordinator" || !vivos.some((v) => v.nombre === m.anadido_por);
+  const arriba = vivos.filter(vaArriba).sort(byName);
+  const colgados = vivos.filter((m) => !vaArriba(m));
+  const entry = (m: Miembro): MemberEntry => ({
+    miembro: m,
+    ayudantes: colgados.filter((a) => a.anadido_por === m.nombre).sort(byName),
+  });
   if (h.terminado) {
-    return { coordinator: coordinatorOf(h), active: [], standingBy: [], team: [...vivos].sort(byName), retired };
+    return {
+      coordinator: coordinatorOf(h),
+      active: [],
+      standingBy: [],
+      team: arriba.map(entry),
+      retired,
+    };
   }
   return {
     coordinator: coordinatorOf(h),
-    active: vivos.filter((miembro) => miembro.estado === "trabajando").sort(byName),
-    standingBy: vivos
-      .filter((miembro) => miembro.estado === "esperando" || miembro.estado === "detenido")
-      .sort(byName),
+    active: arriba.filter((m) => m.estado === "trabajando").map(entry),
+    standingBy: arriba
+      .filter((m) => m.estado === "esperando" || m.estado === "detenido")
+      .map(entry),
     team: [],
     retired,
   };
+}
+
+/** Cuántos hay en unas entradas: cada worker y sus ayudantes. */
+export function entryCount(list: MemberEntry[]): number {
+  return list.reduce((total, entry) => total + 1 + entry.ayudantes.length, 0);
 }
 
 /** Qué dice de cada estado, con su forma de despertar si está esperando. */
@@ -89,6 +116,16 @@ export function searchMembers(list: Miembro[], query: string): Miembro[] {
   const buscado = normalize(query.trim());
   if (buscado === "") return list;
   return list.filter((miembro) => normalize(miembro.nombre).includes(buscado));
+}
+
+/**
+ * Las entradas cuyo worker o alguno de sus ayudantes casa con lo buscado: el grupo se pinta entero,
+ * para no enseñar a un ayudante sin su worker (AH-17).
+ */
+export function searchEntries(list: MemberEntry[], query: string): MemberEntry[] {
+  return list.filter(
+    (entry) => searchMembers([entry.miembro, ...entry.ayudantes], query).length > 0,
+  );
 }
 
 /** El último mensaje de ese autor, o nada si no publicó o el tablero no está cargado. */

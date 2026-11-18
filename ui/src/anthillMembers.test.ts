@@ -7,9 +7,11 @@ import type { Thread } from "./store";
 import {
   briefOf,
   doingNow,
+  entryCount,
   lastPostOf,
   liveCount,
   needsYou,
+  searchEntries,
   searchMembers,
   type Sections,
   sections,
@@ -87,8 +89,9 @@ describe("los miembros de un hormiguero", () => {
     ]);
     const sec: Sections = sections(h);
     expect(sec.coordinator.nombre).toBe("coordinator");
-    expect(sec.active.map((m) => m.nombre)).toEqual(["lento", "zape"]);
-    expect(sec.standingBy.map((m) => m.nombre)).toEqual(["avisa", "parado"]);
+    expect(sec.active.map((e) => e.miembro.nombre)).toEqual(["lento", "zape"]);
+    expect(sec.active.every((e) => e.ayudantes.length === 0)).toBe(true);
+    expect(sec.standingBy.map((e) => e.miembro.nombre)).toEqual(["avisa", "parado"]);
     expect(sec.team).toEqual([]);
     expect(sec.retired).toEqual([]);
   });
@@ -101,16 +104,16 @@ describe("los miembros de un hormiguero", () => {
     const sec = sections(h);
     expect(sec.active).toEqual([]);
     expect(sec.standingBy).toEqual([]);
-    expect(sec.team.map((m) => m.nombre)).toEqual(["lento", "zape"]);
+    expect(sec.team.map((e) => e.miembro.nombre)).toEqual(["lento", "zape"]);
   });
 
   it("los eliminados van a RETIRADOS aunque el hormiguero termine", () => {
     const h = hormiguero([coordinador(), miembro("rapido", { eliminado: true, estado: "eliminado" }), miembro("lento")]);
     const sec = sections(h);
-    expect(sec.standingBy.map((m) => m.nombre)).toEqual(["lento"]);
+    expect(sec.standingBy.map((e) => e.miembro.nombre)).toEqual(["lento"]);
     expect(sec.retired.map((m) => m.nombre)).toEqual(["rapido"]);
     const fin = sections({ ...h, terminado: true });
-    expect(fin.team.map((m) => m.nombre)).toEqual(["lento"]);
+    expect(fin.team.map((e) => e.miembro.nombre)).toEqual(["lento"]);
     expect(fin.retired.map((m) => m.nombre)).toEqual(["rapido"]);
   });
 
@@ -121,8 +124,62 @@ describe("los miembros de un hormiguero", () => {
       miembro("lento"),
     ]);
     const sec = sections(h);
-    expect([...sec.active, ...sec.standingBy, ...sec.team, ...sec.retired].map((m) => m.nombre)).toEqual(["lento"]);
+    const nombres = [
+      ...[...sec.active, ...sec.standingBy, ...sec.team].flatMap((e) => [e.miembro, ...e.ayudantes]),
+      ...sec.retired,
+    ].map((m) => m.nombre);
+    expect(nombres).toEqual(["lento"]);
     expect(liveCount(h)).toBe(2);
+  });
+
+  it("los ayudantes van bajo su worker, en la sección del estado de él", () => {
+    const h = hormiguero([
+      coordinador(),
+      miembro("parser", { estado: "trabajando" }),
+      miembro("ayuda", { anadido_por: "parser" }),
+      miembro("colg", { anadido_por: "parser", estado: "trabajando" }),
+      miembro("solo"),
+    ]);
+    const sec = sections(h);
+    expect(sec.active.map((e) => e.miembro.nombre)).toEqual(["parser"]);
+    expect(sec.active[0].ayudantes.map((m) => m.nombre)).toEqual(["ayuda", "colg"]);
+    // El que espera suelto no arrastra a nadie.
+    expect(sec.standingBy.map((e) => e.miembro.nombre)).toEqual(["solo"]);
+    expect(sec.standingBy[0].ayudantes).toEqual([]);
+    expect(entryCount(sec.active)).toBe(3);
+  });
+
+  it("un ayudante cuyo worker se retiró va suelto, por su propio estado", () => {
+    const h = hormiguero([
+      coordinador(),
+      miembro("parser", { eliminado: true, estado: "eliminado" }),
+      miembro("ayuda", { anadido_por: "parser" }),
+    ]);
+    const sec = sections(h);
+    expect(sec.retired.map((m) => m.nombre)).toEqual(["parser"]);
+    expect(sec.standingBy.map((e) => e.miembro.nombre)).toEqual(["ayuda"]);
+    expect(sec.standingBy[0].ayudantes).toEqual([]);
+  });
+
+  it("terminado, los ayudantes siguen bajo su worker en EQUIPO", () => {
+    const h = hormiguero(
+      [coordinador(), miembro("parser"), miembro("ayuda", { anadido_por: "parser" })],
+      { terminado: true },
+    );
+    const sec = sections(h);
+    expect(sec.team.map((e) => e.miembro.nombre)).toEqual(["parser"]);
+    expect(sec.team[0].ayudantes.map((m) => m.nombre)).toEqual(["ayuda"]);
+    expect(entryCount(sec.team)).toBe(2);
+  });
+
+  it("el buscador enseña el grupo entero si casa el worker o cualquier ayudante", () => {
+    const h = hormiguero([coordinador(), miembro("parser"), miembro("ayuda", { anadido_por: "parser" })]);
+    const sec = sections(h);
+    expect(searchEntries(sec.standingBy, "").map((e) => e.miembro.nombre)).toEqual(["parser"]);
+    expect(searchEntries(sec.standingBy, "ayud").map((e) => e.miembro.nombre)).toEqual(["parser"]);
+    expect(searchEntries(sec.standingBy, "ayud")[0].ayudantes.map((m) => m.nombre)).toEqual(["ayuda"]);
+    expect(searchEntries(sec.standingBy, "parser")).toHaveLength(1);
+    expect(searchEntries(sec.standingBy, "nadie")).toEqual([]);
   });
 
   it("la etiqueta de cada estado, con la forma de despertar si espera", () => {
