@@ -1,6 +1,7 @@
-// Anthill en la interfaz (AH-10 y AH-14): los modelos de worker de una conversación, su forma de
-// trabajo y la orden `/anthill`; y lo que el hilo y la barra lateral dicen del enjambre. Lógica pura,
-// sin React: la usan el compositor, su selector, el hilo y la barra lateral.
+// Anthill en la interfaz (AH-10, AH-14 y AH-20): los modelos de worker de una conversación, su
+// narrador, su forma de trabajo y la orden `/anthill`; y lo que el hilo y la barra lateral dicen del
+// enjambre. Lógica pura, sin React: la usan el compositor, su selector, el hilo y la barra lateral.
+import type { EquipoAnthill } from "./generated/EquipoAnthill";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { Hormiguero } from "./generated/Hormiguero";
 import type { Miembro } from "./generated/Miembro";
@@ -35,6 +36,22 @@ export function makeDefault(list: ModeloWorker[], model: ModeloWorker): ModeloWo
   return [model, ...list.filter((candidate) => !sameModel(candidate, model))];
 }
 
+/** El equipo tras marcar o desmarcar un modelo: si el narrador usaba el quitado, se apaga. */
+export function pickModel(value: EquipoAnthill, model: ModeloWorker): EquipoAnthill {
+  const modelos = toggleModel(value.modelos, model);
+  const narrador =
+    value.narrador !== null && modelos.some((candidate) => sameModel(candidate, value.narrador!))
+      ? value.narrador
+      : null;
+  return { modelos, narrador };
+}
+
+/** El equipo tras encender o apagar el narrador. Encendido sin elegir, el primero marcado. */
+export function toggleNarrador(value: EquipoAnthill): EquipoAnthill {
+  if (value.narrador !== null) return { modelos: value.modelos, narrador: null };
+  return { modelos: value.modelos, narrador: value.modelos[0] ?? null };
+}
+
 /** El texto del botón de la forma de trabajo. */
 export function modeLabel(forma: FormaTrabajo, roles: number, models: number): string {
   if (forma === "directo") return "Directo";
@@ -59,8 +76,14 @@ export function stripAnthill(text: string): string | null {
 // El hilo y la barra lateral (AH-14)
 // ---------------------------------------------------------------------------
 
-/** Las herramientas de Anthill, sin el prefijo de su servidor. */
-const ANTHILL_TOOLS: ReadonlySet<string> = new Set(["anthill", "post_message", "read_board", "anthill_wait"]);
+/** Las herramientas de Anthill, sin el prefijo de su servidor. `publish_view` es solo del narrador. */
+const ANTHILL_TOOLS: ReadonlySet<string> = new Set([
+  "anthill",
+  "post_message",
+  "read_board",
+  "anthill_wait",
+  "publish_view",
+]);
 
 /**
  * Cómo anteponen las CLIs el servidor `agentforge` al nombre de una herramienta: `mcp__agentforge__x`
@@ -74,7 +97,7 @@ function bareTool(name: string): string {
   return prefix ? name.slice(prefix.length) : name;
 }
 
-/** Si la herramienta es una de las cuatro de Anthill, con el nombre como llega de cada CLI. */
+/** Si la herramienta es una de las de Anthill, con el nombre como llega de cada CLI. */
 export function isAnthillTool(name: string): boolean {
   return ANTHILL_TOOLS.has(bareTool(name));
 }
@@ -150,6 +173,25 @@ function callLabel(tool: string, fields: Record<string, unknown>, output: string
           if (name === null) return "Cambió el modelo de un worker";
           return model === null ? `Cambió el modelo de @${name}` : `Cambió a @${name} a ${model}`;
         }
+        case "channel": {
+          const canal = textOf(fields, "channel");
+          switch (fields.op) {
+            case "create":
+              return canal === null ? "Creó un canal" : `Creó el canal #${canal}`;
+            case "subscribe":
+              if (canal === null) return name === null ? "Se apuntó a un canal" : `Apuntó a @${name}`;
+              return name === null ? `Se apuntó a #${canal}` : `Apuntó a @${name} a #${canal}`;
+            case "unsubscribe":
+              if (canal === null) return name === null ? "Salió de un canal" : `Sacó a @${name} de un canal`;
+              return name === null ? `Salió de #${canal}` : `Sacó a @${name} de #${canal}`;
+            case "archive":
+              return canal === null ? "Archivó un canal" : `Archivó #${canal}`;
+            case "list":
+              return "Miró los canales";
+            default:
+              return "Usó Anthill";
+          }
+        }
         default:
           return "Usó Anthill";
       }
@@ -160,6 +202,8 @@ function callLabel(tool: string, fields: Record<string, unknown>, output: string
     }
     case "read_board":
       return fields.status === true ? "Miró quién hay" : "Leyó el tablero";
+    case "publish_view":
+      return "Publicó el resumen";
     default:
       return "Espera en el tablero";
   }
@@ -192,12 +236,15 @@ export function runningLine(h: Hormiguero): string | null {
   return `${working} ${working === 1 ? "worker" : "workers"} trabajando`;
 }
 
-/** El worker cuya conversación es esa, aunque se haya retirado. */
+/** El worker o el narrador de un hormiguero cuya conversación es esa, aunque se haya retirado. */
 export function workerOf(h: Hormiguero, conversacion: string): Miembro | undefined {
-  return h.miembros.find((miembro) => miembro.papel === "worker" && miembro.conversacion === conversacion);
+  return h.miembros.find(
+    (miembro) =>
+      (miembro.papel === "worker" || miembro.papel === "narrador") && miembro.conversacion === conversacion,
+  );
 }
 
-/** «Anthill · parser» para la conversación de un worker del hormiguero; `null` si no lo es. */
+/** «Anthill · parser» para la conversación de un worker o del narrador del hormiguero; `null` si no. */
 export function workerTitle(h: Hormiguero, conversacion: string): string | null {
   const member = workerOf(h, conversacion);
   return member ? `Anthill · ${member.nombre}` : null;

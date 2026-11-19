@@ -6,24 +6,33 @@ import {
   makeDefault,
   modeLabel,
   modelKey,
+  pickModel,
   runningLine,
   sameModel,
   stripAnthill,
   toggleModel,
+  toggleNarrador,
   toolLabel,
   workerOf,
   workerTitle,
 } from "./anthill";
+import type { EquipoAnthill } from "./generated/EquipoAnthill";
 import type { Hormiguero } from "./generated/Hormiguero";
 import type { Miembro } from "./generated/Miembro";
 import type { ModeloWorker } from "./generated/ModeloWorker";
 import type { ToolPart } from "./rows";
 import type { ShownRow } from "./turns";
 
-const modelo = (agente: string, modelo: string | null = null): ModeloWorker => ({
+const modelo = (agente: string, m: string | null = null): ModeloWorker => ({
   agente,
-  modelo,
+  modelo: m,
   esfuerzo: null,
+});
+
+/** Un equipo de hormiguero con sus modelos y, si lo hay, su narrador. */
+const equipo = (modelos: ModeloWorker[], narrador: ModeloWorker | null = null): EquipoAnthill => ({
+  modelos,
+  narrador,
 });
 
 describe("los modelos de worker de un hormiguero", () => {
@@ -60,6 +69,21 @@ describe("los modelos de worker de un hormiguero", () => {
       modelo("codex"),
     ]);
     expect(makeDefault(lista, modelo("claude", "haiku"))[0]).toEqual(modelo("claude", "haiku"));
+  });
+
+  it("marcar conserva al narrador y desmarcar su modelo lo apaga", () => {
+    const conNarrador = equipo([modelo("claude", "sonnet"), modelo("codex")], modelo("claude", "sonnet"));
+    expect(pickModel(conNarrador, modelo("claude", "opus")).narrador).toEqual(modelo("claude", "sonnet"));
+    expect(pickModel(conNarrador, modelo("codex")).narrador).toEqual(modelo("claude", "sonnet"));
+    expect(pickModel(conNarrador, modelo("claude", "sonnet"))).toEqual(equipo([modelo("codex")]));
+  });
+
+  it("encender el narrador sin elegir toma el primero marcado; apagar lo quita", () => {
+    expect(toggleNarrador(equipo([]))).toEqual(equipo([]));
+    expect(toggleNarrador(equipo([modelo("claude", "sonnet")]))).toEqual(
+      equipo([modelo("claude", "sonnet")], modelo("claude", "sonnet")),
+    );
+    expect(toggleNarrador(equipo([modelo("claude", "sonnet")], modelo("claude", "sonnet"))).narrador).toBeNull();
   });
 
   it("el botón dice la forma y lo que lleva", () => {
@@ -122,8 +146,8 @@ const enjambre = (...miembros: Miembro[]): Hormiguero => ({
 });
 
 describe("isAnthillTool", () => {
-  it("acepta las cuatro herramientas con el prefijo del servidor de cada CLI", () => {
-    for (const base of ["anthill", "post_message", "read_board", "anthill_wait"]) {
+  it("acepta las herramientas de Anthill con el prefijo del servidor de cada CLI", () => {
+    for (const base of ["anthill", "post_message", "read_board", "anthill_wait", "publish_view"]) {
       expect(isAnthillTool(base)).toBe(true);
       expect(isAnthillTool(`mcp__agentforge__${base}`)).toBe(true);
       expect(isAnthillTool(`agentforge_${base}`)).toBe(true);
@@ -183,6 +207,29 @@ describe("toolLabel", () => {
     expect(toolLabel("anthill_wait", { since: 3 }, "Aparcado: termina tu turno.")).toBe("Espera en el tablero");
   });
 
+  it("cada acción de canales dice lo que hizo, con su canal y a quién", () => {
+    expect(toolLabel("anthill", call("channel", { op: "create", channel: "ui", topic: "la interfaz" }), null)).toBe(
+      "Creó el canal #ui",
+    );
+    expect(toolLabel("anthill", call("channel", { op: "subscribe", channel: "ui", name: "parser" }), null)).toBe(
+      "Apuntó a @parser a #ui",
+    );
+    expect(toolLabel("anthill", call("channel", { op: "subscribe", channel: "ui" }), null)).toBe("Se apuntó a #ui");
+    expect(toolLabel("anthill", call("channel", { op: "unsubscribe", channel: "ui", name: "parser" }), null)).toBe(
+      "Sacó a @parser de #ui",
+    );
+    expect(toolLabel("anthill", call("channel", { op: "unsubscribe", channel: "ui" }), null)).toBe("Salió de #ui");
+    expect(toolLabel("anthill", call("channel", { op: "archive", channel: "ui" }), null)).toBe("Archivó #ui");
+    expect(toolLabel("anthill", call("channel", { op: "list" }), null)).toBe("Miró los canales");
+  });
+
+  it("publish_view dice que publicó el resumen, y saca el seq del resultado", () => {
+    expect(toolLabel("publish_view", { view: "{}" }, '{"status":"published","until_seq":12}')).toBe(
+      "Publicó el resumen",
+    );
+    expect(toolLabel("mcp__agentforge__publish_view", "{}", null)).toBe("Publicó el resumen");
+  });
+
   it("un resultado de error añade «rechazado»", () => {
     expect(toolLabel("anthill", call("add", { name: "parser" }), "No puedes añadir más workers.")).toBe(
       "Añadió a @parser (rechazado)",
@@ -221,12 +268,25 @@ describe("runningLine", () => {
 });
 
 describe("workerTitle y hasLiveWorkers", () => {
-  const h = enjambre(miembro("parser"), miembro("viejo", { eliminado: true, estado: "eliminado" }));
+  const h = enjambre(
+    miembro("parser"),
+    miembro("narrator", { papel: "narrador" }),
+    miembro("viejo", { eliminado: true, estado: "eliminado" }),
+  );
 
   it("titula la conversación de un worker, también la de uno retirado", () => {
     expect(workerTitle(h, "c-parser")).toBe("Anthill · parser");
     expect(workerTitle(h, "c-viejo")).toBe("Anthill · viejo");
     expect(workerOf(h, "c-viejo")?.eliminado).toBe(true);
+  });
+
+  it("el narrador también cuelga con su título, pero no cuenta como worker", () => {
+    expect(workerTitle(h, "c-narrator")).toBe("Anthill · narrator");
+    expect(workerOf(h, "c-narrator")?.papel).toBe("narrador");
+    // Narrador trabajando: sigue sin haber workers en marcha.
+    const activo = enjambre(miembro("narrator", { papel: "narrador", estado: "trabajando" }));
+    expect(runningLine(activo)).toBeNull();
+    expect(hasLiveWorkers(activo)).toBe(false);
   });
 
   it("es null para el coordinador y para una conversación ajena", () => {

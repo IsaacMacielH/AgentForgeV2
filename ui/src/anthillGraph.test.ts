@@ -92,12 +92,13 @@ describe("el grafo del hormiguero", () => {
     ]);
   });
 
-  it("los nodos van en un círculo, el coordinador arriba y el monitor fuera", () => {
+  it("los nodos van en un círculo, el coordinador arriba y el monitor y el narrador fuera", () => {
     const miembros = [
       coordinador(),
       miembro("uno"),
       miembro("dos"),
       miembro("monitor", { papel: "monitor", conversacion: null }),
+      miembro("narrator", { papel: "narrador", conversacion: "c-narrator" }),
     ];
     const lista = nodes(miembros, [], 0, false, [], 360, 500);
     expect(lista.map((n) => n.name)).toEqual(["coordinator", "uno", "dos"]);

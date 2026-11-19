@@ -104,9 +104,11 @@ export function channelsLabel(m: Miembro): string | null {
   return m.canales.map((canal) => `#${canal}`).join(" · ");
 }
 
-/** Los miembros vivos que no son el monitor: el número de la pestaña. */
+/** Los miembros vivos que no son el monitor ni el narrador: el número de la pestaña. */
 export function liveCount(h: Hormiguero): number {
-  return h.miembros.filter((miembro) => !miembro.eliminado && miembro.papel !== "monitor").length;
+  return h.miembros.filter(
+    (miembro) => !miembro.eliminado && miembro.papel !== "monitor" && miembro.papel !== "narrador",
+  ).length;
 }
 
 /** Dos textos que se parecen: sin mayúsculas ni acentos. */

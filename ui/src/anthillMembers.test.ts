@@ -136,6 +136,21 @@ describe("los miembros de un hormiguero", () => {
     expect(liveCount(h)).toBe(2);
   });
 
+  it("el narrador tampoco sale ni cuenta: lo añade el motor, no el coordinador", () => {
+    const h = hormiguero([
+      coordinador(),
+      miembro("narrator", { papel: "narrador", conversacion: "c-narrator" }),
+      miembro("lento"),
+    ]);
+    const sec = sections(h);
+    const nombres = [
+      ...[...sec.active, ...sec.standingBy, ...sec.team].flatMap((e) => [e.miembro, ...e.ayudantes]),
+      ...sec.retired,
+    ].map((m) => m.nombre);
+    expect(nombres).toEqual(["lento"]);
+    expect(liveCount(h)).toBe(2);
+  });
+
   it("los ayudantes van bajo su worker, en la sección del estado de él", () => {
     const h = hormiguero([
       coordinador(),
