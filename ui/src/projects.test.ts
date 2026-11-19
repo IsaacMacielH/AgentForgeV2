@@ -16,7 +16,7 @@ const espacio = (id: string, nombre: string, carpeta: string | null, chats = fal
   retirado: false,
   preparacion: [],
   carpetas: [],
-  anthill: { modelos: [] },
+  anthill: { modelos: [], narrador: null },
 });
 
 function conversation(

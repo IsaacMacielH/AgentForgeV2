@@ -2117,6 +2117,11 @@ mod tests {
                         modelo: Some("sonnet".into()),
                         esfuerzo: None,
                     }],
+                    narrador: Some(crate::model::ModeloWorker {
+                        agente: "claude".into(),
+                        modelo: None,
+                        esfuerzo: None,
+                    }),
                 },
             },
             Command::SaveRole {
@@ -2706,6 +2711,7 @@ mod tests {
                         canales: Vec::new(),
                         cabeza: 1,
                         terminado: false,
+                        vista: None,
                         creado_ms: 1,
                     },
                 },

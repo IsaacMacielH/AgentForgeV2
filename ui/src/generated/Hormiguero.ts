@@ -3,6 +3,7 @@ import type { Canal } from "./Canal";
 import type { ConversacionId } from "./ConversacionId";
 import type { HormigueroId } from "./HormigueroId";
 import type { Miembro } from "./Miembro";
+import type { Vista } from "./Vista";
 
 /**
  * Un hormiguero: un coordinador, sus workers y su tablero.
@@ -36,6 +37,10 @@ cabeza: number,
  * El coordinador publicó `[done]`: el hormiguero terminó.
  */
 terminado: boolean, 
+/**
+ * El resumen que mantiene el narrador, si lo hay (AH-20).
+ */
+vista: Vista | null, 
 /**
  * Cuándo se creó, en milisegundos desde 1970.
  */

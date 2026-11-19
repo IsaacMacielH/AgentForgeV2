@@ -117,6 +117,7 @@ const enjambre = (...miembros: Miembro[]): Hormiguero => ({
   canales: [],
   cabeza: 0,
   terminado: false,
+  vista: null,
   creado_ms: 0,
 });
 

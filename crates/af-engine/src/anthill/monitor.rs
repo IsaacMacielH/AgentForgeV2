@@ -389,6 +389,7 @@ mod tests {
             canales: Vec::new(),
             cabeza,
             terminado: false,
+            vista: None,
             creado_ms: 0,
         }
     }

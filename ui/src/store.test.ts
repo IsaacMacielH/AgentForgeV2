@@ -41,7 +41,7 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     revision: null,
     revisa_a: null,
     bifurcada_de: null,
-    anthill: { modelos: [] },
+    anthill: { modelos: [], narrador: null },
     hormiga: null,
   },
   turn,
@@ -540,6 +540,7 @@ describe("tareas programadas", () => {
       canales: [],
       cabeza: 0,
       terminado: false,
+      vista: null,
       creado_ms: 1,
     });
     let state = events(initialState, [1, { type: "anthill_changed", hormiguero: hormiguero("h1", "Uno") }]);
@@ -560,6 +561,7 @@ describe("tareas programadas", () => {
       canales: [],
       cabeza: 1,
       terminado: false,
+      vista: null,
       creado_ms: 1,
     };
     let state = events(initialState, [1, { type: "anthill_changed", hormiguero }]);

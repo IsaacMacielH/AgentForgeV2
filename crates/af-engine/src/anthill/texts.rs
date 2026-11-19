@@ -141,7 +141,7 @@ pub(crate) fn e05(nombre: &str) -> String {
 
 /// E06: el nombre de un worker está reservado.
 pub(crate) fn e06(nombre: &str) -> String {
-    format!("{nombre} está reservado. No uses all, coordinator, monitor, main ni here.")
+    format!("{nombre} está reservado. No uses all, coordinator, monitor, narrator, main ni here.")
 }
 
 /// E07: ya hay un miembro con ese nombre.
@@ -495,7 +495,7 @@ mod tests {
         assert!(e05("Parser").starts_with("Nombre no válido: Parser. Usa de 1 a 24 caracteres"));
         assert_eq!(
             e06("all"),
-            "all está reservado. No uses all, coordinator, monitor, main ni here."
+            "all está reservado. No uses all, coordinator, monitor, narrator, main ni here."
         );
         assert_eq!(e07("qa"), "El enjambre ya tiene un miembro llamado qa.");
         assert!(e08("qa").contains("fue eliminado y su nombre no se puede reutilizar"));

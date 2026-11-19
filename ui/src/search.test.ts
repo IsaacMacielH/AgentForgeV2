@@ -41,7 +41,7 @@ const espacio = (id: string, nombre: string, carpeta: string | null = null): Esp
   retirado: false,
   preparacion: [],
   carpetas: [],
-  anthill: { modelos: [] },
+  anthill: { modelos: [], narrador: null },
 });
 
 function info(
@@ -77,7 +77,7 @@ function info(
       revision: null,
       revisa_a: null,
       bifurcada_de: null,
-      anthill: { modelos: [] },
+      anthill: { modelos: [], narrador: null },
       hormiga: null,
     },
     turn: opts.waiting ? { state: "waiting_decision" } : { state: "idle" },

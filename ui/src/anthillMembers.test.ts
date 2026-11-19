@@ -52,6 +52,7 @@ const hormiguero = (miembros: Miembro[], extra: Partial<Hormiguero> = {}): Hormi
   canales: [],
   cabeza: 3,
   terminado: false,
+  vista: null,
   creado_ms: 0,
   ...extra,
 });

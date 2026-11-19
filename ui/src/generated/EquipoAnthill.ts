@@ -8,4 +8,8 @@ export type EquipoAnthill = {
 /**
  * Los modelos, en orden. Sin `modelo`, su CLI con el modelo predeterminado.
  */
-modelos: Array<ModeloWorker>, };
+modelos: Array<ModeloWorker>, 
+/**
+ * El modelo del narrador del resumen, de la lista. Sin valor, no hay narrador.
+ */
+narrador: ModeloWorker | null, };

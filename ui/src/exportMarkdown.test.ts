@@ -41,7 +41,7 @@ const info: ConversationInfo = {
     revision: null,
     revisa_a: null,
     bifurcada_de: null,
-    anthill: { modelos: [] },
+    anthill: { modelos: [], narrador: null },
     hormiga: null,
   },
   turn: { state: "idle" },

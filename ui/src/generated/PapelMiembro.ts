@@ -3,4 +3,4 @@
 /**
  * Qué papel tiene un miembro de un hormiguero.
  */
-export type PapelMiembro = "coordinador" | "worker" | "monitor";
+export type PapelMiembro = "coordinador" | "worker" | "monitor" | "narrador";

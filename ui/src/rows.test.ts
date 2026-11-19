@@ -256,7 +256,7 @@ function mkConv(id: string, titulo: string, bifurcada_de: Bifurcacion | null = n
       revision: null,
       revisa_a: null,
       bifurcada_de,
-      anthill: { modelos: [] },
+      anthill: { modelos: [], narrador: null },
       hormiga: null,
     },
     turn: { state: "idle" },

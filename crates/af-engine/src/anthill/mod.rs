@@ -397,6 +397,7 @@ impl Actor {
                 canales: Vec::new(),
                 cabeza: 0,
                 terminado: false,
+                vista: None,
                 creado_ms: now_ms(),
             },
         );
@@ -2026,17 +2027,18 @@ impl Actor {
             return Ok(task.to_owned());
         }
         // Los de esta conversación y, si no tiene, los de su espacio: los que se eligieron la última vez.
-        let modelos = if propios.is_empty() {
+        // El narrador va con ellos, que también lo elige el selector (AH-20): no se pierde.
+        let (modelos, narrador) = if propios.is_empty() {
             let list = match self.storage.espacios() {
                 Ok(list) => list,
                 Err(error) => return Err(Box::new(internal(&error.to_string()))),
             };
             list.into_iter()
                 .find(|known| known.id == espacio)
-                .map(|known| known.anthill.modelos)
+                .map(|known| (known.anthill.modelos, known.anthill.narrador))
                 .unwrap_or_default()
         } else {
-            propios
+            (propios, conversacion.anthill.narrador.clone())
         };
         if modelos.is_empty() {
             return Err(Box::new(refused(
@@ -2044,7 +2046,7 @@ impl Actor {
             )));
         }
         let result =
-            self.set_work_mode(id, FormaTrabajo::Anthill, equipo, EquipoAnthill { modelos });
+            self.set_work_mode(id, FormaTrabajo::Anthill, equipo, EquipoAnthill { modelos, narrador });
         if result != CommandResult::Done {
             return Err(Box::new(result));
         }
@@ -2167,6 +2169,7 @@ fn role_name(papel: PapelMiembro) -> &'static str {
         PapelMiembro::Coordinador => "coordinator",
         PapelMiembro::Worker => "worker",
         PapelMiembro::Monitor => "monitor",
+        PapelMiembro::Narrador => "narrador",
     }
 }
 

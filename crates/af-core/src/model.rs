@@ -222,6 +222,9 @@ pub struct EquipoAnthill {
     /// Los modelos, en orden. Sin `modelo`, su CLI con el modelo predeterminado.
     #[serde(default)]
     pub modelos: Vec<ModeloWorker>,
+    /// El modelo del narrador del resumen, de la lista. Sin valor, no hay narrador.
+    #[serde(default)]
+    pub narrador: Option<ModeloWorker>,
 }
 
 /// Si una conversación es el hilo de un worker de un hormiguero, cuál y con qué nombre.
@@ -245,6 +248,9 @@ pub enum PapelMiembro {
     Worker,
     /// El monitor. No tiene conversación: lo mueve el motor.
     Monitor,
+    /// El narrador. Lo añade el motor cuando el usuario enciende el resumen; mantiene la vista para
+    /// el usuario.
+    Narrador,
 }
 
 /// Con qué se despierta a un miembro.
@@ -360,6 +366,9 @@ pub struct Hormiguero {
     pub cabeza: u64,
     /// El coordinador publicó `[done]`: el hormiguero terminó.
     pub terminado: bool,
+    /// El resumen que mantiene el narrador, si lo hay (AH-20).
+    #[serde(default)]
+    pub vista: Option<Vista>,
     /// Cuándo se creó, en milisegundos desde 1970.
     #[ts(type = "number")]
     pub creado_ms: u64,
@@ -402,6 +411,191 @@ pub struct PostTablero {
     #[serde(default)]
     #[ts(type = "string | null")]
     pub canal: Option<String>,
+}
+
+/// En qué punto está un hilo o un tramo del resumen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum EstadoTramo {
+    /// Sin dato de su miembro: nadie dijo que empezara.
+    EnCola,
+    /// Su miembro está con ello.
+    Activo,
+    /// Algo lo detiene.
+    Bloqueado,
+    /// Espera a que alguien lo revise o lo acepte.
+    Revision,
+    /// Su miembro lo dio por terminado.
+    Hecho,
+    /// Falló.
+    Fallido,
+}
+
+/// Qué pide la atención de un elemento del resumen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum TipoAtencion {
+    /// Hay que decidir algo.
+    Decision,
+    /// Algo salió mal.
+    Fallo,
+    /// Algo espera revisión.
+    Revision,
+    /// Algo no se mueve.
+    Atasco,
+    /// Alguien se quedó sin cuota.
+    Cuota,
+    /// Un error del motor o de una CLI.
+    Error,
+    /// Lo demás: lo que conviene saber.
+    Aviso,
+}
+
+/// Cuánto importa un elemento que pide atención.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Gravedad {
+    /// Ahora mismo.
+    Alta,
+    /// Pronto.
+    Media,
+    /// Cuando se pueda.
+    Baja,
+}
+
+/// A qué apunta una referencia de la vista: un mensaje del tablero o un miembro.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum ApuntaVista {
+    /// Un mensaje del tablero, por su número.
+    Seq {
+        /// Su `seq`.
+        #[ts(type = "number")]
+        seq: u64,
+    },
+    /// Un miembro del enjambre, por su nombre.
+    Miembro {
+        /// Su nombre en el tablero.
+        miembro: String,
+    },
+}
+
+/// Una referencia de la vista. `sin_verificar` lo pone el motor, no el narrador.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct RefVista {
+    /// A qué apunta.
+    pub apunta: ApuntaVista,
+    /// No apunta a un mensaje del tablero ni a un miembro vivo: la interfaz lo pinta atenuado.
+    #[serde(default)]
+    pub sin_verificar: bool,
+}
+
+/// El objetivo del enjambre, tal como lo cuenta el narrador.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ObjetivoVista {
+    /// Un título corto.
+    pub titulo: String,
+    /// Una línea de a dónde va el trabajo.
+    pub linea: String,
+}
+
+/// Un hilo de trabajo del resumen: sus tramos, por id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct HiloVista {
+    /// Su id.
+    pub id: String,
+    /// Su título.
+    pub titulo: String,
+    /// A qué va.
+    pub objetivo: String,
+    /// Qué está pasando ahora.
+    pub ahora: String,
+    /// En qué punto está.
+    pub estado: EstadoTramo,
+    /// Los ids de sus tramos, en orden.
+    pub tramos: Vec<String>,
+}
+
+/// Un tramo de trabajo, con sus responsables y sus referencias.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct TramoVista {
+    /// Su id.
+    pub id: String,
+    /// Su título.
+    pub titulo: String,
+    /// Los miembros que lo llevan, por su nombre.
+    pub responsables: Vec<String>,
+    /// En qué punto está.
+    pub estado: EstadoTramo,
+    /// Una línea de cómo va.
+    pub nota: String,
+    /// De dónde salen sus datos.
+    pub refs: Vec<RefVista>,
+}
+
+/// Lo que pide la atención del usuario.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AtencionVista {
+    /// Su id.
+    pub id: String,
+    /// Qué pide.
+    pub tipo: TipoAtencion,
+    /// Cuánto importa.
+    pub gravedad: Gravedad,
+    /// Su título.
+    pub titulo: String,
+    /// Por qué pide atención.
+    pub por_que: String,
+    /// De dónde salen sus datos.
+    pub refs: Vec<RefVista>,
+}
+
+/// Un hito cumplido o un riesgo, con sus referencias.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NotaVista {
+    /// Su id.
+    pub id: String,
+    /// El hito o el riesgo, en una línea.
+    pub texto: String,
+    /// De dónde salen sus datos.
+    pub refs: Vec<RefVista>,
+}
+
+/// El resumen del enjambre que mantiene el narrador. Sus campos son los del esquema de la
+/// ficha 20: copiados tal cual.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct Vista {
+    /// Hasta qué mensaje del tablero leyó el narrador al publicarla. Lo fija el motor.
+    #[ts(type = "number")]
+    pub hasta_seq: u64,
+    /// Cuándo se publicó, en milisegundos desde 1970. Lo fija el motor.
+    #[ts(type = "number")]
+    pub actualizado_ms: u64,
+    /// El objetivo del enjambre.
+    pub objetivo: ObjetivoVista,
+    /// Lo que cuenta el narrador.
+    pub resumen: String,
+    /// Sus hilos de trabajo.
+    pub hilos: Vec<HiloVista>,
+    /// Sus tramos de trabajo.
+    pub tramos: Vec<TramoVista>,
+    /// Lo que pide atención.
+    pub atencion: Vec<AtencionVista>,
+    /// Los hitos cumplidos.
+    pub hitos: Vec<NotaVista>,
+    /// Los riesgos.
+    pub riesgos: Vec<NotaVista>,
 }
 
 /// Permisos de la conversación (Q7).
@@ -2006,5 +2200,115 @@ mod tests {
         let json_detalle = ida_y_vuelta(&detalle);
         assert_eq!(json_detalle["cuerpo"], "Descripción del bug");
         assert_eq!(json_detalle["comentarios"], 3);
+    }
+
+    #[test]
+    fn the_anthill_view_round_trips_with_all_its_parts() {
+        let vista = Vista {
+            hasta_seq: 3,
+            actualizado_ms: 5,
+            objetivo: ObjetivoVista {
+                titulo: "Prueba".into(),
+                linea: "lo que pidió el usuario".into(),
+            },
+            resumen: "Vista de prueba: un hilo con su tramo, una atención, un hito y un riesgo.".into(),
+            hilos: vec![HiloVista {
+                id: "hilo-1".into(),
+                titulo: "Primer hilo".into(),
+                objetivo: "hacer la prueba".into(),
+                ahora: "espera".into(),
+                estado: EstadoTramo::Activo,
+                tramos: vec!["tramo-1".into()],
+            }],
+            tramos: vec![TramoVista {
+                id: "tramo-1".into(),
+                titulo: "Tramo de prueba".into(),
+                responsables: vec!["parser".into()],
+                estado: EstadoTramo::Activo,
+                nota: "publicó su encargo".into(),
+                refs: vec![RefVista {
+                    apunta: ApuntaVista::Seq { seq: 1 },
+                    sin_verificar: false,
+                }],
+            }],
+            atencion: vec![AtencionVista {
+                id: "at-1".into(),
+                tipo: TipoAtencion::Aviso,
+                gravedad: Gravedad::Baja,
+                titulo: "Aviso de prueba".into(),
+                por_que: "para verlo pintado".into(),
+                refs: vec![RefVista {
+                    apunta: ApuntaVista::Miembro { miembro: "coordinator".into() },
+                    sin_verificar: false,
+                }],
+            }],
+            hitos: vec![NotaVista {
+                id: "hito-1".into(),
+                texto: "Hito de prueba".into(),
+                refs: vec![RefVista {
+                    apunta: ApuntaVista::Seq { seq: 1 },
+                    sin_verificar: true,
+                }],
+            }],
+            riesgos: vec![NotaVista {
+                id: "riesgo-1".into(),
+                texto: "Riesgo de prueba".into(),
+                refs: vec![RefVista {
+                    apunta: ApuntaVista::Miembro { miembro: "nadie".into() },
+                    sin_verificar: true,
+                }],
+            }],
+        };
+        let json = ida_y_vuelta(&vista);
+        assert_eq!(json["objetivo"]["titulo"], "Prueba");
+        assert_eq!(json["hilos"][0]["estado"], "activo");
+        assert_eq!(json["tramos"][0]["responsables"][0], "parser");
+        assert_eq!(json["tramos"][0]["refs"][0]["apunta"]["seq"], 1);
+        assert_eq!(json["atencion"][0]["tipo"], "aviso");
+        assert_eq!(
+            json["atencion"][0]["refs"][0]["apunta"]["miembro"],
+            "coordinator"
+        );
+        assert_eq!(json["hitos"][0]["refs"][0]["sin_verificar"], true);
+        assert_eq!(json["riesgos"][0]["refs"][0]["apunta"]["miembro"], "nadie");
+
+        // La vista viaja dentro del hormiguero, y uno guardado antes de la 20a se lee sin ella.
+        let hormiguero = Hormiguero {
+            id: HormigueroId("h".into()),
+            coordinador: ConversacionId("c".into()),
+            titulo: "prueba".into(),
+            miembros: Vec::new(),
+            canales: Vec::new(),
+            cabeza: 3,
+            terminado: false,
+            vista: Some(vista),
+            creado_ms: 1,
+        };
+        let json = ida_y_vuelta(&hormiguero);
+        assert_eq!(json["vista"]["hasta_seq"], 3);
+        let mut viejo = json;
+        viejo.as_object_mut().unwrap().remove("vista");
+        let viejo: Hormiguero = serde_json::from_value(viejo).unwrap();
+        assert_eq!(viejo.vista, None);
+
+        // El papel del narrador, y el modelo del narrador del equipo.
+        assert_eq!(
+            serde_json::to_string(&PapelMiembro::Narrador).unwrap(),
+            "\"narrador\""
+        );
+        let equipo = EquipoAnthill {
+            modelos: Vec::new(),
+            narrador: Some(ModeloWorker {
+                agente: "claude".into(),
+                modelo: None,
+                esfuerzo: None,
+            }),
+        };
+        assert_eq!(ida_y_vuelta(&equipo)["narrador"]["agente"], "claude");
+        let sin_narrador: EquipoAnthill = serde_json::from_value(serde_json::json!({
+            "modelos": []
+        }))
+        .unwrap();
+        assert_eq!(sin_narrador.narrador, None);
     }
 }

@@ -81,8 +81,11 @@ export function AnthillPicker({
   const provider = providers.find((candidate) => candidate.id === coordinador.agente);
   const first = value.modelos[0];
   const available = providers.filter((candidate) => candidate.estado !== "sin_instalar");
-  const pick = (model: ModeloWorker) => onChange({ modelos: toggleModel(value.modelos, model) });
-  const asDefault = (model: ModeloWorker) => onChange({ modelos: makeDefault(value.modelos, model) });
+  // El narrador no se toca aquí: lo elige el selector de la fase 20b; esto solo conserva el que haya.
+  const pick = (model: ModeloWorker) =>
+    onChange({ modelos: toggleModel(value.modelos, model), narrador: value.narrador });
+  const asDefault = (model: ModeloWorker) =>
+    onChange({ modelos: makeDefault(value.modelos, model), narrador: value.narrador });
   return (
     <section data-testid="anthill-picker" aria-label="Anthill" className="mt-3 border-t border-border pt-2">
       <h4 className="text-sm text-secondary-foreground">Coordinador</h4>

@@ -31,7 +31,7 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     revision: null,
     revisa_a: null,
     bifurcada_de: null,
-    anthill: { modelos: [] },
+    anthill: { modelos: [], narrador: null },
     hormiga: null,
   },
   turn,
