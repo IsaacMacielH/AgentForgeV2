@@ -88,8 +88,12 @@ pub(crate) fn tic(
     if anthill.terminado || workers.is_empty() {
         return Tic::Dormir;
     }
-    // Un turno largo no es un atasco.
-    if vistos.iter().any(|visto| visto.ocupado) {
+    // Un turno largo no es un atasco. El narrador no cuenta: trabaja a cada mensaje del tablero
+    // (AH-20).
+    if vistos
+        .iter()
+        .any(|visto| visto.ocupado && vivo(visto.miembro) && visto.miembro.papel != PapelMiembro::Narrador)
+    {
         memoria.quietos = 0;
         memoria.cabeza_vista = anthill.cabeza;
         return Tic::Nada;

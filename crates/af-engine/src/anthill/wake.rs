@@ -8,7 +8,9 @@
 //! 3. **Guardia.** Si termina con mensajes que lo nombran sin leer, se le pide un turno más con el aviso
 //!    T7c, una sola vez por cada cabeza: un miembro que vuelve a terminar sin leer se deja dormir.
 
-use af_core::model::{ConversacionId, Despertar, HormigueroId, Miembro, Parte, PostTablero};
+use af_core::model::{
+    ConversacionId, Despertar, HormigueroId, Miembro, PapelMiembro, Parte, PostTablero,
+};
 
 use crate::Actor;
 use crate::anthill::{READ_LIMIT_MAX, board, texts};
@@ -92,12 +94,15 @@ impl Actor {
         let leido_hasta = miembro.leido_hasta;
         let guardia_hasta = miembro.guardia_hasta;
         let despertar = miembro.despertar;
+        let papel = miembro.papel;
         let waited = self.anthill_waited.contains(conv);
-        // Lo que ha pedido `anthill_wait` vale hasta que empieza el siguiente turno; lo demás, menciones.
-        let wake = if waited && despertar == Despertar::Cualquiera {
-            Despertar::Cualquiera
-        } else {
-            Despertar::Menciones
+        // Lo que ha pedido `anthill_wait` vale hasta que empieza el siguiente turno; lo demás,
+        // menciones. El narrador siempre con `Cualquiera`: despierta con cualquier mensaje del
+        // tablero, y sin este caso el aparcar de siempre lo dejaría en `Menciones` (AH-20).
+        let wake = match papel {
+            PapelMiembro::Narrador => Despertar::Cualquiera,
+            _ if waited && despertar == Despertar::Cualquiera => Despertar::Cualquiera,
+            _ => Despertar::Menciones,
         };
         let limit = u32::try_from(READ_LIMIT_MAX).unwrap_or(u32::MAX);
         let pendiente = match self.storage.posts_since(&id, leido_hasta, limit) {
@@ -135,7 +140,11 @@ impl Actor {
                 .iter_mut()
                 .find(|miembro| miembro.nombre == nombre)
         {
-            miembro.despertar = Despertar::Menciones;
+            // El narrador se aparca con `Cualquiera`: no se le toca, y `espera_desde` como el de
+            // todos (AH-20).
+            if papel != PapelMiembro::Narrador {
+                miembro.despertar = Despertar::Menciones;
+            }
             miembro.espera_desde = leido_hasta;
         }
         self.save_anthill(&id);

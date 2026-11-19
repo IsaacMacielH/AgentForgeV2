@@ -121,9 +121,14 @@ impl Actor {
 
     /// Un turno terminó: si no la estabas mirando, queda sin ver y se avisa. El de un worker no: su
     /// resultado lo recibe el orquestador, y es ese turno el que te avisa. Tampoco el que termina bien
-    /// con un objetivo activo: el aviso lo da el objetivo al asentarse.
+    /// con un objetivo activo: el aviso lo da el objetivo al asentarse. Y tampoco el del narrador de
+    /// un hormiguero (AH-20): publica la vista, que se ve en la pestaña Resumen, y despierta a cada
+    /// mensaje, así que marcarlo sería llamar al usuario a cada turno.
     pub(crate) fn note_turn_end(&mut self, id: &ConversacionId, state: &TurnState) {
-        if self.role_of(id) == crate::orchestration::Role::Worker {
+        if matches!(
+            self.role_of(id),
+            crate::orchestration::Role::Worker | crate::orchestration::Role::AnthillNarrator
+        ) {
             return;
         }
         let (kind, body) = match state {

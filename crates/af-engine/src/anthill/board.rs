@@ -173,11 +173,11 @@ pub(crate) fn names_main(text: &str) -> bool {
 }
 
 /// Si un miembro ve un mensaje: el canal es `main`, o es uno suyo, o lo nombra, o es el
-/// coordinador o el monitor.
+/// coordinador, el monitor o el narrador (AH-20: el narrador lo ve todo).
 pub(crate) fn sees(miembro: &Miembro, post: &PostTablero) -> bool {
     if matches!(
         miembro.papel,
-        PapelMiembro::Coordinador | PapelMiembro::Monitor
+        PapelMiembro::Coordinador | PapelMiembro::Monitor | PapelMiembro::Narrador
     ) {
         return true;
     }

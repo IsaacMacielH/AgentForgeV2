@@ -2221,7 +2221,8 @@ impl Actor {
         Ok(())
     }
 
-    /// Los hilos de los workers de un hormiguero, para borrarlos con su coordinador.
+    /// Los hilos de los workers y el del narrador de un hormiguero, para borrarlos con su
+    /// coordinador (AH-20).
     pub(crate) fn anthill_worker_threads(&self, id: &ConversacionId) -> Vec<ConversacionId> {
         let Some(anthill) = self.anthills.get(&HormigueroId(id.0.clone())) else {
             return Vec::new();
@@ -2229,19 +2230,27 @@ impl Actor {
         anthill
             .miembros
             .iter()
-            .filter(|member| member.papel == PapelMiembro::Worker)
+            .filter(|member| {
+                matches!(
+                    member.papel,
+                    PapelMiembro::Worker | PapelMiembro::Narrador
+                )
+            })
             .filter_map(|member| member.conversacion.clone())
             .collect()
     }
 
-    /// Elimina a sus workers como `kill` y borra el hormiguero y su tablero.
+    /// Elimina a sus workers y a su narrador como `kill` y borra el hormiguero y su tablero.
     pub(crate) fn forget_anthill(&mut self, id: &ConversacionId) {
         let anthill_id = HormigueroId(id.0.clone());
         let Some(anthill) = self.anthills.get(&anthill_id).cloned() else {
             return;
         };
         for member in &anthill.miembros {
-            if member.papel != PapelMiembro::Worker {
+            if !matches!(
+                member.papel,
+                PapelMiembro::Worker | PapelMiembro::Narrador
+            ) {
                 continue;
             }
             let _ = self.anthill_kill_member(&anthill_id, &member.nombre, "coordinator");
