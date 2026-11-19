@@ -576,7 +576,7 @@ fn announce(stream: &mut Stream, calls: &[orquesta::Call]) -> io::Result<()> {
     for (index, call) in calls.iter().enumerate() {
         if !matches!(
             call.tool.as_str(),
-            "anthill" | "post_message" | "read_board" | "anthill_wait"
+            "anthill" | "post_message" | "read_board" | "anthill_wait" | "publish_view"
         ) {
             continue;
         }

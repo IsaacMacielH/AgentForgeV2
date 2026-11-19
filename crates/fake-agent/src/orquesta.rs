@@ -7,6 +7,8 @@
 //! | `<agentforge-tareas>` al principio | «Despertado.» y el prompt: los resultados nunca se leen como guion. Si dicen `espera-despertar`, tarda 4 s |
 //! | `Eres @<nombre>` al principio | primer turno de un worker de un hormiguero. Publica `@coordinator listo: <encargo>` con `post_message` y responde «Publicado.» |
 //! | `<agentforge-anthill>` al principio | «Despertado.»: el aviso del motor nunca se lee como guion |
+//! | `Eres el narrador` al principio | primer turno del narrador de un hormiguero (AH-20): lee el tablero y publica la vista fija. En el título del enjambre: `calla` (no publica nada: «Sin publicar.»), `vista-mala` (publica un JSON roto), `espera <ms>` (tarda antes). Responde «Vista publicada.» |
+//! | `<agentforge-anthill>` con el grupo «narrador» | el narrador despierto (AH-20): lee el tablero, publica la vista fija y responde «Despertado.» |
 //!
 //! En el encargo de un worker:
 //!
@@ -26,6 +28,7 @@
 //! | `usage-limit` | no publica: su turno falla por límite de uso, como el escenario de la CLI |
 //! | `espera <ms>` | espera antes de publicar |
 //! | `guion [<json>]` | ejecuta esas llamadas en lugar de publicar, como `orquesta` |
+//! | `publica-vista` | pide `publish_view` al núcleo por el pipe, como un agente que se salta su CLI: el motor se lo niega (E38, AH-20) |
 
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
@@ -49,6 +52,8 @@ enum Turn<'a> {
     Worker(&'a str),
     /// El primer turno de un worker de un hormiguero, con su encargo.
     AnthillWorker(&'a str),
+    /// El primer turno del narrador de un hormiguero, con el título del enjambre en el aviso (AH-20).
+    AnthillNarrator(&'a str),
 }
 
 /// Lo que sigue tras mirar el prompt.
@@ -91,6 +96,12 @@ pub fn handle_traced<'a>(
         return Ok(Next::Reply(format!("Despertado. {text}")));
     }
     if text.trim_start().starts_with("<agentforge-anthill>") {
+        // El narrador despierta como los demás, pero su turno lee el tablero y publica la vista
+        // fija (AH-20): su servidor solo trae el grupo «narrador», y el aviso no lleva el título
+        // con sus palabras.
+        if narrador_server(server) {
+            anthill_narrator_turn(server, VISTA_FIJA, trace)?;
+        }
         return Ok(Next::Reply("Despertado.".to_owned()));
     }
     Ok(match classify(text) {
@@ -106,12 +117,17 @@ pub fn handle_traced<'a>(
             Next::Go(brief)
         }
         Turn::AnthillWorker(brief) => Next::Reply(anthill_worker(server, brief, trace)?),
+        Turn::AnthillNarrator(text) => Next::Reply(anthill_narrator(server, text, trace)?),
         Turn::Plain(text) => Next::Go(text),
     })
 }
 
 /// Lo que pide un prompt, ya sin el bloque de contexto.
 fn classify(text: &str) -> Turn<'_> {
+    // El primer prompt del narrador empieza con sus reglas: «Eres el narrador de…» (AH-20).
+    if text.trim_start().starts_with("Eres el narrador") {
+        return Turn::AnthillNarrator(text);
+    }
     // El primer prompt de un worker de un hormiguero empieza con sus reglas: «Eres @parser, …».
     if let Some(brief) = anthill_brief(text) {
         return Turn::AnthillWorker(brief);
@@ -227,6 +243,32 @@ fn delegate_directly(server: &Value) -> io::Result<String> {
         .to_owned())
 }
 
+/// Pide `publish_view` al núcleo con el token del servidor, sin pasar por `af-mcp`: como
+/// `delegate_directly`, para comprobar que el motor se la niega a quien no es el narrador (E38,
+/// AH-20).
+fn publish_view_directly(server: &Value) -> io::Result<String> {
+    let token = env_of(server, "AF_BRIDGE_TOKEN").unwrap_or_default();
+    let pipe = server
+        .pointer("/args/1")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut connection = OpenOptions::new().read(true).write(true).open(pipe)?;
+    let request = json!({"id": 1, "command": {
+        "type": "orchestrate", "token": token, "tool": "publish_view",
+        "arguments": json!({"view": "{}"}).to_string(),
+    }});
+    writeln!(connection, "{request}")?;
+    connection.flush()?;
+    let mut answer = String::new();
+    BufReader::new(connection).read_line(&mut answer)?;
+    let answer: Value = serde_json::from_str(&answer).map_err(io::Error::other)?;
+    Ok(answer
+        .pointer("/result/texto")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned())
+}
+
 /// Escribe una nota en el proyecto con `knowledge_write` (OC-33) y devuelve lo que respondió.
 pub fn annotate(server: Option<&Value>) -> io::Result<String> {
     let Some(server) = server.filter(|server| !server.is_null()) else {
@@ -264,6 +306,14 @@ fn anthill_worker(
     if has("calla") {
         return Ok("Sin publicar.".to_owned());
     }
+    // AH-20: como `delega-directo`, se salta `af-mcp` y pide `publish_view` al núcleo por el
+    // pipe: el motor se lo niega, porque no es el narrador (E38).
+    if has("publica-vista") {
+        let Some(server) = server.filter(|server| !server.is_null()) else {
+            return Ok("Sin el servidor agentforge.".to_owned());
+        };
+        return Ok(format!("Publicar vista: {}", publish_view_directly(server)?));
+    }
     let Some(server) = server.filter(|server| !server.is_null()) else {
         return Ok("Sin el servidor agentforge.".to_owned());
     };
@@ -277,6 +327,78 @@ fn anthill_worker(
     } else {
         "Publicado.".to_owned()
     })
+}
+
+/// La vista fija que publica el narrador de `fake-agent` (AH-20), tal cual la espera la ficha.
+const VISTA_FIJA: &str = r#"{"objetivo":{"titulo":"Prueba","linea":"lo que pidió el usuario"},"resumen":"Vista de prueba: un hilo con su tramo, una atención, un hito y un riesgo.","hilos":[{"id":"hilo-1","titulo":"Primer hilo","objetivo":"hacer la prueba","ahora":"espera","estado":"activo","tramos":["tramo-1"]}],"tramos":[{"id":"tramo-1","titulo":"Tramo de prueba","responsables":["parser"],"estado":"activo","nota":"publicó su encargo","refs":[{"seq":1}]}],"atencion":[{"id":"at-1","tipo":"aviso","gravedad":"baja","titulo":"Aviso de prueba","por_que":"para verlo pintado","refs":[{"miembro":"coordinator"}]}],"hitos":[{"id":"hito-1","texto":"Hito de prueba","refs":[{"seq":1}]}],"riesgos":[{"id":"riesgo-1","texto":"Riesgo de prueba","refs":[{"miembro":"coordinator"}]}]}"#;
+
+/// Si el servidor del turno es el del narrador: su grupo de herramientas es «narrador» (AH-20).
+fn narrador_server(server: Option<&Value>) -> bool {
+    server.is_some_and(|server| {
+        env_of(server, "AF_BRIDGE_TOOLS").is_some_and(|tools| {
+            tools
+                .split(',')
+                .any(|tool| tool.trim() == "narrador")
+        })
+    })
+}
+
+/// Lo que hace el narrador en su primer turno (AH-20): lee el tablero entero y publica la vista
+/// que le toca. Las palabras que lo guían van en el título del enjambre, que T7f le copia en el
+/// prompt, así que se buscan en el texto entero.
+fn anthill_narrator(
+    server: Option<&Value>,
+    text: &str,
+    trace: &mut Vec<Call>,
+) -> io::Result<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if let Some(ms) = words
+        .windows(2)
+        .find(|pair| pair[0] == "espera")
+        .and_then(|pair| pair[1].parse().ok())
+    {
+        thread::sleep(Duration::from_millis(ms));
+    }
+    if words.contains(&"calla") {
+        return Ok("Sin publicar.".to_owned());
+    }
+    // Con `vista-mala`, un JSON roto: el error lo pone el motor (E40), y responde igual.
+    let view = if words.contains(&"vista-mala") {
+        r#"{"objetivo":"#
+    } else {
+        VISTA_FIJA
+    };
+    anthill_narrator_turn(server, view, trace)?;
+    Ok("Vista publicada.".to_owned())
+}
+
+/// Lee el tablero entero y publica una vista: lo que hace el narrador en cualquiera de sus turnos
+/// (AH-20). Lo que responde lo decide quien llama: «Vista publicada.» al empezar, «Despertado.»
+/// cuando lo despierta un mensaje.
+fn anthill_narrator_turn(
+    server: Option<&Value>,
+    view: &str,
+    trace: &mut Vec<Call>,
+) -> io::Result<()> {
+    let Some(server) = server.filter(|server| !server.is_null()) else {
+        return Ok(());
+    };
+    let mut mcp = Mcp::spawn(server)?;
+    let (text, failed) = mcp.call("read_board", &json!({"since": 0, "limit": 200}))?;
+    trace.push(Call {
+        tool: "read_board".to_owned(),
+        arguments: json!({"since": 0, "limit": 200}),
+        text,
+        failed,
+    });
+    let (text, failed) = mcp.call("publish_view", &json!({"view": view}))?;
+    trace.push(Call {
+        tool: "publish_view".to_owned(),
+        arguments: json!({"view": view}),
+        text,
+        failed,
+    });
+    Ok(())
 }
 
 /// Lo que hace un worker antes de su encargo. Devuelve lo que anota.
