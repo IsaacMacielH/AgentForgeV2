@@ -1,0 +1,75 @@
+{
+  "cli": "codex",
+  "fecha": "2026-11-19T17:29:32.780Z",
+  "modo_permisos": "solo_lectura",
+  "modelo_coordinador": "gpt-5.6-luna",
+  "modelos_worker": [
+    "gpt-5.6-luna"
+  ],
+  "proveedor": {
+    "id": "codex",
+    "estado": "disponible",
+    "detalle": null,
+    "ejecuta_en": "Windows",
+    "modelos": [
+      "gpt-6-luna",
+      "gpt-5.6-terra",
+      "gpt-5.6-luna"
+    ],
+    "origen_modelos": "cli"
+  },
+  "version": "codex-cli 0.164.0",
+  "coordinador": "c-1795109389140-2",
+  "enviado_ms": 1795109391237,
+  "total_ms": 86884,
+  "tarjetas_rechazadas": [],
+  "done": {
+    "seq": 9,
+    "ms": 1795109475854,
+    "texto": "[done] Conteo verificado: a.txt = 7 líneas, b.txt = 12 líneas, c.txt = 3 líneas."
+  },
+  "tranquilos": {
+    "trabajando": []
+  },
+  "retirada": {
+    "retirados": true
+  },
+  "miembros_final": [
+    {
+      "nombre": "coordinator",
+      "papel": "coordinador",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "monitor",
+      "papel": "monitor",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "a-lines",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "b-lines",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "c-lines",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "line-checker",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    }
+  ]
+}

@@ -2,22 +2,22 @@
   {
     "miembro": "coordinator",
     "papel": "coordinador",
-    "conversacion": "c-1795108227486-2",
+    "conversacion": "c-1795109328106-2",
     "agente": "claude",
     "modelo": null,
     "estado": "esperando",
     "eliminado": false,
     "uso": {
-      "tokens_entrada": 24,
-      "tokens_salida": 10,
-      "coste_micro_usd": 200,
-      "turnos": 2,
+      "tokens_entrada": 36,
+      "tokens_salida": 15,
+      "coste_micro_usd": 300,
+      "turnos": 3,
       "contexto_tokens": null,
       "contexto_ventana": null
     },
     "turnos": [
       {
-        "creado_ms": 1795108228891,
+        "creado_ms": 1795109330540,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -29,7 +29,7 @@
           "coste_micro_usd": 100
         },
         "texto": [
-          "anthill: {\"status\":\"titled\",\"title\":\"prueba del guion\"}\nanthill: {\"conversation_id\":\"c-1795108229073-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795108229152-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795108229219-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795108229292-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\npost_message: {\"seq\":7,\"status\":\"posted\"}"
+          "anthill: {\"status\":\"titled\",\"title\":\"prueba del guion\"}\nanthill: {\"conversation_id\":\"c-1795109331421-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795109331666-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795109331796-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795109331900-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\npost_message: {\"seq\":7,\"status\":\"posted\"}"
         ],
         "avisos": [],
         "herramientas": [
@@ -44,28 +44,28 @@
             "herramienta": "mcp__agentforge__anthill",
             "titulo": "mcp__agentforge__anthill",
             "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de a.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador a.txt tiene 7 líneas\\\"}}]\",\"name\":\"contador-a\"}",
-            "salida": "{\"conversation_id\":\"c-1795108229073-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "salida": "{\"conversation_id\":\"c-1795109331421-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
             "ok": true
           },
           {
             "herramienta": "mcp__agentforge__anthill",
             "titulo": "mcp__agentforge__anthill",
             "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de b.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador b.txt tiene 12 líneas\\\"}}]\",\"name\":\"contador-b\"}",
-            "salida": "{\"conversation_id\":\"c-1795108229152-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "salida": "{\"conversation_id\":\"c-1795109331666-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
             "ok": true
           },
           {
             "herramienta": "mcp__agentforge__anthill",
             "titulo": "mcp__agentforge__anthill",
             "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de c.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador c.txt tiene 3 líneas\\\"}}]\",\"name\":\"contador-c\"}",
-            "salida": "{\"conversation_id\":\"c-1795108229219-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "salida": "{\"conversation_id\":\"c-1795109331796-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
             "ok": true
           },
           {
             "herramienta": "mcp__agentforge__anthill",
             "titulo": "mcp__agentforge__anthill",
             "entrada": "{\"action\":\"add\",\"brief\":\"Comprueba los tres números y pasa el resultado a @coordinator. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@coordinator verificado: a.txt 7, b.txt 12, c.txt 3\\\"}}]\",\"name\":\"verificador\"}",
-            "salida": "{\"conversation_id\":\"c-1795108229292-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "salida": "{\"conversation_id\":\"c-1795109331900-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
             "ok": true
           },
           {
@@ -78,7 +78,7 @@
         ]
       },
       {
-        "creado_ms": 1795108229487,
+        "creado_ms": 1795109332204,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -96,17 +96,64 @@
           "Tablero: hay mensajes sin leer que te nombran"
         ],
         "herramientas": []
+      },
+      {
+        "creado_ms": 1795109336066,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "anthill: {\"name\":\"contador-a\",\"status\":\"killed\"}\nanthill: {\"name\":\"contador-b\",\"status\":\"killed\"}\nanthill: {\"name\":\"contador-c\",\"status\":\"killed\"}\nanthill: {\"name\":\"verificador\",\"status\":\"killed\"}"
+        ],
+        "avisos": [],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"kill\",\"name\":\"contador-a\"}",
+            "salida": "{\"name\":\"contador-a\",\"status\":\"killed\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"kill\",\"name\":\"contador-b\"}",
+            "salida": "{\"name\":\"contador-b\",\"status\":\"killed\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"kill\",\"name\":\"contador-c\"}",
+            "salida": "{\"name\":\"contador-c\",\"status\":\"killed\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"kill\",\"name\":\"verificador\"}",
+            "salida": "{\"name\":\"verificador\",\"status\":\"killed\"}",
+            "ok": true
+          }
+        ]
       }
     ]
   },
   {
     "miembro": "contador-a",
     "papel": "worker",
-    "conversacion": "c-1795108229073-7",
+    "conversacion": "c-1795109331421-7",
     "agente": "claude",
     "modelo": "sonnet",
-    "estado": "esperando",
-    "eliminado": false,
+    "estado": "eliminado",
+    "eliminado": true,
     "uso": {
       "tokens_entrada": 12,
       "tokens_salida": 5,
@@ -117,7 +164,7 @@
     },
     "turnos": [
       {
-        "creado_ms": 1795108229080,
+        "creado_ms": 1795109331490,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -143,17 +190,31 @@
             "ok": true
           }
         ]
+      },
+      {
+        "creado_ms": 1795109336218,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": null,
+        "texto": [],
+        "avisos": [
+          "Eliminado del enjambre por @coordinator"
+        ],
+        "herramientas": []
       }
     ]
   },
   {
     "miembro": "contador-b",
     "papel": "worker",
-    "conversacion": "c-1795108229152-12",
+    "conversacion": "c-1795109331666-12",
     "agente": "claude",
     "modelo": "sonnet",
-    "estado": "esperando",
-    "eliminado": false,
+    "estado": "eliminado",
+    "eliminado": true,
     "uso": {
       "tokens_entrada": 12,
       "tokens_salida": 5,
@@ -164,7 +225,7 @@
     },
     "turnos": [
       {
-        "creado_ms": 1795108229153,
+        "creado_ms": 1795109331669,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -190,17 +251,31 @@
             "ok": true
           }
         ]
+      },
+      {
+        "creado_ms": 1795109336220,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": null,
+        "texto": [],
+        "avisos": [
+          "Eliminado del enjambre por @coordinator"
+        ],
+        "herramientas": []
       }
     ]
   },
   {
     "miembro": "contador-c",
     "papel": "worker",
-    "conversacion": "c-1795108229219-17",
+    "conversacion": "c-1795109331796-17",
     "agente": "claude",
     "modelo": "sonnet",
-    "estado": "esperando",
-    "eliminado": false,
+    "estado": "eliminado",
+    "eliminado": true,
     "uso": {
       "tokens_entrada": 12,
       "tokens_salida": 5,
@@ -211,7 +286,7 @@
     },
     "turnos": [
       {
-        "creado_ms": 1795108229220,
+        "creado_ms": 1795109331800,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -237,17 +312,31 @@
             "ok": true
           }
         ]
+      },
+      {
+        "creado_ms": 1795109336223,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": null,
+        "texto": [],
+        "avisos": [
+          "Eliminado del enjambre por @coordinator"
+        ],
+        "herramientas": []
       }
     ]
   },
   {
     "miembro": "verificador",
     "papel": "worker",
-    "conversacion": "c-1795108229292-22",
+    "conversacion": "c-1795109331900-22",
     "agente": "claude",
     "modelo": "sonnet",
-    "estado": "esperando",
-    "eliminado": false,
+    "estado": "eliminado",
+    "eliminado": true,
     "uso": {
       "tokens_entrada": 24,
       "tokens_salida": 10,
@@ -258,7 +347,7 @@
     },
     "turnos": [
       {
-        "creado_ms": 1795108229293,
+        "creado_ms": 1795109331902,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -286,7 +375,7 @@
         ]
       },
       {
-        "creado_ms": 1795108229416,
+        "creado_ms": 1795109332075,
         "autor": {
           "tipo": "agente",
           "proveedor": "claude",
@@ -302,6 +391,20 @@
         ],
         "avisos": [
           "Tablero: hay mensajes sin leer que te nombran"
+        ],
+        "herramientas": []
+      },
+      {
+        "creado_ms": 1795109336225,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": null,
+        "texto": [],
+        "avisos": [
+          "Eliminado del enjambre por @coordinator"
         ],
         "herramientas": []
       }

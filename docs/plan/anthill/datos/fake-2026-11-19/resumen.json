@@ -1,18 +1,19 @@
 {
   "cli": "fake",
-  "fecha": "2026-11-19T17:10:27.348Z",
+  "fecha": "2026-11-19T17:28:47.824Z",
+  "modo_permisos": "solo_lectura",
   "modelo_coordinador": "",
   "modelos_worker": [
     "sonnet"
   ],
   "version": "fake-agent",
-  "coordinador": "c-1795108227486-2",
-  "enviado_ms": 1795108228851,
-  "total_ms": 2647,
+  "coordinador": "c-1795109328106-2",
+  "enviado_ms": 1795109330277,
+  "total_ms": 2945,
   "tarjetas_rechazadas": [],
   "done": {
     "seq": 7,
-    "ms": 1795108229371,
+    "ms": 1795109332011,
     "texto": "[done] los tres números: a.txt 7, b.txt 12, c.txt 3"
   },
   "tranquilos": {
