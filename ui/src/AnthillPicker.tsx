@@ -1,13 +1,17 @@
-// El equipo de un hormiguero (AH-10): quién coordina y qué modelos pueden usar sus workers. Solo
-// pinta: lo que se marca se calcula en `anthill.ts` y quién trabaja lo decide el núcleo.
+// El equipo de un hormiguero (AH-10): quién coordina, qué modelos pueden usar sus workers y, con el
+// interruptor, el narrador del resumen (AH-20). Solo pinta: lo que se marca se calcula en `anthill.ts`
+// y quién trabaja lo decide el núcleo.
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { EquipoAnthill } from "./generated/EquipoAnthill";
 import type { ModeloWorker } from "./generated/ModeloWorker";
 import type { ProviderInfo } from "./generated/ProviderInfo";
-import { makeDefault, modelKey, toggleModel } from "./anthill";
+import { makeDefault, modelKey, pickModel, toggleNarrador } from "./anthill";
 import { modelChoices, modelLabel } from "./roles";
+import { Group, Row } from "./Settings";
 import { ProviderBadge } from "./Team";
 import { Button } from "./ui/Button";
+import { Select, type SelectOption } from "./ui/Select";
+import { Switch } from "./ui/Switch";
 
 /** Las casillas nativas, en el acento: no hay casilla en los componentes base. */
 const checkbox = "size-3.5 shrink-0 accent-(--primary)";
@@ -81,9 +85,8 @@ export function AnthillPicker({
   const provider = providers.find((candidate) => candidate.id === coordinador.agente);
   const first = value.modelos[0];
   const available = providers.filter((candidate) => candidate.estado !== "sin_instalar");
-  // El narrador no se toca aquí: lo elige el selector de la fase 20b; esto solo conserva el que haya.
-  const pick = (model: ModeloWorker) =>
-    onChange({ modelos: toggleModel(value.modelos, model), narrador: value.narrador });
+  // Marcar o desmarcar un modelo pasa por `pickModel`, que apaga al narrador si pierde el suyo.
+  const pick = (model: ModeloWorker) => onChange(pickModel(value, model));
   const asDefault = (model: ModeloWorker) =>
     onChange({ modelos: makeDefault(value.modelos, model), narrador: value.narrador });
   return (
@@ -149,6 +152,47 @@ export function AnthillPicker({
           </fieldset>
         );
       })}
+      <Group title="Resumen del enjambre">
+        <Row
+          label="Resumen del enjambre"
+          description={
+            value.modelos.length === 0
+              ? "Marca al menos un modelo para los workers"
+              : "Un narrador mantiene la pestaña Resumen con cómo va el enjambre"
+          }
+          control={
+            <Switch
+              data-testid="anthill-narrator-switch"
+              label="Resumen del enjambre"
+              checked={value.narrador !== null}
+              disabled={value.modelos.length === 0}
+              onChange={() => onChange(toggleNarrador(value))}
+            />
+          }
+        />
+        {value.narrador !== null && (
+          <Row
+            label="Modelo del narrador"
+            description="Gasta un turno por cada mensaje del tablero; se elige al crear el enjambre"
+            control={
+              <Select
+                label="Modelo del narrador"
+                testId="anthill-narrator-model"
+                value={modelKey(value.narrador)}
+                options={value.modelos.map(
+                  (model): SelectOption<string> => ({ value: modelKey(model), label: modelKey(model) }),
+                )}
+                onChange={(elegido) =>
+                  onChange({
+                    modelos: value.modelos,
+                    narrador: value.modelos.find((model) => modelKey(model) === elegido) ?? value.narrador,
+                  })
+                }
+              />
+            }
+          />
+        )}
+      </Group>
     </section>
   );
 }
