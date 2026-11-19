@@ -484,11 +484,13 @@ pub enum ApuntaVista {
     },
 }
 
-/// Una referencia de la vista. `sin_verificar` lo pone el motor, no el narrador.
+/// Una referencia de la vista. `sin_verificar` lo pone el motor, no el narrador. Su `apunta` va
+/// plano: una referencia es `{"seq":N}` o `{"miembro":"…"}`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct RefVista {
     /// A qué apunta.
+    #[serde(flatten)]
     pub apunta: ApuntaVista,
     /// No apunta a un mensaje del tablero ni a un miembro vivo: la interfaz lo pinta atenuado.
     #[serde(default)]
@@ -576,10 +578,13 @@ pub struct NotaVista {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct Vista {
-    /// Hasta qué mensaje del tablero leyó el narrador al publicarla. Lo fija el motor.
+    /// Hasta qué mensaje del tablero leyó el narrador al publicarla. Lo fija el motor, y el
+    /// narrador no lo manda.
+    #[serde(default)]
     #[ts(type = "number")]
     pub hasta_seq: u64,
-    /// Cuándo se publicó, en milisegundos desde 1970. Lo fija el motor.
+    /// Cuándo se publicó, en milisegundos desde 1970. Lo fija el motor, y el narrador no lo manda.
+    #[serde(default)]
     #[ts(type = "number")]
     pub actualizado_ms: u64,
     /// El objetivo del enjambre.
@@ -2263,14 +2268,12 @@ mod tests {
         assert_eq!(json["objetivo"]["titulo"], "Prueba");
         assert_eq!(json["hilos"][0]["estado"], "activo");
         assert_eq!(json["tramos"][0]["responsables"][0], "parser");
-        assert_eq!(json["tramos"][0]["refs"][0]["apunta"]["seq"], 1);
+        // Las referencias van planas: una es {"seq":N} y otra {"miembro":"…"}.
+        assert_eq!(json["tramos"][0]["refs"][0]["seq"], 1);
         assert_eq!(json["atencion"][0]["tipo"], "aviso");
-        assert_eq!(
-            json["atencion"][0]["refs"][0]["apunta"]["miembro"],
-            "coordinator"
-        );
+        assert_eq!(json["atencion"][0]["refs"][0]["miembro"], "coordinator");
         assert_eq!(json["hitos"][0]["refs"][0]["sin_verificar"], true);
-        assert_eq!(json["riesgos"][0]["refs"][0]["apunta"]["miembro"], "nadie");
+        assert_eq!(json["riesgos"][0]["refs"][0]["miembro"], "nadie");
 
         // La vista viaja dentro del hormiguero, y uno guardado antes de la 20a se lee sin ella.
         let hormiguero = Hormiguero {

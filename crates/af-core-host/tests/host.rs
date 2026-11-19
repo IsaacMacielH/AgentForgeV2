@@ -4715,6 +4715,7 @@ fn worker_models() -> EquipoAnthill {
             modelo: None,
             esfuerzo: None,
         }],
+        narrador: None,
     }
 }
 
@@ -4738,6 +4739,7 @@ fn mixed_worker_models() -> EquipoAnthill {
                 esfuerzo: None,
             },
         ],
+        narrador: None,
     }
 }
 
@@ -6295,6 +6297,7 @@ async fn forking_across_clis_is_refused() {
                         modelo: None,
                         esfuerzo: None,
                     }],
+                    narrador: None,
                 },
             })
             .await,
@@ -7410,6 +7413,7 @@ async fn models_reports_quota_only_where_it_is_known() {
                 esfuerzo: None,
             })
             .collect(),
+        narrador: None,
     };
     let id = anthill_in(&mut client, &project(&core), models).await;
     client
@@ -14670,4 +14674,520 @@ async fn git_push_pull_and_create_pull_request_flow() {
         }
         other => panic!("esperaba PullRequest, obtuve {other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------------
+// AH-20: el narrador y su vista
+// ---------------------------------------------------------------------------
+
+/// El modelo de narrador de los tests: una CLI con su modelo predeterminado (AH-20).
+fn narrator_model(agente: &str) -> ModeloWorker {
+    ModeloWorker {
+        agente: agente.into(),
+        modelo: None,
+        esfuerzo: None,
+    }
+}
+
+/// Una conversación en Anthill con el resumen encendido: el narrador usa el primer modelo de la
+/// lista (AH-20).
+async fn anthill_with_narrator(client: &mut Client, core: &Core) -> ConversacionId {
+    anthill_in(
+        client,
+        &project(core),
+        EquipoAnthill {
+            modelos: worker_models().modelos,
+            narrador: Some(narrator_model("claude")),
+        },
+    )
+    .await
+}
+
+/// Un equipo de dos CLIs con el narrador puesto en una de ellas (AH-20).
+fn equipo_narrado(narrador: &str) -> EquipoAnthill {
+    EquipoAnthill {
+        modelos: vec![narrator_model("claude"), narrator_model("codex")],
+        narrador: Some(narrator_model(narrador)),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_narrator_is_added_by_the_engine_and_writes_its_first_view() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "calla")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+
+    // El hormiguero tiene al coordinador, al monitor, al narrador y al worker, en ese orden.
+    let hormiguero = hormiguero_of(&mut client, &id).await;
+    let names: Vec<&str> = hormiguero
+        .miembros
+        .iter()
+        .map(|miembro| miembro.nombre.as_str())
+        .collect();
+    assert_eq!(names, ["coordinator", "monitor", "narrator", "parser"]);
+
+    // Su conversación es la del narrador: el título lo pone el motor, y hereda el modo del
+    // coordinador.
+    let narrator = anthill_thread(&mut client, &id, "narrator").await;
+    assert_eq!(
+        client.conversation(&narrator).await.titulo,
+        "Anthill · narrator"
+    );
+    assert_eq!(
+        client.conversation(&narrator).await.modo_permisos,
+        client.conversation(&id).await.modo_permisos
+    );
+
+    // Su primer turno termina con «Vista publicada.» y lleva el aviso de arranque.
+    assert_eq!(
+        client.wait_text(&narrator, "Vista publicada.").await,
+        "Vista publicada."
+    );
+    assert!(
+        notices(&client.messages(&narrator).await)
+            .iter()
+            .any(|texto| texto == "Resumen: empieza"),
+        "falta el aviso de arranque"
+    );
+
+    // La vista quedó guardada: la fija de fake-agent, con hasta_seq igual a la cabeza.
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+    let vista = hormiguero_of(&mut client, &id)
+        .await
+        .vista
+        .expect("hay vista");
+    assert_eq!(vista.hasta_seq, cabeza, "{vista:?}");
+    assert_eq!(vista.objetivo.titulo, "Prueba");
+    assert_eq!(vista.tramos.len(), 1);
+    assert_eq!(vista.tramos[0].responsables, ["parser"]);
+
+    // Y `status` lo enseña con su papel.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "status"}}
+            ])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"name\":\"narrator\""), "{status}");
+    assert!(status.contains("\"role\":\"narrador\""), "{status}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_narrator_wakes_on_any_post_and_reads_everything() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    // El enjambre existe primero: el narrador termina su turno de arranque antes de que el
+    // worker publique.
+    anthill_started(&mut client, &id).await;
+    let narrator = anthill_thread(&mut client, &id, "narrator").await;
+    client.wait_text(&narrator, "Vista publicada.").await;
+    assert_eq!(client.wait_turn(&narrator).await, TurnState::Idle);
+
+    // El worker publica: el narrador despierta con ese mensaje, aunque no lo nombra.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "hola")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+    let messages = client.messages(&narrator).await;
+    assert!(
+        notices(&messages)
+            .iter()
+            .any(|texto| texto == &format!("Tablero: mensaje nuevo #{cabeza}")),
+        "{messages:#?}"
+    );
+    // Su turno de despertar lee todo lo nuevo y responde «Despertado.».
+    let end = Instant::now() + PATIENCE;
+    let vista = loop {
+        let Some(vista) = hormiguero_of(&mut client, &id).await.vista else {
+            assert!(Instant::now() < end, "no hay vista");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            continue;
+        };
+        if vista.hasta_seq == cabeza {
+            break vista;
+        }
+        assert!(
+            Instant::now() < end,
+            "la vista no llega a la cabeza: {vista:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(vista.hasta_seq, cabeza);
+    let texts: Vec<String> = client
+        .messages(&narrator)
+        .await
+        .iter()
+        .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+        .map(text_of)
+        .collect();
+    assert_eq!(texts.last(), Some(&"Despertado.".to_owned()), "{texts:?}");
+    // El turno del alta del worker también acaba antes de seguir.
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // Con un canal de por medio, el coordinador apunta al worker y publica en él: el narrador
+    // despierta igual, porque lo ve todo.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                channel_call("create", serde_json::json!({"channel": "ui"})),
+                channel_call(
+                    "subscribe",
+                    serde_json::json!({"channel": "ui", "name": "parser"})
+                ),
+                post_in("lo de la interfaz", "ui"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    let (_, cabeza) = anthill_board(&mut client, &id).await;
+    let end = Instant::now() + PATIENCE;
+    let vista = loop {
+        let Some(vista) = hormiguero_of(&mut client, &id).await.vista else {
+            assert!(Instant::now() < end, "no hay vista");
+            tokio::time::sleep(Duration::from_millis(30)).await;
+            continue;
+        };
+        if vista.hasta_seq == cabeza {
+            break vista;
+        }
+        assert!(
+            Instant::now() < end,
+            "la vista no llega al canal: {vista:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(vista.hasta_seq, cabeza, "lo ve todo, canales incluidos");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_narrator_does_not_count_as_a_worker() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    // Con el narrador vivo caben los 8 workers de MAX_WORKERS.
+    let adds: Vec<serde_json::Value> = (1..=8)
+        .map(|n| anthill_add(&format!("w-{n}"), "calla"))
+        .collect();
+    client.say(&id, &orquesta(&serde_json::json!(adds))).await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    // El noveno recibe E10: el narrador no ocupa plaza.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("w-9", "calla")])),
+        )
+        .await;
+    let reply = client
+        .wait_text(&id, "El enjambre ya tiene 8 workers vivos")
+        .await;
+    assert!(
+        reply.contains(
+            "anthill (error): El enjambre ya tiene 8 workers vivos. Elimina alguno, o dale el trabajo a uno que espera."
+        ),
+        "{reply}"
+    );
+    let hormiguero = hormiguero_of(&mut client, &id).await;
+    assert!(
+        hormiguero
+            .miembros
+            .iter()
+            .any(|miembro| miembro.nombre == "narrator" && !miembro.eliminado),
+        "{:?}",
+        hormiguero.miembros
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn user_feedback_reaches_the_narrator() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    anthill_started(&mut client, &id).await;
+    let narrator = anthill_thread(&mut client, &id, "narrator").await;
+    client.wait_text(&narrator, "Vista publicada.").await;
+    assert_eq!(client.wait_turn(&narrator).await, TurnState::Idle);
+
+    // La línea de turnos se toma antes de publicar: el despertar del narrador es rápido y
+    // puede acabar antes de que se mire.
+    // El coordinador le pasa el comentario del usuario, tal cual pide T1.
+    let turns = anthill_turns(&mut client, &narrator).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                post_message("@narrator user feedback: sé más breve"),
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    // El narrador recibe un turno, y fake-agent responde «Despertado.».
+    let end = Instant::now() + PATIENCE;
+    loop {
+        if anthill_turns(&mut client, &narrator).await > turns {
+            break;
+        }
+        assert!(Instant::now() < end, "el narrador no recibió turno");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let messages = client.messages(&narrator).await;
+    assert!(
+        notices(&messages)
+            .iter()
+            .any(|texto| texto == "Tablero: mensaje nuevo #1"),
+        "{messages:#?}"
+    );
+    assert_eq!(
+        client.wait_text(&narrator, "Despertado.").await,
+        "Despertado."
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_bad_narrator_view_keeps_the_last_good_one() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    // El título lleva la palabra que rompe la vista: el primer turno del narrador publica un JSON
+    // que no se entiende.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "title", "title": "prueba vista-mala"}},
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"titled\"").await;
+    let narrator = anthill_thread(&mut client, &id, "narrator").await;
+    assert_eq!(
+        client.wait_text(&narrator, "Vista publicada.").await,
+        "Vista publicada."
+    );
+    // El error E40 quedó en su hilo, y la vista sigue sin haber.
+    let messages = client.messages(&narrator).await;
+    assert!(
+        messages.iter().any(|message| {
+            message.partes.iter().any(|parte| matches!(
+                parte,
+                Parte::ToolCall { salida: Some(salida), ok: Some(false), .. }
+                    if salida.contains("La vista no se entiende")
+            ))
+        }),
+        "{messages:#?}"
+    );
+    assert_eq!(hormiguero_of(&mut client, &id).await.vista, None);
+
+    // Un mensaje cualquiera lo despierta: su aviso no lleva el título, publica la vista fija y la
+    // vista pasa a Some.
+    client
+        .say(&id, &orquesta(&serde_json::json!([post_message("hola")])))
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    let end = Instant::now() + PATIENCE;
+    let vista = loop {
+        match hormiguero_of(&mut client, &id).await.vista {
+            Some(vista) => break vista,
+            None => assert!(Instant::now() < end, "la vista buena no llegó"),
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    };
+    assert_eq!(vista.objetivo.titulo, "Prueba", "{vista:?}");
+    assert_eq!(vista.hasta_seq, 1, "{vista:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn publish_view_from_anyone_else_but_the_narrator_is_refused() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    // El encargo de un worker le pide publish_view al núcleo por el pipe: el motor se lo niega,
+    // porque no es el narrador.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("parser", "publica-vista")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let parser = anthill_thread(&mut client, &id, "parser").await;
+    let reply = client
+        .wait_text(&parser, "Solo el narrador publica la vista.")
+        .await;
+    assert!(
+        reply.contains("Publicar vista: Solo el narrador publica la vista."),
+        "{reply}"
+    );
+
+    // Ni kill ni model tocan al narrador.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "kill", "name": "narrator"}},
+                {"tool": "anthill", "arguments": {"action": "model", "name": "narrator", "model": "claude"}},
+            ])),
+        )
+        .await;
+    let reply = client.wait_text(&id, "El narrador no se elimina").await;
+    assert!(
+        reply.contains(
+            "anthill (error): El narrador no se elimina: lo enciende y lo apaga el usuario con «Resumen del enjambre» en el selector de Anthill."
+        ),
+        "{reply}"
+    );
+    assert!(
+        reply.contains(
+            "anthill (error): El modelo del narrador lo elige el usuario en el selector de Anthill: no se cambia desde el tablero."
+        ),
+        "{reply}"
+    );
+    // Y sigue vivo.
+    assert!(
+        hormiguero_of(&mut client, &id)
+            .await
+            .miembros
+            .iter()
+            .any(|miembro| miembro.nombre == "narrator" && !miembro.eliminado)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_narrator_choice_is_fixed_once_the_anthill_exists() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, equipo_narrado("claude")).await;
+    // Crea el enjambre.
+    anthill_started(&mut client, &id).await;
+
+    // Con enjambre, la elección está tomada: otro narrador, o ninguno, no se aceptan.
+    for anthill in [
+        equipo_narrado("codex"),
+        EquipoAnthill {
+            modelos: equipo_narrado("claude").modelos,
+            narrador: None,
+        },
+    ] {
+        let refused = client
+            .call(Command::SetWorkMode {
+                conversation: id.clone(),
+                forma: FormaTrabajo::Anthill,
+                equipo: Equipo::default(),
+                anthill,
+            })
+            .await;
+        assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+        if let CommandResult::Error { message, .. } = &refused {
+            assert_eq!(
+                message,
+                "El resumen del enjambre se elige al crearlo: ya hay enjambre en esta conversación."
+            );
+        }
+    }
+    // La misma elección, sí: cambiar los modelos sigue siendo posible.
+    let done = client
+        .call(Command::SetWorkMode {
+            conversation: id.clone(),
+            forma: FormaTrabajo::Anthill,
+            equipo: Equipo::default(),
+            anthill: equipo_narrado("claude"),
+        })
+        .await;
+    assert_eq!(done, CommandResult::Done);
+
+    // Sin enjambre se guarda tal cual; y un narrador fuera de la lista, no.
+    let otra = client.conversation_with(&folder, "claude").await;
+    let refused = client
+        .call(Command::SetWorkMode {
+            conversation: otra.clone(),
+            forma: FormaTrabajo::Anthill,
+            equipo: Equipo::default(),
+            anthill: EquipoAnthill {
+                modelos: worker_models().modelos,
+                narrador: Some(narrator_model("codex")),
+            },
+        })
+        .await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    if let CommandResult::Error { message, .. } = &refused {
+        assert_eq!(
+            message,
+            "el modelo del narrador debe estar en la lista de workers"
+        );
+    }
+    let done = client
+        .call(Command::SetWorkMode {
+            conversation: otra.clone(),
+            forma: FormaTrabajo::Anthill,
+            equipo: Equipo::default(),
+            anthill: EquipoAnthill {
+                modelos: worker_models().modelos,
+                narrador: Some(narrator_model("claude")),
+            },
+        })
+        .await;
+    assert_eq!(done, CommandResult::Done);
+    assert_eq!(
+        client.conversation(&otra).await.anthill.narrador,
+        Some(narrator_model("claude"))
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_narrator_that_never_answered_is_restarted() {
+    let mut core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill_with_narrator(&mut client, &core).await;
+    // El título lleva la palabra que hace tardar al narrador: su primer turno no llega a acabar.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                {"tool": "anthill", "arguments": {"action": "title", "title": "prueba espera 5000"}},
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"titled\"").await;
+    let narrator = anthill_thread(&mut client, &id, "narrator").await;
+    // Su turno está en marcha cuando se corta el núcleo.
+    let end = Instant::now() + PATIENCE;
+    loop {
+        if client.turn_of(&narrator).await.is_busy() {
+            break;
+        }
+        assert!(Instant::now() < end, "el turno del narrador no empieza");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    core.child.kill().unwrap();
+    let _ = core.child.wait();
+    core.restart();
+    let mut client = core.client().await;
+    // El narrador, que no llegó a contestar, recibe su primer turno otra vez.
+    assert_eq!(
+        client.wait_text(&narrator, "Vista publicada.").await,
+        "Vista publicada."
+    );
+    let vista = hormiguero_of(&mut client, &id)
+        .await
+        .vista
+        .expect("hay vista");
+    assert_eq!(vista.objetivo.titulo, "Prueba", "{vista:?}");
 }

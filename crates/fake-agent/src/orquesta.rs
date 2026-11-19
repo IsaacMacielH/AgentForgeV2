@@ -343,6 +343,12 @@ fn narrador_server(server: Option<&Value>) -> bool {
     })
 }
 
+/// Una palabra del texto, pelada de la puntuación que la rodea: el título del enjambre llega en el
+/// aviso T7f entre comillas «…» y con su punto (AH-20).
+fn pelada(word: &str) -> &str {
+    word.trim_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+}
+
 /// Lo que hace el narrador en su primer turno (AH-20): lee el tablero entero y publica la vista
 /// que le toca. Las palabras que lo guían van en el título del enjambre, que T7f le copia en el
 /// prompt, así que se buscan en el texto entero.
@@ -352,18 +358,19 @@ fn anthill_narrator(
     trace: &mut Vec<Call>,
 ) -> io::Result<String> {
     let words: Vec<&str> = text.split_whitespace().collect();
+    let has = |word: &str| words.iter().any(|w| pelada(w) == word);
     if let Some(ms) = words
         .windows(2)
-        .find(|pair| pair[0] == "espera")
-        .and_then(|pair| pair[1].parse().ok())
+        .find(|pair| pelada(pair[0]) == "espera")
+        .and_then(|pair| pelada(pair[1]).parse().ok())
     {
         thread::sleep(Duration::from_millis(ms));
     }
-    if words.contains(&"calla") {
+    if has("calla") {
         return Ok("Sin publicar.".to_owned());
     }
     // Con `vista-mala`, un JSON roto: el error lo pone el motor (E40), y responde igual.
-    let view = if words.contains(&"vista-mala") {
+    let view = if has("vista-mala") {
         r#"{"objetivo":"#
     } else {
         VISTA_FIJA

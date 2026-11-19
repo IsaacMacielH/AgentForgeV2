@@ -11,11 +11,12 @@ import type { TramoVista } from "./TramoVista";
  */
 export type Vista = { 
 /**
- * Hasta qué mensaje del tablero leyó el narrador al publicarla. Lo fija el motor.
+ * Hasta qué mensaje del tablero leyó el narrador al publicarla. Lo fija el motor, y el
+ * narrador no lo manda.
  */
 hasta_seq: number, 
 /**
- * Cuándo se publicó, en milisegundos desde 1970. Lo fija el motor.
+ * Cuándo se publicó, en milisegundos desde 1970. Lo fija el motor, y el narrador no lo manda.
  */
 actualizado_ms: number, 
 /**
