@@ -2216,7 +2216,8 @@ mod tests {
                 titulo: "Prueba".into(),
                 linea: "lo que pidió el usuario".into(),
             },
-            resumen: "Vista de prueba: un hilo con su tramo, una atención, un hito y un riesgo.".into(),
+            resumen: "Vista de prueba: un hilo con su tramo, una atención, un hito y un riesgo."
+                .into(),
             hilos: vec![HiloVista {
                 id: "hilo-1".into(),
                 titulo: "Primer hilo".into(),
@@ -2243,7 +2244,9 @@ mod tests {
                 titulo: "Aviso de prueba".into(),
                 por_que: "para verlo pintado".into(),
                 refs: vec![RefVista {
-                    apunta: ApuntaVista::Miembro { miembro: "coordinator".into() },
+                    apunta: ApuntaVista::Miembro {
+                        miembro: "coordinator".into(),
+                    },
                     sin_verificar: false,
                 }],
             }],
@@ -2259,7 +2262,9 @@ mod tests {
                 id: "riesgo-1".into(),
                 texto: "Riesgo de prueba".into(),
                 refs: vec![RefVista {
-                    apunta: ApuntaVista::Miembro { miembro: "nadie".into() },
+                    apunta: ApuntaVista::Miembro {
+                        miembro: "nadie".into(),
+                    },
                     sin_verificar: true,
                 }],
             }],

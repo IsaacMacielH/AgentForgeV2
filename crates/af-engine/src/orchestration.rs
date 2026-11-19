@@ -308,7 +308,9 @@ impl Actor {
                         .iter()
                         .find(|miembro| miembro.nombre == hormiga.nombre)
                 })
-                .map_or(af_core::model::PapelMiembro::Worker, |miembro| miembro.papel);
+                .map_or(af_core::model::PapelMiembro::Worker, |miembro| {
+                    miembro.papel
+                });
             if papel == af_core::model::PapelMiembro::Narrador {
                 Role::AnthillNarrator
             } else {
@@ -1406,7 +1408,9 @@ impl Actor {
             }
             // AH-20: la elección del narrador se lee al crear el enjambre; con enjambre ya
             // creado, no se cambia detrás del coordinador.
-            if self.anthills.contains_key(&af_core::model::HormigueroId(id.0.clone()))
+            if self
+                .anthills
+                .contains_key(&af_core::model::HormigueroId(id.0.clone()))
                 && known.info.conversacion.anthill.narrador != anthill.narrador
             {
                 return bad_request(

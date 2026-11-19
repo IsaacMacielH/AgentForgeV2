@@ -77,8 +77,7 @@ pub(crate) fn validar(vista: Vista, cabeza: u64, miembros: &[&str]) -> Vista {
     vista.riesgos.retain(|nota| !nota.refs.is_empty());
     // Regla 4: los tramos de un hilo que no existen, fuera de su lista.
     for hilo in &mut vista.hilos {
-        hilo
-            .tramos
+        hilo.tramos
             .retain(|id| vista.tramos.iter().any(|tramo| &tramo.id == id));
     }
     // Regla 6: los textos se recortan por caracteres a sus topes; no se reescriben.
@@ -134,7 +133,9 @@ fn ids_buenos<T>(lista: Vec<T>, id_of: impl Fn(&T) -> &str) -> Vec<T> {
 fn id_ok(id: &str) -> bool {
     !id.is_empty()
         && id.chars().count() <= ID_CHARS
-        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// Unas referencias, con `sin_verificar` puesto según apunten a algo que existe (regla 2).
@@ -182,8 +183,8 @@ mod tests {
     use af_core::model::{ObjetivoVista, Vista};
 
     use super::{
-        LINEA_CHARS, MAX_ATENCION, MAX_HILOS, MAX_NOTAS, MAX_TRAMOS, MAX_VIEW_BYTES,
-        RESUMEN_CHARS, TITULO_CHARS, parse, validar,
+        LINEA_CHARS, MAX_ATENCION, MAX_HILOS, MAX_NOTAS, MAX_TRAMOS, MAX_VIEW_BYTES, RESUMEN_CHARS,
+        TITULO_CHARS, parse, validar,
     };
     use af_core::model::{
         ApuntaVista, AtencionVista, EstadoTramo, Gravedad, HiloVista, NotaVista, RefVista,
@@ -315,23 +316,43 @@ mod tests {
         let vista = validar(vista, 1, &["coordinator", "parser"]);
         // Vale el primero de cada id; los que no valen, fuera.
         assert_eq!(
-            vista.hilos.iter().map(|hilo| hilo.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .hilos
+                .iter()
+                .map(|hilo| hilo.id.as_str())
+                .collect::<Vec<_>>(),
             ["hilo-1"]
         );
         assert_eq!(
-            vista.tramos.iter().map(|tramo| tramo.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .tramos
+                .iter()
+                .map(|tramo| tramo.id.as_str())
+                .collect::<Vec<_>>(),
             ["tramo-1"]
         );
         assert_eq!(
-            vista.atencion.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .atencion
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
             ["at-1"]
         );
         assert_eq!(
-            vista.hitos.iter().map(|nota| nota.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .hitos
+                .iter()
+                .map(|nota| nota.id.as_str())
+                .collect::<Vec<_>>(),
             ["hito-1"]
         );
         assert_eq!(
-            vista.riesgos.iter().map(|nota| nota.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .riesgos
+                .iter()
+                .map(|nota| nota.id.as_str())
+                .collect::<Vec<_>>(),
             ["riesgo-1"]
         );
     }
@@ -357,23 +378,43 @@ mod tests {
         vista.hilos.push(hilo_suelto);
         let vista = validar(vista, 1, &["coordinator", "parser"]);
         assert_eq!(
-            vista.tramos.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .tramos
+                .iter()
+                .map(|t| t.id.as_str())
+                .collect::<Vec<_>>(),
             ["tramo-1"]
         );
         assert_eq!(
-            vista.atencion.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .atencion
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
             ["at-1"]
         );
         assert_eq!(
-            vista.hitos.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .hitos
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
             ["hito-1"]
         );
         assert_eq!(
-            vista.riesgos.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .riesgos
+                .iter()
+                .map(|n| n.id.as_str())
+                .collect::<Vec<_>>(),
             ["riesgo-1"]
         );
         assert_eq!(
-            vista.hilos.iter().map(|h| h.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .hilos
+                .iter()
+                .map(|h| h.id.as_str())
+                .collect::<Vec<_>>(),
             ["hilo-1", "hilo-2"]
         );
     }
@@ -394,7 +435,11 @@ mod tests {
         let vista = validar(vista, 5, &["coordinator", "parser"]);
         let tramo = &vista.tramos[0];
         assert_eq!(
-            tramo.refs.iter().map(|r| r.sin_verificar).collect::<Vec<_>>(),
+            tramo
+                .refs
+                .iter()
+                .map(|r| r.sin_verificar)
+                .collect::<Vec<_>>(),
             [true, false, false, true, false, true]
         );
         assert_eq!(tramo.responsables, ["parser"]);
@@ -429,7 +474,8 @@ mod tests {
             .collect();
         vista.atencion = (0..MAX_ATENCION + 10)
             .map(|n| {
-                let mut atencion = atencion(&format!("at-{n}"), TipoAtencion::Aviso, Gravedad::Baja);
+                let mut atencion =
+                    atencion(&format!("at-{n}"), TipoAtencion::Aviso, Gravedad::Baja);
                 atencion.por_que = "p".repeat(LINEA_CHARS + 1);
                 atencion
             })
@@ -441,7 +487,9 @@ mod tests {
                 nota
             })
             .collect();
-        vista.riesgos = (0..MAX_NOTAS + 10).map(|n| nota(&format!("riesgo-{n}"))).collect();
+        vista.riesgos = (0..MAX_NOTAS + 10)
+            .map(|n| nota(&format!("riesgo-{n}")))
+            .collect();
         let vista = validar(vista, 1, &["coordinator", "parser"]);
         assert_eq!(vista.objetivo.titulo.chars().count(), TITULO_CHARS);
         assert_eq!(vista.objetivo.linea.chars().count(), LINEA_CHARS);
@@ -473,9 +521,7 @@ mod tests {
     #[test]
     fn attention_is_sorted_by_type_and_gravity() {
         let mut vista = vista();
-        let caso = |id: &str, tipo: TipoAtencion, gravedad: Gravedad| {
-            atencion(id, tipo, gravedad)
-        };
+        let caso = |id: &str, tipo: TipoAtencion, gravedad: Gravedad| atencion(id, tipo, gravedad);
         vista.atencion = vec![
             caso("aviso-baja", TipoAtencion::Aviso, Gravedad::Baja),
             caso("error-alta", TipoAtencion::Error, Gravedad::Alta),
@@ -491,7 +537,11 @@ mod tests {
         ];
         let vista = validar(vista, 1, &["coordinator"]);
         assert_eq!(
-            vista.atencion.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            vista
+                .atencion
+                .iter()
+                .map(|a| a.id.as_str())
+                .collect::<Vec<_>>(),
             [
                 "decision-media",
                 "decision-baja",

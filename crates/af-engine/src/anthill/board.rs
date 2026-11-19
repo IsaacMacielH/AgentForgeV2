@@ -10,7 +10,8 @@ use af_core::model::{
 use super::MAX_POST_BYTES;
 
 /// Los nombres que no puede llevar un worker.
-pub(crate) const RESERVED: [&str; 6] = ["all", "coordinator", "monitor", "narrator", "main", "here"];
+pub(crate) const RESERVED: [&str; 6] =
+    ["all", "coordinator", "monitor", "narrator", "main", "here"];
 
 /// Los nombres que no puede llevar un canal.
 pub(crate) const CHANNEL_RESERVED: [&str; 3] = ["main", "all", "here"];
@@ -305,9 +306,7 @@ mod tests {
     }
 
     fn e6(name: &str) -> String {
-        format!(
-            "{name} está reservado. No uses all, coordinator, monitor, narrator, main ni here."
-        )
+        format!("{name} está reservado. No uses all, coordinator, monitor, narrator, main ni here.")
     }
 
     fn e30(canal: &str) -> String {

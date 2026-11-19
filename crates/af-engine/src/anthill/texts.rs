@@ -516,9 +516,9 @@ mod tests {
     use super::{
         COORDINATOR_RULE, E04, E10, E12, E14, E15, E16, E17, E18, E21, E25, E27, E28, E32, E38,
         E39, E40, E41, E42, FORK_INTRO, NARRATOR_RULE, WORKER_RULE, channels_paragraph, e03, e05,
-        e06, e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, e26, e29, e30, e31, e33, e34,
-        e35, e36, e37, first_prompt, forked_first_prompt, guard_prompt, helpers_note, m1, m2, m3,
-        m4, m5, narrator_first_prompt, quota_line, quota_out, switched_prompt, wait_anything,
+        e06, e07, e08, e09, e11, e13, e19, e20, e22, e23, e24, e26, e29, e30, e31, e33, e34, e35,
+        e36, e37, first_prompt, forked_first_prompt, guard_prompt, helpers_note, m1, m2, m3, m4,
+        m5, narrator_first_prompt, quota_line, quota_out, switched_prompt, wait_anything,
         wait_mentions, wait_pending, wake_prompt, with_quota,
     };
 
@@ -804,7 +804,10 @@ mod tests {
             parrafo.contains("publica «@narrator user feedback: <sus palabras>»"),
             "{parrafo}"
         );
-        assert!(parrafo.contains("No lo nombres para otra cosa."), "{parrafo}");
+        assert!(
+            parrafo.contains("No lo nombres para otra cosa."),
+            "{parrafo}"
+        );
         // T10: sus reglas, con sus herramientas y el esquema de la vista.
         assert!(
             NARRATOR_RULE.starts_with(

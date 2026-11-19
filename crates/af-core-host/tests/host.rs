@@ -14830,6 +14830,8 @@ async fn the_narrator_wakes_on_any_post_and_reads_everything() {
         tokio::time::sleep(Duration::from_millis(30)).await;
     };
     assert_eq!(vista.hasta_seq, cabeza);
+    // El texto del turno llega tras la publicación: se espera a que acabe antes de leerlo.
+    assert_eq!(client.wait_turn(&narrator).await, TurnState::Idle);
     let texts: Vec<String> = client
         .messages(&narrator)
         .await
@@ -14932,9 +14934,9 @@ async fn user_feedback_reaches_the_narrator() {
     client
         .say(
             &id,
-            &orquesta(&serde_json::json!([
-                post_message("@narrator user feedback: sé más breve"),
-            ])),
+            &orquesta(&serde_json::json!([post_message(
+                "@narrator user feedback: sé más breve"
+            ),])),
         )
         .await;
     client.wait_text(&id, "\"status\":\"posted\"").await;
@@ -14985,11 +14987,13 @@ async fn a_bad_narrator_view_keeps_the_last_good_one() {
     let messages = client.messages(&narrator).await;
     assert!(
         messages.iter().any(|message| {
-            message.partes.iter().any(|parte| matches!(
-                parte,
-                Parte::ToolCall { salida: Some(salida), ok: Some(false), .. }
-                    if salida.contains("La vista no se entiende")
-            ))
+            message.partes.iter().any(|parte| {
+                matches!(
+                    parte,
+                    Parte::ToolCall { salida: Some(salida), ok: Some(false), .. }
+                        if salida.contains("La vista no se entiende")
+                )
+            })
         }),
         "{messages:#?}"
     );

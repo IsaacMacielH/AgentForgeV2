@@ -862,11 +862,7 @@ mod tests {
         // Y al revés: el grupo del enjambre no trae publish_view.
         let anthill = Roles::parse(Some("t"), Some("anthill"));
         assert!(!serves(anthill, "publish_view"));
-        assert!(
-            !names(anthill)
-                .iter()
-                .any(|known| known == "publish_view")
-        );
+        assert!(!names(anthill).iter().any(|known| known == "publish_view"));
         // Aunque lleguen los dos grupos, cada uno sirve las suyas.
         let both = Roles::parse(Some("t"), Some("anthill,narrador"));
         assert!(serves(both, "post_message"));

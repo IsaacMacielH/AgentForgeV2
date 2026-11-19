@@ -312,7 +312,10 @@ fn anthill_worker(
         let Some(server) = server.filter(|server| !server.is_null()) else {
             return Ok("Sin el servidor agentforge.".to_owned());
         };
-        return Ok(format!("Publicar vista: {}", publish_view_directly(server)?));
+        return Ok(format!(
+            "Publicar vista: {}",
+            publish_view_directly(server)?
+        ));
     }
     let Some(server) = server.filter(|server| !server.is_null()) else {
         return Ok("Sin el servidor agentforge.".to_owned());
@@ -335,11 +338,8 @@ const VISTA_FIJA: &str = r#"{"objetivo":{"titulo":"Prueba","linea":"lo que pidi�
 /// Si el servidor del turno es el del narrador: su grupo de herramientas es «narrador» (AH-20).
 fn narrador_server(server: Option<&Value>) -> bool {
     server.is_some_and(|server| {
-        env_of(server, "AF_BRIDGE_TOOLS").is_some_and(|tools| {
-            tools
-                .split(',')
-                .any(|tool| tool.trim() == "narrador")
-        })
+        env_of(server, "AF_BRIDGE_TOOLS")
+            .is_some_and(|tools| tools.split(',').any(|tool| tool.trim() == "narrador"))
     })
 }
 

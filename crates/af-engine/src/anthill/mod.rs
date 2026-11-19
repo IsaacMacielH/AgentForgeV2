@@ -852,9 +852,7 @@ impl Actor {
         }
         // RA3: guarda y emite `AnthillChanged`, que la pestaña Resumen ya escucha.
         self.save_anthill(&anthill_id);
-        tool_result(
-            json!({"status": "published", "until_seq": vista.hasta_seq}).to_string(),
-        )
+        tool_result(json!({"status": "published", "until_seq": vista.hasta_seq}).to_string())
     }
 
     /// Los modelos de worker que puede dar el coordinador: si la conversación es un worker, los de la
@@ -1579,7 +1577,10 @@ impl Actor {
         let Some(conversacion) = miembro.conversacion.clone() else {
             return;
         };
-        match self.storage.messages_page(&conversacion, None, 20, usize::MAX) {
+        match self
+            .storage
+            .messages_page(&conversacion, None, 20, usize::MAX)
+        {
             // Ya contestó alguna vez: no se le pide otro primer turno. El aviso de «interrumpido»
             // también es del agente, pero no cuenta como respuesta, como en `resume_first_turn`.
             Ok((messages, _)) if messages.iter().any(answered) => return,
@@ -2230,12 +2231,7 @@ impl Actor {
         anthill
             .miembros
             .iter()
-            .filter(|member| {
-                matches!(
-                    member.papel,
-                    PapelMiembro::Worker | PapelMiembro::Narrador
-                )
-            })
+            .filter(|member| matches!(member.papel, PapelMiembro::Worker | PapelMiembro::Narrador))
             .filter_map(|member| member.conversacion.clone())
             .collect()
     }
@@ -2247,10 +2243,7 @@ impl Actor {
             return;
         };
         for member in &anthill.miembros {
-            if !matches!(
-                member.papel,
-                PapelMiembro::Worker | PapelMiembro::Narrador
-            ) {
+            if !matches!(member.papel, PapelMiembro::Worker | PapelMiembro::Narrador) {
                 continue;
             }
             let _ = self.anthill_kill_member(&anthill_id, &member.nombre, "coordinator");
@@ -2304,8 +2297,12 @@ impl Actor {
                 "elige antes los modelos de los workers en Anthill",
             )));
         }
-        let result =
-            self.set_work_mode(id, FormaTrabajo::Anthill, equipo, EquipoAnthill { modelos, narrador });
+        let result = self.set_work_mode(
+            id,
+            FormaTrabajo::Anthill,
+            equipo,
+            EquipoAnthill { modelos, narrador },
+        );
         if result != CommandResult::Done {
             return Err(Box::new(result));
         }
