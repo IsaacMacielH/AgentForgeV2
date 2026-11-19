@@ -37,16 +37,38 @@ const manual = join(
   "capturas",
 );
 
-/** Pone la conversación en Anthill con el modelo claude:sonnet, como en las pruebas de AH-11 y AH-12. */
+/**
+ * Pone la conversación en Anthill con el modelo claude:sonnet, como en las pruebas de AH-11 y AH-12.
+ * La segunda conversación del mismo proyecto nace con los modelos de worker recordados del espacio, y
+ * su casilla ya marcada: pulsarla la desmarcaría y el núcleo rechazaría la lista vacía. Solo se pulsa
+ * si falta.
+ */
 async function modoAnthill(page) {
   await page.getByTestId("work-mode").click();
   await page.getByTestId("work-mode-anthill").click();
-  await page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]').click();
+  const casilla = page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]');
+  if ((await casilla.getAttribute("data-checked")) !== "true") await casilla.click();
   await expect(page.getByTestId("work-mode")).toHaveAttribute("data-forma", "anthill");
-  // Al marcar la casilla el foco cae en el cuerpo, y el selector solo atiende Escape desde dentro: se
-  // cierra con un clic fuera, como haría quien acaba de elegir.
-  await page.getByTestId("composer-input").click();
+  // El foco se queda dentro del panel (AH-10): Escape lo cierra, como haría quien acaba de elegir.
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("work-mode-panel")).toBeHidden();
+  // Nada que el núcleo rechace: sin el aviso de error que salía en las capturas.
+  await expect(page.getByTestId("toast")).toHaveCount(0);
+}
+
+/** Renombra la conversación que se está viendo: un título de verdad, en lugar del guion de fake-agent
+ * que dejaría como título el primer mensaje en la barra lateral y en la cabecera. */
+async function renombrar(page, titulo) {
+  const fila = page.locator('[data-testid="conversation-row"]').filter({
+    has: page.locator('[data-testid="conversation"][aria-current="true"]'),
+  });
+  await fila.hover();
+  await fila.getByTestId("conversation-options").click();
+  await page.getByTestId("conversation-rename-menu-item").click();
+  const campo = page.getByTestId("conversation-rename");
+  await campo.fill(titulo);
+  await campo.press("Enter");
+  await expect(page.getByTestId("title")).toHaveText(titulo);
 }
 
 /** Lo que se sale de su sitio en el panel: desbordes y solapes que una captura enseñaría a la vista. */
@@ -83,6 +105,8 @@ test("la franja de canales filtra el tablero y Miembros enseña los canales", as
   // 1. Una conversación en Anthill con claude:sonnet de modelo de worker. Otra con un enjambre sin
   //    canales: la franja no está y ningún mensaje lleva ficha de canal.
   await modoAnthill(page);
+  // Su título de verdad: sin él, la barra lateral enseñaría el guion de fake-agent en las capturas.
+  await renombrar(page, "Un enjambre sin canales");
   await say(page, 'orquesta [{"tool":"anthill","arguments":{"action":"add","name":"solo","brief":"calla"}}]');
   await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-message")).toHaveCount(1);
@@ -93,6 +117,8 @@ test("la franja de canales filtra el tablero y Miembros enseña los canales", as
   //    Así el enjambre acaba en reposo y el tablero solo lleva el encargo, en ui.
   await newConversation(page);
   await modoAnthill(page);
+  // También con su título de verdad: es la conversación que enseña la captura del manual.
+  await renombrar(page, "Rediseñar la interfaz");
   await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-empty-state")).toBeVisible();
   const llamada = JSON.stringify([
