@@ -1,8 +1,10 @@
-// El panel de Anthill (AH-11): la cabecera del hormiguero y sus pestañas. El panel solo mira: nunca
-// publica ni manda nada a los agentes; el tablero se lee con `get_board` y lo demás llega por eventos.
+// El panel de Anthill (AH-11): la cabecera del hormiguero y sus pestañas, Resumen la primera cuando
+// el narrador publicó su vista (AH-20). El panel solo mira: nunca publica ni manda nada a los agentes;
+// el tablero se lee con `get_board` y lo demás llega por eventos.
 import { type JSX, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnthillGrafo } from "./AnthillGrafo";
 import { AnthillMiembros } from "./AnthillMiembros";
+import { AnthillResumen } from "./AnthillResumen";
 import { AnthillTablero, horaDe } from "./AnthillTablero";
 import { liveCount } from "./anthillMembers";
 import { hasGap } from "./anthillBoard";
@@ -19,10 +21,10 @@ const PAGE = 200;
 /** Dónde se recuerda la pestaña elegida. */
 const TAB_KEY = "af.anthill.tab";
 
-type AnthillTab = "tablero" | "miembros" | "grafo";
+type AnthillTab = "resumen" | "tablero" | "miembros" | "grafo";
 
 function parseTab(value: string | null): AnthillTab {
-  return value === "miembros" || value === "grafo" ? value : "tablero";
+  return value === "resumen" || value === "miembros" || value === "grafo" ? value : "tablero";
 }
 
 /**
@@ -54,6 +56,8 @@ export function AnthillPanel({
       return "tablero";
     }
   });
+  /** El #seq al que llevar al Tablero desde una referencia del Resumen, o null. */
+  const [jumpSeq, setJumpSeq] = useState<number | null>(null);
   const repaired = useRef("");
 
   // Su hormiguero: el que coordina esta conversación, o el que la tiene de worker.
@@ -118,6 +122,22 @@ export function AnthillPanel({
       /* sin almacenamiento: vale para esta ventana */
     }
   };
+  /** Cambia de pestaña y la recuerda, con el tipo ya decidido. */
+  const saveTab = (value: AnthillTab) => {
+    setTab(value);
+    try {
+      localStorage.setItem(TAB_KEY, value);
+    } catch {
+      /* sin almacenamiento: vale para esta ventana */
+    }
+  };
+  /** Una referencia del Resumen lleva al Tablero: cambia de pestaña y apunta el mensaje. */
+  const goToBoard = (seq: number) => {
+    saveTab("tablero");
+    setJumpSeq(seq);
+  };
+  /** El mensaje llegó a resaltarse: el Tablero devuelve el salto. */
+  const onJumped = useCallback(() => setJumpSeq(null), []);
 
   if (!hormiguero) {
     return (
@@ -131,17 +151,23 @@ export function AnthillPanel({
     );
   }
 
-  // La línea de estado cuenta a los miembros vivos que no son el monitor.
-  const vivosMiembros = hormiguero.miembros.filter((miembro) => !miembro.eliminado && miembro.papel !== "monitor");
+  // La línea de estado cuenta a los miembros vivos que no son el monitor ni el narrador.
+  const vivosMiembros = hormiguero.miembros.filter(
+    (miembro) => !miembro.eliminado && miembro.papel !== "monitor" && miembro.papel !== "narrador",
+  );
   const trabajando = vivosMiembros.filter((miembro) => miembro.estado === "trabajando").length;
   const esperando = vivosMiembros.filter((miembro) => miembro.estado === "esperando").length;
   const ultimo = posts.at(-1);
+  const cabeza = Math.max(hormiguero.cabeza, ultimo?.seq ?? 0);
   const estado = [
     ...(hormiguero.terminado ? ["Terminado"] : []),
     `${trabajando} trabajando`,
     `${esperando} esperando`,
     ...(ultimo !== undefined ? [`último mensaje ${horaDe(ultimo.ms)}`] : []),
   ].join(" · ");
+  // Sin vista no hay pestaña Resumen: si se recordó de otra conversación, se vuelve al Tablero.
+  const vista = hormiguero.vista;
+  const actual: AnthillTab = tab === "resumen" && vista === null ? "tablero" : tab;
 
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="anthill-panel">
@@ -166,25 +192,31 @@ export function AnthillPanel({
         <Tabs
           label="Anthill"
           testId="anthill-tabs"
-          value={tab}
+          value={actual}
           onChange={chooseTab}
           tabs={[
+            // Con vista, el Resumen va primero y sin contador: no es una lista (AH-20).
+            ...(vista !== null ? [{ id: "resumen", label: "Resumen" }] : []),
             { id: "tablero", label: `Tablero ${posts.length}` },
             { id: "miembros", label: `Miembros ${liveCount(hormiguero)}` },
             { id: "grafo", label: "Grafo" },
           ]}
         />
       </div>
-      {tab === "tablero" ? (
+      {actual === "resumen" && vista !== null ? (
+        <AnthillResumen hormiguero={hormiguero} cabeza={cabeza} onSeq={goToBoard} onOpen={onOpen} />
+      ) : actual === "tablero" ? (
         <AnthillTablero
           posts={posts}
           miembros={hormiguero.miembros}
           canales={hormiguero.canales}
           me={yo ?? ""}
           leidoHasta={mio?.leido_hasta ?? 0}
-          cabeza={Math.max(hormiguero.cabeza, ultimo?.seq ?? 0)}
+          cabeza={cabeza}
+          jumpTo={jumpSeq}
+          onJumped={onJumped}
         />
-      ) : tab === "miembros" ? (
+      ) : actual === "miembros" ? (
         <AnthillMiembros hormiguero={hormiguero} posts={posts} threads={threads} onOpen={onOpen} />
       ) : (
         <AnthillGrafo hormiguero={hormiguero} posts={posts} />

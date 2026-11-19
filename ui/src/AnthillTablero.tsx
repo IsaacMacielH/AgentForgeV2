@@ -298,6 +298,8 @@ export function AnthillTablero({
   me,
   leidoHasta,
   cabeza,
+  jumpTo,
+  onJumped,
 }: {
   posts: PostTablero[];
   miembros: Miembro[];
@@ -308,6 +310,10 @@ export function AnthillTablero({
   leidoHasta: number;
   /** El `seq` más alto del tablero: hasta qué punto un #seq lleva a algún mensaje. */
   cabeza: number;
+  /** El #seq al que llegar desde el Resumen, o null. */
+  jumpTo: number | null;
+  /** El mensaje quedó resaltado: el panel suelta el salto. */
+  onJumped: () => void;
 }): JSX.Element {
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState<string | null>(null);
@@ -361,14 +367,22 @@ export function AnthillTablero({
     if (!node) return;
     setFollow(node.scrollHeight - node.scrollTop - node.clientHeight <= FOLLOW_PX);
   };
-  const goToSeq = useCallback((seq: number) => {
+  /** Lleva a un mensaje del tablero: lo centra y lo resalta. Dice si estaba montado. */
+  const goToSeq = useCallback((seq: number): boolean => {
     const row = viewport.current?.querySelector<HTMLElement>(`[data-seq="${seq}"]`);
-    if (!row) return;
+    if (!row) return false;
     row.scrollIntoView({ block: "center" });
     setHighlight(seq);
     if (unhighlight.current) clearTimeout(unhighlight.current);
     unhighlight.current = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    return true;
   }, []);
+  // Un #seq del Resumen: se atiende cuando llega, y otra vez con cada mensaje nuevo si su fila aún
+  // no está montada (cargar el tablero tarda un poco). Resaltado, el salto se devuelve al panel.
+  useEffect(() => {
+    if (jumpTo === null) return;
+    if (goToSeq(jumpTo)) onJumped();
+  }, [jumpTo, visibles, goToSeq, onJumped]);
   const onMore = useCallback((seq: number) => {
     setExpanded((list) => (list.includes(seq) ? list : [...list, seq]));
   }, []);
