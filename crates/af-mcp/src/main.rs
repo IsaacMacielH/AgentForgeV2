@@ -217,6 +217,7 @@ struct Roles {
     orchestrator: bool,
     worker: bool,
     anthill: bool,
+    narrador: bool,
     browser: bool,
     knowledge: bool,
 }
@@ -240,6 +241,7 @@ impl Roles {
             orchestrator: has("orquestar") && !has("worker"),
             worker: has("worker"),
             anthill: has("anthill"),
+            narrador: has("narrador"),
             browser: has("navegador"),
             knowledge: has("conocimiento"),
         }
@@ -271,6 +273,9 @@ const ORCHESTRATOR_TOOLS: [&str; 10] = [
 const WORKER_TOOLS: [&str; 1] = ["submit_result"];
 
 const ANTHILL_TOOLS: [&str; 4] = ["anthill", "post_message", "read_board", "anthill_wait"];
+
+/// Las del narrador del resumen (AH-20): leer el tablero y publicar la vista.
+const NARRATOR_TOOLS: [&str; 2] = ["read_board", "publish_view"];
 
 fn orchestrator_definitions() -> Vec<Value> {
     let id = json!({"type": "string", "description": "El task_id que devolvió delegate_task."});
@@ -421,6 +426,33 @@ fn anthill_definitions() -> Vec<Value> {
     ]
 }
 
+/// Las herramientas del narrador del resumen (AH-20): la misma `read_board` de siempre y
+/// `publish_view`, que es solo suya.
+fn narrador_definitions() -> Vec<Value> {
+    vec![
+        define(
+            "read_board",
+            "Lee el tablero del enjambre, de más antiguo a más nuevo. Cada mensaje tiene un número (seq): pasa en since el último que has visto para leer solo lo posterior, o en seqs los que quieres y nada más. Sin since, los más recientes. Con channel lees solo ese canal (main y * también valen); sin él, lo que tú ves: main, tus canales y lo que te nombre.",
+            &json!({
+                "since": {"type": "integer", "description": "Devuelve los mensajes más antiguos posteriores a este número."},
+                "limit": {"type": "integer", "description": "Cuántos como mucho. 20 si no se indica; 200 como máximo."},
+                "seqs": {"type": "array", "items": {"type": "integer"}, "description": "Exactamente estos mensajes, sin mirar since ni limit. Un número que no existe se omite."},
+                "status": {"type": "boolean", "description": "En lugar de mensajes, la lista de miembros: su estado, con qué despiertan y su último mensaje."},
+                "channel": {"type": "string", "description": "Solo ese canal: main, el nombre de uno, o * para todos. Sin valor, lo que tú ves."},
+            }),
+            &[],
+        ),
+        define(
+            "publish_view",
+            "Publica el resumen del enjambre para el usuario. Solo el narrador la tiene. `view` es el JSON de la vista, en una línea, tal como lo describe tu regla. El motor comprueba las referencias: lo que no esté en el tablero queda marcado como sin verificar.",
+            &json!({
+                "view": {"type": "string", "description": "El JSON de la vista, en una línea."},
+            }),
+            &["view"],
+        ),
+    ]
+}
+
 const BROWSER_TOOLS: [&str; 5] = [
     "browser_navigate",
     "browser_read",
@@ -525,6 +557,9 @@ fn tools_for(roles: Roles) -> Vec<Value> {
     if roles.anthill {
         tools.extend(anthill_definitions());
     }
+    if roles.narrador {
+        tools.extend(narrador_definitions());
+    }
     if roles.browser {
         tools.extend(browser_definitions());
     }
@@ -539,6 +574,7 @@ fn serves(roles: Roles, name: &str) -> bool {
     (roles.orchestrator && ORCHESTRATOR_TOOLS.contains(&name))
         || (roles.worker && WORKER_TOOLS.contains(&name))
         || (roles.anthill && ANTHILL_TOOLS.contains(&name))
+        || (roles.narrador && NARRATOR_TOOLS.contains(&name))
         || (roles.browser && BROWSER_TOOLS.contains(&name))
         || (roles.knowledge && KNOWLEDGE_TOOLS.contains(&name))
 }
@@ -705,6 +741,7 @@ mod tests {
             .iter()
             .chain(&worker_definitions())
             .chain(&anthill_definitions())
+            .chain(&narrador_definitions())
             .chain(&knowledge_definitions())
         {
             assert_eq!(tool["ttlMs"], 0, "{}", tool["name"]);
@@ -808,6 +845,57 @@ mod tests {
         assert!(serves(both, "delegate_task"));
         assert!(serves(both, "post_message"));
         assert!(!serves(both, "submit_result"));
+    }
+
+    #[test]
+    fn the_narrator_group_serves_its_two_tools_and_only_them() {
+        let narrador = Roles::parse(Some("t"), Some("narrador"));
+        assert_eq!(names(narrador), NARRATOR_TOOLS);
+        for name in NARRATOR_TOOLS {
+            assert!(serves(narrador, name), "{name}");
+        }
+        // Las de hablar en el tablero no le llegan: el narrador no habla.
+        for name in ["anthill", "post_message", "anthill_wait"] {
+            assert!(!names(narrador).iter().any(|known| known == name), "{name}");
+            assert!(!serves(narrador, name), "{name}");
+        }
+        // Y al revés: el grupo del enjambre no trae publish_view.
+        let anthill = Roles::parse(Some("t"), Some("anthill"));
+        assert!(!serves(anthill, "publish_view"));
+        assert!(
+            !names(anthill)
+                .iter()
+                .any(|known| known == "publish_view")
+        );
+        // Aunque lleguen los dos grupos, cada uno sirve las suyas.
+        let both = Roles::parse(Some("t"), Some("anthill,narrador"));
+        assert!(serves(both, "post_message"));
+        assert!(serves(both, "publish_view"));
+        // `publish_view` toma view, un string, y es lo único que exige.
+        let tools = narrador_definitions();
+        let publish = tools
+            .iter()
+            .find(|tool| tool["name"] == "publish_view")
+            .expect("hay publish_view");
+        let properties = &publish["inputSchema"]["properties"];
+        assert_eq!(properties["view"]["type"], "string");
+        assert_eq!(
+            properties["view"]["description"],
+            "El JSON de la vista, en una línea."
+        );
+        assert_eq!(publish["inputSchema"]["required"], json!(["view"]));
+        // `read_board`, tal cual la del grupo del enjambre.
+        let read = tools
+            .iter()
+            .find(|tool| tool["name"] == "read_board")
+            .expect("hay read_board");
+        let grupo = anthill_definitions();
+        let del_enjambre = grupo
+            .iter()
+            .find(|tool| tool["name"] == "read_board")
+            .expect("hay read_board");
+        assert_eq!(read["description"], del_enjambre["description"]);
+        assert_eq!(read["inputSchema"], del_enjambre["inputSchema"]);
     }
 
     #[test]

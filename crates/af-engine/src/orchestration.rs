@@ -31,6 +31,7 @@ pub(crate) enum Role {
     Worker,
     AnthillCoordinator,
     AnthillWorker,
+    AnthillNarrator,
 }
 
 impl Role {
@@ -41,6 +42,7 @@ impl Role {
             Self::Orchestrator => "orquestar",
             Self::Worker => "worker",
             Self::AnthillCoordinator | Self::AnthillWorker => "anthill",
+            Self::AnthillNarrator => "narrador",
         }
     }
 }
@@ -294,8 +296,24 @@ impl Actor {
         let conversacion = &state.info.conversacion;
         if conversacion.tarea.is_some() {
             Role::Worker
-        } else if conversacion.hormiga.is_some() {
-            Role::AnthillWorker
+        } else if let Some(hormiga) = &conversacion.hormiga {
+            // El hilo de un worker o el del narrador (AH-20): lo dice su papel en el hormiguero, y
+            // si no existe el miembro, es un worker como siempre.
+            let papel = self
+                .anthills
+                .get(&hormiga.hormiguero)
+                .and_then(|anthill| {
+                    anthill
+                        .miembros
+                        .iter()
+                        .find(|miembro| miembro.nombre == hormiga.nombre)
+                })
+                .map_or(af_core::model::PapelMiembro::Worker, |miembro| miembro.papel);
+            if papel == af_core::model::PapelMiembro::Narrador {
+                Role::AnthillNarrator
+            } else {
+                Role::AnthillWorker
+            }
         } else if conversacion.forma_trabajo == FormaTrabajo::Orquestar {
             Role::Orchestrator
         } else if conversacion.forma_trabajo == FormaTrabajo::Anthill {
@@ -339,6 +357,12 @@ impl Actor {
             return;
         }
         let role = self.role_of(&id);
+        // Las del narrador, las primeras: `read_board` también la tienen los demás, y `publish_view`
+        // no la tiene nadie más (AH-20).
+        if crate::anthill::NARRATOR_TOOLS.contains(&tool) {
+            let _ = reply.send(self.anthill_narrator_tool(&id, role, tool, &arguments));
+            return;
+        }
         // Las cuatro herramientas de Anthill las atiende su módulo, que comprueba el papel.
         if crate::anthill::TOOLS.contains(&tool) {
             let _ = reply.send(self.anthill_tool(&id, role, tool, &arguments));
@@ -395,7 +419,7 @@ impl Actor {
                 }
             }
             (Role::Orchestrator, _) => tool_error("Herramienta desconocida."),
-            (Role::AnthillCoordinator | Role::AnthillWorker, _) => {
+            (Role::AnthillCoordinator | Role::AnthillWorker | Role::AnthillNarrator, _) => {
                 tool_error("Herramienta desconocida.")
             }
             (Role::Direct, _) => tool_error("Esta conversación no está en Orquestar."),
@@ -1370,6 +1394,25 @@ impl Actor {
                 if self.registry.get(&model.agente).is_none() {
                     return bad_request(format!("no hay ninguna CLI llamada {}", model.agente));
                 }
+            }
+            // AH-20: el narrador, si lo hay, de la lista de workers.
+            if let Some(narrador) = &anthill.narrador {
+                let clave = crate::anthill::board::model_key(narrador);
+                if crate::anthill::board::find_model(&clave, &anthill.modelos).is_none() {
+                    return bad_request(
+                        "el modelo del narrador debe estar en la lista de workers".to_owned(),
+                    );
+                }
+            }
+            // AH-20: la elección del narrador se lee al crear el enjambre; con enjambre ya
+            // creado, no se cambia detrás del coordinador.
+            if self.anthills.contains_key(&af_core::model::HormigueroId(id.0.clone()))
+                && known.info.conversacion.anthill.narrador != anthill.narrador
+            {
+                return bad_request(
+                    "El resumen del enjambre se elige al crearlo: ya hay enjambre en esta conversación."
+                        .to_owned(),
+                );
             }
             // El mismo modelo dos veces no se distingue al elegirlo: se queda el primero.
             let mut seen: Vec<String> = Vec::new();

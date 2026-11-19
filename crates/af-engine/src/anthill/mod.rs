@@ -27,6 +27,9 @@ use crate::{Actor, ConversationState, internal, now_ms};
 /// Las herramientas del grupo `anthill`, que reciben el coordinador y los workers de un hormiguero.
 pub(crate) const TOOLS: [&str; 4] = ["anthill", "post_message", "read_board", "anthill_wait"];
 
+/// Las herramientas del narrador: leer el tablero y publicar la vista (AH-20).
+pub(crate) const NARRATOR_TOOLS: [&str; 2] = ["read_board", "publish_view"];
+
 /// Lo que un worker bifurcado espera mientras se crea su worktree (AH-18): de qué miembro nace y
 /// la historia copiada que llevará su primer turno, que no empieza hasta tenerlo.
 #[derive(Clone)]
@@ -116,6 +119,10 @@ impl Actor {
             // Guardar recalcula el estado de cada miembro: los vivos salen `Detenido`.
             self.save_anthill(id);
             self.resume_first_turn(&anthill);
+        }
+        // AH-20: un narrador que no llegó a contestar recibe su primer turno otra vez.
+        for id in &ids {
+            self.anthill_narrator_start(id);
         }
     }
 
@@ -307,7 +314,8 @@ impl Actor {
 
     /// Quién llama y a qué hormiguero según su papel: el coordinador en su conversación, un worker
     /// en la suya (AH-17). A diferencia de `anthill_caller`, el hormiguero puede no existir aún:
-    /// `add` lo crea. `None` es un papel que no es de Anthill.
+    /// `add` lo crea. `None` es un papel que no es de Anthill; el narrador no usa estas acciones,
+    /// porque sus dos herramientas van por su propio camino (AH-20).
     fn anthill_caller_of(&self, id: &ConversacionId, role: Role) -> Option<(HormigueroId, String)> {
         match role {
             Role::AnthillCoordinator => {
@@ -323,7 +331,7 @@ impl Actor {
                     .clone()?;
                 Some((hormiga.hormiguero, hormiga.nombre))
             }
-            Role::Direct | Role::Orchestrator | Role::Worker => None,
+            Role::Direct | Role::Orchestrator | Role::Worker | Role::AnthillNarrator => None,
         }
     }
 
@@ -338,7 +346,8 @@ impl Actor {
     }
 
     /// Crea el hormiguero de una conversación coordinadora, si aún no lo tiene. No lo guarda: lo hace
-    /// quien lo cambia, después.
+    /// quien lo cambia, después. Con narrador elegido, lo añade el motor aquí: la elección se lee al
+    /// crear el enjambre (AH-20).
     fn ensure_anthill(&mut self, id: &ConversacionId) {
         let anthill_id = HormigueroId(id.0.clone());
         if self.anthills.contains_key(&anthill_id) {
@@ -348,6 +357,8 @@ impl Actor {
             return;
         };
         let conversacion = &state.info.conversacion;
+        // AH-20: el modelo del narrador, de la conversación que crea el enjambre.
+        let narrador = conversacion.anthill.narrador.clone();
         let coordinador = Miembro {
             nombre: "coordinator".to_owned(),
             papel: PapelMiembro::Coordinador,
@@ -391,7 +402,7 @@ impl Actor {
         self.anthills.insert(
             anthill_id.clone(),
             Hormiguero {
-                id: anthill_id,
+                id: anthill_id.clone(),
                 coordinador: id.clone(),
                 titulo: String::new(),
                 miembros: vec![coordinador, monitor],
@@ -402,6 +413,11 @@ impl Actor {
                 creado_ms: now_ms(),
             },
         );
+        // AH-20: el narrador se añade aquí, tras el monitor; su primer turno lo pide quien crea el
+        // hormiguero, al terminar, para que lea los encargos y no un tablero vacío.
+        if let Some(model) = narrador {
+            self.anthill_create_narrator(id, &model);
+        }
     }
 
     /// Añade un mensaje al tablero y lo guarda. No despierta a nadie. `canal`: `None` es `main`.
@@ -515,6 +531,28 @@ impl Actor {
             "model" => self.anthill_model(id, role, arguments),
             "channel" => self.anthill_channel(id, role, arguments),
             other => tool_error(&texts::e03(other)),
+        }
+    }
+
+    /// Las herramientas del narrador. `read_board` no es solo suya: quien no es el narrador sigue
+    /// el camino de siempre; `publish_view` sí lo es (AH-20).
+    pub(crate) fn anthill_narrator_tool(
+        &mut self,
+        id: &ConversacionId,
+        role: Role,
+        tool: &str,
+        arguments: &Value,
+    ) -> CommandResult {
+        if role != Role::AnthillNarrator {
+            if tool == "publish_view" {
+                return tool_error(texts::E38);
+            }
+            return self.anthill_tool(id, role, tool, arguments);
+        }
+        match tool {
+            "read_board" => self.anthill_read_board(id, arguments),
+            "publish_view" => self.anthill_publish_view(id, arguments),
+            other => tool_error(&format!("Herramienta desconocida: {other}.")),
         }
     }
 
@@ -757,6 +795,66 @@ impl Actor {
         } else {
             texts::wait_anything(since)
         })
+    }
+
+    /// `publish_view`: valida y guarda el resumen que publica el narrador (AH-20). No publica nada
+    /// en el tablero y no despierta a nadie: el narrador ya se despertará con lo que venga después.
+    fn anthill_publish_view(&mut self, id: &ConversacionId, arguments: &Value) -> CommandResult {
+        let Some((anthill_id, who)) = self.anthill_caller(id) else {
+            return tool_error(texts::E38);
+        };
+        // Quien llama tiene que ser el narrador vivo: nadie más publica la vista (E38).
+        let Some(miembro) = self.anthills.get(&anthill_id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|miembro| miembro.nombre == who && !miembro.eliminado)
+                .cloned()
+        }) else {
+            return tool_error(texts::E38);
+        };
+        if miembro.papel != PapelMiembro::Narrador {
+            return tool_error(texts::E38);
+        }
+        // `view`: un string se parsea como JSON; un objeto se toma tal cual; sin valor, E39.
+        let json = match arguments.get("view") {
+            Some(Value::String(text)) => text.clone(),
+            Some(view @ Value::Object(_)) => view.to_string(),
+            _ => return tool_error(texts::E39),
+        };
+        // Si no se entiende, se conserva la última vista buena (E40).
+        let Ok(mut vista) = view::parse(&json) else {
+            return tool_error(texts::E40);
+        };
+        // La cabeza del tablero y los vivos, para comprobar las referencias.
+        let (cabeza, nombres): (u64, Vec<String>) = self
+            .anthills
+            .get(&anthill_id)
+            .map(|anthill| {
+                (
+                    anthill.cabeza,
+                    anthill
+                        .miembros
+                        .iter()
+                        .filter(|miembro| !miembro.eliminado)
+                        .map(|miembro| miembro.nombre.clone())
+                        .collect(),
+                )
+            })
+            .unwrap_or_default();
+        let vivos: Vec<&str> = nombres.iter().map(String::as_str).collect();
+        vista = view::validar(vista, cabeza, &vivos);
+        // `hasta_seq` y `actualizado_ms` los fija el motor: lo que mande en ellos no cuenta.
+        vista.hasta_seq = miembro.leido_hasta;
+        vista.actualizado_ms = now_ms();
+        if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+            anthill.vista = Some(vista.clone());
+        }
+        // RA3: guarda y emite `AnthillChanged`, que la pestaña Resumen ya escucha.
+        self.save_anthill(&anthill_id);
+        tool_result(
+            json!({"status": "published", "until_seq": vista.hasta_seq}).to_string(),
+        )
     }
 
     /// Los modelos de worker que puede dar el coordinador: si la conversación es un worker, los de la
@@ -1101,6 +1199,8 @@ impl Actor {
                 Err(error) => return tool_error(&error),
             }
         }
+        // AH-20: con los encargos ya en el tablero, el narrador lee y publica su primera vista.
+        self.anthill_narrator_start(&anthill_id);
         let model = board::model_key(&model);
         let tail = add_note_tail(&quien);
         if !group {
@@ -1368,6 +1468,140 @@ impl Actor {
         Ok((worker_id, seq))
     }
 
+    /// Crea la conversación y el miembro del narrador (AH-20). Lo llama `ensure_anthill` cuando el
+    /// usuario encendió el resumen: el narrador lo añade el motor, no el coordinador. Sin encargo y
+    /// sin publicar nada en el tablero: el narrador no habla. Espera siempre con `Cualquiera`.
+    fn anthill_create_narrator(&mut self, id: &ConversacionId, model: &ModeloWorker) {
+        let anthill_id = HormigueroId(id.0.clone());
+        let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
+            return;
+        };
+        // Mismas raíces reescritas y mismo modo que su coordinador, como un worker (invariante 2).
+        let mut roots = parent.conversacion.raices.clone();
+        for root in &mut roots {
+            root.id = RaizId(self.next_id("r"));
+            root.origen = OrigenRaiz::Concesion;
+            if root.estado_config == EstadoConfig::SinCargar {
+                root.estado_config = EstadoConfig::Rechazada;
+            }
+        }
+        let narrator_id = ConversacionId(self.next_id("c"));
+        let info = ConversationInfo {
+            conversacion: Conversacion {
+                id: narrator_id.clone(),
+                espacio: parent.conversacion.espacio.clone(),
+                titulo: "Anthill · narrator".to_owned(),
+                titulo_manual: false,
+                raices: roots.clone(),
+                forma_trabajo: FormaTrabajo::Directo,
+                modo_permisos: parent.conversacion.modo_permisos,
+                agente: model.agente.clone(),
+                modelo: model.modelo.clone(),
+                esfuerzo: model.esfuerzo.clone(),
+                sin_ver: false,
+                fijada: false,
+                archivada: false,
+                tarea: None,
+                equipo: Equipo::default(),
+                trabajadores: Vec::new(),
+                uso: UsoConversacion::default(),
+                objetivo: None,
+                grupo: None,
+                resumen: None,
+                sugerencia: None,
+                en_curso: false,
+                carpeta: None,
+                revision: None,
+                revisa_a: None,
+                bifurcada_de: None,
+                anthill: EquipoAnthill::default(),
+                hormiga: Some(Hormiga {
+                    hormiguero: anthill_id.clone(),
+                    nombre: "narrator".to_owned(),
+                }),
+            },
+            turn: TurnState::Idle,
+            updated_at_ms: now_ms(),
+            en_cola: Vec::new(),
+        };
+        self.conversations.insert(
+            narrator_id.clone(),
+            ConversationState {
+                info: info.clone(),
+                provider_session: None,
+                last_message: None,
+                retry: None,
+                fallback_used: false,
+                pending_history: None,
+            },
+        );
+        self.save_conversation(&narrator_id);
+        self.emit(CoreEvent::ConversationChanged { info });
+        // Con `share_grants`, como un worker; sin `ask_before_push`: no escribe nunca.
+        self.share_grants(id, &narrator_id, &roots);
+        if let Some(anthill) = self.anthills.get_mut(&anthill_id) {
+            anthill.miembros.push(Miembro {
+                nombre: "narrator".to_owned(),
+                papel: PapelMiembro::Narrador,
+                conversacion: Some(narrator_id.clone()),
+                agente: model.agente.clone(),
+                modelo: model.modelo.clone(),
+                estado: EstadoMiembro::Esperando,
+                despertar: Despertar::Cualquiera,
+                espera_desde: 0,
+                leido_hasta: 0,
+                avisado_hasta: 0,
+                guardia_hasta: 0,
+                ultimo_post: None,
+                ultimo_post_ms: None,
+                anadido_por: "agentforge".to_owned(),
+                encargo: None,
+                worktree: None,
+                canales: Vec::new(),
+                eliminado: false,
+            });
+        }
+        self.save_anthill(&anthill_id);
+    }
+
+    /// Pide el primer turno del narrador si aún no ha dado ninguno: lee el tablero entero y publica
+    /// su primera vista. La llaman `add` y `title` al terminar, y `load_anthills` al arrancar.
+    fn anthill_narrator_start(&mut self, id: &HormigueroId) {
+        let Some(miembro) = self.anthills.get(id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|miembro| miembro.papel == PapelMiembro::Narrador && !miembro.eliminado)
+                .cloned()
+        }) else {
+            return;
+        };
+        let Some(conversacion) = miembro.conversacion.clone() else {
+            return;
+        };
+        match self.storage.messages_page(&conversacion, None, 20, usize::MAX) {
+            // Ya contestó alguna vez: no se le pide otro primer turno. El aviso de «interrumpido»
+            // también es del agente, pero no cuenta como respuesta, como en `resume_first_turn`.
+            Ok((messages, _)) if messages.iter().any(answered) => return,
+            Ok(_) => {}
+            Err(error) => {
+                tracing::error!(%error, "no se pudo leer el hilo del narrador de Anthill");
+                return;
+            }
+        }
+        let titulo = self
+            .anthills
+            .get(id)
+            .map_or_else(String::new, |anthill| anthill.titulo.clone());
+        let _ = self.request_turn(
+            conversacion,
+            vec![Parte::Notice {
+                texto: "Resumen: empieza".to_owned(),
+            }],
+            texts::narrator_first_prompt(&titulo),
+        );
+    }
+
     /// El primer turno de un worker: su encargo como aviso y sus reglas con el encargo (T7a). Con
     /// `fork` (AH-18), delante van la historia copiada de su origen y el aviso T7e. Con canales
     /// (AH-19), sus reglas llevan el párrafo de T2.
@@ -1533,6 +1767,11 @@ impl Actor {
         };
         if member.eliminado {
             return tool_error(&texts::e08(name));
+        }
+        // AH-20: el modelo del narrador lo elige el usuario en el selector, antes del e11 de los
+        // que no son workers.
+        if member.papel == PapelMiembro::Narrador {
+            return tool_error(texts::E42);
         }
         if member.papel != PapelMiembro::Worker {
             return tool_error(&texts::e11(name));
@@ -1793,6 +2032,8 @@ impl Actor {
             anthill.titulo.clone_from(&title);
         }
         self.save_anthill(&anthill_id);
+        // AH-20: con el título ya puesto, que T7f se lo dice, el narrador empieza.
+        self.anthill_narrator_start(&anthill_id);
         tool_result(json!({"status": "titled", "title": title}).to_string())
     }
 
@@ -1836,6 +2077,10 @@ impl Actor {
             }
             return tool_result(answer.to_string());
         }
+        let name = arguments
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let Some(member) = self.anthills.get(&anthill_id).and_then(|anthill| {
             anthill
                 .miembros
@@ -1845,6 +2090,10 @@ impl Actor {
         }) else {
             return tool_error(&texts::e11(name));
         };
+        // AH-20: el narrador lo enciende y lo apaga el usuario, no el tablero.
+        if member.papel == PapelMiembro::Narrador {
+            return tool_error(texts::E41);
+        }
         // Un worker solo elimina a los que añadió él (AH-17); el coordinador, a todos.
         if role == Role::AnthillWorker && member.anadido_por != quien {
             return tool_error(&texts::e24("kill", name));

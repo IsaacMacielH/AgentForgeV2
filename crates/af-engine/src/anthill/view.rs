@@ -4,10 +4,7 @@
 //! guardarlo. Ni `Actor`, ni reloj, ni disco: `parse` lee el JSON de una vista y `validar` lo deja
 //! en orden, regla a regla, y se prueban con tablas.
 
-use af_core::model::{
-    ApuntaVista, AtencionVista, EstadoTramo, Gravedad, HiloVista, NotaVista, RefVista,
-    TipoAtencion, TramoVista, Vista,
-};
+use af_core::model::{ApuntaVista, Gravedad, RefVista, TipoAtencion, Vista};
 
 /// El JSON entero de una vista, en bytes.
 pub(crate) const MAX_VIEW_BYTES: usize = 64 * 1024;
@@ -413,10 +410,9 @@ mod tests {
         hilo_largo.titulo = "t".repeat(TITULO_CHARS + 1);
         hilo_largo.objetivo = "o".repeat(LINEA_CHARS + 1);
         hilo_largo.ahora = "a".repeat(LINEA_CHARS + 1);
-        vista.hilos = std::iter::repeat(hilo_largo)
-            .take(MAX_HILOS + 6)
-            .enumerate()
-            .map(|(n, mut hilo)| {
+        vista.hilos = (0..MAX_HILOS + 6)
+            .map(|n| {
+                let mut hilo = hilo_largo.clone();
                 hilo.id = format!("hilo-{n}");
                 hilo.tramos = vec!["tramo-999".into()];
                 hilo
