@@ -203,20 +203,39 @@ async function rechazaTarjetas(page, vistas) {
 const vivos = (hormiguero) =>
   hormiguero?.miembros.filter((m) => !m.eliminado && m.papel === "worker") ?? [];
 
-/** Espera a que el tablero tenga un [done] del coordinador. Devuelve lo que pasó y las muestras. */
+/** Qué dice el hilo de la conversación abierta: lo que contestó el coordinador. */
+async function transcri(page) {
+  try {
+    return (await page.getByTestId("transcript").textContent())?.slice(-6000) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Espera a que el tablero tenga un [done] del coordinador. Devuelve lo que pasó y las muestras.
+ * Una ejecución muerta se corta: el turno terminó sin crear el enjambre y ya nada lo despertará.
+ */
 async function esperarDone(entorno, page, idCoord) {
   const fin = Date.now() + PLAZO_MS;
   const muestras = [];
   const tarjetas = [];
+  const turnos = [];
+  let muertoDesde = null;
+  let hiloVisto = "";
   for (;;) {
     if (await rechazaTarjetas(page, tarjetas)) continue;
     const { snapshot } = await coreCall(entorno, { type: "get_snapshot" });
     const coord = snapshot.conversations.find((c) => c.conversacion.id === idCoord);
-    if (coord?.turn?.state === "failed") {
-      const mensaje = `${coord.turn.kind ?? ""}: ${coord.turn.message ?? ""}`;
+    const estado = coord?.turn?.state ?? "sin conversación";
+    const fallo = coord?.turn?.state === "failed" ? `${coord.turn.kind}: ${coord.turn.message}` : null;
+    if (turnos.length === 0 || turnos[turnos.length - 1].estado !== estado) {
+      turnos.push({ ms: Date.now(), estado, fallo });
+    }
+    if (fallo) {
       // Si la CLI pide iniciar sesión, se para: el login lo hace el dueño.
-      if (/login|iniciar? sesi|sesión|not logged/i.test(mensaje)) {
-        return { sesion: mensaje, muestras, tarjetas };
+      if (/login|iniciar? sesi|sesión|not logged/i.test(fallo)) {
+        return { sesion: fallo, muestras, tarjetas, turnos, transcri: hiloVisto };
       }
     }
     const hormiguero = snapshot.hormigueros.find((h) => h.id === idCoord);
@@ -236,9 +255,20 @@ async function esperarDone(entorno, page, idCoord) {
     if (done) {
       // Que nadie quede a mitad de un turno antes de medir y capturar.
       const tranquilos = await esperarTranquilos(entorno, idCoord);
-      return { done, board, muestras, tarjetas, tranquilos };
+      return { done, board, muestras, tarjetas, turnos, tranquilos };
     }
-    if (Date.now() > fin) return { plazo: "agotado", cabeza: board.cabeza, muestras, tarjetas };
+    // El turno del coordinador terminó sin crear el enjambre: nada lo despertará ya. Se apunta lo
+    // que contestó y se espera un margen antes de cortar, por si el turno aún se está cerrando.
+    if (!hormiguero && (estado === "idle" || estado === "failed")) {
+      hiloVisto = hiloVisto || (await transcri(page));
+      muertoDesde ??= Date.now();
+      if (Date.now() - muertoDesde > 150_000) {
+        return { muerto: `el turno del coordinador terminó sin crear el enjambre (${estado})`, muestras, tarjetas, turnos, transcri: hiloVisto };
+      }
+    } else {
+      muertoDesde = null;
+    }
+    if (Date.now() > fin) return { plazo: "agotado", cabeza: board.cabeza, muestras, tarjetas, turnos, transcri: hiloVisto };
     await espera(2_500);
   }
 }
@@ -293,15 +323,30 @@ function compacta(mensaje) {
   };
 }
 
-/** El tablero, los miembros y cada conversación con sus turnos, tokens y llamadas. */
+/** El tablero, los miembros y cada conversación con sus turnos, tokens y llamadas. Sin enjambre,
+ *  la conversación del coordinador sigue recogida: es lo que explicó un fallo. */
 async function recoger(entorno, idCoord) {
   const { snapshot } = await coreCall(entorno, { type: "get_snapshot" });
   const hormiguero = snapshot.hormigueros.find((h) => h.id === idCoord);
   const board = hormiguero
     ? await coreCall(entorno, { type: "get_board", hormiguero: idCoord, since: 0, limit: 200 })
     : null;
+  const miembros = hormiguero?.miembros ?? [
+    (() => {
+      const propia = snapshot.conversations.find((c) => c.conversacion.id === idCoord)?.conversacion;
+      return {
+        nombre: "coordinator",
+        papel: "coordinador",
+        conversacion: idCoord,
+        agente: propia?.agente ?? "?",
+        modelo: propia?.modelo ?? null,
+        estado: null,
+        eliminado: false,
+      };
+    })(),
+  ];
   const conversaciones = [];
-  for (const miembro of hormiguero?.miembros ?? []) {
+  for (const miembro of miembros) {
     if (!miembro.conversacion) continue;
     const info = snapshot.conversations.find((c) => c.conversacion.id === miembro.conversacion);
     const mensajes = await coreCall(entorno, {
@@ -337,20 +382,34 @@ async function panelA(page, ancho) {
   await page.mouse.up();
 }
 
+/** Captura el panel; si el elemento no se estabiliza, la página entera. */
+async function foto(page, cli, nombre) {
+  const ruta = join(CAPTURAS, `${cli}-${nombre}.png`);
+  try {
+    await page.getByTestId("anthill-panel").screenshot({
+      path: ruta,
+      animations: "disabled",
+      timeout: 15_000,
+    });
+  } catch {
+    await page.screenshot({ path: ruta, animations: "disabled", timeout: 15_000 });
+  }
+}
+
 /** Capturas del panel con un enjambre de verdad: Tablero, Miembros y Grafo. */
 async function capturas(page, cli) {
   mkdirSync(CAPTURAS, { recursive: true });
   await page.getByTestId("toolbar").getByTestId("open-anthill").click();
   await expect(page.getByTestId("anthill-panel")).toBeVisible();
   await panelA(page, 430);
-  await espera(300);
-  await page.getByTestId("anthill-panel").screenshot({ path: join(CAPTURAS, `${cli}-tablero.png`) });
+  await espera(400);
+  await foto(page, cli, "tablero");
   await page.getByTestId("anthill-tabs-miembros").click();
-  await espera(300);
-  await page.getByTestId("anthill-panel").screenshot({ path: join(CAPTURAS, `${cli}-miembros.png`) });
+  await espera(400);
+  await foto(page, cli, "miembros");
   await page.getByTestId("anthill-tabs-grafo").click();
-  await espera(300);
-  await page.getByTestId("anthill-panel").screenshot({ path: join(CAPTURAS, `${cli}-grafo.png`) });
+  await espera(400);
+  await foto(page, cli, "grafo");
 }
 
 /** Pide al coordinador que retire a todos los workers y espera a que lo haga. */
@@ -377,7 +436,7 @@ async function retirar(entorno, page, idCoord, mensaje) {
 // ---------------------------------------------------------------------------
 
 /** Una ejecución completa: montar el enjambre, esperar el [done], medir y recoger. */
-async function ejecutar({ cli, modeloCoord, modelosWorker, fake }) {
+async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
   const carpeta = join(DATOS, `${fake ? "fake" : cli}-${FECHA}`);
   mkdirSync(carpeta, { recursive: true });
   const guarda = (nombre, valor) => {
@@ -412,7 +471,11 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake }) {
         return resumen;
       }
       try {
-        resumen.version = execFileSync(EJECUTABLES[cli], ["--version"], { encoding: "utf8" }).trim();
+        // Con shell: las CLIs de npm son .cmd/.ps1 y Node no las ejecuta sin él.
+        resumen.version = execFileSync(`${EJECUTABLES[cli]} --version`, {
+          encoding: "utf8",
+          shell: true,
+        }).trim();
       } catch (error) {
         resumen.version = `sin leer: ${String(error).slice(0, 120)}`;
       }
@@ -433,20 +496,38 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake }) {
 
     // 2. La tarea. Aquí empieza a gastar la CLI.
     resumen.enviado_ms = Date.now();
-    await say(page, fake ? GUION_FAKE : TAREA);
+    await say(page, fake ? (tarea ?? GUION_FAKE) : TAREA);
 
     // 3. Esperar al [done] del coordinador, con su tope.
     const final = await esperarDone(entorno, page, idCoord);
     resumen.total_ms = Date.now() - resumen.enviado_ms;
     guarda("estados.json", final.muestras);
+    guarda("turnos.json", final.turnos);
     resumen.tarjetas_rechazadas = final.tarjetas;
+    if (final.transcri) resumen.hilo_coordinador = final.transcri;
     if (final.sesion) {
       resumen.sesion = final.sesion;
+      return resumen;
+    }
+    if (final.muerto) {
+      resumen.muerto = final.muerto;
+      const datos = await recoger(entorno, idCoord);
+      guarda("tablero.json", { cli: resumen.cli, fecha: resumen.fecha, cabeza: 0, posts: [] });
+      guarda("conversaciones.json", datos.conversaciones);
       return resumen;
     }
     if (final.plazo) {
       resumen.plazo = final.plazo;
       resumen.cabeza = final.cabeza;
+      const datos = await recoger(entorno, idCoord);
+      guarda("tablero.json", {
+        cli: resumen.cli,
+        fecha: resumen.fecha,
+        cabeza: datos.board?.cabeza ?? 0,
+        posts: datos.board?.posts ?? [],
+      });
+      guarda("miembros.json", datos.hormiguero);
+      guarda("conversaciones.json", datos.conversaciones);
       return resumen;
     }
     resumen.done = { seq: final.done.seq, ms: final.done.ms, texto: final.done.texto };
@@ -537,15 +618,24 @@ if (partes[0] === "sondear") {
     await ventana.browser.close().catch(() => {});
     entorno.dispose();
   }
-} else if (partes[0] === "fake") {
-  const final = await ejecutar({ cli: "fake", modeloCoord: "", modelosWorker: ["sonnet"], fake: true });
+} else if (partes[0] === "fake" || partes[0] === "fake-muerto") {
+  // «fake-muerto» manda una tarea que fake-agent no entiende como guion: comprueba que una
+  // ejecución muerta se corta y guarda lo que pasó, sin gastar nada.
+  const muerto = partes[0] === "fake-muerto";
+  const final = await ejecutar({
+    cli: "fake",
+    modeloCoord: "",
+    modelosWorker: ["sonnet"],
+    fake: true,
+    tarea: muerto ? "solo responde" : undefined,
+  });
   console.log(JSON.stringify(final, null, 2));
-  if (final.error || final.salto || final.sesion || final.plazo) process.exitCode = 1;
+  if (final.error || final.salto || final.sesion || final.plazo || final.muerto) process.exitCode = 1;
 } else if (partes.length > 0) {
   const [cli, modeloCoord, ...modelosWorker] = partes;
   const final = await ejecutar({ cli, modeloCoord, modelosWorker, fake: false });
   console.log(JSON.stringify(final, null, 2));
-  if (final.error || final.salto || final.sesion || final.plazo) process.exitCode = 1;
+  if (final.error || final.salto || final.sesion || final.plazo || final.muerto) process.exitCode = 1;
 } else {
   console.log("node anthill-real.mjs <cli> [modelo-coordinador] [modelo-worker...]");
   process.exitCode = 2;
