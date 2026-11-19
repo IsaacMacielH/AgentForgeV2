@@ -1,0 +1,21 @@
+{
+  "nota": "Ejecuciones de Claude con modo de permisos solo_lectura, recogidas del registro de la consola: la carpeta de datos se sobrescribió con la ejecución completa (modo preguntar) y aquí queda lo que mostró cada intento. Dos intentos, 2026-11-19, ambos sin crear el enjambre.",
+  "intentos": [
+    {
+      "hora": "16:45",
+      "resultado": "plazo agotado con el tablero vacío (15 minutos, cabeza 0, sin muestras de miembros: nunca hubo hormiguero). Sin transcripción: la instrumentación de fallos se añadió después de este intento.",
+      "version": "sin leer: spawnSync claude ENOENT (Node no ejecuta los .cmd de npm; el núcleo sí localiza a Claude)"
+    },
+    {
+      "hora": "17:12",
+      "modo_permisos": "solo_lectura",
+      "modelo_coordinador": "haiku",
+      "modelos_worker": ["haiku"],
+      "version": "2.1.323 (Claude Code)",
+      "total_ms": 168745,
+      "muerto": "el turno del coordinador terminó sin crear el enjambre (idle)",
+      "hilo_coordinador": "Tarea de solo lectura. Un worker por archivo (a.txt, b.txt, c.txt) que cuente sus líneas, y un verificador que compruebe los tres números. Dame al final los tres números.ahoraTrabajó durante 16 sSin permiso: ExitPlanMode.No he puesto en marcha ningún worker: el modo plan está activo y me impide ejecutar nada. Tampoco he contado ninguna línea, así que todavía no tengo los tres números.\nHe guardado el plan en C:\\Users\\Binte\\.claude\\plans\\instrucciones-de-agentforge-para-parsed-pnueli.md. Pedí la aprobación con ExitPlanMode, pero la herramienta devolvió el error «Una regla o el modo lo impide».\nEl plan, cuando se pueda ejecutar:\n\ncount-a, count-b, count-c: un worker por archivo, de solo lectura. Cada uno cuenta las líneas de su archivo y nombra a @verifier.\nverifier: recuenta los tres archivos por su cuenta y compara con lo que publicó cada worker. Si no coinciden, avisa por su nombre al que se equivocó. Si coinciden, avisa a @coordinator.\nResultado: con los tres conteos confirmados, publico [done] y te doy los tres números.\n\nPara continuar, sal del modo plan o aprueba el plan, y lo lanzo.\n1 archivo cambiadoFuera de las carpetas: lo dice el agente, sin atribuirC:\\Users\\Binte\\.claude\\plans\\instrucciones-de-agentforge-para-parsed-pnueli.md"
+    }
+  ],
+  "causa": "Claude con --permission-mode plan (la cobertura de solo_lectura de su manifiesto) no ejecuta las herramientas MCP del tablero, y su salida del plan (ExitPlanMode) la niega el motor de AgentForge, que en solo_lectura rechaza toda herramienta de escritura. Coordinador sin herramientas: sin enjambre."
+}

@@ -43,6 +43,10 @@ const ARCHIVOS = { "a.txt": 7, "b.txt": 12, "c.txt": 3 };
 const EJECUTABLES = { claude: "claude", codex: "codex", opencode: "opencode" };
 
 const partes = process.argv.slice(2);
+// El modo de permisos de la conversación. «solo_lectura» es el que pide la ficha; con Claude es
+// incompatible (su modo plan bloquea las herramientas del tablero), y se puede pedir otro aquí.
+const MODO = partes.find((p) => p.startsWith("modo="))?.slice(5) ?? "solo_lectura";
+const argumentos = partes.filter((p) => !p.startsWith("modo="));
 const espera = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /** El entorno con las CLIs de verdad: sin fake-agent y con el sondeo encendido. */
@@ -436,7 +440,7 @@ async function retirar(entorno, page, idCoord, mensaje) {
 // ---------------------------------------------------------------------------
 
 /** Una ejecución completa: montar el enjambre, esperar el [done], medir y recoger. */
-async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
+async function ejecutar({ cli, modeloCoord, modelosWorker, fake, modo, tarea }) {
   const carpeta = join(DATOS, `${fake ? "fake" : cli}-${FECHA}`);
   mkdirSync(carpeta, { recursive: true });
   const guarda = (nombre, valor) => {
@@ -451,6 +455,7 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
   const resumen = {
     cli: fake ? "fake" : cli,
     fecha: new Date().toISOString(),
+    modo_permisos: modo,
     modelo_coordinador: modeloCoord,
     modelos_worker: modelosWorker.slice(),
   };
@@ -483,10 +488,10 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
       resumen.version = "fake-agent";
     }
 
-    // 1. La conversación, el coordinador, el modo de solo lectura y el paso a Anthill.
+    // 1. La conversación, el coordinador, el modo de permisos y el paso a Anthill.
     await openConversation(page);
     await elegir(page, fake ? "claude" : cli, modeloCoord === "-" ? "" : modeloCoord);
-    await chooseMode(page, "solo_lectura");
+    await chooseMode(page, modo);
     await modoAnthill(page, fake ? "claude" : cli, modelosWorker);
     const { snapshot: arranque } = await coreCall(entorno, { type: "get_snapshot" });
     const coord = arranque.conversations.find((c) => c.conversacion.forma_trabajo === "anthill");
@@ -538,7 +543,12 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
       resumen.capturas_error = String(error).slice(0, 400);
     });
 
-    // 5. Los datos: tablero, miembros y conversaciones con turnos, tokens y herramientas.
+    // 5. La retirada de los workers, como pide la ficha, y los datos con el estado final: la
+    //    lista de miembros es la de después de retirarlos y el coste incluye ese turno.
+    const fuera = await retirar(entorno, page, idCoord, fake ? RETIRO_FAKE : RETIRO);
+    resumen.retirada = fuera;
+
+    // 6. Los datos: tablero, miembros y conversaciones con turnos, tokens y herramientas.
     const datos = await recoger(entorno, idCoord);
     guarda("tablero.json", {
       cli: resumen.cli,
@@ -548,13 +558,7 @@ async function ejecutar({ cli, modeloCoord, modelosWorker, fake, tarea }) {
     });
     guarda("miembros.json", datos.hormiguero);
     guarda("conversaciones.json", datos.conversaciones);
-
-    // 6. La retirada de los workers, como pide la ficha.
-    const fuera = await retirar(entorno, page, idCoord, fake ? RETIRO_FAKE : RETIRO);
-    resumen.retirada = fuera;
-    const { snapshot: cierre } = await coreCall(entorno, { type: "get_snapshot" });
-    const hormigueroFinal = cierre.hormigueros.find((h) => h.id === idCoord);
-    resumen.miembros_final = hormigueroFinal?.miembros.map((m) => ({
+    resumen.miembros_final = datos.hormiguero?.miembros.map((m) => ({
       nombre: m.nombre,
       papel: m.papel,
       estado: m.estado,
@@ -618,25 +622,26 @@ if (partes[0] === "sondear") {
     await ventana.browser.close().catch(() => {});
     entorno.dispose();
   }
-} else if (partes[0] === "fake" || partes[0] === "fake-muerto") {
+} else if (argumentos[0] === "fake" || argumentos[0] === "fake-muerto") {
   // «fake-muerto» manda una tarea que fake-agent no entiende como guion: comprueba que una
   // ejecución muerta se corta y guarda lo que pasó, sin gastar nada.
-  const muerto = partes[0] === "fake-muerto";
+  const muerto = argumentos[0] === "fake-muerto";
   const final = await ejecutar({
     cli: "fake",
     modeloCoord: "",
     modelosWorker: ["sonnet"],
     fake: true,
+    modo: MODO,
     tarea: muerto ? "solo responde" : undefined,
   });
   console.log(JSON.stringify(final, null, 2));
   if (final.error || final.salto || final.sesion || final.plazo || final.muerto) process.exitCode = 1;
-} else if (partes.length > 0) {
-  const [cli, modeloCoord, ...modelosWorker] = partes;
-  const final = await ejecutar({ cli, modeloCoord, modelosWorker, fake: false });
+} else if (argumentos.length > 0) {
+  const [cli, modeloCoord, ...modelosWorker] = argumentos;
+  const final = await ejecutar({ cli, modeloCoord, modelosWorker, fake: false, modo: MODO });
   console.log(JSON.stringify(final, null, 2));
   if (final.error || final.salto || final.sesion || final.plazo || final.muerto) process.exitCode = 1;
 } else {
-  console.log("node anthill-real.mjs <cli> [modelo-coordinador] [modelo-worker...]");
+  console.log("node anthill-real.mjs <cli> [modelo-coordinador] [modelo-worker...] [modo=…]");
   process.exitCode = 2;
 }

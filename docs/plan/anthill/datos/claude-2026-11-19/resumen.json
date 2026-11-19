@@ -1,0 +1,80 @@
+{
+  "cli": "claude",
+  "fecha": "2026-11-19T17:20:41.565Z",
+  "modo_permisos": "preguntar",
+  "modelo_coordinador": "haiku",
+  "modelos_worker": [
+    "haiku"
+  ],
+  "proveedor": {
+    "id": "claude",
+    "estado": "disponible",
+    "detalle": null,
+    "ejecuta_en": "Windows",
+    "modelos": [
+      "sonnet",
+      "opus",
+      "haiku"
+    ],
+    "origen_modelos": "manifiesto"
+  },
+  "version": "2.1.323 (Claude Code)",
+  "coordinador": "c-1795108853928-2",
+  "enviado_ms": 1795108855390,
+  "total_ms": 120349,
+  "tarjetas_rechazadas": [
+    "Worker · count-aClaude quiere ejecutar un comandoPermitirRechazar",
+    "Worker · count-bClaude quiere ejecutar un comandoPermitirRechazar",
+    "Worker · count-cClaude quiere ejecutar un comandoPermitirRechazar",
+    "Worker · verifierClaude quiere ejecutar un comandoPermitirRechazar"
+  ],
+  "done": {
+    "seq": 11,
+    "ms": 1795108972075,
+    "texto": "[done] a.txt: 7 líneas, b.txt: 12 líneas, c.txt: 3 líneas. Verificado por verifier (#10) y corregido por count-a (#9: pasó de 8 a 7)."
+  },
+  "tranquilos": {
+    "trabajando": []
+  },
+  "retirada": {
+    "retirados": true
+  },
+  "miembros_final": [
+    {
+      "nombre": "coordinator",
+      "papel": "coordinador",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "monitor",
+      "papel": "monitor",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "count-a",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "count-b",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "count-c",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "verifier",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    }
+  ]
+}
