@@ -113,15 +113,6 @@ export function AnthillPanel({
     void load(expected - 1);
   }, [hid, posts, load]);
 
-  const chooseTab = (next: string) => {
-    const value = parseTab(next);
-    setTab(value);
-    try {
-      localStorage.setItem(TAB_KEY, value);
-    } catch {
-      /* sin almacenamiento: vale para esta ventana */
-    }
-  };
   /** Cambia de pestaña y la recuerda, con el tipo ya decidido. */
   const saveTab = (value: AnthillTab) => {
     setTab(value);
@@ -131,6 +122,7 @@ export function AnthillPanel({
       /* sin almacenamiento: vale para esta ventana */
     }
   };
+  const chooseTab = (next: string) => saveTab(parseTab(next));
   /** Una referencia del Resumen lleva al Tablero: cambia de pestaña y apunta el mensaje. */
   const goToBoard = (seq: number) => {
     saveTab("tablero");

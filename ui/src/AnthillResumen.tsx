@@ -128,9 +128,14 @@ export function AnthillResumen({
   onOpen: (conversation: string) => void;
 }): JSX.Element {
   const vista = hormiguero.vista;
+  // El gancho va antes del retorno, aunque la pestaña solo se monte con vista: los ganchos no se
+  // llaman a condición.
+  const html = useMemo(
+    () => new IncrementalMarkdown().render(vista === null ? "" : vista.resumen),
+    [vista === null ? null : vista.resumen],
+  );
   if (vista === null) return <></>;
   const ahora = Date.now();
-  const html = useMemo(() => new IncrementalMarkdown().render(vista.resumen), [vista.resumen]);
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="anthill-resumen">
       <ScrollArea className="min-h-0 flex-1">
