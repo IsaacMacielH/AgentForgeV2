@@ -7,6 +7,7 @@ pub(crate) mod board;
 pub(crate) mod monitor;
 pub(crate) mod quota;
 pub(crate) mod texts;
+pub(crate) mod view;
 pub(crate) mod wake;
 
 use std::collections::{HashMap, VecDeque};
