@@ -1,0 +1,310 @@
+[
+  {
+    "miembro": "coordinator",
+    "papel": "coordinador",
+    "conversacion": "c-1795106538238-2",
+    "agente": "claude",
+    "modelo": null,
+    "estado": "esperando",
+    "eliminado": false,
+    "uso": {
+      "tokens_entrada": 24,
+      "tokens_salida": 10,
+      "coste_micro_usd": 200,
+      "turnos": 2,
+      "contexto_tokens": null,
+      "contexto_ventana": null
+    },
+    "turnos": [
+      {
+        "creado_ms": 1795106539510,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "anthill: {\"status\":\"titled\",\"title\":\"prueba del guion\"}\nanthill: {\"conversation_id\":\"c-1795106540139-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795106540202-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795106540266-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\nanthill: {\"conversation_id\":\"c-1795106540348-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}\npost_message: {\"seq\":7,\"status\":\"posted\"}"
+        ],
+        "avisos": [],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"title\",\"title\":\"prueba del guion\"}",
+            "salida": "{\"status\":\"titled\",\"title\":\"prueba del guion\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de a.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador a.txt tiene 7 líneas\\\"}}]\",\"name\":\"contador-a\"}",
+            "salida": "{\"conversation_id\":\"c-1795106540139-7\",\"model\":\"claude:sonnet\",\"name\":\"contador-a\",\"note\":\"El encargo está en el tablero como #1. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de b.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador b.txt tiene 12 líneas\\\"}}]\",\"name\":\"contador-b\"}",
+            "salida": "{\"conversation_id\":\"c-1795106540202-12\",\"model\":\"claude:sonnet\",\"name\":\"contador-b\",\"note\":\"El encargo está en el tablero como #2. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"add\",\"brief\":\"Cuenta las líneas de c.txt y publica el resultado nombrando a @verificador. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@verificador c.txt tiene 3 líneas\\\"}}]\",\"name\":\"contador-c\"}",
+            "salida": "{\"conversation_id\":\"c-1795106540266-17\",\"model\":\"claude:sonnet\",\"name\":\"contador-c\",\"note\":\"El encargo está en el tablero como #3. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__anthill",
+            "titulo": "mcp__agentforge__anthill",
+            "entrada": "{\"action\":\"add\",\"brief\":\"Comprueba los tres números y pasa el resultado a @coordinator. guion [{\\\"tool\\\":\\\"post_message\\\",\\\"arguments\\\":{\\\"text\\\":\\\"@coordinator verificado: a.txt 7, b.txt 12, c.txt 3\\\"}}]\",\"name\":\"verificador\"}",
+            "salida": "{\"conversation_id\":\"c-1795106540348-22\",\"model\":\"claude:sonnet\",\"name\":\"verificador\",\"note\":\"El encargo está en el tablero como #5. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta.\",\"status\":\"added\"}",
+            "ok": true
+          },
+          {
+            "herramienta": "mcp__agentforge__post_message",
+            "titulo": "mcp__agentforge__post_message",
+            "entrada": "{\"text\":\"[done] los tres números: a.txt 7, b.txt 12, c.txt 3\"}",
+            "salida": "{\"seq\":7,\"status\":\"posted\"}",
+            "ok": true
+          }
+        ]
+      },
+      {
+        "creado_ms": 1795106540531,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": ""
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "Despertado."
+        ],
+        "avisos": [
+          "Tablero: hay mensajes sin leer que te nombran"
+        ],
+        "herramientas": []
+      }
+    ]
+  },
+  {
+    "miembro": "contador-a",
+    "papel": "worker",
+    "conversacion": "c-1795106540139-7",
+    "agente": "claude",
+    "modelo": "sonnet",
+    "estado": "esperando",
+    "eliminado": false,
+    "uso": {
+      "tokens_entrada": 12,
+      "tokens_salida": 5,
+      "coste_micro_usd": 100,
+      "turnos": 1,
+      "contexto_tokens": null,
+      "contexto_ventana": null
+    },
+    "turnos": [
+      {
+        "creado_ms": 1795106540150,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": "sonnet"
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "post_message: {\"seq\":4,\"status\":\"posted\"}"
+        ],
+        "avisos": [
+          "Encargo (#1): Cuenta las líneas de a.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador a.txt tiene 7 líneas\"}}]"
+        ],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__post_message",
+            "titulo": "mcp__agentforge__post_message",
+            "entrada": "{\"text\":\"@verificador a.txt tiene 7 líneas\"}",
+            "salida": "{\"seq\":4,\"status\":\"posted\"}",
+            "ok": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "miembro": "contador-b",
+    "papel": "worker",
+    "conversacion": "c-1795106540202-12",
+    "agente": "claude",
+    "modelo": "sonnet",
+    "estado": "esperando",
+    "eliminado": false,
+    "uso": {
+      "tokens_entrada": 12,
+      "tokens_salida": 5,
+      "coste_micro_usd": 100,
+      "turnos": 1,
+      "contexto_tokens": null,
+      "contexto_ventana": null
+    },
+    "turnos": [
+      {
+        "creado_ms": 1795106540203,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": "sonnet"
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "post_message: {\"seq\":6,\"status\":\"posted\"}"
+        ],
+        "avisos": [
+          "Encargo (#2): Cuenta las líneas de b.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador b.txt tiene 12 líneas\"}}]"
+        ],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__post_message",
+            "titulo": "mcp__agentforge__post_message",
+            "entrada": "{\"text\":\"@verificador b.txt tiene 12 líneas\"}",
+            "salida": "{\"seq\":6,\"status\":\"posted\"}",
+            "ok": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "miembro": "contador-c",
+    "papel": "worker",
+    "conversacion": "c-1795106540266-17",
+    "agente": "claude",
+    "modelo": "sonnet",
+    "estado": "esperando",
+    "eliminado": false,
+    "uso": {
+      "tokens_entrada": 12,
+      "tokens_salida": 5,
+      "coste_micro_usd": 100,
+      "turnos": 1,
+      "contexto_tokens": null,
+      "contexto_ventana": null
+    },
+    "turnos": [
+      {
+        "creado_ms": 1795106540267,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": "sonnet"
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "post_message: {\"seq\":8,\"status\":\"posted\"}"
+        ],
+        "avisos": [
+          "Encargo (#3): Cuenta las líneas de c.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador c.txt tiene 3 líneas\"}}]"
+        ],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__post_message",
+            "titulo": "mcp__agentforge__post_message",
+            "entrada": "{\"text\":\"@verificador c.txt tiene 3 líneas\"}",
+            "salida": "{\"seq\":8,\"status\":\"posted\"}",
+            "ok": true
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "miembro": "verificador",
+    "papel": "worker",
+    "conversacion": "c-1795106540348-22",
+    "agente": "claude",
+    "modelo": "sonnet",
+    "estado": "esperando",
+    "eliminado": false,
+    "uso": {
+      "tokens_entrada": 24,
+      "tokens_salida": 10,
+      "coste_micro_usd": 200,
+      "turnos": 2,
+      "contexto_tokens": null,
+      "contexto_ventana": null
+    },
+    "turnos": [
+      {
+        "creado_ms": 1795106540350,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": "sonnet"
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "post_message: {\"seq\":9,\"status\":\"posted\"}"
+        ],
+        "avisos": [
+          "Encargo (#5): Comprueba los tres números y pasa el resultado a @coordinator. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@coordinator verificado: a.txt 7, b.txt 12, c.txt 3\"}}]"
+        ],
+        "herramientas": [
+          {
+            "herramienta": "mcp__agentforge__post_message",
+            "titulo": "mcp__agentforge__post_message",
+            "entrada": "{\"text\":\"@coordinator verificado: a.txt 7, b.txt 12, c.txt 3\"}",
+            "salida": "{\"seq\":9,\"status\":\"posted\"}",
+            "ok": true
+          }
+        ]
+      },
+      {
+        "creado_ms": 1795106540455,
+        "autor": {
+          "tipo": "agente",
+          "proveedor": "claude",
+          "modelo": "sonnet"
+        },
+        "uso": {
+          "tokens_entrada": 12,
+          "tokens_salida": 5,
+          "coste_micro_usd": 100
+        },
+        "texto": [
+          "Despertado."
+        ],
+        "avisos": [
+          "Tablero: hay mensajes sin leer que te nombran"
+        ],
+        "herramientas": []
+      }
+    ]
+  }
+]

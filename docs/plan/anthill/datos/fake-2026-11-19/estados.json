@@ -1,0 +1,23 @@
+[
+  {
+    "ms": 1795106542395,
+    "miembros": [
+      [
+        "contador-a",
+        "esperando"
+      ],
+      [
+        "contador-b",
+        "esperando"
+      ],
+      [
+        "contador-c",
+        "esperando"
+      ],
+      [
+        "verificador",
+        "esperando"
+      ]
+    ]
+  }
+]

@@ -1,0 +1,62 @@
+{
+  "cli": "fake",
+  "fecha": "2026-11-19T16:42:18.104Z",
+  "modelo_coordinador": "",
+  "modelos_worker": [
+    "sonnet"
+  ],
+  "version": "fake-agent",
+  "coordinador": "c-1795106538238-2",
+  "enviado_ms": 1795106539457,
+  "total_ms": 2943,
+  "tarjetas_rechazadas": [],
+  "done": {
+    "seq": 7,
+    "ms": 1795106540417,
+    "texto": "[done] los tres números: a.txt 7, b.txt 12, c.txt 3"
+  },
+  "tranquilos": {
+    "trabajando": []
+  },
+  "retirada": {
+    "retirados": true
+  },
+  "miembros_final": [
+    {
+      "nombre": "coordinator",
+      "papel": "coordinador",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "monitor",
+      "papel": "monitor",
+      "estado": "esperando",
+      "eliminado": false
+    },
+    {
+      "nombre": "contador-a",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "contador-b",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "contador-c",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    },
+    {
+      "nombre": "verificador",
+      "papel": "worker",
+      "estado": "eliminado",
+      "eliminado": true
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "cli": "fake",
+  "fecha": "2026-11-19T16:42:18.104Z",
+  "cabeza": 9,
+  "posts": [
+    {
+      "seq": 1,
+      "autor": "coordinator",
+      "texto": "@contador-a Cuenta las líneas de a.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador a.txt tiene 7 líneas\"}}]",
+      "ms": 1795106540149,
+      "tipo": "encargo",
+      "menciones": [],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 2,
+      "autor": "coordinator",
+      "texto": "@contador-b Cuenta las líneas de b.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador b.txt tiene 12 líneas\"}}]",
+      "ms": 1795106540202,
+      "tipo": "encargo",
+      "menciones": [],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 3,
+      "autor": "coordinator",
+      "texto": "@contador-c Cuenta las líneas de c.txt y publica el resultado nombrando a @verificador. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@verificador c.txt tiene 3 líneas\"}}]",
+      "ms": 1795106540267,
+      "tipo": "encargo",
+      "menciones": [],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 4,
+      "autor": "contador-a",
+      "texto": "@verificador a.txt tiene 7 líneas",
+      "ms": 1795106540269,
+      "tipo": "normal",
+      "menciones": [],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 5,
+      "autor": "coordinator",
+      "texto": "@verificador Comprueba los tres números y pasa el resultado a @coordinator. guion [{\"tool\":\"post_message\",\"arguments\":{\"text\":\"@coordinator verificado: a.txt 7, b.txt 12, c.txt 3\"}}]",
+      "ms": 1795106540349,
+      "tipo": "encargo",
+      "menciones": [
+        "coordinator"
+      ],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 6,
+      "autor": "contador-b",
+      "texto": "@verificador b.txt tiene 12 líneas",
+      "ms": 1795106540351,
+      "tipo": "normal",
+      "menciones": [
+        "verificador"
+      ],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 7,
+      "autor": "coordinator",
+      "texto": "[done] los tres números: a.txt 7, b.txt 12, c.txt 3",
+      "ms": 1795106540417,
+      "tipo": "normal",
+      "menciones": [],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 8,
+      "autor": "contador-c",
+      "texto": "@verificador c.txt tiene 3 líneas",
+      "ms": 1795106540421,
+      "tipo": "normal",
+      "menciones": [
+        "verificador"
+      ],
+      "todos": false,
+      "canal": null
+    },
+    {
+      "seq": 9,
+      "autor": "verificador",
+      "texto": "@coordinator verificado: a.txt 7, b.txt 12, c.txt 3",
+      "ms": 1795106540442,
+      "tipo": "normal",
+      "menciones": [
+        "coordinator"
+      ],
+      "todos": false,
+      "canal": null
+    }
+  ]
+}
