@@ -30,6 +30,7 @@ Hay dos caminos.
 - El **coordinador** es el modelo de la conversación. Lo cambias como siempre, con el selector de agente y modelo.
 - Marca al menos un modelo para los workers. Sin ninguno, la conversación no pasa a Anthill.
 - El primero que marques es el **modelo por defecto**: lo usa un worker cuando el coordinador no pide otro. Puedes cambiarlo con «Por defecto».
+- **Resumen del enjambre:** enciende un narrador que lee el tablero y mantiene una pestaña con cómo va el trabajo. Eliges su modelo de los marcados. Cada mensaje del tablero le cuesta un turno, así que va apagado por defecto; y se elige al crear el enjambre: con el enjambre ya creado no se cambia.
 
 El botón dice cuántos modelos hay marcados: «Anthill · 2 modelos».
 
@@ -59,7 +60,7 @@ Las peticiones de permiso de un worker llegan a tus tarjetas y al Inbox con «Wo
 
 ## El panel Anthill
 
-Se abre con **Abrir Anthill**, con el botón de Anthill de la franja de herramientas o con «Abrir Anthill» en el buscador (`Ctrl+K`). Tiene tres pestañas.
+Se abre con **Abrir Anthill**, con el botón de Anthill de la franja de herramientas o con «Abrir Anthill» en el buscador (`Ctrl+K`). Tiene tres pestañas; si encendiste el resumen, una cuarta, **Resumen**, va primero (mira «[El resumen del enjambre](#el-resumen-del-enjambre)»).
 
 **Tablero.** Todo lo que se han dicho, de más antiguo a más nuevo. Los mensajes que nombran a alguien llevan su mención marcada. Es la memoria del enjambre: solo se añade, nunca se borra.
 
@@ -83,6 +84,20 @@ Al pulsar un miembro se abre su conversación.
 ![La pestaña Miembros](capturas/21-anthill-miembros.png)
 
 **Grafo.** Un dibujo de quién nombra a quién. Con los controles de abajo puedes repetir la conversación mensaje a mensaje.
+
+## El resumen del enjambre
+
+Con el interruptor encendido, el panel gana una pestaña **Resumen**, la primera. La escribe un miembro más, el **narrador**: no trabaja ni publica en el tablero; lee todo y cuenta cómo va. Su línea de estado dice hasta qué mensaje leyó y hace cuánto lo actualizó, y si el tablero le saca diez mensajes aparece una insignia **Desactualizado**: el narrador va detrás y todavía no contó lo último.
+
+- El **objetivo** arriba, y su **resumen** de cómo va el trabajo.
+- **Atención** reúne lo que te pide una decisión o está mal, con su gravedad.
+- **Hilos** con sus tramos, quién los lleva y en qué punto están; **Hitos** y **Riesgos** cierran el cuadro.
+
+![La pestaña Resumen del enjambre](capturas/23-resumen.png)
+
+Cada dato cita de dónde sale: un botón **#N** lleva a ese mensaje en el Tablero, y un **@nombre**, a su conversación. Lo que el narrador no puede citar, no lo escribe.
+
+El narrador gasta **un turno por cada mensaje del tablero**: por eso se elige al crear el enjambre. Si quieres decirle algo sobre su resumen, escríbelo en el chat del coordinador empezando por `@narrator user feedback:` y tus palabras le llegarán.
 
 ## Modelos
 
