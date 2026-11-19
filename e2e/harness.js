@@ -78,6 +78,7 @@ export class Entorno {
       AF_CODEX: join(target(this.perfil), "fake-agent.exe"),
       AF_OPENCODE: join(target(this.perfil), "fake-agent.exe"),
       AF_AGY: join(target(this.perfil), "fake-agent.exe"),
+      AF_OPENFERENCE: join(target(this.perfil), "fake-agent.exe"),
       AF_NO_DISCOVERY: "1",
       AF_SHELL: join(target(this.perfil), "fake-agent.exe"),
       AF_SHELL_ARGS: "pty echo",

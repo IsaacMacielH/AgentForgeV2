@@ -73,13 +73,13 @@ test("Orquestar delega: el worker cuelga de su orquestador, pide permiso con su 
   await orquestador(page);
   // Quién trabaja se elige aquí: de entrada, un rol «General» por CLI.
   await page.getByTestId("work-mode").click();
-  await expect(page.getByTestId("team-role")).toHaveCount(4);
-  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 4 roles");
+  await expect(page.getByTestId("team-role")).toHaveCount(5);
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 5 roles");
   const rolToggle = (id) => page.locator(`[data-testid="team-role"][data-role="${id}"] [data-testid="team-role-toggle"]`);
   await rolToggle("general-agy").click();
   await expect(rolToggle("general-agy")).not.toBeChecked();
   await expect(rolToggle("general-claude")).toBeChecked();
-  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 3 roles");
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 4 roles");
   await page.keyboard.press("Escape");
 
   await say(page, orquesta(delegate("edit hecho.txt", "claude", { title: "Escribe hecho" })));
@@ -195,7 +195,7 @@ test("H10-19: un rol se crea en Ajustes, el equipo limita sus modelos y una conv
   await page.getByTestId("work-mode").click();
   await page.getByTestId("edit-roles").click();
   await expect(page.getByTestId("roles-settings")).toBeVisible();
-  await expect(page.getByTestId("role-row")).toHaveCount(4);
+  await expect(page.getByTestId("role-row")).toHaveCount(5);
   await page.getByTestId("role-new").click();
   await page.getByTestId("role-name").fill("QA");
   await page.getByTestId("role-description").fill("Revisa y prueba");
@@ -221,8 +221,8 @@ test("H10-19: un rol se crea en Ajustes, el equipo limita sus modelos y una conv
 
   // En el equipo: el rol nuevo entra encendido, y los modelos de Codex se limitan aquí.
   await page.getByTestId("work-mode").click();
-  await expect(page.getByTestId("team-role")).toHaveCount(5);
-  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 5 roles");
+  await expect(page.getByTestId("team-role")).toHaveCount(6);
+  await expect(page.getByTestId("work-mode")).toContainText("Orquestar · 6 roles");
   await expect(fila("general-codex").getByTestId("team-role-models")).toContainText("Cualquier modelo");
   await fila("general-codex").getByTestId("team-role-models").click();
   await fila("general-codex").locator('[data-testid="team-model"][data-model="modelo-falso"]').click();

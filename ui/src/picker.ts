@@ -178,8 +178,12 @@ export function providerNotice(provider: ProviderInfo | undefined): string | nul
   if (provider.estado === "sin_instalar") {
     return provider.detalle ?? `${provider.nombre} no está instalado.`;
   }
-  if (provider.estado === "sin_sesion" && provider.login) {
-    return `${provider.nombre} no tiene sesión. Inicia sesión en una terminal con: ${provider.login}`;
+  if (provider.estado === "sin_sesion") {
+    if (provider.login) {
+      return `${provider.nombre} no tiene sesión. Inicia sesión en una terminal con: ${provider.login}`;
+    }
+    // Sin comando de sesión, como Openference: el núcleo dice qué falta (su clave).
+    return provider.detalle;
   }
   return null;
 }

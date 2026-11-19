@@ -6,7 +6,7 @@ use std::path::Path;
 use af_process::EnvAdditions;
 use af_process::argval::{Charset, ValueRejected, safe_value};
 
-use crate::driver::private_profile;
+use crate::driver::{acp_config, private_profile};
 use crate::manifest::Manifest;
 
 /// Con qué se abre.
@@ -50,6 +50,10 @@ pub fn plan_tui(
     let mut env = EnvAdditions::new();
     if let Some(name) = &manifest.acp.estado_env {
         env = env.set(name, state_dir);
+    }
+    // Su proveedor, sin permisos: la terminal es tuya (Q15), pero la sesión necesita sus modelos.
+    if let (Some(name), Some(config)) = (&manifest.acp.config_env, acp_config(manifest, None)) {
+        env = env.set(name, config);
     }
     if !repo_settings {
         for (name, value) in &manifest.acp.sin_config_repo {
@@ -112,6 +116,41 @@ mod tests {
             );
             assert!(!resumed);
         }
+    }
+
+    #[test]
+    fn the_tui_of_openference_gets_its_provider_and_no_permissions() {
+        use af_process::{EnvSpec, TargetOs};
+        let registry = Registry::load(None);
+        let env_of = |id: &str| {
+            let plan = plan_tui(
+                registry.get(id).unwrap(),
+                Some("abc"),
+                Path::new(r"C:\s"),
+                true,
+            )
+            .unwrap()
+            .unwrap();
+            EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
+                .plus(plan.env)
+                .build()
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case("OPENCODE_CONFIG_CONTENT"))
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        };
+        let config: serde_json::Value =
+            serde_json::from_str(&env_of("openference").unwrap()).unwrap();
+        assert_eq!(
+            config["enabled_providers"],
+            serde_json::json!(["openference"])
+        );
+        assert!(config.get("permission").is_none());
+        assert_eq!(
+            args("openference", Some("abc")).0,
+            ["--standalone", "--session", "abc"]
+        );
+        // OpenCode de siempre abre con la configuración del usuario.
+        assert!(env_of("opencode").is_none());
     }
 
     #[test]

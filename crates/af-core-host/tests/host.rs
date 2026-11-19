@@ -124,6 +124,7 @@ impl Core {
             .env("AF_CODEX", fake_agent())
             .env("AF_OPENCODE", fake_agent())
             .env("AF_AGY", fake_agent())
+            .env("AF_OPENFERENCE", fake_agent())
             .env("AF_AGENTE_DE_PRUEBA", fake_agent())
             .env("AF_NO_DISCOVERY", "1")
             .env("AF_SHELL", fake_agent())
@@ -2821,6 +2822,9 @@ impl Core {
             .env("AF_CODEX", fake_agent())
             .env("AF_OPENCODE", fake_agent())
             .env("AF_AGY", fake_agent())
+            .env("AF_OPENFERENCE", fake_agent())
+            // La clave de quien ejecuta los tests no cuenta: cada test dice si la hay.
+            .env_remove("OPENFERENCE_API_KEY")
             .env("AF_MCP", af_mcp())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -2921,6 +2925,30 @@ async fn each_cli_says_its_state_its_models_and_its_limits_without_a_turn() {
     assert_eq!(claude.origen_modelos, OrigenModelos::Manifiesto);
     assert_eq!(claude.modos.len(), 5);
     assert_eq!(codex.modos.len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn openference_says_which_key_is_missing_and_with_it_reads_its_models() {
+    use af_core::model::EstadoProveedor;
+    {
+        let core = Core::start_discovering(&[]);
+        let mut client = core.client().await;
+        client
+            .wait_probed("openference", EstadoProveedor::SinSesion)
+            .await;
+        let info = client.provider("openference").await;
+        let detalle = info.detalle.unwrap_or_default();
+        assert!(detalle.contains("OPENFERENCE_API_KEY"), "{detalle}");
+        assert_eq!(info.login, None);
+    }
+    let core = Core::start_discovering(&[("OPENFERENCE_API_KEY", "sk-prueba")]);
+    let mut client = core.client().await;
+    client
+        .wait_probed("openference", EstadoProveedor::Disponible)
+        .await;
+    let info = client.provider("openference").await;
+    assert_eq!(info.detalle, None);
+    assert_eq!(info.modelos[0].id, "falso/uno");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -14,15 +14,15 @@ test.afterEach(() => {
   entorno.dispose();
 });
 
-test("la sección Uso lista las cuatro CLIs", async () => {
+test("la sección Uso lista las cinco CLIs", async () => {
   const { page } = await entorno.open();
   await openSettings(page, "uso");
 
   const providers = page.getByTestId("usage-provider");
-  await expect(providers).toHaveCount(4);
+  await expect(providers).toHaveCount(5);
   await expect(providers.filter({ hasText: "Agy" })).toContainText("Agy no informa de sus límites.");
 
   await page.getByTestId("usage-refresh").click();
   await expect(page.getByTestId("command-error")).toHaveCount(0);
-  await expect(providers).toHaveCount(4);
+  await expect(providers).toHaveCount(5);
 });

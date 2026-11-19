@@ -9,7 +9,7 @@ use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo};
 use af_process::{EnvSpec, Executable, ProcessEvent, ProcessSpec, StdinMode, TargetOs};
 use serde_json::{Value, json};
 
-use crate::driver::base_env;
+use crate::driver::{acp_config, base_env};
 use crate::limits;
 use crate::locate::locate;
 use crate::manifest::{Familia, Manifest};
@@ -63,6 +63,12 @@ pub async fn probe(
     };
     let _ = std::fs::create_dir_all(work);
     let place = crate::locate::place_of(&executable);
+    if let Some(missing) = missing_variable(manifest, |name| std::env::var_os(name)) {
+        return Probe {
+            ejecuta_en: Some(place),
+            ..missing
+        };
+    }
     let probe = match manifest.familia {
         Familia::ClaudeStreamJson => probe_claude(manifest, executable, work, models_recent).await,
         Familia::CodexAppServer => probe_codex(manifest, executable, work).await,
@@ -101,6 +107,21 @@ async fn probe_claude(
         modelos,
         ..Probe::state(estado)
     }
+}
+
+/// Si le falta una variable requerida, como su clave: no tiene sesión, y el detalle dice cuál definir.
+fn missing_variable(
+    manifest: &Manifest,
+    lookup: impl Fn(&str) -> Option<OsString>,
+) -> Option<Probe> {
+    let name = manifest.entorno.missing(lookup)?;
+    Some(Probe {
+        detalle: Some(format!(
+            "Falta la variable de entorno {name}. Defínela con tu clave de {} y reinicia AgentForge.",
+            manifest.nombre
+        )),
+        ..Probe::state(EstadoProveedor::SinSesion)
+    })
 }
 
 /// Sin una respuesta clara no se afirma nada.
@@ -207,6 +228,10 @@ async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> 
     for (name, value) in &manifest.acp.sin_config_repo {
         extra.push((name.clone(), value.clone()));
     }
+    // Su proveedor y sus modelos, si el manifiesto los trae: sin ellos, el sondeo no los vería.
+    if let (Some(name), Some(config)) = (&manifest.acp.config_env, acp_config(manifest, None)) {
+        extra.push((name.clone(), config));
+    }
     let args = manifest.argumentos.iter().map(OsString::from).collect();
     let Ok(mut handle) = af_process::spawn(spec_for(manifest, executable, work, args, extra)).await
     else {
@@ -261,19 +286,29 @@ async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> 
         && acp_offers_effort(&session)
     {
         let mut efforts = HashMap::new();
-        for (index, model) in models.iter().enumerate() {
-            let answer = acp_ask(
-                &stdin,
-                &mut events,
-                3 + index as u64,
-                "session/set_config_option",
-                json!({"sessionId": session_id, "configId": "model", "value": model.id}),
-            )
-            .await;
-            if let Some(answer) = answer
-                && answer.get("__error_code").is_none()
-            {
-                efforts.insert(model.id.clone(), acp_efforts(&answer));
+        let mut next_id = 3;
+        for model in models.iter() {
+            // OpenCode 2.3.0 a veces responde con el modelo anterior y sus niveles (2 de 300 cambios,
+            // medido el 2026-11-19): la respuesta lo delata y se vuelve a pedir. Mejor sin niveles que
+            // con los de otro modelo.
+            for _ in 0..PROBE_ATTEMPTS {
+                let answer = acp_ask(
+                    &stdin,
+                    &mut events,
+                    next_id,
+                    "session/set_config_option",
+                    json!({"sessionId": session_id, "configId": "model", "value": model.id}),
+                )
+                .await;
+                next_id += 1;
+                let Some(answer) = answer.filter(|answer| answer.get("__error_code").is_none())
+                else {
+                    break;
+                };
+                if answer_is_for(&answer, &model.id) {
+                    efforts.insert(model.id.clone(), acp_efforts(&answer));
+                    break;
+                }
             }
         }
         for model in models.iter_mut() {
@@ -335,10 +370,24 @@ fn acp_offers_effort(session: &Value) -> bool {
         })
 }
 
+/// Las veces que se fija un modelo hasta que la respuesta sea la suya.
+const PROBE_ATTEMPTS: usize = 3;
+
+/// Si una respuesta de `session/set_config_option` es la del modelo que se fijó. Sin decir su modelo,
+/// se cree.
+fn answer_is_for(answer: &Value, model: &str) -> bool {
+    crate::acp::current_model(answer).is_none_or(|current| current == model)
+}
+
+/// Los niveles conocidos, de menos a más.
+const EFFORT_ORDER: [&str; 6] = ["minimal", "low", "medium", "high", "xhigh", "max"];
+
 /// Los niveles de esfuerzo de una respuesta de `session/set_config_option`. `default` no es un nivel:
-/// es lo que AgentForge llama «Auto».
+/// es lo que AgentForge llama «Auto». Los conocidos van de menos a más: los de un proveedor del
+/// manifiesto llegan por orden alfabético, porque su configuración JSON ordena las claves. Los demás
+/// quedan detrás, en el orden en que llegaron.
 fn acp_efforts(answer: &Value) -> Vec<String> {
-    answer
+    let mut levels: Vec<String> = answer
         .get("configOptions")
         .and_then(Value::as_array)
         .and_then(|options| {
@@ -356,7 +405,14 @@ fn acp_efforts(answer: &Value) -> Vec<String> {
                 .map(str::to_owned)
                 .collect()
         })
-        .unwrap_or_default()
+        .unwrap_or_default();
+    levels.sort_by_key(|level| {
+        EFFORT_ORDER
+            .iter()
+            .position(|known| known == level)
+            .unwrap_or(EFFORT_ORDER.len())
+    });
+    levels
 }
 
 fn acp_models(session: &Value) -> Option<Vec<ModeloInfo>> {
@@ -575,6 +631,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn without_its_key_openference_has_no_session_and_says_what_to_define() {
+        let registry = crate::manifest::Registry::load(None);
+        let manifest = registry.get("openference").unwrap();
+        let probe = missing_variable(manifest, |_| None).unwrap();
+        assert_eq!(probe.estado, EstadoProveedor::SinSesion);
+        let detalle = probe.detalle.unwrap();
+        assert!(detalle.contains("OPENFERENCE_API_KEY"), "{detalle}");
+        assert!(detalle.contains("Openference"), "{detalle}");
+        assert!(missing_variable(manifest, |_| Some("sk-x".into())).is_none());
+        // Las que no piden nada no cambian.
+        assert!(missing_variable(registry.get("opencode").unwrap(), |_| None).is_none());
+    }
+
+    #[test]
     fn claude_says_only_what_it_answered() {
         assert_eq!(
             claude_state(Some(r#"{"loggedIn": true}"#)),
@@ -652,8 +722,23 @@ mod tests {
             ]},
         ]});
         assert_eq!(acp_efforts(&answer), ["low", "high"]);
+        let sorted = json!({"configOptions": [{"id": "effort", "options": [
+            {"value": "high"}, {"value": "low"}, {"value": "max"}, {"value": "turbo"}, {"value": "medium"},
+        ]}]});
+        assert_eq!(
+            acp_efforts(&sorted),
+            ["low", "medium", "high", "max", "turbo"]
+        );
         assert!(acp_efforts(&json!({})).is_empty());
         assert!(acp_efforts(&json!({"configOptions": [{"id": "model"}]})).is_empty());
+    }
+
+    #[test]
+    fn an_answer_for_another_model_is_not_believed() {
+        let answer = |current: &str| json!({"configOptions": [{"id": "model", "currentValue": current, "options": []}]});
+        assert!(answer_is_for(&answer("o/x"), "o/x"));
+        assert!(!answer_is_for(&answer("o/anterior"), "o/x"));
+        assert!(answer_is_for(&json!({"configOptions": []}), "o/x"));
     }
 
     #[test]

@@ -98,6 +98,17 @@ fn string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
 }
 
+/// El modelo que dice tener la sesión en una respuesta, si lo dice.
+pub(crate) fn current_model(result: &Value) -> Option<&str> {
+    result
+        .get("configOptions")?
+        .as_array()?
+        .iter()
+        .find(|option| option.get("id").and_then(Value::as_str) == Some("model"))?
+        .get("currentValue")?
+        .as_str()
+}
+
 /// Los niveles de esfuerzo que devuelve el agente al fijar una opción. Sin `configOptions` no se sabe y
 /// devuelve `None`; con ellos pero sin la opción, `Some` vacío.
 fn offered_efforts(result: &Value) -> Option<Vec<String>> {
@@ -488,10 +499,15 @@ impl AcpDriver {
     }
 
     /// Tras fijar una opción. Si era el modelo y el nivel de esfuerzo ya no está entre los que ofrece,
-    /// se descarta en vez de mandar una orden que el agente rechazaría.
+    /// se descarta en vez de mandar una orden que el agente rechazaría. OpenCode 2.3.0 a veces responde
+    /// con el modelo anterior: entonces sus niveles no son los de este, y el nivel se manda igual (si
+    /// lo rechaza, el turno sigue sin él).
     fn on_configured(&mut self, result: &Value) -> Vec<Action> {
         let in_flight = self.config_in_flight.take();
+        let for_this_model =
+            current_model(result).is_none_or(|current| Some(current) == self.turn.model.as_deref());
         if in_flight.as_deref() == Some("model")
+            && for_this_model
             && let Some(index) = self.config.iter().position(|(id, _)| id == "effort")
             && let Some(levels) = offered_efforts(result)
             && !levels.contains(&self.config[index].1)
@@ -994,6 +1010,40 @@ mod tests {
             .collect();
         assert_eq!(configs, ["mode", "model"]);
         assert_eq!(sent.last().unwrap()["method"], "session/prompt");
+    }
+
+    #[test]
+    fn an_answer_for_the_previous_model_does_not_drop_the_effort() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            model: Some("falso/dos".to_owned()),
+            effort: Some("max".to_owned()),
+            ..turn()
+        });
+        let mut actions = driver.start();
+        for line in [
+            r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+            r#"{"id":2,"result":{"sessionId":"s","configOptions":[
+                {"id":"mode"},
+                {"id":"model","currentValue":"falso/uno","options":[{"value":"falso/dos"}]},
+                {"id":"effort","options":[{"value":"low"}]}
+            ]}}"#,
+            r#"{"id":3,"result":{}}"#,
+            r#"{"id":4,"result":{"configOptions":[
+                {"id":"model","currentValue":"falso/uno"},
+                {"id":"effort","options":[{"value":"low"}]}
+            ]}}"#,
+        ] {
+            actions.extend(driver.on_line(line.as_bytes()));
+        }
+        let sent = written(&actions);
+        let configs: Vec<&str> = sent
+            .iter()
+            .filter(|message| {
+                message.get("method").and_then(Value::as_str) == Some("session/set_config_option")
+            })
+            .filter_map(|message| message["params"]["configId"].as_str())
+            .collect();
+        assert_eq!(configs, ["mode", "model", "effort"]);
     }
 
     #[test]

@@ -393,6 +393,19 @@ fn acp_permissions(spec: &TurnSpec<'_>) -> Option<Value> {
     Some(Value::Object(permission))
 }
 
+/// Lo que va en la variable de configuración ACP: la fija del manifiesto y, si los hay, los permisos
+/// del turno. Sin nada que decir, no va la variable.
+pub(crate) fn acp_config(manifest: &Manifest, permission: Option<Value>) -> Option<String> {
+    let mut config = match &manifest.acp.config {
+        Some(Value::Object(map)) => map.clone(),
+        _ => Map::new(),
+    };
+    if let Some(permission) = permission {
+        config.insert("permission".to_owned(), permission);
+    }
+    (!config.is_empty()).then(|| Value::Object(config).to_string())
+}
+
 /// Prepara un turno.
 ///
 /// # Errors
@@ -476,8 +489,11 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             }
             let ajustes = &spec.manifest.acp;
             let mut env = env;
-            if let (Some(name), Some(permission)) = (&ajustes.config_env, acp_permissions(&spec)) {
-                env = env.set(name, json!({"permission": permission}).to_string());
+            if let (Some(name), Some(config)) = (
+                &ajustes.config_env,
+                acp_config(spec.manifest, acp_permissions(&spec)),
+            ) {
+                env = env.set(name, config);
             }
             if let Some(name) = &ajustes.estado_env {
                 env = env.set(name, spec.state_dir);
@@ -523,8 +539,9 @@ mod env_tests {
     use super::*;
     use crate::manifest::Registry;
 
-    const HOST: [&str; 7] = [
+    const HOST: [&str; 8] = [
         "PATH",
+        "OPENFERENCE_API_KEY",
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
@@ -555,22 +572,48 @@ mod env_tests {
                     "OPENAI_API_KEY",
                     "GEMINI_API_KEY",
                     "OPENCODE_API_KEY",
+                    "OPENFERENCE_API_KEY",
                 ][..],
             ),
             (
                 "codex",
                 &["OPENAI_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENCODE_API_KEY"][..],
+                &[
+                    "ANTHROPIC_API_KEY",
+                    "GEMINI_API_KEY",
+                    "OPENCODE_API_KEY",
+                    "OPENFERENCE_API_KEY",
+                ][..],
             ),
             (
                 "opencode",
                 &["OPENCODE_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"][..],
+                &[
+                    "ANTHROPIC_API_KEY",
+                    "OPENAI_API_KEY",
+                    "GEMINI_API_KEY",
+                    "OPENFERENCE_API_KEY",
+                ][..],
             ),
             (
                 "agy",
                 &["GEMINI_API_KEY"][..],
-                &["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENCODE_API_KEY"][..],
+                &[
+                    "ANTHROPIC_API_KEY",
+                    "OPENAI_API_KEY",
+                    "OPENCODE_API_KEY",
+                    "OPENFERENCE_API_KEY",
+                ][..],
+            ),
+            (
+                "openference",
+                &["OPENFERENCE_API_KEY"][..],
+                &[
+                    "ANTHROPIC_API_KEY",
+                    "OPENAI_API_KEY",
+                    "GEMINI_API_KEY",
+                    "OPENCODE_API_KEY",
+                ][..],
             ),
         ] {
             let names = names_for(id);
@@ -787,6 +830,38 @@ mod bridge_tests {
         for plan in [claude, codex, opencode] {
             assert!(!argv(&plan).contains(TOKEN));
         }
+    }
+
+    /// El valor de una variable que recibe la CLI.
+    fn env_value(plan: TurnPlan, name: &str) -> Option<String> {
+        EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
+            .plus(plan.env)
+            .build()
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.to_string_lossy().into_owned())
+    }
+
+    fn acp_config_of(plan: TurnPlan) -> Value {
+        serde_json::from_str(&env_value(plan, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap()
+    }
+
+    #[test]
+    fn openference_gets_its_provider_with_the_permissions_of_the_turn() {
+        let dir = std::env::temp_dir();
+        let config = acp_config_of(plan_with("openference", None, &[], &dir));
+        assert_eq!(config["enabled_providers"], json!(["openference"]));
+        let options = &config["provider"]["openference"]["options"];
+        assert_eq!(options["baseURL"], "https://api.openference.com/v1");
+        // La clave no va en la configuración: OpenCode la lee de su entorno.
+        assert_eq!(options["apiKey"], "{env:OPENFERENCE_API_KEY}");
+        assert_eq!(config["permission"]["edit"], "ask");
+        assert_eq!(config["permission"]["bash"], "ask");
+
+        // OpenCode de siempre sigue recibiendo solo sus permisos.
+        let opencode = acp_config_of(plan_with("opencode", None, &[], &dir));
+        let keys: Vec<&String> = opencode.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["permission"]);
     }
 
     #[test]

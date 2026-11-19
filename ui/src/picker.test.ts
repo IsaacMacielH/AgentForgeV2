@@ -160,6 +160,12 @@ describe("el estado", () => {
     );
   });
 
+  it("sin comando de sesión, dice lo que falta", () => {
+    const falta = "Falta la variable de entorno OPENFERENCE_API_KEY.";
+    expect(providerNotice(provider({ estado: "sin_sesion", login: null, detalle: falta }))).toBe(falta);
+    expect(providerNotice(provider({ estado: "sin_sesion", login: null }))).toBeNull();
+  });
+
   it("un modelo que ya no está se muestra con su identificador", () => {
     expect(modelName(provider({}), "a")).toBe("Modelo A");
     expect(modelName(provider({}), "otro")).toBe("otro");
