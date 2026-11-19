@@ -504,6 +504,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     attachments: spec.attachments,
                     cwd: spec.cwd.to_owned(),
                     model: spec.model.map(str::to_owned),
+                    effort: spec.effort.map(str::to_owned),
                     resume: spec.resume.map(str::to_owned),
                     session_mode,
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),

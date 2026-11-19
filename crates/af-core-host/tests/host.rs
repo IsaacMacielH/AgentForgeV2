@@ -3035,6 +3035,53 @@ async fn the_chosen_effort_reaches_claude_and_codex() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_chosen_effort_reaches_opencode() {
+    use af_core::model::EstadoProveedor;
+    let core = Core::start_discovering(&[]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    client
+        .wait_probed("opencode", EstadoProveedor::Disponible)
+        .await;
+    // El sondeo fija cada modelo y lee los niveles que admite, no solo los del predeterminado.
+    let opencode = client.provider("opencode").await;
+    let efforts = |id: &str| {
+        opencode
+            .modelos
+            .iter()
+            .find(|model| model.id == id)
+            .map(|model| model.esfuerzos.clone())
+            .unwrap()
+    };
+    assert_eq!(efforts("falso/uno"), ["low", "medium", "high"]);
+    assert_eq!(efforts("falso/dos"), ["low", "max"]);
+
+    let id = client.new_conversation(&folder).await;
+    let set = |model: &str, effort: &str| Command::SetAgent {
+        conversation: id.clone(),
+        agent: "opencode".to_owned(),
+        model: Some(model.to_owned()),
+        effort: Some(effort.to_owned()),
+    };
+    // `falso/dos` no tiene el nivel intermedio.
+    assert!(matches!(
+        client.call(set("falso/dos", "medium")).await,
+        CommandResult::Error {
+            code: ErrorCode::BadRequest,
+            ..
+        }
+    ));
+    assert_eq!(
+        client.call(set("falso/uno", "high")).await,
+        CommandResult::Done
+    );
+    client.say(&id, "args").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let args = client.last_text(&id).await;
+    assert!(args.contains(r#""effort":"high""#), "{args}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn presets_favorites_and_what_was_read_survive_a_restart() {
     use af_core::model::{EstadoProveedor, OrigenModelos};
     let mut core = Core::start_discovering(&[]);

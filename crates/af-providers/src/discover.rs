@@ -196,17 +196,6 @@ fn codex_models(list: &Value) -> Vec<ModeloInfo> {
 
 async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> Probe {
     let cwd = work.to_string_lossy().into_owned();
-    let requests = [
-        Rpc::call(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientCapabilities": {},
-                "clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")},
-            }),
-        ),
-        Rpc::call("session/new", json!({"cwd": cwd, "mcpServers": []})),
-    ];
     // La sesión de este sondeo no debe aparecer entre las del usuario.
     let mut extra = Vec::new();
     if let Some(name) = &manifest.acp.estado_env {
@@ -218,17 +207,156 @@ async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> 
     for (name, value) in &manifest.acp.sin_config_repo {
         extra.push((name.clone(), value.clone()));
     }
-    let answers = run_rpc(manifest, executable, work, &requests, extra).await;
-    match answers.get(&2) {
-        Some(session) if session.get("__error_code") == Some(&json!(-32000)) => {
-            Probe::state(EstadoProveedor::SinSesion)
-        }
-        Some(session) if session.get("sessionId").is_some() => Probe {
-            modelos: acp_models(session),
-            ..Probe::state(EstadoProveedor::Disponible)
-        },
-        _ => Probe::state(EstadoProveedor::SinComprobar),
+    let args = manifest.argumentos.iter().map(OsString::from).collect();
+    let Ok(mut handle) = af_process::spawn(spec_for(manifest, executable, work, args, extra)).await
+    else {
+        return Probe::state(EstadoProveedor::SinComprobar);
+    };
+    let Some(stdin) = handle.stdin() else {
+        return Probe::state(EstadoProveedor::SinComprobar);
+    };
+    let mut events = handle.events();
+    let Some(initialized) = acp_ask(
+        &stdin,
+        &mut events,
+        1,
+        "initialize",
+        json!({
+            "protocolVersion": 1,
+            "clientCapabilities": {},
+            "clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")},
+        }),
+    )
+    .await
+    else {
+        return Probe::state(EstadoProveedor::SinComprobar);
+    };
+    if initialized.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
+        return Probe::state(EstadoProveedor::SinComprobar);
     }
+    let Some(session) = acp_ask(
+        &stdin,
+        &mut events,
+        2,
+        "session/new",
+        json!({"cwd": cwd, "mcpServers": []}),
+    )
+    .await
+    else {
+        return Probe::state(EstadoProveedor::SinComprobar);
+    };
+    if session.get("__error_code") == Some(&json!(-32000)) {
+        stdin.close().await;
+        handle.cancel(Duration::from_millis(200));
+        return Probe::state(EstadoProveedor::SinSesion);
+    }
+    let Some(session_id) = session.get("sessionId").and_then(Value::as_str) else {
+        return Probe::state(EstadoProveedor::SinComprobar);
+    };
+    let session_id = session_id.to_owned();
+    let mut modelos = acp_models(&session);
+    // Los niveles de esfuerzo dependen del modelo: se fija cada uno en la misma sesión y se leen los
+    // que ofrece. Solo se hace si el agente los anuncia; los turnos no gastan tokens.
+    if let Some(models) = modelos.as_mut()
+        && acp_offers_effort(&session)
+    {
+        let mut efforts = HashMap::new();
+        for (index, model) in models.iter().enumerate() {
+            let answer = acp_ask(
+                &stdin,
+                &mut events,
+                3 + index as u64,
+                "session/set_config_option",
+                json!({"sessionId": session_id, "configId": "model", "value": model.id}),
+            )
+            .await;
+            if let Some(answer) = answer
+                && answer.get("__error_code").is_none()
+            {
+                efforts.insert(model.id.clone(), acp_efforts(&answer));
+            }
+        }
+        for model in models.iter_mut() {
+            model.esfuerzos = efforts.get(&model.id).cloned().unwrap_or_default();
+        }
+    }
+    stdin.close().await;
+    handle.cancel(Duration::from_millis(200));
+    Probe {
+        modelos,
+        ..Probe::state(EstadoProveedor::Disponible)
+    }
+}
+
+/// Una petición ACP y su respuesta. Las notificaciones que llegan entre medias se ignoran.
+async fn acp_ask(
+    stdin: &af_process::StdinSender,
+    events: &mut tokio::sync::mpsc::Receiver<ProcessEvent>,
+    id: u64,
+    method: &str,
+    params: Value,
+) -> Option<Value> {
+    let mut message = json!({"jsonrpc": "2.0", "id": id, "method": method});
+    if !params.is_null() {
+        message["params"] = params;
+    }
+    let mut bytes = message.to_string().into_bytes();
+    bytes.push(b'\n');
+    stdin.write(bytes).await.ok()?;
+    loop {
+        match events.recv().await? {
+            ProcessEvent::Stdout(line) => {
+                let Ok(value) = serde_json::from_slice::<Value>(line.as_bytes()) else {
+                    continue;
+                };
+                if value.get("id").and_then(Value::as_u64) != Some(id) {
+                    continue;
+                }
+                return Some(match value.get("error") {
+                    Some(error) => json!({"__error_code": error.get("code")}),
+                    None => value.get("result").cloned().unwrap_or(Value::Null),
+                });
+            }
+            ProcessEvent::Exited(_) => return None,
+            _ => {}
+        }
+    }
+}
+
+/// Si la sesión anuncia la opción `effort`.
+fn acp_offers_effort(session: &Value) -> bool {
+    session
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .is_some_and(|options| {
+            options
+                .iter()
+                .any(|option| option.get("id").and_then(Value::as_str) == Some("effort"))
+        })
+}
+
+/// Los niveles de esfuerzo de una respuesta de `session/set_config_option`. `default` no es un nivel:
+/// es lo que AgentForge llama «Auto».
+fn acp_efforts(answer: &Value) -> Vec<String> {
+    answer
+        .get("configOptions")
+        .and_then(Value::as_array)
+        .and_then(|options| {
+            options
+                .iter()
+                .find(|option| option.get("id").and_then(Value::as_str) == Some("effort"))
+        })
+        .and_then(|option| option.get("options"))
+        .and_then(Value::as_array)
+        .map(|levels| {
+            levels
+                .iter()
+                .filter_map(|level| level.get("value")?.as_str())
+                .filter(|value| *value != "default")
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn acp_models(session: &Value) -> Option<Vec<ModeloInfo>> {
@@ -511,6 +639,33 @@ mod tests {
         assert_eq!(models[0].id, "o/x");
         assert_eq!(models[0].nombre, "o/X");
         assert_eq!(acp_models(&json!({"configOptions": []})), None);
+    }
+
+    #[test]
+    fn acp_says_the_effort_levels_of_the_model_it_just_chose() {
+        let answer = json!({"configOptions": [
+            {"id": "model", "options": [{"value": "o/x"}]},
+            {"id": "effort", "category": "thought_level", "options": [
+                {"value": "low", "name": "Low"},
+                {"value": "high", "name": "High"},
+                {"value": "default", "name": "Default"},
+            ]},
+        ]});
+        assert_eq!(acp_efforts(&answer), ["low", "high"]);
+        assert!(acp_efforts(&json!({})).is_empty());
+        assert!(acp_efforts(&json!({"configOptions": [{"id": "model"}]})).is_empty());
+    }
+
+    #[test]
+    fn acp_only_probes_efforts_when_its_session_announces_them() {
+        assert!(acp_offers_effort(&json!({"configOptions": [
+            {"id": "model"},
+            {"id": "effort", "options": []},
+        ]})));
+        assert!(!acp_offers_effort(
+            &json!({"configOptions": [{"id": "model"}]})
+        ));
+        assert!(!acp_offers_effort(&json!({})));
     }
 
     #[test]

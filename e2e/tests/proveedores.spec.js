@@ -240,6 +240,49 @@ test("con sondeo: el esfuerzo se elige con el modelo, llega a la CLI y sobrevive
   await expect(page.getByTestId("agent-effort")).toHaveText("Bajo");
 });
 
+test("con sondeo: el esfuerzo de OpenCode se elige con el modelo y llega a la CLI", async () => {
+  conSondeo();
+  const ventana = await entorno.open();
+  const { page } = ventana;
+  await openConversation(page);
+  await abrirSelector(page);
+  await page.getByTestId("agent-search").fill("falso/uno");
+  const fila = page.locator(
+    '[data-testid="model-row"][data-provider="opencode"][data-model="falso/uno"]',
+  );
+  await expect(fila).toBeVisible({ timeout: 20_000 });
+  await fila.click();
+  // OpenCode no dice cuál usa por defecto, pero sí sus niveles.
+  await expect(page.getByTestId("agent-panel")).toBeVisible();
+  await expect(page.getByTestId("effort-auto")).toBeFocused();
+  await expect(page.getByTestId("effort-hint")).toHaveText("Auto usa el nivel de OpenCode.");
+  await expect(page.locator('[data-testid^="effort-"][role="radio"]')).toHaveText([
+    "Auto",
+    "Bajo",
+    "Medio",
+    "Alto",
+  ]);
+  await page.getByTestId("effort-high").click();
+  await expect(page.getByTestId("agent-effort")).toHaveText("Alto");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("agent-panel")).toBeHidden();
+  await sayDone(page, "args");
+  await expect(lastAnswer(page)).toContainText('"effort":"high"');
+
+  // Otro modelo de OpenCode ofrece otros niveles.
+  await abrirSelector(page);
+  await page.getByTestId("agent-search").fill("falso/dos");
+  await page
+    .locator('[data-testid="model-row"][data-provider="opencode"][data-model="falso/dos"]')
+    .click();
+  await expect(page.locator('[data-testid^="effort-"][role="radio"]')).toHaveText([
+    "Auto",
+    "Bajo",
+    "Máximo",
+  ]);
+  await page.keyboard.press("Escape");
+});
+
 test("los presets, los favoritos y lo último elegido sobreviven a reiniciar", async () => {
   conSondeo();
   let ventana = await entorno.open();

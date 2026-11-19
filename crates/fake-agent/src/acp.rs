@@ -30,6 +30,39 @@ pub fn wanted(args: &[String]) -> bool {
     args.first().is_some_and(|arg| arg == "acp")
 }
 
+const MODELS: [(&str, &str); 2] = [("falso/uno", "falso/Uno"), ("falso/dos", "falso/Dos")];
+
+/// Los niveles de esfuerzo que da cada modelo. `falso/dos` no tiene el intermedio, como los reales.
+fn efforts_of(model: &str) -> &'static [&'static str] {
+    if model == "falso/dos" {
+        &["low", "max"]
+    } else {
+        &["low", "medium", "high"]
+    }
+}
+
+/// Lo que devuelve `session/new` y cada cambio de modelo, con el esfuerzo que admite ese modelo.
+fn config_options(model: &str) -> Value {
+    let models: Vec<Value> = MODELS
+        .iter()
+        .map(|(value, name)| json!({"value": value, "name": name}))
+        .collect();
+    let mut efforts: Vec<Value> = efforts_of(model)
+        .iter()
+        .map(|value| json!({"value": value, "name": value}))
+        .collect();
+    efforts.push(json!({"value": "default", "name": "Default"}));
+    json!([
+        {"id": "mode", "currentValue": "build", "options": [
+            {"value": "build", "name": "Build"},
+            {"value": "plan", "name": "Plan"},
+        ]},
+        {"id": "model", "currentValue": model, "options": models},
+        {"id": "effort", "name": "Effort", "category": "thought_level",
+         "currentValue": "default", "options": efforts},
+    ])
+}
+
 fn send(mut value: Value) -> io::Result<()> {
     value["jsonrpc"] = json!("2.0");
     let mut out = io::stdout().lock();
@@ -139,6 +172,7 @@ fn prompt_turn(
     cwd: &str,
     config: &Value,
     mode: Option<&str>,
+    effort: Option<&str>,
     server: Option<&Value>,
     mcp_names: &[String],
     id: &Value,
@@ -255,7 +289,7 @@ fn prompt_turn(
         return Ok(Some(3));
     } else if position("args").is_some() {
         let description = json!({
-            "cwd": cwd, "mode": mode, "config": config,
+            "cwd": cwd, "mode": mode, "effort": effort, "config": config,
             "project_config_disabled": env::var_os("OPENCODE_DISABLE_PROJECT_CONFIG").is_some(),
             "state": env::var("XDG_STATE_HOME").ok(),
         });
@@ -296,6 +330,7 @@ pub fn run() -> io::Result<u8> {
         .unwrap_or(Value::Null);
     let mut cwd = String::from(".");
     let mut mode: Option<String> = None;
+    let mut effort: Option<String> = None;
     // El servidor de AgentForge que trajo `session/new` o `session/load`.
     let mut server: Option<Value> = None;
     // Los nombres de todos los `mcpServers` de la sesión, para la palabra `mcp`.
@@ -358,13 +393,7 @@ pub fn run() -> io::Result<u8> {
                 let _ = fs::write(sessions_dir().join(&session), "0");
                 send(json!({"id": id, "result": {
                     "sessionId": session,
-                    "configOptions": [
-                        {"id": "mode", "currentValue": "build"},
-                        {"id": "model", "currentValue": "falso", "options": [
-                            {"value": "falso/uno", "name": "falso/Uno"},
-                            {"value": "falso/dos", "name": "falso/Dos"},
-                        ]},
-                    ],
+                    "configOptions": config_options("falso/uno"),
                 }}))?;
             }
             Some("session/load") => {
@@ -381,10 +410,24 @@ pub fn run() -> io::Result<u8> {
                 }
             }
             Some("session/set_config_option") => {
-                if text("configId") == "mode" {
-                    mode = Some(text("value"));
+                let value = text("value");
+                match text("configId").as_str() {
+                    "mode" => {
+                        mode = Some(value);
+                        send(json!({"id": id, "result": {}}))?;
+                    }
+                    // Como OpenCode: el esfuerzo que admite el modelo cambia con el modelo.
+                    "model" => {
+                        send(json!({"id": id, "result": {
+                            "configOptions": config_options(&value),
+                        }}))?;
+                    }
+                    "effort" => {
+                        effort = Some(value);
+                        send(json!({"id": id, "result": {}}))?;
+                    }
+                    _ => send(json!({"id": id, "result": {}}))?,
                 }
-                send(json!({"id": id, "result": {}}))?;
             }
             Some("session/prompt") => {
                 let session = text("sessionId");
@@ -400,6 +443,7 @@ pub fn run() -> io::Result<u8> {
                     &cwd,
                     &config,
                     mode.as_deref(),
+                    effort.as_deref(),
                     server.as_ref(),
                     &mcp_names,
                     &id,

@@ -52,7 +52,7 @@ El botón con el nombre del agente, junto al cuadro de escribir, abre el selecto
 
 - Cada CLI aparece con su estado: disponible, sin comprobar, sin sesión o sin instalar.
 - Debajo, sus modelos y sus límites de uso, si la CLI los informa.
-- Si el modelo tiene **niveles de esfuerzo** (cuánto piensa antes de responder), al elegirlo el selector sigue abierto con **Esfuerzo**: Auto, Bajo, Medio, Alto… «Auto» deja que decida la CLI. El nivel sale junto al modelo en el botón, vale para toda la conversación (en Orquestar, para el orquestador) y la siguiente conversación empieza con él. Claude y Codex los tienen; OpenCode y Agy, todavía no.
+- Si el modelo tiene **niveles de esfuerzo** (cuánto piensa antes de responder), al elegirlo el selector sigue abierto con **Esfuerzo**: Auto, Bajo, Medio, Alto… «Auto» deja que decida la CLI. El nivel sale junto al modelo en el botón, vale para toda la conversación (en Orquestar, para el orquestador) y la siguiente conversación empieza con él. Claude, Codex y OpenCode los tienen; Agy, todavía no.
 - Puedes marcar modelos como **favoritos** y guardar combinaciones como **presets**. Un preset guarda el agente y el modelo, no el esfuerzo.
 - «Comprobar de nuevo» vuelve a buscar las CLIs instaladas.
 

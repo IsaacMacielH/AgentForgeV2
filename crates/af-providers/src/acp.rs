@@ -28,6 +28,8 @@ pub struct AcpTurn {
     pub cwd: String,
     /// El modelo. Sin valor, el del agente.
     pub model: Option<String>,
+    /// El nivel de esfuerzo. Sin valor, el del agente.
+    pub effort: Option<String>,
     /// La sesión que se reanuda.
     pub resume: Option<String>,
     /// La opción `mode` de la sesión.
@@ -76,6 +78,8 @@ pub struct AcpDriver {
     session: Option<String>,
     /// Lo que quedó por configurar antes del prompt.
     config: Vec<(String, String)>,
+    /// La opción que se está fijando, para leer lo que devuelve el agente.
+    config_in_flight: Option<String>,
     replaying: bool,
     text_open: bool,
     message: Option<String>,
@@ -92,6 +96,25 @@ pub struct AcpDriver {
 
 fn string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::to_owned)
+}
+
+/// Los niveles de esfuerzo que devuelve el agente al fijar una opción. Sin `configOptions` no se sabe y
+/// devuelve `None`; con ellos pero sin la opción, `Some` vacío.
+fn offered_efforts(result: &Value) -> Option<Vec<String>> {
+    let options = result.get("configOptions")?.as_array()?;
+    let levels = options
+        .iter()
+        .find(|option| option.get("id").and_then(Value::as_str) == Some("effort"))
+        .and_then(|option| option.get("options"))
+        .and_then(Value::as_array);
+    Some(
+        levels
+            .into_iter()
+            .flatten()
+            .filter_map(|level| level.get("value")?.as_str())
+            .map(str::to_owned)
+            .collect(),
+    )
 }
 
 fn line(mut value: Value) -> Action {
@@ -171,6 +194,7 @@ impl AcpDriver {
             requests: HashMap::new(),
             session: None,
             config: Vec::new(),
+            config_in_flight: None,
             replaying: false,
             text_open: false,
             message: None,
@@ -327,6 +351,7 @@ impl AcpDriver {
         let wanted = [
             ("mode", self.turn.session_mode.clone()),
             ("model", self.turn.model.clone()),
+            ("effort", self.turn.effort.clone()),
         ];
         for (id, value) in wanted {
             let Some(value) = value else {
@@ -358,6 +383,7 @@ impl AcpDriver {
         };
         if !self.config.is_empty() {
             let (id, value) = self.config.remove(0);
+            self.config_in_flight = Some(id.clone());
             return vec![self.call(
                 Request::Config,
                 "session/set_config_option",
@@ -440,6 +466,11 @@ impl AcpDriver {
             if kind == Request::Open && self.turn.resume.is_some() {
                 self.session_gone = true;
             }
+            // Un nivel que el agente ya no admite no hunde el turno: se sigue sin él.
+            let configured = self.config_in_flight.take();
+            if kind == Request::Config && configured.as_deref() == Some("effort") {
+                return self.next_step();
+            }
             let class = if code == Some(AUTH_REQUIRED) {
                 ProviderErrorKind::Auth
             } else {
@@ -451,9 +482,23 @@ impl AcpDriver {
         match kind {
             Request::Initialize => self.on_initialized(result),
             Request::Open => self.on_opened(result),
-            Request::Config => self.next_step(),
+            Request::Config => self.on_configured(result),
             Request::Prompt => self.on_prompt_done(result),
         }
+    }
+
+    /// Tras fijar una opción. Si era el modelo y el nivel de esfuerzo ya no está entre los que ofrece,
+    /// se descarta en vez de mandar una orden que el agente rechazaría.
+    fn on_configured(&mut self, result: &Value) -> Vec<Action> {
+        let in_flight = self.config_in_flight.take();
+        if in_flight.as_deref() == Some("model")
+            && let Some(index) = self.config.iter().position(|(id, _)| id == "effort")
+            && let Some(levels) = offered_efforts(result)
+            && !levels.contains(&self.config[index].1)
+        {
+            self.config.remove(index);
+        }
+        self.next_step()
     }
 
     fn on_permission(&mut self, id: Value, params: &Value) -> Vec<Action> {
@@ -868,6 +913,113 @@ mod tests {
         assert_eq!(sent[2]["params"]["value"], "build");
         assert_eq!(driver.outcome(), Some(&Outcome::Success));
         assert!(actions.contains(&Action::Stop));
+    }
+
+    #[test]
+    fn the_effort_is_configured_after_the_model() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            model: Some("falso/dos".to_owned()),
+            effort: Some("high".to_owned()),
+            ..turn()
+        });
+        let mut actions = driver.start();
+        for line in [
+            r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+            r#"{"id":2,"result":{"sessionId":"s","configOptions":[
+                {"id":"mode"},
+                {"id":"model","options":[{"value":"falso/dos"}]},
+                {"id":"effort","options":[{"value":"low"},{"value":"high"}]}
+            ]}}"#,
+            r#"{"id":3,"result":{}}"#,
+            r#"{"id":4,"result":{"configOptions":[
+                {"id":"effort","options":[{"value":"low"},{"value":"high"}]}
+            ]}}"#,
+            r#"{"id":5,"result":{}}"#,
+        ] {
+            actions.extend(driver.on_line(line.as_bytes()));
+        }
+        let sent = written(&actions);
+        let configured: Vec<(&str, &str)> = sent
+            .iter()
+            .filter(|message| {
+                message.get("method").and_then(Value::as_str) == Some("session/set_config_option")
+            })
+            .map(|message| {
+                (
+                    message["params"]["configId"].as_str().unwrap(),
+                    message["params"]["value"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            configured,
+            [
+                ("mode", "build"),
+                ("model", "falso/dos"),
+                ("effort", "high")
+            ]
+        );
+        assert_eq!(sent.last().unwrap()["method"], "session/prompt");
+    }
+
+    #[test]
+    fn an_effort_the_model_no_longer_offers_is_not_sent() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            model: Some("falso/dos".to_owned()),
+            effort: Some("high".to_owned()),
+            ..turn()
+        });
+        let mut actions = driver.start();
+        for line in [
+            r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+            r#"{"id":2,"result":{"sessionId":"s","configOptions":[
+                {"id":"mode"},
+                {"id":"model","options":[{"value":"falso/dos"}]},
+                {"id":"effort","options":[{"value":"low"},{"value":"high"}]}
+            ]}}"#,
+            r#"{"id":3,"result":{}}"#,
+            r#"{"id":4,"result":{"configOptions":[
+                {"id":"effort","options":[{"value":"low"}]}
+            ]}}"#,
+        ] {
+            actions.extend(driver.on_line(line.as_bytes()));
+        }
+        let sent = written(&actions);
+        let configs: Vec<&str> = sent
+            .iter()
+            .filter(|message| {
+                message.get("method").and_then(Value::as_str) == Some("session/set_config_option")
+            })
+            .filter_map(|message| message["params"]["configId"].as_str())
+            .collect();
+        assert_eq!(configs, ["mode", "model"]);
+        assert_eq!(sent.last().unwrap()["method"], "session/prompt");
+    }
+
+    #[test]
+    fn an_effort_the_agent_rejects_does_not_fail_the_turn() {
+        let mut driver = AcpDriver::new(AcpTurn {
+            model: Some("falso/dos".to_owned()),
+            effort: Some("high".to_owned()),
+            ..turn()
+        });
+        let mut actions = driver.start();
+        for line in [
+            r#"{"id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}"#,
+            r#"{"id":2,"result":{"sessionId":"s","configOptions":[
+                {"id":"mode"},
+                {"id":"model","options":[{"value":"falso/dos"}]},
+                {"id":"effort","options":[{"value":"low"},{"value":"high"}]}
+            ]}}"#,
+            r#"{"id":3,"result":{}}"#,
+            r#"{"id":4,"result":{}}"#,
+            r#"{"id":5,"error":{"code":-32602,"message":"nivel no válido"}}"#,
+        ] {
+            actions.extend(driver.on_line(line.as_bytes()));
+        }
+        let sent = written(&actions);
+        assert_eq!(sent.last().unwrap()["method"], "session/prompt");
+        assert_eq!(driver.outcome(), None);
     }
 
     #[test]
