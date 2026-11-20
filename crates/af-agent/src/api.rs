@@ -131,6 +131,46 @@ pub enum Delta {
     Reasoning(String),
 }
 
+/// El razonamiento y el texto de un `content`. Suele ser una cadena, pero Openference lo manda a veces como
+/// lista de bloques: `[{"type": "thinking", "thinking": [{"type": "text", "text": "…"}]}, {"type": "text",
+/// "text": "V"}]`. Leer solo cadenas perdía el razonamiento y la primera letra de la respuesta.
+fn content_parts(content: Option<&Value>) -> (String, String) {
+    fn texts(value: &Value, out: &mut String) {
+        match value {
+            Value::String(text) => out.push_str(text),
+            Value::Array(items) => items.iter().for_each(|item| texts(item, out)),
+            Value::Object(item) => {
+                if let Some(text) = item.get("text") {
+                    texts(text, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut reasoning = String::new();
+    let mut text = String::new();
+    match content {
+        Some(Value::String(plain)) => text.push_str(plain),
+        Some(Value::Array(blocks)) => {
+            for block in blocks {
+                match block.get("type").and_then(Value::as_str) {
+                    Some("thinking" | "reasoning") => {
+                        for key in ["thinking", "reasoning", "text"] {
+                            if let Some(value) = block.get(key) {
+                                texts(value, &mut reasoning);
+                                break;
+                            }
+                        }
+                    }
+                    _ => texts(block, &mut text),
+                }
+            }
+        }
+        _ => {}
+    }
+    (reasoning, text)
+}
+
 /// Lo que dejó una respuesta entera.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Completion {
@@ -174,9 +214,7 @@ impl Completion {
             .and_then(Value::as_str)
             .map(str::to_owned);
         let message = choice.get("message").unwrap_or(&Value::Null);
-        if let Some(text) = message.get("content").and_then(Value::as_str) {
-            text.clone_into(&mut completion.text);
-        }
+        completion.text = content_parts(message.get("content")).1;
         for call in message
             .get("tool_calls")
             .and_then(Value::as_array)
@@ -230,11 +268,13 @@ impl Completion {
                 break;
             }
         }
-        if let Some(text) = delta.get("content").and_then(Value::as_str)
-            && !text.is_empty()
-        {
-            self.text.push_str(text);
-            deltas.push(Delta::Text(text.to_owned()));
+        let (reasoning, text) = content_parts(delta.get("content"));
+        if !reasoning.is_empty() {
+            deltas.push(Delta::Reasoning(reasoning));
+        }
+        if !text.is_empty() {
+            self.text.push_str(&text);
+            deltas.push(Delta::Text(text));
         }
         for call in delta
             .get("tool_calls")
@@ -385,7 +425,7 @@ impl Api {
             match sse_payload(&line) {
                 Some(Payload::Done) => break,
                 Some(Payload::Data(chunk)) => {
-                    if let Some(error) = chunk.get("error") {
+                    if let Some(error) = chunk.get("error").filter(|error| !error.is_null()) {
                         return Err(ApiError::from_body(
                             status,
                             &json!({"error": error}).to_string(),
@@ -426,15 +466,20 @@ impl Api {
         }
         let value: Value = serde_json::from_str(&text).map_err(|error| ApiError {
             status: Some(status),
-            message: format!("La respuesta no es JSON: {error}"),
+            message: format!(
+                "La respuesta no es JSON: {error}: {}",
+                text.chars().take(300).collect::<String>()
+            ),
         })?;
-        if let Some(error) = value.get("error") {
+        if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
             return Err(ApiError::from_body(
                 status,
                 &json!({"error": error}).to_string(),
             ));
         }
-        Ok(Completion::from_response(&value))
+        let mut completion = Completion::from_response(&value);
+        completion.raw.push(text);
+        Ok(completion)
     }
 }
 
@@ -452,6 +497,47 @@ mod tests {
         assert_eq!(sse_payload(": keep-alive"), None);
         assert_eq!(sse_payload(""), None);
         assert_eq!(sse_payload("event: message"), None);
+    }
+
+    /// Trozos copiados del stream real de Openference del 2026-11-20 (H10-28).
+    #[test]
+    fn content_as_blocks_gives_reasoning_and_keeps_the_first_letter() {
+        let mut completion = Completion::default();
+        let mut deltas = Vec::new();
+        for chunk in [
+            json!({"choices": [{"index": 0, "delta": {"role": "assistant", "index": 0, "content": ""}, "finish_reason": null}]}),
+            json!({"choices": [{"index": 0, "delta": {"index": 0, "content": [
+                {"type": "thinking", "thinking": [{"type": "text", "text": "Let"}], "closed": true}
+            ]}, "finish_reason": null}]}),
+            json!({"choices": [{"index": 0, "delta": {"index": 0, "content": [
+                {"type": "thinking", "thinking": [{"type": "text", "text": "."}], "closed": true},
+                {"type": "text", "text": "V"}
+            ]}, "finish_reason": null}]}),
+            json!({"choices": [{"index": 0, "delta": {"index": 0, "content": "oy a leer"}, "finish_reason": null}]}),
+        ] {
+            deltas.extend(completion.absorb(&chunk));
+        }
+        assert_eq!(completion.text, "Voy a leer");
+        assert_eq!(
+            deltas,
+            [
+                Delta::Reasoning("Let".into()),
+                Delta::Reasoning(".".into()),
+                Delta::Text("V".into()),
+                Delta::Text("oy a leer".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_null_error_is_not_an_error() {
+        let mut completion = Completion::default();
+        completion
+            .absorb(&json!({"error": null, "choices": [{"index": 0, "delta": {"content": "ok"}}]}));
+        assert_eq!(completion.text, "ok");
+        let whole = Completion::from_response(&json!({"error": null, "choices": [{"index": 0,
+            "finish_reason": "stop", "message": {"content": [{"type": "text", "text": "ok"}]}}]}));
+        assert_eq!(whole.text, "ok");
     }
 
     #[test]

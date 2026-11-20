@@ -225,10 +225,13 @@ impl Agent {
                             );
                         }
                         completion = whole;
-                        "valió"
+                        "valió".to_owned()
                     }
-                    Ok(_) => "también rota",
-                    Err(_) => "falló",
+                    Ok(whole) => {
+                        session.log_raw(&self.setup.state_dir, step, &whole.raw);
+                        "también rota".to_owned()
+                    }
+                    Err(error) => format!("falló: {}", error.message),
                 };
                 retry = Some(outcome);
             }
