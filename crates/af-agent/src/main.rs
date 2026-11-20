@@ -32,6 +32,9 @@ use crate::api::{Api, ApiError};
 use crate::out::Out;
 use crate::state::{Model, Session};
 
+/// La variable con la clave. Solo la lee este proceso: no se pasa a los comandos ni a los servidores MCP.
+pub(crate) const KEY_ENV: &str = "AF_AGENT_KEY";
+
 /// El error de ACP que el núcleo entiende como «sin sesión».
 const AUTH_REQUIRED: i64 = -32000;
 const INVALID_PARAMS: i64 = -32602;
@@ -56,23 +59,22 @@ impl Setup {
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or(Value::Null);
-        let text = |key: &str| {
-            config
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        };
+        let text = |key: &str| config.get(key).and_then(Value::as_str).map(str::to_owned);
         Self {
-            key: env::var("AF_AGENT_KEY")
+            key: env::var(KEY_ENV)
                 .ok()
                 .map(|key| key.trim().to_owned())
                 .filter(|key| !key.is_empty()),
-            base_url: text("base_url").unwrap_or_else(|| "https://api.openference.com/v1".to_owned()),
+            base_url: text("base_url")
+                .unwrap_or_else(|| "https://api.openference.com/v1".to_owned()),
             provider: text("proveedor").unwrap_or_else(|| "la API".to_owned()),
             default_model: text("modelo"),
             state_dir: env::var_os("AF_AGENT_STATE")
                 .filter(|dir| !dir.is_empty())
-                .map_or_else(|| env::temp_dir().join("af-agent").join("estado"), PathBuf::from),
+                .map_or_else(
+                    || env::temp_dir().join("af-agent").join("estado"),
+                    PathBuf::from,
+                ),
             repo_config: env::var_os("AF_AGENT_NO_REPO_CONFIG").is_none(),
             config,
         }
@@ -117,7 +119,11 @@ impl Agent {
             ));
         };
         let failed = |error: ApiError| {
-            let code = if error.is_auth() { AUTH_REQUIRED } else { INTERNAL };
+            let code = if error.is_auth() {
+                AUTH_REQUIRED
+            } else {
+                INTERNAL
+            };
             (code, error.message)
         };
         let api = Api::new(&self.setup.base_url, &key).map_err(failed)?;
@@ -125,7 +131,10 @@ impl Agent {
         if models.is_empty() {
             return Err((
                 INTERNAL,
-                format!("{} no ofrece ningún modelo de texto a esta clave.", self.setup.provider),
+                format!(
+                    "{} no ofrece ningún modelo de texto a esta clave.",
+                    self.setup.provider
+                ),
             ));
         }
         self.models = models;
@@ -144,9 +153,9 @@ impl Agent {
     }
 
     fn options(&self, session: &str) -> Value {
-        self.sessions
-            .get(session)
-            .map_or(Value::Null, |session| state::config_options(&self.models, session))
+        self.sessions.get(session).map_or(Value::Null, |session| {
+            state::config_options(&self.models, session)
+        })
     }
 
     fn open(&mut self, id: &Value, params: &Value, load: bool) {
@@ -176,7 +185,11 @@ impl Agent {
             }
         };
         if let Err(error) = session.save(&self.setup.state_dir) {
-            self.out.error(id, INTERNAL, &format!("no se pudo guardar la sesión: {error}"));
+            self.out.error(
+                id,
+                INTERNAL,
+                &format!("no se pudo guardar la sesión: {error}"),
+            );
             return;
         }
         let specs = params
@@ -191,8 +204,10 @@ impl Agent {
         if load {
             self.out.result(id, json!({"configOptions": options}));
         } else {
-            self.out
-                .result(id, json!({"sessionId": session_id, "configOptions": options}));
+            self.out.result(
+                id,
+                json!({"sessionId": session_id, "configOptions": options}),
+            );
         }
     }
 

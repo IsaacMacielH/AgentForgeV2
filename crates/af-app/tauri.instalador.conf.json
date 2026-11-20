@@ -7,7 +7,7 @@
     "targets": ["nsis"],
     "publisher": "Isaac",
     "shortDescription": "Entorno de escritorio que orquesta CLIs de agentes",
-    "externalBin": ["binaries/af-core-host", "binaries/af-mcp"],
+    "externalBin": ["binaries/af-core-host", "binaries/af-mcp", "binaries/af-agent"],
     "windows": {
       "nsis": {
         "installMode": "currentUser",

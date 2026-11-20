@@ -73,8 +73,12 @@ pub async fn locate(manifest: &Manifest, donde: &DondeEjecutar) -> Result<Execut
             LocateError::NotThere(manifest.nombre.clone(), format!("WSL ({distro})"))
         });
     }
+    let beside = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf));
     candidates(
         manifest,
+        beside.as_deref(),
         env::var_os("PATH").as_deref(),
         env::var_os("LOCALAPPDATA").as_deref(),
         env::var_os("APPDATA").as_deref(),
@@ -92,14 +96,25 @@ fn not_found(manifest: &Manifest) -> LocateError {
     )
 }
 
-/// Por orden: las rutas que declara el manifiesto y, después, sus nombres en el `PATH`.
+/// Por orden: lo que viaja con AgentForge (junto al núcleo), las rutas que declara el manifiesto y,
+/// después, sus nombres en el `PATH`.
 fn candidates(
     manifest: &Manifest,
+    beside: Option<&Path>,
     path: Option<&OsStr>,
     local_app_data: Option<&OsStr>,
     app_data: Option<&OsStr>,
 ) -> Vec<PathBuf> {
-    let mut found = Vec::new();
+    let mut found: Vec<PathBuf> = beside
+        .map(|dir| {
+            manifest
+                .localizar
+                .junto
+                .iter()
+                .map(|name| dir.join(name))
+                .collect()
+        })
+        .unwrap_or_default();
     let mut under = |base: Option<&OsStr>, relatives: &[String]| {
         if let Some(base) = base {
             found.extend(
@@ -155,6 +170,7 @@ mod tests {
     fn the_declared_paths_go_before_the_path() {
         let list = candidates(
             &manifest(),
+            None,
             Some(OsStr::new(r"C:\uno")),
             Some(OsStr::new(r"C:\local")),
             None,
@@ -167,6 +183,21 @@ mod tests {
                 Path::new(r"C:\uno").join("prueba.cmd"),
             ]
         );
+    }
+
+    #[test]
+    fn what_travels_with_agentforge_goes_first() {
+        let mut manifest = manifest();
+        manifest.localizar.junto = vec!["af-agent.exe".to_owned()];
+        let list = candidates(
+            &manifest,
+            Some(Path::new(r"C:\app")),
+            Some(OsStr::new(r"C:\uno")),
+            None,
+            None,
+        );
+        assert_eq!(list[0], Path::new(r"C:\app").join("af-agent.exe"));
+        assert_eq!(list.len(), 3);
     }
 
     #[tokio::test]

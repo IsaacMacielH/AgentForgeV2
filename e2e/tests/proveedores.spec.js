@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, requestClose, say, target, waitDead, chooseMode, modeOptions, openRoots } from "../harness.js";
+import { Entorno, openConversation, openSettings, requestClose, say, target, waitDead, chooseMode, modeOptions, openRoots } from "../harness.js";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const MANIFIESTOS = resolve(AQUI, "../../crates/af-core-host/tests/manifiestos");
@@ -340,4 +340,46 @@ test("un proveedor nuevo funciona con solo su manifiesto", async () => {
   await say(page, "edit uno.txt");
   await expect(page.getByTestId("approval-summary")).toContainText("Agente de prueba quiere escribir");
   writeFileSync(join(entorno.dir, "marca.txt"), "hecho");
+});
+
+test("con sondeo: la clave de Openference se guarda cifrada, se usa, sobrevive a reiniciar y se quita", async () => {
+  conSondeo();
+  let ventana = await entorno.open();
+  let { page } = ventana;
+  await openSettings(page, "proveedores");
+  const form = () => page.locator('[data-testid="api-key"][data-provider="openference"]');
+  const fila = () => page.locator('[data-testid="provider-detail"][data-provider="openference"]');
+  await expect(form()).toHaveAttribute("data-saved", "false");
+  await expect(fila()).toContainText("Sin sesión", { timeout: 20_000 });
+  await expect(fila()).toContainText("Falta tu clave de API de Openference");
+  // Las CLIs no piden clave.
+  await expect(page.locator('[data-testid="api-key"][data-provider="codex"]')).toHaveCount(0);
+
+  const input = form().getByTestId("api-key-input");
+  await expect(input).toHaveAttribute("type", "password");
+  await expect(form().getByTestId("api-key-save")).toBeDisabled();
+  await input.fill("sk-e2e-secreta-77");
+  await form().getByTestId("api-key-save").click();
+  await expect(form()).toHaveAttribute("data-saved", "true");
+  await expect(input).toHaveValue("");
+  await expect(fila()).toContainText("Disponible", { timeout: 20_000 });
+  expect(await page.content()).not.toContain("sk-e2e-secreta-77");
+  await page.getByTestId("close-settings").click();
+
+  // Con la clave, Openference se elige y responde (aquí, fake-agent por ACP).
+  await openConversation(page);
+  await elegir(page, "openference");
+  await sayDone(page, "hola");
+  await expect(lastAnswer(page)).toContainText("hola");
+
+  await requestClose(ventana.child.pid);
+  await waitDead(ventana.child.pid);
+  await ventana.browser.close().catch(() => {});
+  ventana = await entorno.open();
+  ({ page } = ventana);
+  await openSettings(page, "proveedores");
+  await expect(form()).toHaveAttribute("data-saved", "true");
+  await form().getByTestId("api-key-remove").click();
+  await expect(form()).toHaveAttribute("data-saved", "false");
+  await expect(fila()).toContainText("Sin sesión", { timeout: 20_000 });
 });

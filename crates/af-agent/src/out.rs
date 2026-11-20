@@ -20,7 +20,10 @@ impl Out {
     /// Escribe un mensaje. Si stdout se cerró, el núcleo ya no escucha: se ignora.
     pub fn send(&self, mut value: Value) {
         value["jsonrpc"] = json!("2.0");
-        let _guard = self.lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = self
+            .lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut stdout = io::stdout().lock();
         let _ = serde_json::to_writer(&mut stdout, &value);
         let _ = stdout.write_all(b"\n");

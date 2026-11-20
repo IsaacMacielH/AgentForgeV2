@@ -24,30 +24,36 @@ struct Server {
     next_id: u64,
 }
 
+/// La orden de un servidor MCP. La clave de la API no llega a ningún servidor: solo la lee af-agent.
+fn command_of(spec: &Value) -> io::Result<Command> {
+    let program = spec
+        .get("command")
+        .and_then(Value::as_str)
+        .ok_or_else(|| io::Error::other("servidor MCP sin command"))?;
+    let mut command = Command::new(program);
+    for arg in spec
+        .get("args")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+    {
+        command.arg(arg.as_str().unwrap_or_default());
+    }
+    // ACP manda el entorno como una lista de `{name, value}`.
+    for item in spec
+        .get("env")
+        .and_then(Value::as_array)
+        .map_or(&[][..], Vec::as_slice)
+    {
+        let field = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
+        command.env(field("name"), field("value"));
+    }
+    command.env_remove(crate::KEY_ENV);
+    Ok(command)
+}
+
 impl Server {
     fn spawn(spec: &Value) -> io::Result<Self> {
-        let program = spec
-            .get("command")
-            .and_then(Value::as_str)
-            .ok_or_else(|| io::Error::other("servidor MCP sin command"))?;
-        let mut command = Command::new(program);
-        for arg in spec
-            .get("args")
-            .and_then(Value::as_array)
-            .map_or(&[][..], Vec::as_slice)
-        {
-            command.arg(arg.as_str().unwrap_or_default());
-        }
-        // ACP manda el entorno como una lista de `{name, value}`.
-        for item in spec
-            .get("env")
-            .and_then(Value::as_array)
-            .map_or(&[][..], Vec::as_slice)
-        {
-            let field = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default();
-            command.env(field("name"), field("value"));
-        }
-        let mut child = command
+        let mut child = command_of(spec)?
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -232,7 +238,9 @@ impl Mcp {
                     .map_or(&[][..], Vec::as_slice)
                     .iter()
                     .filter_map(|block| match block.get("type").and_then(Value::as_str) {
-                        Some("text") => block.get("text").and_then(Value::as_str).map(str::to_owned),
+                        Some("text") => {
+                            block.get("text").and_then(Value::as_str).map(str::to_owned)
+                        }
                         Some(other) => Some(format!("[{other}]")),
                         None => None,
                     })
@@ -248,6 +256,21 @@ impl Mcp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_never_receives_the_api_key() {
+        let command = command_of(&json!({
+            "command": "af-mcp",
+            "env": [{"name": crate::KEY_ENV, "value": "sk-no"}],
+        }))
+        .unwrap();
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == crate::KEY_ENV && value.is_none()),
+            "la clave debe quitarse también de los servidores MCP"
+        );
+    }
 
     #[test]
     fn exposed_names_are_valid_for_the_api() {

@@ -2928,27 +2928,69 @@ async fn each_cli_says_its_state_its_models_and_its_limits_without_a_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn openference_says_which_key_is_missing_and_with_it_reads_its_models() {
+async fn the_openference_key_is_saved_encrypted_used_and_removed() {
+    use af_core::ipc::Secreto;
     use af_core::model::EstadoProveedor;
-    {
-        let core = Core::start_discovering(&[]);
-        let mut client = core.client().await;
-        client
-            .wait_probed("openference", EstadoProveedor::SinSesion)
-            .await;
-        let info = client.provider("openference").await;
-        let detalle = info.detalle.unwrap_or_default();
-        assert!(detalle.contains("OPENFERENCE_API_KEY"), "{detalle}");
-        assert_eq!(info.login, None);
-    }
-    let core = Core::start_discovering(&[("OPENFERENCE_API_KEY", "sk-prueba")]);
+    const KEY: &str = "sk-host-secreta-42";
+    let core = Core::start_discovering(&[]);
     let mut client = core.client().await;
+    client
+        .wait_probed("openference", EstadoProveedor::SinSesion)
+        .await;
+    let info = client.provider("openference").await;
+    assert!(info.detalle.unwrap_or_default().contains("Ajustes"));
+    assert_eq!(info.login, None);
+    assert_eq!(info.clave.as_ref().map(|clave| clave.guardada), Some(false));
+    // Las CLIs no piden clave.
+    assert!(client.provider("opencode").await.clave.is_none());
+
+    let set = |clave: Option<&str>| Command::SetProviderKey {
+        provider: "openference".to_owned(),
+        clave: clave.map(|clave| Secreto(clave.to_owned())),
+    };
+    assert!(matches!(
+        client.call(set(Some("  \n "))).await,
+        CommandResult::Error { .. }
+    ));
+    assert!(matches!(
+        client
+            .call(Command::SetProviderKey {
+                provider: "codex".to_owned(),
+                clave: Some(Secreto("x".to_owned())),
+            })
+            .await,
+        CommandResult::Error { .. }
+    ));
+    assert_eq!(client.call(set(Some(KEY))).await, CommandResult::Done);
+    // Con la clave, fake-agent (que habla ACP) responde y da sus modelos.
     client
         .wait_probed("openference", EstadoProveedor::Disponible)
         .await;
     let info = client.provider("openference").await;
-    assert_eq!(info.detalle, None);
+    assert_eq!(info.clave.as_ref().map(|clave| clave.guardada), Some(true));
     assert_eq!(info.modelos[0].id, "falso/uno");
+    // La clave no vuelve a la ventana ni está en claro en ningún archivo de datos.
+    let snapshot = format!("{:?}", client.provider("openference").await);
+    assert!(!snapshot.contains(KEY));
+    for entry in std::fs::read_dir(core.dir.path()).unwrap().flatten() {
+        if entry.path().is_file() {
+            let bytes = std::fs::read(entry.path()).unwrap();
+            assert!(
+                !bytes
+                    .windows(KEY.len())
+                    .any(|window| window == KEY.as_bytes()),
+                "{} guarda la clave en claro",
+                entry.path().display()
+            );
+        }
+    }
+
+    assert_eq!(client.call(set(None)).await, CommandResult::Done);
+    client
+        .wait_probed("openference", EstadoProveedor::SinSesion)
+        .await;
+    let info = client.provider("openference").await;
+    assert_eq!(info.clave.as_ref().map(|clave| clave.guardada), Some(false));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

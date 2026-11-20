@@ -9,13 +9,13 @@ $raiz = Resolve-Path (Join-Path $PSScriptRoot '..')
 $app = Join-Path $raiz 'crates\af-app'
 npm --prefix (Join-Path $raiz 'ui') run build
 if ($LASTEXITCODE) { throw 'falló la interfaz' }
-& cargo build --release --manifest-path (Join-Path $raiz 'Cargo.toml') -p af-core-host -p af-mcp
+& cargo build --release --manifest-path (Join-Path $raiz 'Cargo.toml') -p af-core-host -p af-mcp -p af-agent
 if ($LASTEXITCODE) { throw 'falló la compilación del núcleo' }
 # Tauri copia cada `externalBin` junto a la app, sin el sufijo de la plataforma.
 $binarios = Join-Path $app 'binaries'
 New-Item -ItemType Directory -Force $binarios | Out-Null
 $triple = 'x86_64-pc-windows-msvc'
-foreach ($nombre in 'af-core-host', 'af-mcp') {
+foreach ($nombre in 'af-core-host', 'af-mcp', 'af-agent') {
     Copy-Item (Join-Path $env:CARGO_TARGET_DIR "release\$nombre.exe") (Join-Path $binarios "$nombre-$triple.exe") -Force
 }
 # Con `-Version`, la versión va en una copia de la configuración del instalador. (PowerShell no distingue

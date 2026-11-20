@@ -26,6 +26,7 @@ const mockProvider = (id: string, estado: ProviderInfo["estado"] = "disponible")
   donde: { tipo: "automatico" },
   ejecuta_en: "Windows",
   admite_wsl: false,
+  clave: null,
 });
 
 describe("defaultReviewer", () => {

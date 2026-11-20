@@ -250,9 +250,9 @@ impl Agent {
             for (index, call) in calls.iter().enumerate() {
                 let (verdict, output) =
                     self.tool(&session.id, &cwd, plan, &rules, &mut mcp, call, inbox);
-                session.messages.push(
-                    json!({"role": "tool", "tool_call_id": call.id, "content": output}),
-                );
+                session
+                    .messages
+                    .push(json!({"role": "tool", "tool_call_id": call.id, "content": output}));
                 if matches!(verdict, Verdict::Rejected) || self.cancelled.load(Ordering::SeqCst) {
                     // La API exige una respuesta para cada llamada pedida.
                     for skipped in &calls[index + 1..] {
@@ -329,7 +329,10 @@ impl Agent {
     }
 
     /// Una herramienta: la anuncia, pide permiso si toca, la ejecuta y dice cómo acabó.
-    #[expect(clippy::too_many_arguments, reason = "el bucle le pasa todo lo del turno")]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "el bucle le pasa todo lo del turno"
+    )]
     fn tool(
         &mut self,
         session: &str,
@@ -346,8 +349,18 @@ impl Agent {
             match serde_json::from_str(&call.arguments) {
                 Ok(args) => args,
                 Err(error) => {
-                    let text = format!("Los argumentos de {} no son JSON válido: {error}", call.name);
-                    self.report(session, &call.id, &call.name, "other", &json!({}), &Outcome::failed(text.clone()));
+                    let text = format!(
+                        "Los argumentos de {} no son JSON válido: {error}",
+                        call.name
+                    );
+                    self.report(
+                        session,
+                        &call.id,
+                        &call.name,
+                        "other",
+                        &json!({}),
+                        &Outcome::failed(text.clone()),
+                    );
                     return (Verdict::Done, text);
                 }
             }
@@ -374,7 +387,14 @@ impl Agent {
         let prepared = match tools::prepare(cwd, &call.name, &args) {
             Ok(prepared) => prepared,
             Err(error) => {
-                self.report(session, &call.id, &call.name, "other", &args, &Outcome::failed(error.clone()));
+                self.report(
+                    session,
+                    &call.id,
+                    &call.name,
+                    "other",
+                    &args,
+                    &Outcome::failed(error.clone()),
+                );
                 return (Verdict::Done, error);
             }
         };
@@ -415,7 +435,8 @@ impl Agent {
         }
         match action {
             Action::Deny => {
-                let outcome = Outcome::failed("Tus reglas de AgentForge no permiten esta herramienta aquí.");
+                let outcome =
+                    Outcome::failed("Tus reglas de AgentForge no permiten esta herramienta aquí.");
                 self.finish_tool(session, &call.id, &outcome);
                 return (Verdict::Done, outcome.output);
             }
@@ -442,7 +463,15 @@ impl Agent {
     }
 
     /// Una herramienta que no llegó a empezar: se anuncia y se cierra a la vez.
-    fn report(&self, session: &str, call: &str, name: &str, kind: &str, args: &Value, outcome: &Outcome) {
+    fn report(
+        &self,
+        session: &str,
+        call: &str,
+        name: &str,
+        kind: &str,
+        args: &Value,
+        outcome: &Outcome,
+    ) {
         self.update(
             session,
             json!({"sessionUpdate": "tool_call", "toolCallId": call, "name": name, "title": name,

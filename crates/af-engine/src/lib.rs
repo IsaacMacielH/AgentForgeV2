@@ -135,6 +135,32 @@ pub struct EngineConfig {
     pub anthill_tick: Duration,
     /// Los minutos que el reloj local lleva de adelanto sobre UTC, ahora.
     pub local_offset_min: fn() -> i32,
+    /// Cómo se cifran las claves de API. `af-core-host` usa DPAPI, del usuario de Windows (H10-24).
+    pub secretos: Secretos,
+}
+
+/// Cifra y descifra los secretos que se guardan, como las claves de API. El motor nunca guarda uno en
+/// claro: lo cifra antes de escribirlo en la base de datos.
+#[derive(Debug, Clone, Copy)]
+pub struct Secretos {
+    /// Cifra.
+    pub cifrar: fn(&[u8]) -> Result<Vec<u8>, String>,
+    /// Descifra lo que cifró `cifrar`.
+    pub descifrar: fn(&[u8]) -> Result<Vec<u8>, String>,
+}
+
+impl Secretos {
+    /// Solo para pruebas: un cifrado de juguete que tampoco deja el texto en claro.
+    #[must_use]
+    pub const fn solo_pruebas() -> Self {
+        fn xor(bytes: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(bytes.iter().map(|byte| byte ^ 0x5a).collect())
+        }
+        Self {
+            cifrar: xor,
+            descifrar: xor,
+        }
+    }
 }
 
 /// Cómo lanza una CLI el puente de permisos.
@@ -941,6 +967,7 @@ impl Actor {
                 CommandResult::Done
             }
             Command::SetProviderPlace { provider, donde } => self.set_place(&provider, donde),
+            Command::SetProviderKey { provider, clave } => self.set_key(&provider, clave),
             Command::AddGrant {
                 efecto,
                 sujeto,
@@ -2868,6 +2895,7 @@ impl Actor {
             return;
         }
         let visible_cwd = visible(&cwd);
+        let api_key = self.api_key(&manifest.id);
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode,
@@ -2887,6 +2915,7 @@ impl Actor {
             repo_settings,
             repo_mcp,
             state_dir: &state_dir,
+            api_key: api_key.as_deref(),
         });
         let plan = match plan {
             Ok(plan) => plan,
@@ -3677,6 +3706,7 @@ mod tests {
             schedule_tick: Duration::from_secs(30),
             anthill_tick: MONITOR_EVERY,
             local_offset_min: || 0,
+            secretos: Secretos::solo_pruebas(),
         })
         .unwrap();
         let session = SessionId("no".into());

@@ -297,6 +297,7 @@ mod tests {
             schedule_tick: Duration::from_secs(30),
             anthill_tick: crate::MONITOR_EVERY,
             local_offset_min: || 0,
+            secretos: crate::Secretos::solo_pruebas(),
         })
         .unwrap();
 

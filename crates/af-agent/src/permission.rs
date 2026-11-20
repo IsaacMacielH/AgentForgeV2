@@ -148,7 +148,10 @@ mod tests {
             rules.decide("external_directory", r"D:\otra\x.txt"),
             Action::Allow
         );
-        assert_eq!(rules.decide("external_directory", r"D:\otra"), Action::Allow);
+        assert_eq!(
+            rules.decide("external_directory", r"D:\otra"),
+            Action::Allow
+        );
         assert_eq!(
             rules.decide("external_directory", r"C:\Windows\x"),
             Action::Ask

@@ -263,9 +263,7 @@ impl Api {
             .send()
             .map_err(|error| ApiError::network(&error))?;
         let status = response.status().as_u16();
-        let body = response
-            .text()
-            .map_err(|error| ApiError::network(&error))?;
+        let body = response.text().map_err(|error| ApiError::network(&error))?;
         if !(200..300).contains(&status) {
             return Err(ApiError::from_body(status, &body));
         }
@@ -426,7 +424,10 @@ mod tests {
         assert!(quota.message.contains("weekly_request_limit_exceeded"));
         assert!(!quota.is_auth());
         let plain = ApiError::from_body(401, r#"{"error":"Invalid API key"}"#);
-        assert_eq!(plain.message, "La clave de API no vale (401): Invalid API key");
+        assert_eq!(
+            plain.message,
+            "La clave de API no vale (401): Invalid API key"
+        );
         let limit = ApiError::from_body(429, "slow down");
         assert!(limit.message.contains("rate limit"));
     }

@@ -45,12 +45,13 @@ impl Probe {
 }
 
 /// Averigua lo que pueda. `work` es una carpeta propia para sondear. Con `models_recent`, no se vuelve a
-/// abrir una TUI solo para leer los modelos.
+/// abrir una TUI solo para leer los modelos. `api_key` es la clave guardada de un proveedor de API.
 pub async fn probe(
     manifest: &Manifest,
     donde: &af_core::model::DondeEjecutar,
     work: &Path,
     models_recent: bool,
+    api_key: Option<&str>,
 ) -> Probe {
     let executable = match locate(manifest, donde).await {
         Ok(executable) => executable,
@@ -63,7 +64,7 @@ pub async fn probe(
     };
     let _ = std::fs::create_dir_all(work);
     let place = crate::locate::place_of(&executable);
-    if let Some(missing) = missing_variable(manifest, |name| std::env::var_os(name)) {
+    if let Some(missing) = missing_key(manifest, api_key) {
         return Probe {
             ejecuta_en: Some(place),
             ..missing
@@ -72,7 +73,7 @@ pub async fn probe(
     let probe = match manifest.familia {
         Familia::ClaudeStreamJson => probe_claude(manifest, executable, work, models_recent).await,
         Familia::CodexAppServer => probe_codex(manifest, executable, work).await,
-        Familia::Acp => probe_acp(manifest, executable, work).await,
+        Familia::Acp => probe_acp(manifest, executable, work, api_key).await,
         Familia::HeadlessNdjson => probe_ndjson(manifest, executable, work).await,
     };
     Probe {
@@ -109,15 +110,15 @@ async fn probe_claude(
     }
 }
 
-/// Si le falta una variable requerida, como su clave: no tiene sesión, y el detalle dice cuál definir.
-fn missing_variable(
-    manifest: &Manifest,
-    lookup: impl Fn(&str) -> Option<OsString>,
-) -> Option<Probe> {
-    let name = manifest.entorno.missing(lookup)?;
+/// Un proveedor de API sin su clave no tiene sesión, y el detalle dice dónde ponerla. No se lanza nada.
+fn missing_key(manifest: &Manifest, api_key: Option<&str>) -> Option<Probe> {
+    manifest.clave.as_ref()?;
+    if api_key.is_some_and(|key| !key.trim().is_empty()) {
+        return None;
+    }
     Some(Probe {
         detalle: Some(format!(
-            "Falta la variable de entorno {name}. Defínela con tu clave de {} y reinicia AgentForge.",
+            "Falta tu clave de API de {}: ponla en Ajustes → Proveedores.",
             manifest.nombre
         )),
         ..Probe::state(EstadoProveedor::SinSesion)
@@ -215,10 +216,18 @@ fn codex_models(list: &Value) -> Vec<ModeloInfo> {
         .collect()
 }
 
-async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> Probe {
+async fn probe_acp(
+    manifest: &Manifest,
+    executable: Executable,
+    work: &Path,
+    api_key: Option<&str>,
+) -> Probe {
     let cwd = work.to_string_lossy().into_owned();
     // La sesión de este sondeo no debe aparecer entre las del usuario.
     let mut extra = Vec::new();
+    if let (Some(clave), Some(key)) = (&manifest.clave, api_key) {
+        extra.push((clave.variable.clone(), key.to_owned()));
+    }
     if let Some(name) = &manifest.acp.estado_env {
         extra.push((
             name.clone(),
@@ -273,7 +282,17 @@ async fn probe_acp(manifest: &Manifest, executable: Executable, work: &Path) -> 
     if session.get("__error_code") == Some(&json!(-32000)) {
         stdin.close().await;
         handle.cancel(Duration::from_millis(200));
-        return Probe::state(EstadoProveedor::SinSesion);
+        // Un proveedor de API dice qué pasa con la clave; una CLI tiene su comando de sesión.
+        let detalle = manifest
+            .clave
+            .as_ref()
+            .and_then(|_| session.get("__error_message"))
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        return Probe {
+            detalle,
+            ..Probe::state(EstadoProveedor::SinSesion)
+        };
     }
     let Some(session_id) = session.get("sessionId").and_then(Value::as_str) else {
         return Probe::state(EstadoProveedor::SinComprobar);
@@ -348,7 +367,10 @@ async fn acp_ask(
                     continue;
                 }
                 return Some(match value.get("error") {
-                    Some(error) => json!({"__error_code": error.get("code")}),
+                    Some(error) => json!({
+                        "__error_code": error.get("code"),
+                        "__error_message": error.get("message"),
+                    }),
                     None => value.get("result").cloned().unwrap_or(Value::Null),
                 });
             }
@@ -613,7 +635,10 @@ async fn run_rpc(
                 };
                 if Some(id) == waiting {
                     let answer = match value.get("error") {
-                        Some(error) => json!({"__error_code": error.get("code")}),
+                        Some(error) => json!({
+                            "__error_code": error.get("code"),
+                            "__error_message": error.get("message"),
+                        }),
                         None => value.get("result").cloned().unwrap_or(Value::Null),
                     };
                     answers.insert(id, answer);
@@ -631,17 +656,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn without_its_key_openference_has_no_session_and_says_what_to_define() {
+    fn without_its_key_an_api_provider_has_no_session_and_says_where_to_put_it() {
         let registry = crate::manifest::Registry::load(None);
         let manifest = registry.get("openference").unwrap();
-        let probe = missing_variable(manifest, |_| None).unwrap();
+        let probe = missing_key(manifest, None).unwrap();
         assert_eq!(probe.estado, EstadoProveedor::SinSesion);
         let detalle = probe.detalle.unwrap();
-        assert!(detalle.contains("OPENFERENCE_API_KEY"), "{detalle}");
+        assert!(detalle.contains("Ajustes"), "{detalle}");
         assert!(detalle.contains("Openference"), "{detalle}");
-        assert!(missing_variable(manifest, |_| Some("sk-x".into())).is_none());
-        // Las que no piden nada no cambian.
-        assert!(missing_variable(registry.get("opencode").unwrap(), |_| None).is_none());
+        assert!(missing_key(manifest, Some("  ")).is_some());
+        assert!(missing_key(manifest, Some("sk-x")).is_none());
+        // Las CLIs no piden clave.
+        assert!(missing_key(registry.get("opencode").unwrap(), None).is_none());
     }
 
     #[test]

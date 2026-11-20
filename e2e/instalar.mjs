@@ -38,7 +38,7 @@ try {
   // 1. Instalar en silencio. `/D` va al final y sin comillas.
   execFileSync(resultado.instalador, ["/S", `/D=${programa}`], { env, stdio: "ignore" });
   resultado.archivos = readdirSync(programa).sort();
-  for (const archivo of ["af-app.exe", "af-core-host.exe", "af-mcp.exe", "uninstall.exe"]) {
+  for (const archivo of ["af-app.exe", "af-core-host.exe", "af-mcp.exe", "af-agent.exe", "uninstall.exe"]) {
     if (!resultado.archivos.includes(archivo)) throw new Error(`falta ${archivo} en la instalación`);
   }
   resultado.acceso_directo = existsSync(ACCESO);

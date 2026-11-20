@@ -32,7 +32,7 @@ export function ours(dir, perfil = "debug") {
   const bin = target(perfil).replaceAll("'", "''");
   const data = dir.replaceAll("'", "''");
   const lines = powershell(
-    `Get-CimInstance Win32_Process -Filter "Name='af-core-host.exe' or Name='af-app.exe' or Name='af-app-plain.exe' or Name='fake-agent.exe' or Name='af-mcp.exe' or Name='msedgewebview2.exe'" |
+    `Get-CimInstance Win32_Process -Filter "Name='af-core-host.exe' or Name='af-app.exe' or Name='af-app-plain.exe' or Name='fake-agent.exe' or Name='af-agent.exe' or Name='af-mcp.exe' or Name='msedgewebview2.exe'" |
      Where-Object { ($_.ExecutablePath -and $_.ExecutablePath.StartsWith('${bin}', 'OrdinalIgnoreCase')) -or ($_.CommandLine -and $_.CommandLine.Contains('${data}')) } |
      ForEach-Object { $_.Name + ' ' + $_.ProcessId }`,
   );

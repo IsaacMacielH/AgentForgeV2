@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo};
+use af_core::ipc::{
+    ClaveApi, CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo, Secreto,
+};
 use af_core::model::{
     DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset, PresetId,
 };
@@ -20,6 +22,10 @@ const PRESETS_KEY: &str = "presets";
 const FAVORITES_KEY: &str = "favoritos";
 const LAST_CHOICE_KEY: &str = "ultima_eleccion";
 const PLACES_KEY: &str = "donde_se_ejecuta";
+/// La clave de API de un proveedor, cifrada y en hexadecimal: `clave_api.<proveedor>`.
+const API_KEY_PREFIX: &str = "clave_api.";
+/// Una clave más larga no es una clave.
+const MAX_API_KEY: usize = 4096;
 /// Abrir una TUI para leer modelos pesa: una vez al día, salvo que se pida.
 const MODELS_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
 
@@ -102,11 +108,41 @@ fn forget_limits(known: &mut Known) {
     known.limites_ms = None;
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn unhex(text: &str) -> Option<Vec<u8>> {
+    if !text.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(text.get(index..index + 2)?, 16).ok())
+        .collect()
+}
+
+/// Una clave que se puede guardar: sin espacios alrededor, sin saltos ni controles, y no enorme.
+fn clean_key(text: &str) -> Result<&str, &'static str> {
+    let key = text.trim();
+    if key.is_empty() {
+        return Err("la clave está vacía");
+    }
+    if key.len() > MAX_API_KEY {
+        return Err("la clave es demasiado larga");
+    }
+    if key.chars().any(char::is_control) {
+        return Err("la clave no puede llevar saltos de línea ni caracteres de control");
+    }
+    Ok(key)
+}
+
 fn info_of(
     manifest: &Manifest,
     known: Option<&Known>,
     fresh: bool,
     donde: &DondeEjecutar,
+    key_saved: bool,
 ) -> ProviderInfo {
     let fallback: Vec<ModeloInfo> = manifest
         .modelos
@@ -171,6 +207,10 @@ fn info_of(
         donde: donde.clone(),
         ejecuta_en: known.and_then(|known| known.ejecuta_en.clone()),
         admite_wsl: manifest.localizar.wsl.is_some(),
+        clave: manifest.clave.as_ref().map(|clave| ClaveApi {
+            ayuda: clave.ayuda.clone(),
+            guardada: key_saved,
+        }),
     }
 }
 
@@ -295,6 +335,7 @@ impl Actor {
                     self.providers.known.get(&manifest.id),
                     self.providers.fresh.contains(&manifest.id),
                     &self.place_of(&manifest.id),
+                    self.has_api_key(&manifest.id),
                 )
             })
             .collect()
@@ -359,6 +400,82 @@ impl Actor {
         CommandResult::Done
     }
 
+    /// Si hay una clave de API guardada para este proveedor. No hace falta descifrarla.
+    fn has_api_key(&self, provider: &str) -> bool {
+        self.storage
+            .setting(&format!("{API_KEY_PREFIX}{provider}"))
+            .ok()
+            .flatten()
+            .is_some()
+    }
+
+    /// La clave de API guardada, descifrada. Solo para el entorno del proceso que la usa.
+    pub(crate) fn api_key(&self, provider: &str) -> Option<String> {
+        let stored = self
+            .storage
+            .setting(&format!("{API_KEY_PREFIX}{provider}"))
+            .ok()??;
+        let Some(sealed) = unhex(&stored) else {
+            tracing::warn!(provider, "la clave guardada está dañada");
+            return None;
+        };
+        match (self.config.secretos.descifrar)(&sealed) {
+            Ok(plain) => String::from_utf8(plain).ok(),
+            Err(error) => {
+                // Por ejemplo, la base de datos de otro usuario de Windows: hay que volver a ponerla.
+                tracing::warn!(provider, %error, "no se pudo descifrar la clave guardada");
+                None
+            }
+        }
+    }
+
+    /// Guarda cifrada la clave de API de un proveedor, o la quita, y lo vuelve a comprobar.
+    pub(crate) fn set_key(&mut self, provider: &str, clave: Option<Secreto>) -> CommandResult {
+        let Some(manifest) = self.registry.get(provider) else {
+            return CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: format!("el proveedor {provider} no existe"),
+            };
+        };
+        if manifest.clave.is_none() {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message: format!("{} no usa clave de API", manifest.nombre),
+            };
+        }
+        let setting = format!("{API_KEY_PREFIX}{provider}");
+        let stored = match &clave {
+            Some(Secreto(text)) => {
+                let key = match clean_key(text) {
+                    Ok(key) => key,
+                    Err(message) => {
+                        return CommandResult::Error {
+                            code: ErrorCode::BadRequest,
+                            message: message.to_owned(),
+                        };
+                    }
+                };
+                match (self.config.secretos.cifrar)(key.as_bytes()) {
+                    Ok(sealed) => Some(hex(&sealed)),
+                    Err(error) => {
+                        return internal(&format!("no se pudo cifrar la clave: {error}"));
+                    }
+                }
+            }
+            None => None,
+        };
+        if let Err(error) = self.storage.set_setting(&setting, stored.as_deref()) {
+            return internal(&error.to_string());
+        }
+        let known = self.providers.known.entry(provider.to_owned()).or_default();
+        known.estado = EstadoProveedor::SinComprobar;
+        known.detalle = None;
+        self.save_known();
+        self.emit_providers();
+        self.probe_one(provider);
+        CommandResult::Done
+    }
+
     /// Comprueba una sola CLI, donde se eligió.
     fn probe_one(&self, provider: &str) {
         if !self.config.discover {
@@ -369,11 +486,13 @@ impl Actor {
         let base = self.config.data_dir.join("sondeos");
         let id = provider.to_owned();
         let donde = self.place_of(provider);
+        let key = self.api_key(provider);
         tokio::spawn(async move {
             let Some(manifest) = registry.get(&id) else {
                 return;
             };
-            let probe = discover::probe(manifest, &donde, &base.join(&id), true).await;
+            let probe =
+                discover::probe(manifest, &donde, &base.join(&id), true, key.as_deref()).await;
             let _ = messages.send(Message::ProviderProbed { id, probe }).await;
         });
     }
@@ -401,6 +520,13 @@ impl Actor {
         let messages: mpsc::Sender<Message> = self.messages.clone();
         let base = self.config.data_dir.join("sondeos");
         let places = self.providers.places.clone();
+        let keys: HashMap<String, String> = self
+            .registry
+            .all()
+            .iter()
+            .filter(|manifest| manifest.clave.is_some())
+            .filter_map(|manifest| Some((manifest.id.clone(), self.api_key(&manifest.id)?)))
+            .collect();
         tokio::spawn(async move {
             let distros = af_providers::wsl::distros().await;
             if messages.send(Message::WslDistros(distros)).await.is_err() {
@@ -409,8 +535,9 @@ impl Actor {
             for manifest in registry.all() {
                 let recent = recent.contains(&manifest.id);
                 let donde = places.get(&manifest.id).cloned().unwrap_or_default();
+                let key = keys.get(&manifest.id).map(String::as_str);
                 let probe =
-                    discover::probe(manifest, &donde, &base.join(&manifest.id), recent).await;
+                    discover::probe(manifest, &donde, &base.join(&manifest.id), recent, key).await;
                 let message = Message::ProviderProbed {
                     id: manifest.id.clone(),
                     probe,
@@ -577,11 +704,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keys_are_stored_as_hex_and_checked_before_saving() {
+        assert_eq!(unhex(&hex(&[0, 15, 255])), Some(vec![0, 15, 255]));
+        assert_eq!(unhex("abc"), None);
+        assert_eq!(unhex("zz"), None);
+        assert_eq!(clean_key("  sk-1  "), Ok("sk-1"));
+        assert!(clean_key("   ").is_err());
+        assert!(clean_key("sk\n1").is_err());
+        assert!(clean_key(&"x".repeat(MAX_API_KEY + 1)).is_err());
+    }
+
+    #[test]
     fn the_models_say_where_they_came_from() {
         let registry = Registry::load(None);
         let claude = registry.get("claude").unwrap();
         let auto = DondeEjecutar::Automatico;
-        let empty = info_of(claude, None, false, &auto);
+        let empty = info_of(claude, None, false, &auto, false);
         assert_eq!(empty.origen_modelos, OrigenModelos::Manifiesto);
         assert!(!empty.modelos.is_empty());
         assert_eq!(empty.estado, EstadoProveedor::SinComprobar);
@@ -597,11 +735,11 @@ mod tests {
             ..Known::default()
         };
         assert_eq!(
-            info_of(claude, Some(&known), false, &auto).origen_modelos,
+            info_of(claude, Some(&known), false, &auto, false).origen_modelos,
             OrigenModelos::Ultima
         );
         assert_eq!(
-            info_of(claude, Some(&known), true, &auto).origen_modelos,
+            info_of(claude, Some(&known), true, &auto, false).origen_modelos,
             OrigenModelos::Cli
         );
     }
@@ -610,7 +748,7 @@ mod tests {
     fn each_model_says_its_effort_levels() {
         let registry = Registry::load(None);
         let auto = DondeEjecutar::Automatico;
-        let claude = info_of(registry.get("claude").unwrap(), None, false, &auto);
+        let claude = info_of(registry.get("claude").unwrap(), None, false, &auto, false);
         let levels = |id: &str| {
             claude
                 .modelos
@@ -637,11 +775,11 @@ mod tests {
             leidos: true,
             ..Known::default()
         };
-        let info = info_of(codex, Some(&known), true, &auto);
+        let info = info_of(codex, Some(&known), true, &auto, false);
         assert_eq!(info.esfuerzos_predeterminado, ["low", "high"]);
         assert!(info.modelos[1].esfuerzos.is_empty());
         assert!(
-            info_of(codex, None, false, &auto)
+            info_of(codex, None, false, &auto, false)
                 .esfuerzos_predeterminado
                 .is_empty()
         );
@@ -688,12 +826,12 @@ mod tests {
     fn each_mode_shows_what_its_manifest_says() {
         let registry = Registry::load(None);
         let auto = DondeEjecutar::Automatico;
-        let agy = info_of(registry.get("agy").unwrap(), None, false, &auto);
+        let agy = info_of(registry.get("agy").unwrap(), None, false, &auto, false);
         assert!(!agy.admite_wsl, "Agy solo en Windows (Q11)");
         assert!(agy.aviso.is_some());
         assert!(!agy.tarjetas);
         assert!(agy.modos.iter().all(|mode| !mode.barrera));
-        let opencode = info_of(registry.get("opencode").unwrap(), None, false, &auto);
+        let opencode = info_of(registry.get("opencode").unwrap(), None, false, &auto, false);
         assert!(opencode.admite_wsl);
         assert!(
             !opencode

@@ -9,9 +9,9 @@ El botón «Directo ▾» del cuadro de escribir elige cómo se trabaja en la co
 - **Directo:** la CLI trabaja sola en esta conversación. Es lo normal.
 - **Orquestar:** la CLI de la conversación, el **orquestador**, reparte el trabajo en tareas para otros agentes, los **workers**, y recibe sus resultados. Debajo, en **Equipo**, eliges qué roles pueden trabajar y con qué modelos. El botón dice cuántos: «Orquestar · 3 roles».
 
-Cualquiera de las cuatro CLIs puede ser orquestador, y cualquiera puede ser worker.
+Cualquiera de los cinco proveedores puede ser orquestador, y cualquiera puede ser worker.
 
-Mientras orquesta, el orquestador **solo reparte trabajo a los workers de AgentForge**. No tienes que decirle cómo: pídeselo con tus palabras («mándaselo a un worker», «que lo haga otro agente»). Los subagentes propios de su CLI quedan apagados: Claude, Codex y OpenCode se lanzan sin ellos. A Agy solo se le pide, porque AgentForge no puede quitarle nada. En Directo, cada CLI sigue usando los suyos.
+Mientras orquesta, el orquestador **solo reparte trabajo a los workers de AgentForge**. No tienes que decirle cómo: pídeselo con tus palabras («mándaselo a un worker», «que lo haga otro agente»). Los subagentes propios de su CLI quedan apagados: Claude, Codex y OpenCode se lanzan sin ellos, y Openference usa `af-agent`, que no tiene. A Agy solo se le pide, porque AgentForge no puede quitarle nada. En Directo, cada CLI sigue usando los suyos.
 
 ## Roles
 

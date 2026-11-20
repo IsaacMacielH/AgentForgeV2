@@ -11,6 +11,7 @@ mod apagar;
 mod clock;
 mod connection;
 mod pipe;
+mod secretos;
 mod toast;
 mod token;
 
@@ -97,6 +98,7 @@ async fn serve(dir: PathBuf, pipe_name: String, token: String) -> Result<(), Str
             .map(Duration::from_millis)
             .unwrap_or(af_engine::MONITOR_EVERY),
         local_offset_min: clock::local_offset_min,
+        secretos: secretos::SECRETOS,
         shell: env::var_os("AF_SHELL")
             .filter(|path| !path.is_empty())
             .map(|path| {

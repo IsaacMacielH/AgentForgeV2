@@ -50,6 +50,9 @@ pub struct Localizar {
     pub app_data: Vec<String>,
     /// El comando en Linux, si se puede ejecutar en WSL. Sin valor, solo en Windows.
     pub wsl: Option<String>,
+    /// Nombres que se buscan junto al ejecutable del núcleo, antes que nada: lo que instala AgentForge.
+    #[serde(default)]
+    pub junto: Vec<String>,
 }
 
 /// Lo que recibe la CLI además de la lista blanca base.
@@ -65,19 +68,17 @@ pub struct Entorno {
     /// Variables con un valor fijo.
     #[serde(default)]
     pub fijar: BTreeMap<String, String>,
-    /// Variables sin las que no puede trabajar, como una clave de API. Si falta una, no tiene sesión.
-    #[serde(default)]
-    pub requeridas: Vec<String>,
 }
 
-impl Entorno {
-    /// La primera variable requerida que falta o está vacía, según `lookup`.
-    pub fn missing(&self, lookup: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<&str> {
-        self.requeridas
-            .iter()
-            .find(|name| lookup(name).is_none_or(|value| value.is_empty()))
-            .map(String::as_str)
-    }
+/// La clave de API de un proveedor de API (H10-24). El usuario la escribe en Ajustes y el núcleo la guarda
+/// cifrada: solo la recibe el proceso del turno o del sondeo, en `variable`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClaveManifiesto {
+    /// La variable de entorno con la que la recibe.
+    pub variable: String,
+    /// Qué es y dónde se consigue. Se muestra en Ajustes.
+    pub ayuda: String,
 }
 
 /// Un modelo que el manifiesto conoce.
@@ -231,6 +232,8 @@ pub struct Manifest {
     pub headless: AjustesHeadless,
     /// Su TUI, si tiene.
     pub tui: Option<AjustesTui>,
+    /// Su clave de API, si es un proveedor de API.
+    pub clave: Option<ClaveManifiesto>,
     /// Sus modos.
     pub modos: Vec<ModoCli>,
 }
@@ -379,65 +382,29 @@ mod tests {
     }
 
     #[test]
-    fn openference_runs_on_opencode_with_its_own_provider() {
+    fn openference_is_an_api_provider_on_af_agent() {
         let registry = Registry::load(None);
         let manifest = registry.get("openference").unwrap();
         assert_eq!(manifest.familia, Familia::Acp);
-        assert_eq!(manifest.entorno.requeridas, ["OPENFERENCE_API_KEY"]);
+        assert_eq!(manifest.localizar.junto, ["af-agent.exe"]);
+        assert!(manifest.localizar.wsl.is_none());
+        assert!(manifest.tui.is_none());
+        let clave = manifest.clave.as_ref().unwrap();
+        assert_eq!(clave.variable, "AF_AGENT_KEY");
+        // La clave llega del almacén cifrado, nunca del entorno de AgentForge.
         assert!(
-            manifest
+            !manifest
                 .entorno
                 .heredar
                 .iter()
-                .any(|name| name == "OPENFERENCE_API_KEY")
+                .any(|name| name == &clave.variable)
         );
+        assert_eq!(manifest.acp.config_env.as_deref(), Some("AF_AGENT_CONFIG"));
         let config = manifest.acp.config.as_ref().unwrap();
-        assert_eq!(
-            config["enabled_providers"],
-            serde_json::json!(["openference"])
-        );
-        let provider = &config["provider"]["openference"];
-        assert_eq!(
-            provider["options"]["baseURL"],
-            "https://api.openference.com/v1"
-        );
-        assert_eq!(provider["options"]["apiKey"], "{env:OPENFERENCE_API_KEY}");
-        let models = provider["models"].as_object().unwrap();
-        assert!(models.len() >= 5);
-        let default = config["model"].as_str().unwrap();
-        assert!(models.contains_key(default.strip_prefix("openference/").unwrap()));
-        for (key, model) in models {
-            // El núcleo solo admite ids de modelo seguros para el argv: la clave no lleva espacios.
-            let id = format!("openference/{key}");
-            assert!(
-                af_process::argval::safe_value(&id, af_process::argval::Charset::Model).is_ok(),
-                "{id}"
-            );
-            assert!(model["id"].is_string(), "{key}");
-            assert!(model["limit"]["context"].as_u64().unwrap() > 0, "{key}");
-            assert!(model["limit"]["output"].as_u64().unwrap() > 0, "{key}");
-            for (level, variant) in model["variants"].as_object().unwrap() {
-                assert_eq!(variant["reasoningEffort"], level.as_str(), "{key}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_missing_or_empty_required_variable_is_named() {
-        let entorno = Entorno {
-            requeridas: vec!["UNA".to_owned(), "OTRA".to_owned()],
-            ..Entorno::default()
-        };
-        let all = |_: &str| Some(std::ffi::OsString::from("x"));
-        assert_eq!(entorno.missing(all), None);
-        let empty = |name: &str| {
-            (name == "UNA")
-                .then(|| std::ffi::OsString::from("x"))
-                .or(Some("".into()))
-        };
-        assert_eq!(entorno.missing(empty), Some("OTRA"));
-        assert_eq!(entorno.missing(|_| None), Some("UNA"));
-        assert_eq!(Entorno::default().missing(|_| None), None);
+        assert_eq!(config["base_url"], "https://api.openference.com/v1");
+        assert_eq!(config["proveedor"], "Openference");
+        assert!(manifest.mode(ModoPermisos::SoloLectura).is_some());
+        assert!(manifest.mode(ModoPermisos::Automatico).is_none());
     }
 
     #[test]

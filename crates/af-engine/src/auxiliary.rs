@@ -258,6 +258,7 @@ impl Actor {
             .get_mut(&job)
             .map(|running| std::mem::take(&mut running.prompt))
             .unwrap_or_default();
+        let api_key = self.api_key(&manifest.id);
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode: ModoPermisos::SoloLectura,
@@ -277,6 +278,7 @@ impl Actor {
             repo_settings: false,
             repo_mcp: false,
             state_dir: &state_dir,
+            api_key: api_key.as_deref(),
         });
         let plan = match plan {
             Ok(plan) => plan,

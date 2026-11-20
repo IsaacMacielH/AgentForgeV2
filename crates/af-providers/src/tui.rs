@@ -119,18 +119,13 @@ mod tests {
     }
 
     #[test]
-    fn the_tui_of_openference_gets_its_provider_and_no_permissions() {
+    fn a_tui_gets_the_fixed_config_of_its_manifest_and_no_permissions() {
         use af_process::{EnvSpec, TargetOs};
         let registry = Registry::load(None);
-        let env_of = |id: &str| {
-            let plan = plan_tui(
-                registry.get(id).unwrap(),
-                Some("abc"),
-                Path::new(r"C:\s"),
-                true,
-            )
-            .unwrap()
-            .unwrap();
+        let env_of = |manifest: &Manifest| {
+            let plan = plan_tui(manifest, Some("abc"), Path::new(r"C:\s"), true)
+                .unwrap()
+                .unwrap();
             EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
                 .plus(plan.env)
                 .build()
@@ -138,19 +133,24 @@ mod tests {
                 .find(|(key, _)| key.eq_ignore_ascii_case("OPENCODE_CONFIG_CONTENT"))
                 .map(|(_, value)| value.to_string_lossy().into_owned())
         };
-        let config: serde_json::Value =
-            serde_json::from_str(&env_of("openference").unwrap()).unwrap();
-        assert_eq!(
-            config["enabled_providers"],
-            serde_json::json!(["openference"])
-        );
-        assert!(config.get("permission").is_none());
-        assert_eq!(
-            args("openference", Some("abc")).0,
-            ["--standalone", "--session", "abc"]
-        );
+        let mut manifest = registry.get("opencode").unwrap().clone();
         // OpenCode de siempre abre con la configuración del usuario.
-        assert!(env_of("opencode").is_none());
+        assert!(env_of(&manifest).is_none());
+        manifest.acp.config = Some(serde_json::json!({"model": "x/y"}));
+        let config: serde_json::Value = serde_json::from_str(&env_of(&manifest).unwrap()).unwrap();
+        assert_eq!(config["model"], "x/y");
+        assert!(config.get("permission").is_none());
+        // Un proveedor de API no tiene TUI.
+        assert!(
+            plan_tui(
+                registry.get("openference").unwrap(),
+                None,
+                Path::new("x"),
+                true
+            )
+            .unwrap()
+            .is_none()
+        );
     }
 
     #[test]

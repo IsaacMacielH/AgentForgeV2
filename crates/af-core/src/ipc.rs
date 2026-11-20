@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 50;
+pub const PROTOCOL_VERSION: u32 = 51;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -309,6 +309,15 @@ pub enum Command {
     },
     /// Vuelve a comprobar los proveedores.
     RefreshProviders,
+    /// Guarda cifrada la clave de API de un proveedor que la pide, o la quita con `None`, y lo vuelve a
+    /// comprobar. La clave nunca vuelve a la ventana.
+    SetProviderKey {
+        /// El identificador de su manifiesto.
+        provider: String,
+        /// La clave. Sin valor, se quita.
+        #[ts(type = "string | null")]
+        clave: Option<Secreto>,
+    },
     /// Elige dónde se ejecuta una CLI, y la vuelve a comprobar.
     SetProviderPlace {
         /// El identificador de su manifiesto.
@@ -1451,6 +1460,27 @@ pub struct ModoInfo {
     pub barrera: bool,
 }
 
+/// Un texto secreto, como una clave de API. `Debug` no lo muestra: no llega a ningún registro.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secreto(pub String);
+
+impl std::fmt::Debug for Secreto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secreto(«oculto»)")
+    }
+}
+
+/// La clave de API de un proveedor que la pide. La clave no viaja: solo si hay una guardada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ClaveApi {
+    /// Qué es y dónde se consigue.
+    pub ayuda: String,
+    /// Si hay una guardada.
+    pub guardada: bool,
+}
+
 /// Un proveedor, para mostrarlo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1494,6 +1524,9 @@ pub struct ProviderInfo {
     pub ejecuta_en: Option<String>,
     /// Si se puede ejecutar en WSL.
     pub admite_wsl: bool,
+    /// Su clave de API, si es un proveedor de API (H10-24).
+    #[serde(default)]
+    pub clave: Option<ClaveApi>,
 }
 
 /// Una conversación y el estado de su turno.

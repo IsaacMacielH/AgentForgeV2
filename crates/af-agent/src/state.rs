@@ -65,9 +65,10 @@ fn fingerprint(text: &str) -> u64 {
 }
 
 fn catalog_cache(base: &str, key: &str) -> PathBuf {
-    std::env::temp_dir()
-        .join("af-agent")
-        .join(format!("modelos-{:016x}.json", fingerprint(&format!("{base}\n{key}"))))
+    std::env::temp_dir().join("af-agent").join(format!(
+        "modelos-{:016x}.json",
+        fingerprint(&format!("{base}\n{key}"))
+    ))
 }
 
 /// Los modelos de esta clave: de la caché si es reciente y, si no, de la API.
@@ -139,7 +140,10 @@ impl Session {
             && id
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'));
-        safe.then(|| dir.join("sesiones").join(format!("{}.json", id.replace(':', "_"))))
+        safe.then(|| {
+            dir.join("sesiones")
+                .join(format!("{}.json", id.replace(':', "_")))
+        })
     }
 
     /// Guarda la sesión. Un fallo se dice, pero no corta el turno.
@@ -246,7 +250,10 @@ mod tests {
 
     #[test]
     fn the_options_follow_the_chosen_model() {
-        let models = with_slugs(vec![model("GLM-5.2", &["low", "high"]), model("MiniMax M3", &[])]);
+        let models = with_slugs(vec![
+            model("GLM-5.2", &["low", "high"]),
+            model("MiniMax M3", &[]),
+        ]);
         let mut session = Session {
             id: "s".to_owned(),
             cwd: String::new(),
@@ -257,10 +264,16 @@ mod tests {
         };
         let options = config_options(&models, &session);
         assert_eq!(options[1]["currentValue"], "glm-5.2");
-        assert_eq!(options[1]["options"][1], json!({"value": "minimax-m3", "name": "MiniMax M3"}));
+        assert_eq!(
+            options[1]["options"][1],
+            json!({"value": "minimax-m3", "name": "MiniMax M3"})
+        );
         assert_eq!(options[2]["options"].as_array().map(Vec::len), Some(3));
         session.model = "MiniMax M3".to_owned();
         let options = config_options(&models, &session);
-        assert_eq!(options[2]["options"], json!([{"value": "default", "name": "Default"}]));
+        assert_eq!(
+            options[2]["options"],
+            json!([{"value": "default", "name": "Default"}])
+        );
     }
 }

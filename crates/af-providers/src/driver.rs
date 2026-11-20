@@ -135,6 +135,8 @@ pub struct TurnSpec<'a> {
     pub repo_mcp: bool,
     /// Una carpeta propia de esta conversación y esta CLI.
     pub state_dir: &'a Path,
+    /// La clave de API guardada, si el proveedor la pide. Solo va en el entorno de este proceso.
+    pub api_key: Option<&'a str>,
 }
 
 /// Lo que no se debe permitir, para las CLIs donde cabe en su configuración.
@@ -412,7 +414,10 @@ pub(crate) fn acp_config(manifest: &Manifest, permission: Option<Value>) -> Opti
 ///
 /// [`ValueRejected`] si un valor no es seguro para el argv.
 pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
-    let env = base_env(spec.manifest);
+    let mut env = base_env(spec.manifest);
+    if let (Some(clave), Some(key)) = (&spec.manifest.clave, spec.api_key) {
+        env = env.set(&clave.variable, key);
+    }
     match spec.manifest.familia {
         Familia::ClaudeStreamJson => {
             let mut args = claude::args(&claude::TurnRequest {
@@ -607,12 +612,13 @@ mod env_tests {
             ),
             (
                 "openference",
-                &["OPENFERENCE_API_KEY"][..],
+                &[][..],
                 &[
                     "ANTHROPIC_API_KEY",
                     "OPENAI_API_KEY",
                     "GEMINI_API_KEY",
                     "OPENCODE_API_KEY",
+                    "OPENFERENCE_API_KEY",
                 ][..],
             ),
         ] {
@@ -691,6 +697,7 @@ mod bridge_tests {
             repo_settings: false,
             repo_mcp: false,
             state_dir,
+            api_key: Some("sk-del-turno"),
         })
         .unwrap()
     }
@@ -744,6 +751,7 @@ mod bridge_tests {
             repo_settings: false,
             repo_mcp: false,
             state_dir: &dir,
+            api_key: None,
         };
         let ask = ModoPermisos::Preguntar;
 
@@ -842,26 +850,31 @@ mod bridge_tests {
             .map(|(_, value)| value.to_string_lossy().into_owned())
     }
 
-    fn acp_config_of(plan: TurnPlan) -> Value {
-        serde_json::from_str(&env_value(plan, "OPENCODE_CONFIG_CONTENT").unwrap()).unwrap()
-    }
-
     #[test]
-    fn openference_gets_its_provider_with_the_permissions_of_the_turn() {
+    fn openference_gets_its_key_its_api_and_the_permissions_of_the_turn() {
         let dir = std::env::temp_dir();
-        let config = acp_config_of(plan_with("openference", None, &[], &dir));
-        assert_eq!(config["enabled_providers"], json!(["openference"]));
-        let options = &config["provider"]["openference"]["options"];
-        assert_eq!(options["baseURL"], "https://api.openference.com/v1");
-        // La clave no va en la configuración: OpenCode la lee de su entorno.
-        assert_eq!(options["apiKey"], "{env:OPENFERENCE_API_KEY}");
+        let plan = plan_with("openference", None, &[], &dir);
+        let launched = argv(&plan);
+        let value = |name: &str| {
+            EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
+                .plus(plan.env.clone())
+                .build()
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+        };
+        assert_eq!(value("AF_AGENT_KEY").as_deref(), Some("sk-del-turno"));
+        let config: Value = serde_json::from_str(&value("AF_AGENT_CONFIG").unwrap()).unwrap();
+        assert_eq!(config["base_url"], "https://api.openference.com/v1");
         assert_eq!(config["permission"]["edit"], "ask");
         assert_eq!(config["permission"]["bash"], "ask");
+        // La clave nunca va en el argv ni en la configuración.
+        assert!(!launched.contains("sk-del-turno"));
+        assert!(!config.to_string().contains("sk-del-turno"));
 
-        // OpenCode de siempre sigue recibiendo solo sus permisos.
-        let opencode = acp_config_of(plan_with("opencode", None, &[], &dir));
-        let keys: Vec<&String> = opencode.as_object().unwrap().keys().collect();
-        assert_eq!(keys, ["permission"]);
+        // Una CLI no recibe la clave aunque se la pasen: no la pide.
+        let opencode = plan_with("opencode", None, &[], &dir);
+        assert_eq!(env_value(opencode, "AF_AGENT_KEY"), None);
     }
 
     #[test]
@@ -1065,6 +1078,7 @@ mod coverage_tests {
                     repo_settings: false,
                     repo_mcp: false,
                     state_dir: &state_dir,
+                    api_key: None,
                 })
                 .unwrap();
                 let launched = format!("{plan:?}");

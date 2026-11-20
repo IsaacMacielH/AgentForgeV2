@@ -38,6 +38,7 @@ const provider = (id: string, over: Partial<ProviderInfo> = {}): ProviderInfo =>
   donde: { tipo: "automatico" },
   ejecuta_en: null,
   admite_wsl: false,
+  clave: null,
   ...over,
 });
 

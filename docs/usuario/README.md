@@ -1,6 +1,6 @@
 # AgentForge V2: guía de uso
 
-AgentForge V2 es un entorno de escritorio para Windows en el que trabajas con las CLIs de agentes que ya tienes instaladas: Claude Code, Codex, OpenCode y Agy. Abres una carpeta, escribes, y la CLI que elijas trabaja en ella. Tú decides qué puede hacer sin preguntarte.
+AgentForge V2 es un entorno de escritorio para Windows en el que trabajas con las CLIs de agentes que ya tienes instaladas: Claude Code, Codex, OpenCode y Agy. También puedes usar Openference por su API, con `af-agent`, el agente propio que viaja con AgentForge. Abres una carpeta, escribes, y el proveedor que elijas trabaja en ella. Tú decides qué puede hacer sin preguntarte.
 
 ![La ventana con una conversación](capturas/03-conversacion.png)
 

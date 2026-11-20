@@ -106,21 +106,36 @@ impl Server {
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
-                let Some((path, auth, body)) = read_request(&mut stream) else { continue };
+                let Some((path, auth, body)) = read_request(&mut stream) else {
+                    continue;
+                };
                 log.lock().expect("registro").push(Seen {
                     path: path.clone(),
                     auth: auth.clone(),
                     body: serde_json::from_str(&body).unwrap_or(Value::Null),
                 });
                 let response = if auth != format!("Bearer {KEY}") {
-                    let body = r#"{"error":{"message":"Invalid API key","type":"authentication_error"}}"#;
-                    format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    let body =
+                        r#"{"error":{"message":"Invalid API key","type":"authentication_error"}}"#;
+                    format!(
+                        "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
                 } else if path.ends_with("/models") {
                     let body = models().to_string();
-                    format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
                 } else {
-                    let body = replies.lock().expect("respuestas").pop_front().unwrap_or_else(|| text_reply("(sin guion)"));
-                    format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}")
+                    let body = replies
+                        .lock()
+                        .expect("respuestas")
+                        .pop_front()
+                        .unwrap_or_else(|| text_reply("(sin guion)"));
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
+                    )
                 };
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
@@ -197,7 +212,10 @@ impl Agent {
             next_id: 0,
             seen: Vec::new(),
         };
-        let init = agent.call("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {}}));
+        let init = agent.call(
+            "initialize",
+            &json!({"protocolVersion": 1, "clientCapabilities": {}}),
+        );
         assert_eq!(init["result"]["protocolVersion"], 1);
         assert_eq!(init["result"]["agentCapabilities"]["loadSession"], true);
         agent
@@ -209,7 +227,9 @@ impl Agent {
     }
 
     fn next(&mut self) -> Value {
-        self.lines.recv_timeout(PATIENCE).expect("el agente no respondió a tiempo")
+        self.lines
+            .recv_timeout(PATIENCE)
+            .expect("el agente no respondió a tiempo")
     }
 
     /// Una petición y su respuesta; lo de entre medias queda en `seen`.
@@ -219,7 +239,9 @@ impl Agent {
         self.write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
         loop {
             let message = self.next();
-            if message.get("method").is_none() && message.get("id").and_then(Value::as_u64) == Some(id) {
+            if message.get("method").is_none()
+                && message.get("id").and_then(Value::as_u64) == Some(id)
+            {
                 return message;
             }
             self.seen.push(message);
@@ -230,9 +252,11 @@ impl Agent {
     fn prompt(&mut self, session: &str, text: &str, allow: bool) -> Value {
         self.next_id += 1;
         let id = self.next_id;
-        self.write(&json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": {
-            "sessionId": session, "prompt": [{"type": "text", "text": text}],
-        }}));
+        self.write(
+            &json!({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": {
+                "sessionId": session, "prompt": [{"type": "text", "text": text}],
+            }}),
+        );
         loop {
             let message = self.next();
             if message.get("method").and_then(Value::as_str) == Some("session/request_permission") {
@@ -244,7 +268,9 @@ impl Agent {
                 self.write(&answer);
                 continue;
             }
-            if message.get("method").is_none() && message.get("id").and_then(Value::as_u64) == Some(id) {
+            if message.get("method").is_none()
+                && message.get("id").and_then(Value::as_u64) == Some(id)
+            {
                 return message;
             }
             self.seen.push(message);
@@ -274,67 +300,144 @@ fn ask_everything() -> Value {
 #[test]
 fn a_turn_writes_a_file_after_asking_and_sends_the_real_model_and_effort() {
     let server = Server::start(vec![
-        tool_reply("write_file", &json!({"path": "nota.txt", "content": "hola"})),
+        tool_reply(
+            "write_file",
+            &json!({"path": "nota.txt", "content": "hola"}),
+        ),
         text_reply("Listo: escribí nota.txt."),
     ]);
     let work = tempfile::tempdir().expect("carpeta");
     let state = tempfile::tempdir().expect("estado");
     let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
 
-    let opened = agent.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
-    let session = opened["result"]["sessionId"].as_str().expect("sesión").to_owned();
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
     let options = &opened["result"]["configOptions"];
-    let model = options.as_array().expect("opciones").iter().find(|option| option["id"] == "model").expect("modelo");
+    let model = options
+        .as_array()
+        .expect("opciones")
+        .iter()
+        .find(|option| option["id"] == "model")
+        .expect("modelo");
     assert_eq!(model["currentValue"], "glm-5.2");
-    let values: Vec<&str> = model["options"].as_array().expect("lista").iter().filter_map(|option| option["value"].as_str()).collect();
-    assert_eq!(values, ["glm-5.2", "kimi-k3"], "sin el de imagen y sin espacios");
+    let values: Vec<&str> = model["options"]
+        .as_array()
+        .expect("lista")
+        .iter()
+        .filter_map(|option| option["value"].as_str())
+        .collect();
+    assert_eq!(
+        values,
+        ["glm-5.2", "kimi-k3"],
+        "sin el de imagen y sin espacios"
+    );
 
-    let chosen = agent.call("session/set_config_option", &json!({"sessionId": session, "configId": "model", "value": "kimi-k3"}));
-    let effort = chosen["result"]["configOptions"].as_array().expect("opciones").iter().find(|option| option["id"] == "effort").expect("esfuerzo").clone();
-    let levels: Vec<&str> = effort["options"].as_array().expect("niveles").iter().filter_map(|option| option["value"].as_str()).collect();
+    let chosen = agent.call(
+        "session/set_config_option",
+        &json!({"sessionId": session, "configId": "model", "value": "kimi-k3"}),
+    );
+    let effort = chosen["result"]["configOptions"]
+        .as_array()
+        .expect("opciones")
+        .iter()
+        .find(|option| option["id"] == "effort")
+        .expect("esfuerzo")
+        .clone();
+    let levels: Vec<&str> = effort["options"]
+        .as_array()
+        .expect("niveles")
+        .iter()
+        .filter_map(|option| option["value"].as_str())
+        .collect();
     assert_eq!(levels, ["low", "high", "max", "default"]);
-    let set = agent.call("session/set_config_option", &json!({"sessionId": session, "configId": "effort", "value": "max"}));
+    let set = agent.call(
+        "session/set_config_option",
+        &json!({"sessionId": session, "configId": "effort", "value": "max"}),
+    );
     assert!(set.get("error").is_none(), "{set}");
 
     let done = agent.prompt(&session, "escribe una nota", true);
     assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
     assert_eq!(done["result"]["usage"]["inputTokens"], 30);
-    assert_eq!(std::fs::read_to_string(work.path().join("nota.txt")).expect("nota"), "hola");
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("nota.txt")).expect("nota"),
+        "hola"
+    );
 
-    let asked: Vec<&Value> = agent.seen.iter().filter(|message| message["method"] == "session/request_permission").collect();
+    let asked: Vec<&Value> = agent
+        .seen
+        .iter()
+        .filter(|message| message["method"] == "session/request_permission")
+        .collect();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["params"]["toolCall"]["kind"], "edit");
-    assert_eq!(asked[0]["params"]["toolCall"]["content"][0]["newText"], "hola");
-    let finished = agent.updates("tool_call_update").into_iter().filter(|update| update["status"] == "completed").count();
+    assert_eq!(
+        asked[0]["params"]["toolCall"]["content"][0]["newText"],
+        "hola"
+    );
+    let finished = agent
+        .updates("tool_call_update")
+        .into_iter()
+        .filter(|update| update["status"] == "completed")
+        .count();
     assert_eq!(finished, 1);
-    let text: String = agent.updates("agent_message_chunk").iter().filter_map(|update| update.pointer("/content/text").and_then(Value::as_str)).collect();
+    let text: String = agent
+        .updates("agent_message_chunk")
+        .iter()
+        .filter_map(|update| update.pointer("/content/text").and_then(Value::as_str))
+        .collect();
     assert_eq!(text, "Listo: escribí nota.txt.");
     assert!(!agent.updates("usage_update").is_empty());
 
     let chats = server.chats();
     assert_eq!(chats.len(), 2);
     assert_eq!(chats[0].auth, format!("Bearer {KEY}"));
-    assert_eq!(chats[0].body["model"], "Kimi K3", "el id real, con su espacio");
+    assert_eq!(
+        chats[0].body["model"], "Kimi K3",
+        "el id real, con su espacio"
+    );
     assert_eq!(chats[0].body["reasoning_effort"], "max");
     assert_eq!(chats[0].body["stream"], true);
     let second = chats[1].body["messages"].as_array().expect("mensajes");
-    let roles: Vec<&str> = second.iter().filter_map(|message| message["role"].as_str()).collect();
+    let roles: Vec<&str> = second
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .collect();
     assert_eq!(roles, ["system", "user", "assistant", "tool"]);
     assert_eq!(second[3]["tool_call_id"], "call_1");
 }
 
 #[test]
 fn a_rejected_tool_ends_the_turn_as_cancelled_and_writes_nothing() {
-    let server = Server::start(vec![tool_reply("write_file", &json!({"path": "no.txt", "content": "x"}))]);
+    let server = Server::start(vec![tool_reply(
+        "write_file",
+        &json!({"path": "no.txt", "content": "x"}),
+    )]);
     let work = tempfile::tempdir().expect("carpeta");
     let state = tempfile::tempdir().expect("estado");
     let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
-    let opened = agent.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
-    let session = opened["result"]["sessionId"].as_str().expect("sesión").to_owned();
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
     let done = agent.prompt(&session, "escribe", false);
     assert_eq!(done["result"]["stopReason"], "cancelled");
     assert!(!work.path().join("no.txt").exists());
-    let failed: Vec<&Value> = agent.updates("tool_call_update").into_iter().filter(|update| update["status"] == "failed").collect();
+    let failed: Vec<&Value> = agent
+        .updates("tool_call_update")
+        .into_iter()
+        .filter(|update| update["status"] == "failed")
+        .collect();
     assert_eq!(failed.len(), 1);
 }
 
@@ -349,15 +452,32 @@ fn rules_allow_without_asking_and_deny_without_running() {
     let state = tempfile::tempdir().expect("estado");
     let permission = json!({"edit": "allow", "bash": {"*": "ask", "git push*": "deny"}, "external_directory": "ask"});
     let mut agent = Agent::start(&server, Some(KEY), state.path(), &permission);
-    let opened = agent.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
-    let session = opened["result"]["sessionId"].as_str().expect("sesión").to_owned();
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
     let done = agent.prompt(&session, "haz cosas", true);
     assert_eq!(done["result"]["stopReason"], "end_turn");
     assert!(work.path().join("si.txt").exists());
-    assert!(!agent.seen.iter().any(|message| message["method"] == "session/request_permission"));
+    assert!(
+        !agent
+            .seen
+            .iter()
+            .any(|message| message["method"] == "session/request_permission")
+    );
     let third = &server.chats()[2].body["messages"];
     let denied = third.as_array().expect("mensajes").last().expect("último");
-    assert!(denied["content"].as_str().expect("texto").contains("reglas"), "{denied}");
+    assert!(
+        denied["content"]
+            .as_str()
+            .expect("texto")
+            .contains("reglas"),
+        "{denied}"
+    );
 }
 
 #[test]
@@ -369,15 +489,32 @@ fn plan_mode_does_not_offer_or_run_writes() {
     let work = tempfile::tempdir().expect("carpeta");
     let state = tempfile::tempdir().expect("estado");
     let mut agent = Agent::start(&server, Some(KEY), state.path(), &json!({"edit": "allow"}));
-    let opened = agent.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
-    let session = opened["result"]["sessionId"].as_str().expect("sesión").to_owned();
-    agent.call("session/set_config_option", &json!({"sessionId": session, "configId": "mode", "value": "plan"}));
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
+    agent.call(
+        "session/set_config_option",
+        &json!({"sessionId": session, "configId": "mode", "value": "plan"}),
+    );
     let done = agent.prompt(&session, "planea", true);
     assert_eq!(done["result"]["stopReason"], "end_turn");
     assert!(!work.path().join("plan.txt").exists());
     let chats = server.chats();
-    let tools: Vec<&str> = chats[0].body["tools"].as_array().expect("herramientas").iter().filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str)).collect();
-    assert!(!tools.contains(&"write_file") && !tools.contains(&"edit_file"), "{tools:?}");
+    let tools: Vec<&str> = chats[0].body["tools"]
+        .as_array()
+        .expect("herramientas")
+        .iter()
+        .filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str))
+        .collect();
+    assert!(
+        !tools.contains(&"write_file") && !tools.contains(&"edit_file"),
+        "{tools:?}"
+    );
 }
 
 #[test]
@@ -387,19 +524,42 @@ fn a_session_resumes_with_its_history() {
     let state = tempfile::tempdir().expect("estado");
     let session = {
         let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
-        let opened = agent.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
-        let session = opened["result"]["sessionId"].as_str().expect("sesión").to_owned();
-        assert_eq!(agent.prompt(&session, "primero", true)["result"]["stopReason"], "end_turn");
+        let opened = agent.call(
+            "session/new",
+            &json!({"cwd": work.path(), "mcpServers": []}),
+        );
+        let session = opened["result"]["sessionId"]
+            .as_str()
+            .expect("sesión")
+            .to_owned();
+        assert_eq!(
+            agent.prompt(&session, "primero", true)["result"]["stopReason"],
+            "end_turn"
+        );
         session
     };
     let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
-    let loaded = agent.call("session/load", &json!({"sessionId": session, "cwd": work.path(), "mcpServers": []}));
+    let loaded = agent.call(
+        "session/load",
+        &json!({"sessionId": session, "cwd": work.path(), "mcpServers": []}),
+    );
     assert!(loaded.get("error").is_none(), "{loaded}");
-    assert_eq!(agent.prompt(&session, "segundo", true)["result"]["stopReason"], "end_turn");
+    assert_eq!(
+        agent.prompt(&session, "segundo", true)["result"]["stopReason"],
+        "end_turn"
+    );
     let messages = server.chats()[1].body["messages"].clone();
-    let contents: Vec<&str> = messages.as_array().expect("mensajes").iter().filter_map(|message| message["content"].as_str()).collect();
+    let contents: Vec<&str> = messages
+        .as_array()
+        .expect("mensajes")
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .collect();
     assert_eq!(&contents[1..], ["primero", "Uno.", "segundo"]);
-    let gone = agent.call("session/load", &json!({"sessionId": "ses-no-existe", "cwd": work.path(), "mcpServers": []}));
+    let gone = agent.call(
+        "session/load",
+        &json!({"sessionId": "ses-no-existe", "cwd": work.path(), "mcpServers": []}),
+    );
     assert!(gone.get("error").is_some());
 }
 
@@ -409,11 +569,27 @@ fn without_a_key_or_with_a_bad_one_there_is_no_session() {
     let work = tempfile::tempdir().expect("carpeta");
     let state = tempfile::tempdir().expect("estado");
     let mut missing = Agent::start(&server, None, state.path(), &ask_everything());
-    let answer = missing.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
+    let answer = missing.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
     assert_eq!(answer["error"]["code"], -32000);
-    assert!(answer["error"]["message"].as_str().expect("mensaje").contains("Ajustes"));
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .expect("mensaje")
+            .contains("Ajustes")
+    );
     let mut bad = Agent::start(&server, Some("sk-mala"), state.path(), &ask_everything());
-    let answer = bad.call("session/new", &json!({"cwd": work.path(), "mcpServers": []}));
+    let answer = bad.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
     assert_eq!(answer["error"]["code"], -32000);
-    assert!(answer["error"]["message"].as_str().expect("mensaje").contains("Invalid API key"));
+    assert!(
+        answer["error"]["message"]
+            .as_str()
+            .expect("mensaje")
+            .contains("Invalid API key")
+    );
 }

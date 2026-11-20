@@ -308,7 +308,15 @@ modelo: string,
 /**
  * Si lo es.
  */
-favorito: boolean, } | { "type": "refresh_providers" } | { "type": "set_provider_place", 
+favorito: boolean, } | { "type": "refresh_providers" } | { "type": "set_provider_key", 
+/**
+ * El identificador de su manifiesto.
+ */
+provider: string, 
+/**
+ * La clave. Sin valor, se quita.
+ */
+clave: string | null, } | { "type": "set_provider_place", 
 /**
  * El identificador de su manifiesto.
  */

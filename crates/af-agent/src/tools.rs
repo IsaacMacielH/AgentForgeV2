@@ -312,7 +312,8 @@ pub fn run(cwd: &Path, name: &str, args: &Value, cancelled: &AtomicBool) -> Outc
 
 fn read_file(cwd: &Path, args: &Value) -> Result<String, String> {
     let path = resolve(cwd, text_arg(args, "path")?);
-    let bytes = fs::read(&path).map_err(|error| format!("no se pudo leer {}: {error}", path.display()))?;
+    let bytes =
+        fs::read(&path).map_err(|error| format!("no se pudo leer {}: {error}", path.display()))?;
     if bytes.iter().take(8192).any(|&byte| byte == 0) {
         return Err(format!("{} es un archivo binario", path.display()));
     }
@@ -346,7 +347,8 @@ fn read_file(cwd: &Path, args: &Value) -> Result<String, String> {
 
 fn list_directory(cwd: &Path, args: &Value) -> Result<String, String> {
     let path = optional_path(cwd, args);
-    let entries = fs::read_dir(&path).map_err(|error| format!("no se pudo listar {}: {error}", path.display()))?;
+    let entries = fs::read_dir(&path)
+        .map_err(|error| format!("no se pudo listar {}: {error}", path.display()))?;
     let mut names: Vec<String> = entries
         .flatten()
         .map(|entry| {
@@ -380,12 +382,7 @@ fn walk(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
 }
 
 fn relative(root: &Path, path: &Path) -> String {
-    crate::permission::normal(
-        &path
-            .strip_prefix(root)
-            .unwrap_or(path)
-            .to_string_lossy(),
-    )
+    crate::permission::normal(&path.strip_prefix(root).unwrap_or(path).to_string_lossy())
 }
 
 fn glob_pattern(pattern: &str) -> Result<glob::Pattern, String> {
@@ -443,8 +440,12 @@ fn search_text(cwd: &Path, args: &Value) -> Result<String, String> {
     'files: for path in files {
         let rel = relative(&base, &path);
         if let Some(filter) = &filter {
-            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            if !filter.matches_with(&rel, GLOB_OPTIONS) && !filter.matches_with(&name, GLOB_OPTIONS) {
+            let name = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if !filter.matches_with(&rel, GLOB_OPTIONS) && !filter.matches_with(&name, GLOB_OPTIONS)
+            {
                 continue;
             }
         }
@@ -463,7 +464,9 @@ fn search_text(cwd: &Path, args: &Value) -> Result<String, String> {
                 let line: String = line.chars().take(300).collect();
                 out.push(format!("{rel}:{}: {line}", index + 1));
                 if out.len() >= MAX_MATCHES {
-                    out.push(format!("[… más de {MAX_MATCHES} coincidencias: afina la búsqueda]"));
+                    out.push(format!(
+                        "[… más de {MAX_MATCHES} coincidencias: afina la búsqueda]"
+                    ));
                     break 'files;
                 }
             }
@@ -480,9 +483,11 @@ fn write_file(cwd: &Path, args: &Value) -> Result<String, String> {
     let content = text_arg(args, "content")?;
     let existed = path.exists();
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| format!("no se pudo crear {}: {error}", parent.display()))?;
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("no se pudo crear {}: {error}", parent.display()))?;
     }
-    fs::write(&path, content).map_err(|error| format!("no se pudo escribir {}: {error}", path.display()))?;
+    fs::write(&path, content)
+        .map_err(|error| format!("no se pudo escribir {}: {error}", path.display()))?;
     Ok(format!(
         "{} {} ({} bytes)",
         if existed { "Sustituido" } else { "Creado" },
@@ -499,7 +504,8 @@ fn edit_file(cwd: &Path, args: &Value) -> Result<String, String> {
     if old.is_empty() {
         return Err("old_string está vacío: para crear un archivo usa write_file".to_owned());
     }
-    let text = fs::read_to_string(&path).map_err(|error| format!("no se pudo leer {}: {error}", path.display()))?;
+    let text = fs::read_to_string(&path)
+        .map_err(|error| format!("no se pudo leer {}: {error}", path.display()))?;
     // El modelo escribe con \n; si el archivo usa \r\n, se busca con \r\n.
     let (old, new) = if !text.contains(old) && text.contains("\r\n") && !old.contains('\r') {
         (old.replace('\n', "\r\n"), new.replace('\n', "\r\n"))
@@ -521,13 +527,15 @@ fn edit_file(cwd: &Path, args: &Value) -> Result<String, String> {
     } else {
         text.replacen(&old, &new, 1)
     };
-    fs::write(&path, updated).map_err(|error| format!("no se pudo escribir {}: {error}", path.display()))?;
+    fs::write(&path, updated)
+        .map_err(|error| format!("no se pudo escribir {}: {error}", path.display()))?;
     Ok(format!("Editado {} ({count} cambio(s))", path.display()))
 }
 
-/// El intérprete de los comandos: PowerShell en Windows, `sh` en lo demás.
+/// El intérprete de los comandos: PowerShell en Windows, `sh` en lo demás. La clave de la API no llega
+/// al comando: un `$env:AF_AGENT_KEY` no la encontraría.
 fn shell(command: &str) -> Command {
-    if cfg!(windows) {
+    let mut shell = if cfg!(windows) {
         let mut shell = Command::new("powershell.exe");
         shell.args([
             "-NoProfile",
@@ -540,7 +548,9 @@ fn shell(command: &str) -> Command {
         let mut shell = Command::new("sh");
         shell.args(["-c", command]);
         shell
-    }
+    };
+    shell.env_remove(crate::KEY_ENV);
+    shell
 }
 
 fn run_command(cwd: &Path, args: &Value, cancelled: &AtomicBool) -> Outcome {
@@ -572,8 +582,18 @@ fn run_command(cwd: &Path, args: &Value, cancelled: &AtomicBool) -> Outcome {
             bytes
         })
     };
-    let stdout = pipe(child.stdout.take().map(|out| Box::new(out) as Box<dyn Read + Send>));
-    let stderr = pipe(child.stderr.take().map(|err| Box::new(err) as Box<dyn Read + Send>));
+    let stdout = pipe(
+        child
+            .stdout
+            .take()
+            .map(|out| Box::new(out) as Box<dyn Read + Send>),
+    );
+    let stderr = pipe(
+        child
+            .stderr
+            .take()
+            .map(|err| Box::new(err) as Box<dyn Read + Send>),
+    );
     let start = Instant::now();
     let mut stopped = None;
     let status = loop {
@@ -608,7 +628,11 @@ fn run_command(cwd: &Path, args: &Value, cancelled: &AtomicBool) -> Outcome {
     if output.trim().is_empty() {
         output = "[sin salida]".to_owned();
     }
-    let output = format!("{}\n[código de salida: {}]", output.trim_end(), exit.map_or_else(|| "?".to_owned(), |code| code.to_string()));
+    let output = format!(
+        "{}\n[código de salida: {}]",
+        output.trim_end(),
+        exit.map_or_else(|| "?".to_owned(), |code| code.to_string())
+    );
     Outcome {
         ok: stopped.is_none() && exit == Some(0),
         output: cap(output),
@@ -643,15 +667,40 @@ mod tests {
     fn write_read_and_edit_a_file() {
         let dir = dir();
         let cwd = dir.path();
-        assert!(call(cwd, "write_file", json!({"path": "sub/a.txt", "content": "uno\ndos\ntres\n"})).ok);
+        assert!(
+            call(
+                cwd,
+                "write_file",
+                json!({"path": "sub/a.txt", "content": "uno\ndos\ntres\n"})
+            )
+            .ok
+        );
         let read = call(cwd, "read_file", json!({"path": "sub/a.txt"}));
         assert!(read.output.contains("     2\tdos"), "{}", read.output);
-        let part = call(cwd, "read_file", json!({"path": "sub/a.txt", "offset": 2, "limit": 1}));
+        let part = call(
+            cwd,
+            "read_file",
+            json!({"path": "sub/a.txt", "offset": 2, "limit": 1}),
+        );
         assert!(part.output.contains("dos") && !part.output.contains("uno"));
         assert!(part.output.contains("quedan 1"));
-        assert!(call(cwd, "edit_file", json!({"path": "sub/a.txt", "old_string": "dos", "new_string": "2"})).ok);
-        assert_eq!(fs::read_to_string(cwd.join("sub/a.txt")).expect("leer"), "uno\n2\ntres\n");
-        let missing = call(cwd, "edit_file", json!({"path": "sub/a.txt", "old_string": "cuatro", "new_string": "4"}));
+        assert!(
+            call(
+                cwd,
+                "edit_file",
+                json!({"path": "sub/a.txt", "old_string": "dos", "new_string": "2"})
+            )
+            .ok
+        );
+        assert_eq!(
+            fs::read_to_string(cwd.join("sub/a.txt")).expect("leer"),
+            "uno\n2\ntres\n"
+        );
+        let missing = call(
+            cwd,
+            "edit_file",
+            json!({"path": "sub/a.txt", "old_string": "cuatro", "new_string": "4"}),
+        );
         assert!(!missing.ok);
     }
 
@@ -660,10 +709,24 @@ mod tests {
         let dir = dir();
         let cwd = dir.path();
         fs::write(cwd.join("b.txt"), "x x x").expect("escribir");
-        let refused = call(cwd, "edit_file", json!({"path": "b.txt", "old_string": "x", "new_string": "y"}));
+        let refused = call(
+            cwd,
+            "edit_file",
+            json!({"path": "b.txt", "old_string": "x", "new_string": "y"}),
+        );
         assert!(!refused.ok && refused.output.contains("3 veces"));
-        assert!(call(cwd, "edit_file", json!({"path": "b.txt", "old_string": "x", "new_string": "y", "replace_all": true})).ok);
-        assert_eq!(fs::read_to_string(cwd.join("b.txt")).expect("leer"), "y y y");
+        assert!(
+            call(
+                cwd,
+                "edit_file",
+                json!({"path": "b.txt", "old_string": "x", "new_string": "y", "replace_all": true})
+            )
+            .ok
+        );
+        assert_eq!(
+            fs::read_to_string(cwd.join("b.txt")).expect("leer"),
+            "y y y"
+        );
     }
 
     #[test]
@@ -671,8 +734,18 @@ mod tests {
         let dir = dir();
         let cwd = dir.path();
         fs::write(cwd.join("c.txt"), "a\r\nb\r\nc\r\n").expect("escribir");
-        assert!(call(cwd, "edit_file", json!({"path": "c.txt", "old_string": "a\nb", "new_string": "a\nB"})).ok);
-        assert_eq!(fs::read_to_string(cwd.join("c.txt")).expect("leer"), "a\r\nB\r\nc\r\n");
+        assert!(
+            call(
+                cwd,
+                "edit_file",
+                json!({"path": "c.txt", "old_string": "a\nb", "new_string": "a\nB"})
+            )
+            .ok
+        );
+        assert_eq!(
+            fs::read_to_string(cwd.join("c.txt")).expect("leer"),
+            "a\r\nB\r\nc\r\n"
+        );
     }
 
     #[test]
@@ -685,7 +758,11 @@ mod tests {
         fs::write(cwd.join("node_modules/x/main.rs"), "hola").expect("escribir");
         let found = call(cwd, "find_files", json!({"pattern": "**/*.rs"}));
         assert_eq!(found.output, "src/main.rs");
-        let hits = call(cwd, "search_text", json!({"pattern": "hol[a]", "glob": "*.rs"}));
+        let hits = call(
+            cwd,
+            "search_text",
+            json!({"pattern": "hol[a]", "glob": "*.rs"}),
+        );
         assert_eq!(hits.output, "src/main.rs:2:     hola();");
         let none = call(cwd, "search_text", json!({"pattern": "adiós"}));
         assert_eq!(none.output, "[sin coincidencias]");
@@ -706,26 +783,51 @@ mod tests {
     }
 
     #[test]
+    fn the_api_key_does_not_reach_the_commands() {
+        let command = shell("echo hola");
+        assert!(
+            command
+                .get_envs()
+                .any(|(name, value)| name == crate::KEY_ENV && value.is_none()),
+            "la clave debe quitarse del entorno del comando"
+        );
+    }
+
+    #[test]
     fn plan_mode_offers_nothing_that_writes() {
         let names = |plan: bool| -> Vec<String> {
             definitions(plan)
                 .iter()
-                .filter_map(|tool| tool.pointer("/function/name").and_then(Value::as_str).map(str::to_owned))
+                .filter_map(|tool| {
+                    tool.pointer("/function/name")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
                 .collect()
         };
         assert!(names(false).contains(&"write_file".to_owned()));
-        assert!(!names(true).iter().any(|name| name == "write_file" || name == "edit_file"));
+        assert!(
+            !names(true)
+                .iter()
+                .any(|name| name == "write_file" || name == "edit_file")
+        );
         assert!(names(true).contains(&"run_command".to_owned()));
     }
 
     #[test]
     fn each_tool_says_its_kind_and_its_permission() {
         let cwd = Path::new(r"D:\p");
-        let edit = prepare(cwd, "edit_file", &json!({"path": "a", "old_string": "x", "new_string": "y"})).expect("prepara");
+        let edit = prepare(
+            cwd,
+            "edit_file",
+            &json!({"path": "a", "old_string": "x", "new_string": "y"}),
+        )
+        .expect("prepara");
         assert_eq!(edit.kind, "edit");
         assert_eq!(edit.permission, Some(("edit", r"D:\p\a".to_owned())));
         assert_eq!(edit.raw_input["path"], r"D:\p\a");
-        let command = prepare(cwd, "run_command", &json!({"command": "git status"})).expect("prepara");
+        let command =
+            prepare(cwd, "run_command", &json!({"command": "git status"})).expect("prepara");
         assert_eq!(command.kind, "execute");
         assert_eq!(command.permission, Some(("bash", "git status".to_owned())));
         assert!(prepare(cwd, "borrar_todo", &json!({})).is_err());

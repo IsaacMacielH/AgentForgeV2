@@ -1,6 +1,6 @@
 # Seguridad de AgentForge V2
 
-Qué protege AgentForge, qué no, y en qué se apoya cada afirmación. Vigente a 2026-11-03 (H10-07). Si cambias algo de lo que se dice aquí, cambia este documento.
+Qué protege AgentForge, qué no, y en qué se apoya cada afirmación. Vigente a 2026-11-20 (H10-24). Si cambias algo de lo que se dice aquí, cambia este documento.
 
 **La regla de este documento:** nada se presenta como barrera si no lo es. Cada afirmación apunta al test o a la medición que la sostiene. Si no hay ninguno, lo dice.
 
@@ -8,7 +8,7 @@ Los tests de Rust se citan por su nombre, y los de la ventana por su archivo en 
 
 ## Qué es y qué no es
 
-AgentForge lanza CLIs de agentes (Claude Code, Codex, OpenCode y Agy) **con tus permisos de usuario de Windows**. Les dice qué pueden hacer y, cuando la CLI lo admite, les hace preguntarte antes de actuar.
+AgentForge lanza CLIs de agentes (Claude Code, Codex, OpenCode y Agy) **con tus permisos de usuario de Windows**. Para Openference usa `af-agent`, el agente propio que llama a su API. Les dice qué pueden hacer y, cuando la CLI lo admite, les hace preguntarte antes de actuar.
 
 **No es un sandbox.** No hay aislamiento del sistema operativo: un agente que la CLI deja actuar puede hacer lo mismo que tú desde una terminal. Es un no-objetivo del plan (`docs/v2/03-sintesis.md`, «Sandbox de sistema operativo: descartar por ahora»).
 
@@ -33,6 +33,19 @@ AgentForge lanza CLIs de agentes (Claude Code, Codex, OpenCode y Agy) **con tus 
 | En Orquestar, Claude, Codex y OpenCode se lanzan sin sus subagentes: solo pueden delegar con `delegate_task`. Con Agy es solo una petición en el prompt | `an_orchestrator_can_only_delegate_with_agentforge` y `orchestrating_takes_from_each_cli_its_own_way_to_delegate`. Con las CLIs reales (Claude 2.1.323, Codex 0.164.0 y OpenCode 2.3.0), el modelo deja de tener esas herramientas (2026-11-15) |
 
 **El token de Agy va en el entorno de su proceso**, porque su perfil es compartido. Los comandos que ejecute Agy también lo ven. Solo sirve para las herramientas de su propio papel (`docs/roadmap/h8-informe.md`).
+
+## Las claves de API
+
+| Afirmación | Evidencia |
+|---|---|
+| La clave de API se guarda cifrada con DPAPI para el usuario actual de Windows; ni otra cuenta ni una copia de la base de datos en otro equipo puede descifrarla | `a_secret_goes_and_comes_back_and_is_not_stored_in_clear` y `something_that_was_not_sealed_here_does_not_open` en `crates/af-core-host/src/secretos.rs`. **Otra cuenta, sin probar:** se apoya en DPAPI |
+| No queda en claro en la carpeta de datos: la base de datos guarda solo el texto cifrado, en hexadecimal | `the_openference_key_is_saved_encrypted_used_and_removed` recorre todos los archivos de datos y busca los bytes de la clave |
+| No vuelve a la ventana: `ProviderInfo` solo dice si hay una guardada y para qué sirve | El mismo test de `host.rs` comprueba que la instantánea no contiene la clave; `ui/src/ApiKeySetting.test.ts` prueba la frase de estado |
+| Solo la recibe el proceso de `af-agent` del turno o del sondeo, en su entorno; no va en la línea de órdenes ni en la configuración del turno | `openference_gets_its_key_its_api_and_the_permissions_of_the_turn` en `af-providers` |
+| Los comandos que ejecuta `af-agent` y los servidores MCP que lanza no heredan la clave | `the_api_key_does_not_reach_the_commands` y `a_server_never_receives_the_api_key` en `af-agent` |
+| Quitar la clave la borra y el proveedor vuelve a «Sin sesión» | `the_openference_key_is_saved_encrypted_used_and_removed` y `e2e/tests/proveedores.spec.js` |
+
+La base de datos puede contener la clave cifrada, pero no el inicio de sesión de ninguna CLI: eso lo guarda cada CLI por su cuenta.
 
 ## Permisos: modos y concesiones
 
@@ -106,8 +119,8 @@ Las tarjetas siguen preguntando aunque el agente «crea» que algo está permiti
 ## Datos en disco
 
 - **Todo está en `%LOCALAPPDATA%\AgentForgeV2`:** la base de datos, el registro del núcleo, el token, los turnos, las copias de trabajo y el perfil del navegador (`af_core::paths`, test `the_default_folder_is_not_the_one_of_v1`).
-- **Nada está cifrado.** Lo protegen los permisos de tu carpeta de usuario. Las conversaciones pueden contener lo que el agente leyó de tus proyectos.
-- **AgentForge no guarda credenciales de las CLIs:** cada una usa su propio inicio de sesión, que hace el usuario.
+- **Casi todo está sin cifrar.** Lo protegen los permisos de tu carpeta de usuario. Las conversaciones pueden contener lo que el agente leyó de tus proyectos. La excepción es la clave de API de Openference, que se guarda cifrada con DPAPI (arriba).
+- **AgentForge no guarda el inicio de sesión de las CLIs:** cada una usa el suyo, que hace el usuario.
 
 ## Instalación
 
@@ -121,3 +134,4 @@ Las tarjetas siguen preguntando aunque el agente «crea» que algo está permiti
 - El push con tarjeta con una CLI real: el host lo prueba, pero en real ningún worker llegó a intentarlo con tarjeta (`docs/roadmap/h8-informe.md`).
 - Que un orquestador no lance otra CLI de agentes desde la terminal (`claude -p`, `codex exec`): solo se le pide en el prompt, y el comando pasa por los permisos de siempre.
 - Que una CLI no cambie su comportamiento entre versiones. Las capacidades se midieron con versiones concretas; una versión nueva puede cambiar lo que hace cumplir.
+- Que otra cuenta de Windows o un volcado de memoria no puedan leer la clave de API: DPAPI la ata al usuario, pero no hay prueba con otra cuenta ni con la memoria de `af-agent` en marcha.
