@@ -197,11 +197,21 @@ impl Completion {
             {
                 id.clone_into(&mut slot.id);
             }
-            if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
+            // Algunas rutas de Openference vuelven a mandar la llamada entera en un trozo posterior. Sumarla
+            // daba `list_directorylist_directory` y `{"path":"a"}{"path":"a"}`. El nombre repetido no se
+            // añade, y unos argumentos completos que llegan cuando ya había otros completos los sustituyen.
+            if let Some(name) = call.pointer("/function/name").and_then(Value::as_str)
+                && slot.name != name
+            {
                 slot.name.push_str(name);
             }
             if let Some(arguments) = call.pointer("/function/arguments").and_then(Value::as_str) {
-                slot.arguments.push_str(arguments);
+                let whole = |text: &str| serde_json::from_str::<Value>(text).is_ok();
+                if whole(&slot.arguments) && whole(arguments) {
+                    arguments.clone_into(&mut slot.arguments);
+                } else {
+                    slot.arguments.push_str(arguments);
+                }
             }
         }
         deltas
@@ -391,6 +401,40 @@ mod tests {
                     arguments: "{}".into()
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn a_call_sent_again_whole_is_not_added_twice() {
+        let mut completion = Completion::default();
+        let call = json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "call_7", "type": "function",
+             "function": {"name": "list_directory", "arguments": "{\"path\":\"docs\"}"}}
+        ]}}]});
+        completion.absorb(&call);
+        completion.absorb(&call);
+        assert_eq!(
+            completion.tool_calls,
+            [ToolCall {
+                id: "call_7".into(),
+                name: "list_directory".into(),
+                arguments: r#"{"path":"docs"}"#.into()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_name_repeated_in_every_piece_keeps_joining_the_arguments() {
+        let mut completion = Completion::default();
+        for piece in ["{\"command\":", "\"git status\"", "}"] {
+            completion.absorb(&json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+                {"index": 0, "function": {"name": "run_command", "arguments": piece}}
+            ]}}]}));
+        }
+        assert_eq!(completion.tool_calls[0].name, "run_command");
+        assert_eq!(
+            completion.tool_calls[0].arguments,
+            r#"{"command":"git status"}"#
         );
     }
 

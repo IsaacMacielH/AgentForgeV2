@@ -221,6 +221,46 @@ impl Agent {
                     ..call.clone()
                 })
                 .collect();
+            session.log_step(
+                &self.setup.state_dir,
+                &json!({"paso": step, "finish_reason": completion.finish_reason,
+                        "usage": completion.usage, "cancelado": completion.cancelled,
+                        "llamadas": calls.iter().map(|call| json!({
+                            "nombre": call.name, "bytes": call.arguments.len(),
+                        })).collect::<Vec<_>>()}),
+            );
+            // Cortada por longitud, la última llamada puede estar a medias. Ejecutarla daba «EOF while
+            // parsing a string», el modelo lo reintentaba con el contexto aún más lleno y el turno, que no
+            // tiene tope de pasos, no acababa nunca. Las llamadas no se ejecutan ni pasan al historial.
+            if completion.finish_reason.as_deref() == Some("length") && !calls.is_empty() {
+                if !completion.text.is_empty() {
+                    session
+                        .messages
+                        .push(json!({"role": "assistant", "content": completion.text}));
+                }
+                let names: Vec<&str> = calls.iter().map(|call| call.name.as_str()).collect();
+                let mut text = format!(
+                    "\n\nLa respuesta del modelo se cortó por longitud a media llamada ({}), así que no se ejecutó.",
+                    names.join(", ")
+                );
+                if let (Some((input, output)), Some(size)) = (completion.usage, context) {
+                    text.push_str(&format!(
+                        " La conversación ocupa {} de {size} tokens de contexto.",
+                        input + output
+                    ));
+                }
+                text.push_str(
+                    " Si la conversación es larga, empieza otra; con menos esfuerzo el modelo también gasta menos en razonar.",
+                );
+                self.update(
+                    &session.id,
+                    json!({"sessionUpdate": "agent_message_chunk", "messageId": format!("{message_id}-corte"),
+                           "content": {"type": "text", "text": text}}),
+                );
+                self.save(&session);
+                self.finish(id, "max_tokens", totals);
+                return;
+            }
             let mut assistant = json!({"role": "assistant", "content": completion.text});
             if !calls.is_empty() {
                 assistant["tool_calls"] = calls

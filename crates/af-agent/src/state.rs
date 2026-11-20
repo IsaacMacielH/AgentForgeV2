@@ -1,6 +1,7 @@
 //! El catálogo de modelos de la clave y las sesiones guardadas.
 
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -159,6 +160,31 @@ impl Session {
         let tmp = path.with_extension("tmp");
         fs::write(&tmp, value.to_string()).map_err(|error| error.to_string())?;
         fs::rename(&tmp, &path).map_err(|error| error.to_string())
+    }
+
+    /// Apunta en `<id>.pasos.jsonl`, junto a la sesión, cómo acabó cada respuesta de la API: motivo,
+    /// tokens y tamaño de las llamadas. No va al modelo; sirve para diagnosticar cortes. Un fallo se calla.
+    pub fn log_step(&self, dir: &Path, entry: &Value) {
+        let Some(path) = Self::path(dir, &self.id) else {
+            return;
+        };
+        let mut entry = entry.clone();
+        entry["ms"] = json!(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis()
+        );
+        if let Some(parent) = path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if let Ok(mut file) = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path.with_extension("pasos.jsonl"))
+        {
+            let _ = writeln!(file, "{entry}");
+        }
     }
 
     /// Una sesión guardada, si existe.

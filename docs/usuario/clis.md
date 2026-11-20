@@ -52,7 +52,7 @@ Cada modo se traduce a lo que cada CLI sabe hacer. Lo que una CLI no hace cumpli
 
 **Los modelos.** Salen de `GET /v1/models` con tu clave, así que son los que ofrece tu plan, con sus límites de contexto y sus niveles de esfuerzo. El predeterminado es GLM-5.3. Los modelos de Claude de Openference no están: se cobran de los créditos, no del plan.
 
-**Modos y límites.** En solo lectura no se le ofrece escribir, y un comando pregunta antes; en los demás modos, editar y ejecutar preguntan o se permiten según el modo. Un turno no tiene tope de pasos: sigue mientras el modelo pida herramientas, hasta que termine, canceles o falle la API. Openference no informa de sus límites de uso a AgentForge: tu consumo del plan está en su panel.
+**Modos y límites.** En solo lectura no se le ofrece escribir, y un comando pregunta antes; en los demás modos, editar y ejecutar preguntan o se permiten según el modo. Un turno no tiene tope de pasos: sigue mientras el modelo pida herramientas, hasta que termine, canceles o falle la API. Si la respuesta del modelo se corta por longitud a media llamada, normalmente porque la conversación ya llena su contexto, la llamada no se ejecuta y el turno se para con un aviso: empieza otra conversación o baja el esfuerzo. Openference no informa de sus límites de uso a AgentForge: tu consumo del plan está en su panel.
 
 **Orquestar.** En una instalación nueva hay un rol «General · Openference». Si ya usabas AgentForge, tus roles se guardaron antes de que existiera: créalo en **Ajustes → Roles** con el agente Openference.
 

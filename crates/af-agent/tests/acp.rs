@@ -540,6 +540,74 @@ fn a_turn_longer_than_a_hundred_steps_ends_by_itself() {
     assert_eq!(server.chats().len(), steps + 1);
 }
 
+/// Una respuesta cortada por longitud a media llamada no se ejecuta: el turno acaba con `max_tokens`,
+/// lo dice y deja apuntado el motivo (H10-26).
+#[test]
+fn a_call_cut_by_length_is_not_run_and_ends_the_turn() {
+    let cut = sse(&[
+        json!({"choices": [{"index": 0, "delta": {"content": "Escribo la nota."}}]}),
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "call_1", "type": "function",
+             "function": {"name": "write_file", "arguments": "{\"path\": \"nota.txt\", \"content\": \"ho"}}
+        ]}}]}),
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}),
+        json!({"choices": [], "usage": {"prompt_tokens": 262_000, "completion_tokens": 100}}),
+    ]);
+    let server = Server::start(vec![cut, text_reply("no debería pedirse")]);
+    let work = tempfile::tempdir().expect("carpeta");
+    let state = tempfile::tempdir().expect("estado");
+    let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
+    let done = agent.prompt(&session, "escribe una nota", true);
+    assert_eq!(done["result"]["stopReason"], "max_tokens", "{done}");
+    assert_eq!(server.chats().len(), 1, "no reintenta con la llamada rota");
+    assert!(!work.path().join("nota.txt").exists());
+    assert!(agent.updates("tool_call").is_empty());
+    let text: String = agent
+        .updates("agent_message_chunk")
+        .iter()
+        .filter_map(|update| update.pointer("/content/text").and_then(Value::as_str))
+        .collect();
+    assert!(text.contains("se cortó por longitud"), "{text}");
+    assert!(text.contains("262100 de 262144"), "{text}");
+
+    let saved: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            state
+                .path()
+                .join("sesiones")
+                .join(format!("{session}.json")),
+        )
+        .expect("sesión guardada"),
+    )
+    .expect("json");
+    let messages = saved["messages"].as_array().expect("mensajes");
+    assert!(
+        messages
+            .iter()
+            .all(|message| message.get("tool_calls").is_none()),
+        "la llamada rota no pasa al historial: {saved}"
+    );
+    let log = std::fs::read_to_string(
+        state
+            .path()
+            .join("sesiones")
+            .join(format!("{session}.pasos.jsonl")),
+    )
+    .expect("registro de pasos");
+    let step: Value = serde_json::from_str(log.lines().next().expect("un paso")).expect("json");
+    assert_eq!(step["finish_reason"], "length");
+    assert_eq!(step["usage"], json!([262_000, 100]));
+    assert_eq!(step["llamadas"][0]["nombre"], "write_file");
+}
+
 #[test]
 fn a_session_resumes_with_its_history() {
     let server = Server::start(vec![text_reply("Uno."), text_reply("Dos.")]);
