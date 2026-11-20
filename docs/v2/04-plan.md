@@ -178,7 +178,7 @@ Cada proveedor combina:
 - **Manifiesto** incluido en la app, en TOML: identificador, cómo encontrarlo, familia de driver, capacidades y lista de modelos de respaldo. No se descarga de la red.
 - **Familia de driver** en Rust, sans-IO: `claude-stream-json`, `codex-app-server`, `acp` y `headless-ndjson`.
 
-**Añadir un proveedor:** si habla ACP, basta con un manifiesto; si no, una familia nueva. Es lo que hace posible «añadir más proveedores después». El contrato no impide un driver de API, sin construirlo ahora (Q1).
+**Añadir un proveedor:** si habla ACP, basta con un manifiesto; si no, una familia nueva. Es lo que hace posible «añadir más proveedores después». Un proveedor de API no necesita familia nueva: `af-agent` habla ACP con el núcleo y llama a la API (Q1, desde 2026-11-20).
 
 **El driver produce partes tipadas** (§1) y `TurnOutcome` con éxito, fallo clasificado, cancelación y denegaciones. Declara además cómo reanudar la TUI (§6).
 

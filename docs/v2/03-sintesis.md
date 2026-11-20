@@ -20,7 +20,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 
 | # | Tema | Decisión |
 |---|---|---|
-| Q1 | Integración | CLIs instaladas. «ChatGPT» es Codex CLI. El contrato de driver no impide añadir un driver de API más adelante, sin construirlo ahora |
+| Q1 | Integración | CLIs instaladas. «ChatGPT» es Codex CLI. Un proveedor de API usa `af-agent`, el agente propio de AgentForge: habla ACP con el núcleo y llama a la API con la clave que el usuario guarda cifrada en Ajustes. El primero es Openference (decisión del dueño, 2026-11-20, `H10-24`) |
 | Q2 | «Desde cero» | Repositorio nuevo. Drivers, contención, neutralización de Git, `fake-agent` y evidencia de proveedores se traen revisados. Contratos, interfaz y modelo de datos se escriben de nuevo |
 | Q3 | Navegador | Real, con WebView2, en un panel y controlable por los agentes. Windows primero |
 | Q4 | Incomodidades de V1, por prioridad | 1) demasiadas decisiones antes de enviar; 2) tarjetas que interrumpen sin explicar; 3) abrir y cambiar de carpeta; 4) aspecto «de herramienta»; 5) texto y scroll distintos a una app web. Objetivo visual: Claude de escritorio y Antigravity |
@@ -115,7 +115,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Manifiestos descargados en caliente | Herdr | **Descartar** | Un proveedor no debe cambiar por red |
 | Hooks en las carpetas de las CLIs | Herdr | **Descartar** | Tocan la configuración del usuario |
 | Pasar raíces con `--add-dir` o equivalente | CLIs, sin usar en V1 | **Adoptar** | Vía de R4; se mide en H0 y H4 |
-| APIs directas con SDK propio | LibreChat | **Descartar** | Q1 |
+| APIs directas con SDK propio | LibreChat | **Descartar**; un proveedor de API va por `af-agent` (2026-11-20) | Q1 |
 | Lista de modelos con respaldo | LibreChat | **Adoptar** | Nunca vacía sin explicación |
 | Leer modelos de la TUI por PTY | V1 | **Adaptar** | Solo donde no haya otra vía |
 | Registro único de MCP inyectado a todos | LibreChat (esquema) | **Adaptar** | Mejora real sobre V1 |
