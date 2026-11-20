@@ -174,7 +174,7 @@ impl Agent {
                 self.out.error(id, INTERNAL, "la API no está conectada");
                 return;
             };
-            let result = api.chat(body, &self.cancelled, |delta| {
+            let result = api.chat(body.clone(), &self.cancelled, |delta| {
                 let (kind, text) = match delta {
                     Delta::Text(text) => ("agent_message_chunk", text),
                     Delta::Reasoning(text) => ("agent_thought_chunk", text),
@@ -185,7 +185,7 @@ impl Agent {
                            "content": {"type": "text", "text": text}}),
                 );
             });
-            let completion = match result {
+            let mut completion = match result {
                 Ok(completion) => completion,
                 Err(_) if self.cancelled.load(Ordering::SeqCst) => {
                     self.save(&session);
@@ -198,6 +198,40 @@ impl Agent {
                     return;
                 }
             };
+            // Con algunas rutas de Openference el stream llega entero (`finish_reason: tool_calls`) pero a los
+            // argumentos les faltan trozos: `{"path": "docs/pl`. Se guarda el stream crudo para verlo y se
+            // repite la petición sin streaming, que trae las llamadas de una vez. Si tampoco vale, sigue la
+            // rota y el modelo recibe el error de JSON, como antes.
+            let mut retry = None;
+            if !completion.cancelled
+                && completion.finish_reason.as_deref() != Some("length")
+                && completion.has_broken_calls()
+            {
+                session.log_raw(&self.setup.state_dir, step, &completion.raw);
+                let outcome = match api.complete(body) {
+                    Ok(whole)
+                        if !whole.has_broken_calls() && !self.cancelled.load(Ordering::SeqCst) =>
+                    {
+                        if let Some((input, output)) = completion.usage {
+                            totals.0 += input;
+                            totals.1 += output;
+                        }
+                        if !whole.text.is_empty() && whole.text != completion.text {
+                            self.update(
+                                &session.id,
+                                json!({"sessionUpdate": "agent_message_chunk",
+                                       "messageId": format!("{message_id}-r"),
+                                       "content": {"type": "text", "text": whole.text}}),
+                            );
+                        }
+                        completion = whole;
+                        "valió"
+                    }
+                    Ok(_) => "también rota",
+                    Err(_) => "falló",
+                };
+                retry = Some(outcome);
+            }
             if let Some((input, output)) = completion.usage {
                 totals.0 += input;
                 totals.1 += output;
@@ -225,6 +259,7 @@ impl Agent {
                 &self.setup.state_dir,
                 &json!({"paso": step, "finish_reason": completion.finish_reason,
                         "usage": completion.usage, "cancelado": completion.cancelled,
+                        "reintento_sin_stream": retry,
                         "llamadas": calls.iter().map(|call| json!({
                             "nombre": call.name, "bytes": call.arguments.len(),
                         })).collect::<Vec<_>>()}),

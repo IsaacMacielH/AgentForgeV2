@@ -141,9 +141,67 @@ pub struct Completion {
     pub usage: Option<(u64, u64)>,
     /// Se paró porque el usuario canceló.
     pub cancelled: bool,
+    /// Las líneas del stream tal como llegaron, para diagnosticar una respuesta rota.
+    pub raw: Vec<String>,
 }
 
 impl Completion {
+    /// Alguna llamada trae argumentos que no son JSON: el stream perdió trozos o el modelo los cortó.
+    pub fn has_broken_calls(&self) -> bool {
+        self.tool_calls.iter().any(|call| {
+            !call.name.is_empty()
+                && !call.arguments.trim().is_empty()
+                && serde_json::from_str::<Value>(&call.arguments).is_err()
+        })
+    }
+
+    /// Una respuesta sin streaming: `choices[0].message`, con los argumentos como texto o como objeto.
+    pub fn from_response(response: &Value) -> Self {
+        let mut completion = Self::default();
+        if let Some(usage) = response.get("usage").filter(|usage| !usage.is_null()) {
+            let tokens = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+            completion.usage = Some((tokens("prompt_tokens"), tokens("completion_tokens")));
+        }
+        let Some(choice) = response
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+        else {
+            return completion;
+        };
+        completion.finish_reason = choice
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let message = choice.get("message").unwrap_or(&Value::Null);
+        if let Some(text) = message.get("content").and_then(Value::as_str) {
+            text.clone_into(&mut completion.text);
+        }
+        for call in message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+        {
+            let text = |pointer: &str| {
+                call.pointer(pointer)
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned()
+            };
+            let arguments = match call.pointer("/function/arguments") {
+                Some(Value::String(text)) => text.clone(),
+                Some(Value::Null) | None => String::new(),
+                Some(other) => other.to_string(),
+            };
+            completion.tool_calls.push(ToolCall {
+                id: text("/id"),
+                name: text("/function/name"),
+                arguments,
+            });
+        }
+        completion
+    }
+
     /// Añade un trozo del stream y devuelve lo que hay que mostrar ya.
     pub fn absorb(&mut self, chunk: &Value) -> Vec<Delta> {
         let mut deltas = Vec::new();
@@ -321,6 +379,9 @@ impl Api {
                 status: Some(status),
                 message: format!("Se cortó la respuesta: {error}"),
             })?;
+            if !line.trim().is_empty() {
+                completion.raw.push(line.clone());
+            }
             match sse_payload(&line) {
                 Some(Payload::Done) => break,
                 Some(Payload::Data(chunk)) => {
@@ -338,6 +399,42 @@ impl Api {
             }
         }
         Ok(completion)
+    }
+
+    /// La misma petición sin streaming: la respuesta llega de una vez, con las llamadas enteras.
+    ///
+    /// # Errors
+    ///
+    /// Si la API no responde bien.
+    pub fn complete(&self, mut body: Value) -> Result<Completion, ApiError> {
+        body["stream"] = json!(false);
+        if let Some(object) = body.as_object_mut() {
+            object.remove("stream_options");
+        }
+        let response = self
+            .client
+            .post(format!("{}/chat/completions", self.base))
+            .bearer_auth(&self.key)
+            .header("content-type", "application/json")
+            .body(body.to_string())
+            .send()
+            .map_err(|error| ApiError::network(&error))?;
+        let status = response.status().as_u16();
+        let text = response.text().map_err(|error| ApiError::network(&error))?;
+        if !(200..300).contains(&status) {
+            return Err(ApiError::from_body(status, &text));
+        }
+        let value: Value = serde_json::from_str(&text).map_err(|error| ApiError {
+            status: Some(status),
+            message: format!("La respuesta no es JSON: {error}"),
+        })?;
+        if let Some(error) = value.get("error") {
+            return Err(ApiError::from_body(
+                status,
+                &json!({"error": error}).to_string(),
+            ));
+        }
+        Ok(Completion::from_response(&value))
     }
 }
 
@@ -436,6 +533,37 @@ mod tests {
             completion.tool_calls[0].arguments,
             r#"{"command":"git status"}"#
         );
+    }
+
+    #[test]
+    fn a_whole_response_gives_text_calls_and_usage() {
+        let completion = Completion::from_response(&json!({
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+                "role": "assistant", "content": "Leo.", "tool_calls": [
+                    {"id": "c1", "type": "function", "function": {"name": "read_file", "arguments": "{\"path\":\"a\"}"}},
+                    {"id": "c2", "type": "function", "function": {"name": "list_directory", "arguments": {"path": "b"}}},
+                ]}}],
+            "usage": {"prompt_tokens": 7, "completion_tokens": 2},
+        }));
+        assert_eq!(completion.text, "Leo.");
+        assert_eq!(completion.finish_reason.as_deref(), Some("tool_calls"));
+        assert_eq!(completion.usage, Some((7, 2)));
+        assert_eq!(completion.tool_calls[0].arguments, r#"{"path":"a"}"#);
+        assert_eq!(completion.tool_calls[1].arguments, r#"{"path":"b"}"#);
+        assert!(!completion.has_broken_calls());
+    }
+
+    #[test]
+    fn a_call_missing_its_end_is_broken() {
+        let mut completion = Completion::default();
+        completion.tool_calls.push(ToolCall {
+            id: "c1".into(),
+            name: "read_file".into(),
+            arguments: "{\"path\": \"docs/pl".into(),
+        });
+        assert!(completion.has_broken_calls());
+        completion.tool_calls[0].arguments = String::new();
+        assert!(!completion.has_broken_calls(), "sin argumentos vale {{}}");
     }
 
     #[test]

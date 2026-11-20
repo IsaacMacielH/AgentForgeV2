@@ -133,9 +133,17 @@ impl Server {
                         .expect("respuestas")
                         .pop_front()
                         .unwrap_or_else(|| text_reply("(sin guion)"));
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
-                    )
+                    // Una respuesta sin streaming es un JSON; las demás, un stream SSE.
+                    if body.starts_with('{') {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                    } else {
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n{body}"
+                        )
+                    }
                 };
                 let _ = stream.write_all(response.as_bytes());
                 let _ = stream.flush();
@@ -538,6 +546,73 @@ fn a_turn_longer_than_a_hundred_steps_ends_by_itself() {
     let done = agent.prompt(&session, "da vueltas", true);
     assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
     assert_eq!(server.chats().len(), steps + 1);
+}
+
+/// Un stream que acaba bien pero con los argumentos a medias se repite sin streaming, y vale la llamada
+/// entera; el stream roto queda en `crudo.jsonl` (H10-27).
+#[test]
+fn a_call_missing_pieces_is_asked_again_without_streaming() {
+    let broken = sse(&[
+        json!({"choices": [{"index": 0, "delta": {"tool_calls": [
+            {"index": 0, "id": "chatcmpl-tool-1", "type": "function",
+             "function": {"name": "write_file", "arguments": "{\"path\": \"no"}}
+        ]}}]}),
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]}),
+        json!({"choices": [], "usage": {"prompt_tokens": 10, "completion_tokens": 40}}),
+    ]);
+    let whole = json!({
+        "choices": [{"index": 0, "finish_reason": "tool_calls", "message": {
+            "role": "assistant", "content": "", "tool_calls": [
+                {"id": "chatcmpl-tool-2", "type": "function", "function": {
+                    "name": "write_file",
+                    "arguments": json!({"path": "nota.txt", "content": "hola"}).to_string(),
+                }},
+            ]}}],
+        "usage": {"prompt_tokens": 10, "completion_tokens": 12},
+    })
+    .to_string();
+    let server = Server::start(vec![broken, whole, text_reply("Listo.")]);
+    let work = tempfile::tempdir().expect("carpeta");
+    let state = tempfile::tempdir().expect("estado");
+    let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
+    let done = agent.prompt(&session, "escribe una nota", true);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("nota.txt")).expect("nota"),
+        "hola"
+    );
+    let chats = server.chats();
+    assert_eq!(chats.len(), 3);
+    assert_eq!(chats[0].body["stream"], true);
+    assert_eq!(chats[1].body["stream"], false);
+    assert!(chats[1].body.get("stream_options").is_none());
+    assert_eq!(chats[1].body["messages"], chats[0].body["messages"]);
+    assert_eq!(done["result"]["usage"]["outputTokens"], 40 + 12 + 5);
+
+    let folder = state.path().join("sesiones");
+    let raw = std::fs::read_to_string(folder.join(format!("{session}.crudo.jsonl")))
+        .expect("stream crudo");
+    let raw: Value =
+        serde_json::from_str(raw.lines().next().expect("una respuesta")).expect("json");
+    assert_eq!(raw["paso"], 1);
+    assert!(
+        raw["lineas"][0]
+            .as_str()
+            .expect("línea")
+            .contains("\\\"path\\\": \\\"no")
+    );
+    let steps =
+        std::fs::read_to_string(folder.join(format!("{session}.pasos.jsonl"))).expect("pasos");
+    let first: Value = serde_json::from_str(steps.lines().next().expect("paso")).expect("json");
+    assert_eq!(first["reintento_sin_stream"], "valió");
 }
 
 /// Una respuesta cortada por longitud a media llamada no se ejecuta: el turno acaba con `max_tokens`,

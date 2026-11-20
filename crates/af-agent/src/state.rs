@@ -165,6 +165,16 @@ impl Session {
     /// Apunta en `<id>.pasos.jsonl`, junto a la sesión, cómo acabó cada respuesta de la API: motivo,
     /// tokens y tamaño de las llamadas. No va al modelo; sirve para diagnosticar cortes. Un fallo se calla.
     pub fn log_step(&self, dir: &Path, entry: &Value) {
+        self.append(dir, "pasos.jsonl", entry);
+    }
+
+    /// Apunta en `<id>.crudo.jsonl` las líneas del stream de una respuesta con llamadas rotas, tal como
+    /// llegaron. La clave no viaja en el stream. Un fallo se calla.
+    pub fn log_raw(&self, dir: &Path, step: usize, lines: &[String]) {
+        self.append(dir, "crudo.jsonl", &json!({"paso": step, "lineas": lines}));
+    }
+
+    fn append(&self, dir: &Path, extension: &str, entry: &Value) {
         let Some(path) = Self::path(dir, &self.id) else {
             return;
         };
@@ -181,7 +191,7 @@ impl Session {
         if let Ok(mut file) = fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(path.with_extension("pasos.jsonl"))
+            .open(path.with_extension(extension))
         {
             let _ = writeln!(file, "{entry}");
         }
