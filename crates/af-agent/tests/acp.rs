@@ -517,6 +517,29 @@ fn plan_mode_does_not_offer_or_run_writes() {
     );
 }
 
+/// Sin tope de pasos: un turno de más de 100 no se corta a media labor (H10-25).
+#[test]
+fn a_turn_longer_than_a_hundred_steps_ends_by_itself() {
+    let steps = 130;
+    let mut replies = vec![tool_reply("list_directory", &json!({})); steps];
+    replies.push(text_reply("Terminé."));
+    let server = Server::start(replies);
+    let work = tempfile::tempdir().expect("carpeta");
+    let state = tempfile::tempdir().expect("estado");
+    let mut agent = Agent::start(&server, Some(KEY), state.path(), &ask_everything());
+    let opened = agent.call(
+        "session/new",
+        &json!({"cwd": work.path(), "mcpServers": []}),
+    );
+    let session = opened["result"]["sessionId"]
+        .as_str()
+        .expect("sesión")
+        .to_owned();
+    let done = agent.prompt(&session, "da vueltas", true);
+    assert_eq!(done["result"]["stopReason"], "end_turn", "{done}");
+    assert_eq!(server.chats().len(), steps + 1);
+}
+
 #[test]
 fn a_session_resumes_with_its_history() {
     let server = Server::start(vec![text_reply("Uno."), text_reply("Dos.")]);

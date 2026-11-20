@@ -14,8 +14,6 @@ use crate::permission::{Action, Rules};
 use crate::tools::{self, Outcome};
 use crate::{AUTH_REQUIRED, Agent, INTERNAL, INVALID_PARAMS};
 
-/// Pasos de un turno antes de parar: una respuesta y sus herramientas es un paso.
-const MAX_STEPS: usize = 100;
 /// Lo más que se lee de `AGENTS.md`.
 const MAX_INSTRUCTIONS: usize = 32 * 1024;
 
@@ -153,7 +151,11 @@ impl Agent {
             .find(|model| model.api.id == session.model)
             .and_then(|model| model.api.context);
         let mut totals = (0, 0);
-        for step in 0..MAX_STEPS {
+        // Sin tope de pasos: el turno acaba cuando el modelo deja de pedir herramientas, cuando el usuario
+        // cancela o cuando falla la API. Con un tope fijo, una tarea larga se cortaba a media labor.
+        let mut step = 0usize;
+        loop {
+            step += 1;
             let mut messages = vec![json!({"role": "system", "content": system})];
             messages.extend(session.messages.iter().cloned());
             let mut body = json!({
@@ -268,8 +270,6 @@ impl Agent {
             }
             self.save(&session);
         }
-        self.save(&session);
-        self.finish(id, "max_turn_requests", totals);
     }
 
     fn save(&mut self, session: &crate::state::Session) {
