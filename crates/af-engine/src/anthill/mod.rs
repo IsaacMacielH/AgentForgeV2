@@ -1663,17 +1663,26 @@ impl Actor {
         fork: Option<(&str, &str)>,
     ) {
         let push = self.user_asked_push(&ConversacionId(id.0.clone()));
-        let canales: Vec<String> = self
+        let (canales, worktree) = self
             .anthills
             .get(id)
             .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
-            .map(|member| member.canales.clone())
+            .map(|member| {
+                let worktree = member.worktree.clone().zip(member.rama.clone());
+                (member.canales.clone(), worktree)
+            })
             .unwrap_or_default();
+        let puesto = texts::Puesto {
+            canales: &canales,
+            worktree: worktree
+                .as_ref()
+                .map(|(ruta, rama)| (ruta.as_str(), rama.as_str())),
+        };
         let prompt = match fork {
             Some((origen, history)) => {
-                texts::forked_first_prompt(name, origen, push, seq, brief, history, &canales)
+                texts::forked_first_prompt(name, origen, push, seq, brief, history, &puesto)
             }
-            None => texts::first_prompt(name, push, seq, brief, &canales),
+            None => texts::first_prompt(name, push, seq, brief, &puesto),
         };
         let _ = self.request_turn(
             conversation.clone(),

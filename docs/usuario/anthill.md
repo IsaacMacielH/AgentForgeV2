@@ -45,6 +45,8 @@ El botón dice cuántos modelos hay marcados: «Anthill · 2 modelos».
 
 El coordinador también puede crear un worker como copia de otro: con `fork` en `add` el nuevo nace con la conversación de ese miembro —o la del propio coordinador, con `fork: "coordinator"`— ya leída, y sigue con su encargo en vez de repetir su trabajo.
 
+Los workers trabajan a la vez y AgentForge no los hace esperar, así que el coordinador da a cada uno sus archivos. A quien edita o compila a la vez que otros le da su **propio worktree** (`workspace: "share"`): una copia de la carpeta con su rama, que sale de tu commit actual con tus cambios sin confirmar. Quien solo lee o comprueba trabaja en tu carpeta. Dos workers nunca hacen commit en la misma carpeta, porque comparten el índice de Git y sus commits se mezclan. Quien tiene worktree hace commit allí y dice su rama; el coordinador la fusiona en tu carpeta antes de retirarlo.
+
 ![El hilo del coordinador con un worker trabajando](capturas/19-anthill-hilo.png)
 
 Bajo el último mensaje del coordinador con llamadas de Anthill:
@@ -118,7 +120,7 @@ El monitor **no usa ningún modelo**: no gasta tokens. Y no avisa si lo que falt
 - **Un worker puede añadir ayudantes** para su trozo, de un solo nivel: les encarga, le contestan a él y los retira él. Un ayudante no añade a nadie; el reparto grande sigue siendo del coordinador.
 - **Un worker no hace `git push`** salvo que tu mensaje al coordinador lo pida.
 - **Su hilo es de solo lectura** para ti.
-- **Retirar a un worker no borra su trabajo ni retira a sus ayudantes:** siguen vivos y AgentForge le dice al coordinador quiénes quedan, para que los retire si ya no hacen falta. Si tenía un worktree propio, AgentForge lo borra con su rama solo si no les queda nada sin fusionar. Si queda algo, lo deja y avisa en el tablero.
+- **Retirar a un worker no borra su trabajo ni retira a sus ayudantes:** siguen vivos y AgentForge le dice al coordinador quiénes quedan, para que los retire si ya no hacen falta. Si tenía un worktree propio, AgentForge lo borra con su rama solo si no les queda nada sin confirmar ni sin fusionar. Si queda algo, lo deja y avisa en el tablero.
 - **El worktree propio sale del commit actual de tu primera carpeta y lleva tus cambios sin confirmar:** lo que tenías preparado, lo modificado y los archivos nuevos que Git no ignora. Si esos archivos nuevos suman más de 64 MiB, el worktree no se crea, el monitor se lo dice al coordinador y el worker se elimina, sin llegar a trabajar. Su rama se llama `anthill/<nombre>-<8 letras y números>`, y el sufijo es distinto en cada alta: dos enjambres del mismo repositorio no chocan.
 - Los workers de un enjambre **trabajan a la vez**, aunque compartan carpeta: no se esperan entre ellos. Por eso el coordinador da a cada uno sus archivos, y un worktree propio a quien escribe o compila a la vez que otros. Una conversación de fuera del enjambre sí espera a que la carpeta quede libre.
 

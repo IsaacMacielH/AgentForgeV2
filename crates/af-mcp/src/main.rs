@@ -375,7 +375,7 @@ fn anthill_definitions() -> Vec<Value> {
     vec![
         define(
             "anthill",
-            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él. `channel` gestiona los canales del tablero: crea y archiva solo el coordinador; apuntarse y desapuntarse puede hacerlo cualquiera, y apuntar a otro, solo el coordinador.",
+            "Gestiona el enjambre de esta conversación. `add` añade un worker con un nombre y publica `brief` en el tablero como una mención a él: el worker empieza de cero y solo ve ese encargo. `status` dice quién hay, con qué modelo y en qué estado. `models` dice qué modelos puedes dar a un worker. `model` cambia el modelo de un worker que espera. `kill` elimina a un worker para siempre; si tenía worktree, lo borra con su rama solo si no queda nada sin confirmar ni sin fusionar. `title` pone título al enjambre. Un worker puede usar status, models y add, y kill y model solo con los que añadió él. `channel` gestiona los canales del tablero: crea y archiva solo el coordinador; apuntarse y desapuntarse puede hacerlo cualquiera, y apuntar a otro, solo el coordinador.",
             &json!({
                 "action": {"type": "string", "enum": ["status", "models", "add", "model", "kill", "title", "channel"], "description": "La acción."},
                 "name": {"type": "string", "description": "Nombre del worker en el tablero, para add, model y kill; en channel, el miembro que se apunta o se quita. Corto, en minúsculas, sin espacios: el de su trabajo."},
@@ -384,7 +384,7 @@ fn anthill_definitions() -> Vec<Value> {
                 "title": {"type": "string", "description": "Para title: un título corto del enjambre."},
                 "n": {"type": "integer", "minimum": 1, "description": "Para add: número de copias iguales (<name>-1 … <name>-<n>). Solo si el usuario pide varios agentes con el mismo papel."},
                 "tasks": {"type": "array", "items": {"type": "string"}, "description": "Para add: un trozo por worker (<name>-1 … <name>-<k>). Cada uno recibe su trozo y, debajo, el brief común."},
-                "workspace": {"type": "string", "enum": ["inherit", "share"], "description": "Para add: inherit (por defecto) trabaja en tus carpetas; share le da un worktree de Git propio, para quien escribe a la vez que otros."},
+                "workspace": {"type": "string", "enum": ["inherit", "share"], "description": "Para add: inherit (por defecto) trabaja en tus carpetas, a la vez que los demás. share le da un worktree de Git propio, que sale de tu commit actual con tus cambios sin confirmar: para quien edita o compila a la vez que otros. Fusiona su rama antes de kill."},
                 "fork": {"type": "string", "description": "Para add: el nombre de un miembro, o coordinator. El worker nuevo empieza con una copia de su conversación en vez de empezar de cero."},
                 "op": {"type": "string", "enum": ["create", "subscribe", "unsubscribe", "archive", "list"], "description": "La operación, para channel."},
                 "channel": {"type": "string", "description": "El canal, para channel, post_message y read_board. Su nombre, sin la #."},
@@ -905,6 +905,15 @@ mod tests {
         assert_eq!(properties["n"]["minimum"], 1);
         assert_eq!(properties["tasks"]["items"]["type"], "string");
         assert_eq!(properties["workspace"]["enum"], json!(["inherit", "share"]));
+        assert_eq!(
+            properties["workspace"]["description"],
+            "Para add: inherit (por defecto) trabaja en tus carpetas, a la vez que los demás. share le da un worktree de Git propio, que sale de tu commit actual con tus cambios sin confirmar: para quien edita o compila a la vez que otros. Fusiona su rama antes de kill."
+        );
+        assert!(
+            tool["description"].as_str().is_some_and(|texto| texto.contains(
+                "`kill` elimina a un worker para siempre; si tenía worktree, lo borra con su rama solo si no queda nada sin confirmar ni sin fusionar."
+            ))
+        );
         assert_eq!(properties["fork"]["type"], "string");
         assert_eq!(
             properties["fork"]["description"],
