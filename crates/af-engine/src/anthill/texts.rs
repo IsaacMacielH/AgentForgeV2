@@ -389,7 +389,7 @@ pub(crate) const FORK_INTRO: &str = "Eres @{nombre}. Todo lo anterior a este tur
 
 /// Las reglas del worker (T2) con su nombre, su línea de push y sus canales (AH-19): sin canales,
 /// la marca `{canales}` se sustituye por nada y el párrafo no va.
-fn worker_rule(nombre: &str, push: bool, puesto: &Puesto) -> String {
+fn worker_rule(nombre: &str, push: bool, puesto: &Puesto<'_>) -> String {
     let push = if push {
         "Puedes hacer git push si tu encargo lo pide."
     } else {
@@ -457,7 +457,7 @@ pub(crate) fn first_prompt(
     push: bool,
     seq: u64,
     encargo: &str,
-    puesto: &Puesto,
+    puesto: &Puesto<'_>,
 ) -> String {
     format!(
         "{}\n<agentforge-anthill>\n{}\n</agentforge-anthill>",
@@ -477,7 +477,7 @@ pub(crate) fn forked_first_prompt(
     seq: u64,
     encargo: &str,
     history: &str,
-    puesto: &Puesto,
+    puesto: &Puesto<'_>,
 ) -> String {
     let intro = FORK_INTRO
         .replace("{nombre}", nombre)
