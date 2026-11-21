@@ -15104,13 +15104,21 @@ async fn the_narrator_wakes_on_any_post_and_reads_everything() {
     let parser = anthill_thread(&mut client, &id, "parser").await;
     assert_eq!(client.wait_turn(&parser).await, TurnState::Idle);
     let (_, cabeza) = anthill_board(&mut client, &id).await;
-    let messages = client.messages(&narrator).await;
-    assert!(
-        notices(&messages)
-            .iter()
-            .any(|texto| texto == &format!("Tablero: mensaje nuevo #{cabeza}")),
-        "{messages:#?}"
-    );
+    // Con los miembros a la vez (AH-22), el narrador puede estar aún en un turno cuando el worker
+    // publica: entonces no lo despierta el timbre de ese mensaje, sino la guardia al acabar su turno,
+    // con otro aviso. Cualquiera de los dos lo despierta; lo que importa es lo que lee después.
+    let wanted = format!("Tablero: mensaje nuevo #{cabeza}");
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let messages = client.messages(&narrator).await;
+        if notices(&messages).iter().any(|texto| {
+            texto == &wanted || texto == "Tablero: hay mensajes sin leer que te nombran"
+        }) {
+            break;
+        }
+        assert!(Instant::now() < end, "{messages:#?}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
     // Su turno de despertar lee todo lo nuevo y responde «Despertado.».
     let end = Instant::now() + PATIENCE;
     let vista = loop {
