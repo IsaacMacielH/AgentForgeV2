@@ -15526,10 +15526,10 @@ async fn two_anthill_workers_in_the_same_folder_work_at_once() {
     loop {
         let uno = anthill_member(&mut client, &id, "uno").await.conversacion;
         let dos = anthill_member(&mut client, &id, "dos").await.conversacion;
-        if let (Some(uno), Some(dos)) = (uno, dos) {
-            if running_pair(&mut client, &uno, &dos).await == (true, true) {
-                break;
-            }
+        if let (Some(uno), Some(dos)) = (uno, dos)
+            && running_pair(&mut client, &uno, &dos).await == (true, true)
+        {
+            break;
         }
         assert!(
             Instant::now() < end,
@@ -15555,10 +15555,10 @@ async fn a_conversation_outside_the_anthill_waits_for_a_worker_and_is_told_who()
     let end = Instant::now() + PATIENCE;
     loop {
         let member = anthill_member(&mut client, &id, "uno").await;
-        if let Some(conversation) = member.conversacion {
-            if client.turn_of(&conversation).await.is_running() {
-                break;
-            }
+        if let Some(conversation) = member.conversacion
+            && client.turn_of(&conversation).await.is_running()
+        {
+            break;
         }
         assert!(Instant::now() < end, "uno no empezó a trabajar");
         tokio::time::sleep(Duration::from_millis(20)).await;
