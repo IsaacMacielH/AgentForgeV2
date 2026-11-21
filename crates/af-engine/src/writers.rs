@@ -162,7 +162,7 @@ impl Actor {
 
     /// Las raíces de este turno que chocan con lo que escribe o con lo que espera delante. Un orquestador y
     /// sus workers no se esperan: si el orquestador espera dentro de su turno, se bloquearían el uno al otro.
-    /// Dos workers sí se esperan entre ellos.
+    /// Los workers de Orquestar sí se esperan entre ellos; los de un hormiguero no (Q18).
     fn blocked_roots(&self, id: &ConversacionId, roots: &[Raiz], ahead: &[String]) -> Vec<Raiz> {
         roots
             .iter()
@@ -176,6 +176,15 @@ impl Actor {
             })
             .cloned()
             .collect()
+    }
+
+    /// La primera conversación que ocupa una de estas raíces y no es del equipo de `id`.
+    fn blocking_owner(&self, id: &ConversacionId, roots: &[Raiz]) -> Option<ConversacionId> {
+        self.writers
+            .iter()
+            .filter(|(_, owner)| !self.same_team(id, owner))
+            .find(|(ruta, _)| roots.iter().any(|root| overlap(ruta, &root.ruta)))
+            .map(|(_, owner)| owner.clone())
     }
 
     /// Empieza lo que pueda, en orden. Es el único camino para empezar un turno.
@@ -194,9 +203,18 @@ impl Actor {
             }
             ahead.extend(roots.iter().map(|root| root.ruta.clone()));
             let names: Vec<&str> = blocked.iter().map(|root| root.ruta.as_str()).collect();
+            let owner_title = self
+                .blocking_owner(&queued.id, &blocked)
+                .and_then(|owner| self.conversations.get(&owner))
+                .map(|state| state.info.conversacion.titulo.clone());
+            let who = match owner_title {
+                Some(title) if title.trim().is_empty() => "La conversación «sin título»".to_owned(),
+                Some(title) => format!("La conversación «{title}»"),
+                None => "Otra conversación".to_owned(),
+            };
             let turn = TurnState::Queued {
                 reason: format!(
-                    "Otra conversación está usando {}. Este turno empezará cuando termine.",
+                    "{who} está usando {}. Este turno empezará cuando termine.",
                     names.join(", ")
                 ),
                 can_use_worktree: blocked.iter().all(|root| root.es_git),

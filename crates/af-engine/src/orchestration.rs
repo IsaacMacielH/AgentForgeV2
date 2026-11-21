@@ -830,7 +830,8 @@ impl Actor {
         }
     }
 
-    /// Si una es el orquestador de la otra, o el coordinador del hormiguero de la otra: no se esperan.
+    /// Si una es el orquestador de la otra, o el coordinador del hormiguero de la otra, o las dos son miembros
+    /// del mismo hormiguero: no se esperan.
     pub(crate) fn same_team(&self, a: &ConversacionId, b: &ConversacionId) -> bool {
         let orchestrator_of = |id: &ConversacionId| {
             self.task_of(id)
@@ -848,6 +849,8 @@ impl Actor {
             // Un coordinador no espera a su worker: tiene que poder verlo y eliminarlo mientras trabaja.
             || hormiguero_of(a).as_deref() == Some(b.0.as_str())
             || hormiguero_of(b).as_deref() == Some(a.0.as_str())
+            // Dos miembros del mismo hormiguero no se esperan (Q18, 2026-11-20, AH-22).
+            || hormiguero_of(a).is_some() && hormiguero_of(a) == hormiguero_of(b)
     }
 
     fn task_of(&self, conversation: &ConversacionId) -> Option<TareaId> {
