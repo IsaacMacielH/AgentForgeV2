@@ -2098,8 +2098,9 @@ impl Actor {
     }
 
     /// `anthill` con `action: "kill"`: elimina a un worker para siempre. Con el nombre base de un grupo,
-    /// los elimina todos. No publica en el tablero. Su worktree, si tiene uno, se queda donde está, y
-    /// sus ayudantes también: nadie más los elimina (AH-17). El coordinador elimina a cualquiera; un
+    /// los elimina todos. No publica en el tablero. Su worktree propio, si tiene, se borra con su rama
+    /// solo si no queda nada sin fusionar; si queda algo, se deja y el monitor lo dice (AH-24). Sus
+    /// ayudantes siguen vivos: nadie más los elimina (AH-17). El coordinador elimina a cualquiera; un
     /// worker, solo a los que añadió él.
     fn anthill_kill(
         &mut self,

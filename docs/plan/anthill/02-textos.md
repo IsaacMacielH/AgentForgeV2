@@ -223,7 +223,7 @@ Resultados (`tool_result`), JSON en una línea:
 | `anthill status` | `{"title":"…","head":N,"done":false,"members":[{"name","role","model","state","killed","wake_mode","wait_since","last_read_seq","last_post_seq","last_post_time","added_by","worktree","branch"}]}`. `worktree` y `branch` solo en quien tiene worktree propio (AH-23). `role`: `coordinator`, `worker` o `monitor`. `state`: `waiting`, `working`, `stopped` o `killed`. `wake_mode`: `mentions` o `anything`. Sin hormiguero: `{"status":"Aún no hay enjambre: añade un worker para crearlo."}` |
 | `anthill models` | `{"models":["claude:sonnet","codex"],"default":"claude:sonnet","note":"Solo estos modelos. Sin model, add usa default."}` |
 | `anthill title` | `{"status":"titled","title":"…"}` |
-| `anthill kill` | `{"status":"killed","name":"…"}` |
+| `anthill kill` | `{"status":"killed","name":"…"}`. Con un worker que tenía worktree propio (AH-24) lleva además `"worktree":"<ruta>"` y `"note":"AgentForge borrará su worktree y su rama si no les queda nada sin fusionar. Si queda algo, te lo dirá en el tablero."` |
 | `anthill model` | `{"status":"switched","name":"…","model":"…"}` |
 | `post_message` | `{"status":"posted","seq":N}` |
 | `read_board` | `{"messages":[{"seq":N,"agent":"…","text":"…","time":"2026-11-16 00:39:50","kind":"brief"}],"head":N}`. `kind` solo si no es normal: `brief` o `system`. La hora, local |
@@ -308,6 +308,11 @@ Los publica el motor con autor `monitor` y tipo `Sistema`. Las horas, locales, `
 | `M3` | Lo mismo, y ya se le avisó con `M2` | `@coordinator [stall] @{nombre} no contesta a #{seq} desde las {hora}. Puede haberse quedado sin cuota o haber fallado: cámbiale el modelo, o da su trabajo a otro.` |
 | `M4` | Todos esperan y no encaja lo anterior | `@coordinator [stall] Todos esperan y el trabajo no consta como terminado. Último mensaje de cada uno: {lista}. Reparte el siguiente paso o publica [done].` — `{lista}` es `parser #5, verifier (ninguno)` |
 | `M5` | Un canal con dos o más apuntados vivos, todos aparcados, cuyo último mensaje es de uno de ellos y no nombra a nadie, ya leído por el coordinador (AH-19) | `@coordinator [stall] El canal #{canal} está atascado: {lista} esperan desde las {hora} y su último mensaje no nombra a nadie. Dales el siguiente paso o archiva el canal.` — `{lista}` es `parser, verifier` |
+| `M6` | Al eliminar a un worker, su worktree conserva algo (AH-24) | `@{quien} el worktree de @{nombre} sigue en {ruta}, rama {rama}: {motivo}. Fusiona su rama en tu carpeta o bórrala tú; AgentForge no la toca.` — `{motivo}`: `tiene cambios sin confirmar`, `tiene un commit sin fusionar`, `tiene N commits sin fusionar`, o dos unidas con `y`. `{quien}` es quien hizo `kill` |
+| `M7` | No se pudo comprobar el worktree de un worker eliminado (AH-24) | `@{quien} no se pudo comprobar el worktree de @{nombre} ({ruta}): {error}. Sigue ahí.` |
+| `M8` | No se pudo crear el worktree de un worker (sustituye al texto de AH-9, AH-24) | `@coordinator no se pudo crear el worktree de {nombre}: {error}. Se ha eliminado a {nombre}: añádelo sin workspace, o arregla el repositorio.` — sin `@` ante el nombre |
+
+**2026-11-20 (AH-24):** `M6` y `M7` son los avisos de `kill`; no se publica nada si el worktree se borró. `M8` cambia el aviso de la fase 9: nombrar al worker con `@` lo despertaba, y su único turno («Despertado.») ocurría en la carpeta del coordinador, sin worktree. Ahora el worker se elimina y el aviso no lo nombra.
 
 **2026-11-18 (AH-19):** la fase 19 añade `M5` y la `{lista}` de `M1` gana el canal de cada mensaje: `#41 (de parser, en #ui)` cuando no es de `main`.
 
