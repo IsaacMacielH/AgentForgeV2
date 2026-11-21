@@ -135,7 +135,7 @@ El modelo más barato de cada CLI es el que se usó en AH-15 (apartado «Qué pa
 | Codex | `node e2e/anthill-paridad.mjs codex gpt-5.6-luna gpt-5.6-luna` | gpt-5.6-luna |
 | OpenCode | `node e2e/anthill-paridad.mjs opencode opencode/deepseek-v4.1-flash-free opencode/deepseek-v4.1-flash-free` | opencode/deepseek-v4.1-flash-free |
 
-Las mismas órdenes sin los modelos (`node e2e/anthill-paridad.mjs codex`) usan estos por defecto. Para un coordinador en otra CLI que los workers, `coord=<cli>` (por ejemplo `node e2e/anthill-paridad.mjs codex coord=claude`; los datos van a `paridad-codex-coord-claude-<fecha>/`). Tras cada ejecución, `git status` y `git checkout -- docs/roadmap/h10-capturas/` no hacen falta (el guion no toca esas capturas), pero las que se vayan a conservar de `capturas-reales/` y `datos/` se añaden a mano.
+Las mismas órdenes sin los modelos (`node e2e/anthill-paridad.mjs codex`) usan estos por defecto. Para un coordinador en otra CLI que los workers, `coord=<cli>` (por ejemplo `node e2e/anthill-paridad.mjs codex coord=claude`; los datos van a `paridad-codex-coord-claude-<fecha>/`). Los datos y las capturas nuevos quedan sin confirmar en `docs/plan/anthill/`: se revisan y se añaden a mano.
 
 ## La tabla (a rellenar)
 
