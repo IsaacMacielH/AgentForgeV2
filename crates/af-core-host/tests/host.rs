@@ -15521,6 +15521,7 @@ async fn two_anthill_workers_in_the_same_folder_work_at_once() {
             ])),
         )
         .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
     let end = Instant::now() + PATIENCE;
     loop {
         let uno = anthill_member(&mut client, &id, "uno").await.conversacion;
@@ -15550,6 +15551,8 @@ async fn a_conversation_outside_the_anthill_waits_for_a_worker_and_is_told_who()
             &orquesta(&serde_json::json!([anthill_add("uno", "espera 1500")])),
         )
         .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let end = Instant::now() + PATIENCE;
     loop {
         let member = anthill_member(&mut client, &id, "uno").await;
         if let Some(conversation) = member.conversacion {
@@ -15557,6 +15560,7 @@ async fn a_conversation_outside_the_anthill_waits_for_a_worker_and_is_told_who()
                 break;
             }
         }
+        assert!(Instant::now() < end, "uno no empezó a trabajar");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let outside = client.new_conversation(&folder).await;
