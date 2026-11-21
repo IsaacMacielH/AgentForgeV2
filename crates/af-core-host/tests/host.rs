@@ -6447,30 +6447,23 @@ async fn kill_while_the_worktree_is_being_created_deletes_it_and_the_worker_neve
         )
         .await;
     client.wait_text(&id, "\"status\":\"killed\"").await;
-    let sibling = PathBuf::from(format!("{}.worktrees", folder.to_string_lossy()));
-    for _ in 0..100 {
-        let empty = !sibling.exists()
-            || std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none());
-        if empty && anthill_branches(&folder).is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    assert!(anthill_branches(&folder).is_empty());
-    assert!(
-        !sibling.exists() || std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none())
-    );
-    let uno = anthill_thread(&mut client, &id, "uno").await;
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(worker_turns(&mut client, &uno).await, 0);
-    for _ in 0..100 {
-        if anthill_member(&mut client, &id, "uno").await.worktree.is_none() {
+    // `rama` solo se borra cuando llegó el worktree y se limpió: antes, todo lo demás sería vacío.
+    for _ in 0..200 {
+        if anthill_member(&mut client, &id, "uno").await.rama.is_none() {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let member = anthill_member(&mut client, &id, "uno").await;
     assert!(member.eliminado && member.worktree.is_none() && member.rama.is_none());
+    assert!(anthill_branches(&folder).is_empty());
+    let sibling = PathBuf::from(format!("{}.worktrees", folder.to_string_lossy()));
+    assert!(
+        !sibling.exists() || std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none())
+    );
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(worker_turns(&mut client, &uno).await, 0);
 }
 
 /// El valor de un campo de texto de un JSON que viene dentro de una respuesta.
