@@ -36,7 +36,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Q15 | TUI nativa | Terminal normal bajo la autoridad del usuario, con el comando de reanudación de cada CLI. Sin presupuestos ni archivos de permisos. Única condición: esa sesión no tiene un turno en curso; si lo tiene, se ofrece detenerlo |
 | Q16 | Modos de Claude | Solo lectura = `plan`; Preguntar = `manual` (predeterminado); Aceptar ediciones = `acceptEdits`; Automático = `auto` con aviso; Acceso total = `bypassPermissions` |
 | Q17 | Rutas | **Una ruta que indica el usuario no pide autorización.** Funciona como en esta sesión de Claude Code |
-| Q18 | Workers | Varios a la vez, con un solo escritor por carpeta |
+| Q18 | Workers | Varios a la vez, con un solo escritor por carpeta. Salvo en Anthill: los miembros de un mismo hormiguero no se esperan entre sí; el coordinador reparte por archivos y da worktree propio a quien escribe a la vez (desde 2026-11-20, `AH-22`) |
 | Q19 | Ramas | La conversación se guarda en árbol. La interfaz de ramas queda pendiente |
 | Q20 | Etiquetas de intención | Quedan pendientes |
 | Q21 | Tope de RAM | **1000 MB:** ventana, WebView2, núcleo y un panel de navegador con una página normal, con 300 mensajes y terminal abiertos. Las CLIs no cuentan y se muestran aparte. Objetivo secundario: menos de 500 MB sin navegador. La app muestra el consumo y suspende pestañas inactivas |

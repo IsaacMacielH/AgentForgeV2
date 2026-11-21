@@ -26,9 +26,12 @@ Antigravity es un solo programa con sus propios modelos. AgentForge lanza CLIs a
 | 5 | El monitor es otro agente con un temporizador | El monitor es el motor: mismas reglas, mismos mensajes en el tablero, sin tokens | Las CLIs no tienen temporizadores propios, y un monitor con modelo gasta cuota cada 3 minutos |
 | 6 | Sin `model`, el worker usa el modelo del coordinador | Sin `model`, usa el primero de la lista de workers del usuario | El usuario elige aparte el modelo del coordinador y los de los workers |
 | 7 | Un miembro puede cambiarse a cualquier modelo servido | Solo a un modelo de la lista del usuario y de su misma CLI | En la prueba real, dos workers se pasaron solos a un modelo que el dueño no había autorizado |
-| 8 | `kill` borra el espacio de trabajo del worker | `kill` deja el worktree y dice dónde está | Borrar trabajo sin fusionar no se deshace |
+| 8 | `kill` borra el worktree con `--force` y la rama con `-D`, aunque haya cambios sin confirmar o commits sin fusionar, y no avisa | `kill` borra el worktree y la rama solo si no les queda nada sin fusionar. Si queda algo, los deja y avisa en el tablero (desde 2026-11-20, `AH-24`) | Borrar trabajo sin fusionar no se deshace |
 | 9 | El usuario puede escribir en la conversación de un worker | El hilo de un worker es de solo lectura, como en Orquestar | Coherencia con Orquestar |
 | 10 | Tableros remotos (Spanner) y `join` | No se hacen | Son de la infraestructura de Google |
+| 11 | Los workers en la misma carpeta trabajan a la vez, sin ningún cerrojo | Igual dentro del hormiguero (desde 2026-11-20, `AH-22`). Una conversación de fuera sí espera a que la carpeta quede libre | Q18: un solo escritor por carpeta, salvo entre miembros de un mismo hormiguero |
+
+**2026-11-20 (`AH-21`):** el dueño pidió que Anthill trabaje como `/swarm`. La ingeniería inversa de ese día (dos pruebas reales y el motor descompilado con REA y Ghidra) está en `01-referencia-antigravity.md`, apartado 10. El dueño aprobó cambiar Q18 dentro de un hormiguero y las fases `AH-22` a `AH-27`. Cambian las diferencias 8 y 11. La 9 (el hilo de un worker es de solo lectura) no cambia: Swarm deja escribir a un worker y esto queda pendiente de que el dueño lo pida.
 
 ## Decisiones que debe tomar el dueño
 
@@ -90,3 +93,10 @@ Una fase solo depende de fases con número menor. Tras `AH-09` el núcleo está 
 | `AH-20` | [Opcional: narrador y Resumen](fase-20-opcional-narrador.md) | AH-14, D4 | núcleo, interfaz |
 | `AH-20` | [Narrador y Resumen: núcleo](fase-20a-narrador-nucleo.md) | AH-14, D4, AH-19a | núcleo |
 | `AH-20` | [Narrador y Resumen: interfaz](fase-20b-narrador-interfaz.md) | AH-20a | interfaz, ventana, documentación |
+| `AH-21` | Plan: Anthill a la par de Swarm (este índice, las fichas 22 a 27 y la referencia) | — | documentación |
+| `AH-22` | [Los workers de un hormiguero trabajan a la vez](fase-22-concurrencia.md) | AH-21 | núcleo, ventana, documentación |
+| `AH-23` | [`workspace:"share"` como en Swarm](fase-23-share.md) | AH-21 | núcleo, documentación |
+| `AH-24` | [`kill` limpia el worktree solo si no se pierde nada](fase-24-kill-seguro.md) | AH-23 | núcleo, documentación |
+| `AH-25` | [Las reglas explican cómo trabajar a la vez](fase-25-textos-workspace.md) | AH-22, AH-24 | núcleo, documentación |
+| `AH-26` | [Un miembro en cola se ve como en cola](fase-26-estado-en-cola.md) | AH-22 | núcleo, interfaz, ventana |
+| `AH-27` | [Prueba real de la paridad con Swarm](fase-27-prueba-paridad.md) | AH-25, AH-26 | medición. **Gasta tokens: la lanza el dueño** |

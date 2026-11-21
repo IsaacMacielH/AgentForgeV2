@@ -185,6 +185,64 @@ Se abre con el enlace del coordinador o desde el menú `+` de la conversación. 
 | Tope de workers | No se encontró ninguno. El plan fija 8 |
 | Umbral del aviso de cuota | Se vio al 5 % y al 4 %. El umbral exacto no se conoce |
 | Narrador y pestaña Overview | Leídos, no vistos: la bandera `enable-swarm-narrator` está apagada |
-| Canales, `fork`, `workspace:"share"`, `n` y `tasks` | Leídos, no usados en la prueba |
+| Canales, `fork`, `n` y `tasks` | Leídos, no usados en la prueba. `workspace:"share"` sí se comprobó el 2026-11-20: apartado 10 |
 | Un atasco real | No hubo. Las reglas del monitor salen de su skill |
+| Si una edición se pierde cuando dos workers cambian el mismo archivo en el mismo instante | Ni cerrojo ni detección en el binario; en la prueba del 2026-11-20 no se perdió ninguna. Sin confirmar |
+| La regla que une el sandbox `exebox` con `.git` | Se ve el efecto (apartado 10.6) y las piezas, no la regla concreta |
 | Descripción completa de la herramienta `swarm` | Se compone de trozos repartidos por el binario; se recuperó el principio, los esquemas y los trozos de `channel` y `join` |
+
+## 10. Trabajar a la vez, `share` y `kill` (2026-11-20)
+
+Antigravity 2.34.0. Comprobado de tres formas:
+
+- **Dos pruebas reales** en la app, con Gemini 3.8 Flash (Low) para los workers, sobre un repositorio desechable. Conversaciones `9be3d1a6-b3c4-44d5-a2fb-ff98bf3c10fd` (tres workers: dos en `inherit` y uno en `share`) y `24e03efa-67e0-4d00-85cc-a260f12266db` (cuatro: dos en `inherit` que editan el mismo archivo y hacen commit, uno en `share` que hace commit y otro en `share` con un archivo sin confirmar al que se elimina).
+- **El motor descompilado** (`resources\bin\language_server.exe`, Go 1.28) con REA 6.7.0 y Ghidra 12.1.4. Evidencias de REA: `ev_1cc5a7b7…` (`kill`), `ev_e1d60daa…`, `ev_c23e1fda…`, `ev_c6ff471a…`, `ev_41cc41eb…` (ensamblador de `RemoveWorktree`) y `ev_7bb5c7e1…` (clasificador de políticas). Los nombres de función salen de la tabla `pclntab` del binario.
+- **La documentación oficial** (`antigravity.google/docs/swarm`) y el blog del 2026-11-10.
+
+### 10.1 Cómo se hablan
+
+Solo por el tablero. La documentación lo dice: los workers no se mandan mensajes privados. El motor despierta a un miembro con un mensaje interno `[swarm] new board message #N`, que se entrega en su siguiente turno; el encargo inicial va igual. El usuario sí puede escribir a un worker concreto, y ese mensaje no pasa por el tablero.
+
+### 10.2 Varios workers en la misma carpeta
+
+- **Trabajan a la vez.** En la primera prueba, `alpha` y `beta` (`inherit`) escribieron sus cinco archivos intercalados entre las 17:12:45 y las 17:13:26. En la segunda, `ant` y `bee` intercalaron 20 ediciones en el mismo `counter.txt`. El coordinador sigue trabajando mientras tanto.
+- **No hay cerrojo.** `add` no comprueba nada de eso: solo falla al crear la conversación, encargar, arrancar, crear el workspace o resolver el modelo.
+- **Lo que evita los choques es el prompt.** El del worker: dale a cada ayudante sus propios archivos, porque dos agentes editando el mismo archivo es el fallo que hay que evitar, y usa `share` para quien edita o compila a la vez que otros. La skill del coordinador dice lo mismo, y que cada autor haga commit en su propio workspace.
+- **`edit_file` busca y reemplaza** sobre el archivo tal como está en ese momento: no sobrescribe el archivo entero. Por eso no se perdió ninguna de las 20 líneas.
+- **El blog se equivoca:** dice que los workers van «en git worktrees aislados para que las ediciones nunca choquen». Por defecto comparten carpeta; la documentación y las pruebas lo confirman.
+
+**Commits en la misma carpeta.** Probado con git directamente, fuera de Antigravity: dos bucles de 25 commits cada uno en la misma carpeta. Solo entraron 23 commits, 13 intentos chocaron con `index.lock: File exists` y 18 de los 23 llevaban archivos de los dos autores: el commit de uno se lleva lo que el otro tenía preparado en el índice compartido. Swarm no hace nada contra esto.
+
+### 10.3 `workspace:"share"`
+
+`forkWorkspace` compara el modo con `"share"` y `"branch"`. Para un repositorio Git, `share` llama a `workspaces.CreateGitWorktree`:
+
+1. Toma el nombre de la rama actual del repositorio; si no puede, `HEAD`.
+2. `CaptureUncommittedState`: `git diff --binary --cached`, `git diff --binary` y `git ls-files --others --exclude-standard -z`, y lee el contenido de los archivos sin seguir y de sus enlaces. Si falla: «failed to capture uncommitted changes of %s».
+3. `CreateWorktreeFromBranch`: `git -C <repo> worktree add -b <rama nueva> <ruta> <rama base>`.
+4. `ApplyUncommittedState`: aplica los dos parches y escribe los archivos sin seguir (`MkdirAll` 0755, `WriteFile`, `chmod`, enlaces). Si falla, borra el worktree y da «failed to replay uncommitted changes into worktree %s».
+
+El nombre sale de `NewBranchName`: el nombre saneado y los 8 primeros caracteres de un UUID aleatorio. Observado: carpeta `%USERPROFILE%\.gemini\antigravity\worktrees\<id del coordinador>\swarm-<nombre>-<8 hex>` y rama `swarm-<nombre>-<8 hex>`. En la prueba, el worktree de `gamma` traía la línea sin confirmar de `README.md` sin haberla escrito. Con `fork`, la documentación del binario dice que no se copian los cambios sin confirmar.
+
+Hay otros backends: `branch` clona (`CloneOnce`), y para carpetas sin Git o configuradas así existen `dirCopyBackend` (copia de la carpeta) y `commandGitWorktreeBackend` (un script propio). No se probaron.
+
+### 10.4 Fusionar
+
+No hay herramienta. El coordinador fusiona la rama con `git merge` o `cherry-pick` en su carpeta. La nota de `add` le avisa: «Each worker works in its own workspace, which kill deletes: land its work first».
+
+### 10.5 `kill`
+
+`(*manageSwarmTool).kill` no mira Git: solo falla si no hay gestor de agentes, si el nombre no existe o si no puede eliminarlo. Para la conversación (`CascadeManager.KillAgent` → `ForceStopTree`) y borra el workspace (`workspaces.RemoveWorkspace` → `gitWorktreeBackend.Remove` → `MaybeRemoveGitWorktree`):
+
+1. Comprueba que `<carpeta>\.git` sea un archivo, es decir, un worktree enlazado.
+2. `git -C <repo> worktree remove --force <ruta>`.
+3. Si va bien, `git -C <repo> branch -D <rama>`.
+
+El paso 3 no sale en el pseudocódigo de Ghidra, que lo quitó por creerlo inalcanzable: está en el ensamblador. Se pierden los cambios sin confirmar **y** los commits sin fusionar, sin aviso. En la prueba, `kill` de `moth` respondió `{"status":"killed","name":"moth"}` y su `moth.txt` y su rama desaparecieron.
+
+### 10.6 El sandbox del terminal
+
+En modo Auto, en Windows, los comandos del terminal van al sandbox `exebox`. En la segunda prueba, todos los `git commit` de `ant` y `bee` en la carpeta principal fallaron con `Unable to create '…/.git/index.lock': Permission denied`, y también el `git merge` del coordinador. Sí escribieron archivos en la carpeta, y `wasp` sí pudo hacer commit en su worktree.
+
+El `.git` de cada repositorio que se abrió en Antigravity tiene una entrada de ACL explícita para un SID de capacidad de AppContainer (`S-1-15-3-1024-…`) con solo `ExecuteFile` y `Synchronize`: el derecho de atravesar la carpeta. La pone `exebox.psecAddTraverseACE`. El clasificador de políticas (`toolclassify.JetskiSpec`) tiene `.git` entre sus rutas protegidas. La regla exacta que une las dos cosas no se encontró.
+
