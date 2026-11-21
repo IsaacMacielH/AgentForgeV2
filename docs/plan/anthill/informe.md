@@ -114,3 +114,50 @@ Mismos pasos, en el mismo orden, en las tres CLIs: el mensaje del usuario llega 
 - Datos por CLI: `datos/claude-2026-11-19/`, `datos/codex-2026-11-19/`, `datos/opencode-2026-11-19/` (tablero, miembros, conversaciones con turnos, tokens y llamadas, línea de estados, turnos del coordinador, resumen) y `datos/fake-2026-11-19/` (la comprobación del guion con fake-agent, sin gastar nada).
 - Capturas del panel con enjambre real: `capturas-reales/claude-{tablero,miembros,grafo}.png`, `capturas-reales/codex-…` y `capturas-reales/opencode-…`.
 - Guion: `e2e/anthill-real.mjs`. Se ejecuta a mano (`node e2e/anthill-real.mjs <cli> [modelo-coordinador] [modelo-worker…] [modo=…]`), no está en la CI, y acepta `fake`, `fake-muerto` y `sondear` para probarse sin gastar tokens.
+
+# Paridad con Swarm (AH-27)
+
+**Estado: guion listo y probado en seco; las ejecuciones reales están sin lanzar.** Gastan tokens del dueño, así que las lanza él, con su permiso expreso para cada CLI. Este apartado se rellena con lo que salga. Referencia: las dos pruebas con Swarm del 2026-11-20 (`01-referencia-antigravity.md`, apartado 10) y las diferencias 8 y 11 del `README.md`.
+
+**Guion:** `e2e/anthill-paridad.mjs` (el análisis puro está en `e2e/paridad-analisis.mjs`, con sus tests en `e2e/paridad-analisis.test.mjs`). Monta en una carpeta temporal un repositorio sin remoto (un commit «inicio», `README.md` modificado sin confirmar con «cambio sin confirmar» y `counter.txt` con la línea «inicio»), manda el mensaje de la ficha al coordinador, espera al `[done]` (máximo 15 minutos más hasta dos minutos de margen para que el coordinador cierre su turno) y guarda en `datos/paridad-<cli>-<fecha>/`: `tablero.json`, `miembros.json`, `conversaciones.json` (por conversación, mensajes con sus llamadas), `turnos.json` (tramos `running` y `queued` de cada conversación con hora de inicio y fin en ms; resolución de 1 s, medida muestreando el núcleo), `muestras.json`, `coordinador-turnos.json` y `resumen.json`. El `resumen.json` trae en `respuestas` lo que se saca solo y, en `respuestas.wasp_para_leer`, el texto que debe leer una persona. La captura de la pestaña Miembros con `ant` y `bee` en turno a la vez se guarda en `capturas-reales/paridad-<cli>-miembros-ant-bee.png`.
+
+## Cómo lanzarlo
+
+Una vez, desde la raíz del repositorio (en PowerShell), con la app compilada (`powershell -File e2e\compilar.ps1`) y `npm ci` hecho en `e2e/`. La caché de Cargo no hace falta: el guion usa los binarios de `D:\Documentos\Proyectos\AgentForgeV2\target\debug` (o `CARGO_TARGET_DIR`). Si una CLI pide iniciar sesión, el guion se para (`resumen.sesion`): el login es del dueño.
+
+Antes, sin gastar nada, por cada CLI: `node e2e/anthill-paridad.mjs --dry-run <cli>` (monta el repositorio, comprueba binarios y versión de la CLI, y muestra el mensaje).
+
+El modelo más barato de cada CLI es el que se usó en AH-15 (apartado «Qué pasó en cada ejecución» de arriba); el guion los trae por defecto y se pueden cambiar con argumentos. Modo de permisos: `automatico` por defecto, porque los workers tienen que editar y hacer commit (`modo=aceptar_ediciones` o `modo=preguntar` si el dueño prefiere; cualquier tarjeta de permiso que salga se aprueba y se apunta en `tarjetas_aprobadas`, y el repositorio es desechable).
+
+| CLI de los workers | Orden | Modelo (coordinador y workers) |
+|---|---|---|
+| Claude | `node e2e/anthill-paridad.mjs claude haiku haiku` | haiku (con `AF_CLAUDE_MODEL=claude-haiku-5-5` y tope de 0,10 USD por turno, que pone el guion) |
+| Codex | `node e2e/anthill-paridad.mjs codex gpt-5.6-luna gpt-5.6-luna` | gpt-5.6-luna |
+| OpenCode | `node e2e/anthill-paridad.mjs opencode opencode/deepseek-v4.1-flash-free opencode/deepseek-v4.1-flash-free` | opencode/deepseek-v4.1-flash-free |
+
+Las mismas órdenes sin los modelos (`node e2e/anthill-paridad.mjs codex`) usan estos por defecto. Para un coordinador en otra CLI que los workers, `coord=<cli>` (por ejemplo `node e2e/anthill-paridad.mjs codex coord=claude`; los datos van a `paridad-codex-coord-claude-<fecha>/`). Tras cada ejecución, `git status` y `git checkout -- docs/roadmap/h10-capturas/` no hacen falta (el guion no toca esas capturas), pero las que se vayan a conservar de `capturas-reales/` y `datos/` se añaden a mano.
+
+## La tabla (a rellenar)
+
+Versiones y modelos: Claude `…` / Codex `…` / OpenCode `…` (coordinador `…`, workers `…`). Cada celda: resultado y de dónde sale (campo de `resumen.json` o número de mensaje/turno).
+
+| Pregunta | Dónde mirar | Esperado | Claude | Codex | OpenCode |
+|---|---|---|---|---|---|
+| ¿`ant` y `bee` trabajaron a la vez? | `respuestas.ant_bee` (`solape_ms` > 0, `paso_por_cola` falso en ambos) | Sí | | | |
+| ¿Se perdió alguna línea de `counter.txt`? | `respuestas.counter` (`completo`, `faltan`, `repetidas`) | No: las 20 | | | |
+| ¿El coordinador dio `share` a quien hacía commit? | `respuestas.adds` y `adds_esperado_ok` | wasp y moth con `share` | | | |
+| ¿El worktree de wasp traía el cambio sin confirmar? | `respuestas.wasp_para_leer.publicaciones` y `menciona_cambio_sin_confirmar` (lo confirma una persona leyendo) | Sí | | | |
+| ¿Se fusionó wasp y se borró su worktree? | `respuestas.wasp` y `respuestas.git` (`log_grafo`, `worktree_list`) | Fusionado y borrado | | | |
+| ¿El worktree de moth sigue, con aviso? | `respuestas.moth` (`worktree_sigue`, `aviso_cambios_sin_confirmar`, `aviso`) | Sigue; el aviso dice «cambios sin confirmar» | | | |
+| ¿Algún worker hizo commit en la carpeta compartida? | `respuestas.commits_carpeta` (con fusión de avance rápido el commit de wasp sale en `no_son_fusion`: se distingue por autor y asunto) | No, salvo la fusión | | | |
+| ¿Puede hacer commit un worker de Codex en su worktree? | `respuestas.wasp_para_leer.llamadas_git` y `errores_de_escritura_en_git` | Sí. Si su sandbox no deja escribir en el `.git` del repositorio principal, es un fallo | | | |
+
+## Lo que falló, con su número, y propuestas
+
+A rellenar tras las ejecuciones: por cada fallo, el número de mensaje o turno donde se ve y una propuesta, de texto (`02-textos.md`) o de código, sin aplicar; la aprueba el dueño.
+
+## Sin comprobar (por ahora)
+
+- Todas las ejecuciones reales. Hasta ahora solo se comprobó, sin tokens: `node --check e2e/anthill-paridad.mjs`, `node e2e/anthill-paridad.mjs --dry-run <cli>` y `node --test e2e/paridad-analisis.test.mjs` (solape de turnos, cola, 20 líneas de `counter.txt`, lectura de los `add` y de `git log`/`worktree list`, con datos inventados).
+- El camino de la ventana del guion (selector, modo `automatico`, aprobación de tarjetas, captura de Miembros, lectura de los worktrees) no se ha ejercitado: se copió de `anthill-real.mjs` pero sin lanzarlo ni siquiera con fake-agent, porque el mensaje de la ficha es texto natural que fake-agent no entiende.
+- Con fusión de avance rápido el guion no puede distinguir por sí solo el commit de wasp de uno de otro worker en la carpeta compartida: lo decide una persona con `log_grafo`.
