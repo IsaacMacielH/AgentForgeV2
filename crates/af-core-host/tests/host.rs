@@ -15494,3 +15494,77 @@ async fn a_narrator_that_never_answered_is_restarted() {
         .expect("hay vista");
     assert_eq!(vista.objetivo.titulo, "Prueba", "{vista:?}");
 }
+
+/// AH-22: los turnos en curso de dos conversaciones, por la instantánea. `None` si aún no existe la conversación.
+async fn running_pair(client: &mut Client, a: &ConversacionId, b: &ConversacionId) -> (bool, bool) {
+    let conversations = client.snapshot().await.conversations;
+    let running = |id: &ConversacionId| {
+        conversations
+            .iter()
+            .find(|info| info.conversacion.id == *id)
+            .is_some_and(|info| info.turn.is_running())
+    };
+    (running(a), running(b))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_anthill_workers_in_the_same_folder_work_at_once() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = anthill(&mut client, &core).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                anthill_add("uno", "espera 1500"),
+                anthill_add("dos", "espera 1500"),
+            ])),
+        )
+        .await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let uno = anthill_member(&mut client, &id, "uno").await.conversacion;
+        let dos = anthill_member(&mut client, &id, "dos").await.conversacion;
+        if let (Some(uno), Some(dos)) = (uno, dos) {
+            if running_pair(&mut client, &uno, &dos).await == (true, true) {
+                break;
+            }
+        }
+        assert!(
+            Instant::now() < end,
+            "los dos workers no trabajaron a la vez"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_conversation_outside_the_anthill_waits_for_a_worker_and_is_told_who() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "espera 1500")])),
+        )
+        .await;
+    loop {
+        let member = anthill_member(&mut client, &id, "uno").await;
+        if let Some(conversation) = member.conversacion {
+            if client.turn_of(&conversation).await.is_running() {
+                break;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let outside = client.new_conversation(&folder).await;
+    client.say(&outside, "hola").await;
+    match client.wait_queued(&outside).await {
+        TurnState::Queued { reason, .. } => {
+            assert!(reason.starts_with("La conversación «"), "{reason}");
+        }
+        other => panic!("{other:?}"),
+    }
+}

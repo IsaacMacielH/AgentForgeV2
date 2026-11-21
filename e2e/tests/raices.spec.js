@@ -254,7 +254,7 @@ test("dos conversaciones en la misma carpeta: la segunda espera con el motivo vi
   await expect(ventana.page.getByTestId("title")).toHaveText("Nueva conversación");
   await say(ventana.page, "hola");
   const cola = ventana.page.getByTestId("turn-queued");
-  await expect(cola).toContainText("Otra conversación está usando");
+  await expect(cola).toContainText("está usando");
   // Sin Git no se ofrece un worktree.
   await expect(ventana.page.getByTestId("use-worktree")).toHaveCount(0);
   await expect(turn(ventana.page)).toHaveAttribute("data-turn", "queued");
