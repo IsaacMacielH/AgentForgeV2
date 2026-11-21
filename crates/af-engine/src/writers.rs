@@ -225,6 +225,7 @@ impl Actor {
                 .is_some_and(|state| state.info.turn != turn);
             if changed {
                 self.set_turn(&queued.id, turn);
+                self.anthill_turn_queued(&queued.id);
             }
             waiting.push_back(queued);
         }

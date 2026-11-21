@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, say } from "../harness.js";
+import { Entorno, newConversation, openConversation, say } from "../harness.js";
 
 let entorno;
 
@@ -170,4 +170,44 @@ test("la pestaña Miembros enseña quién trabaja, quién espera y quién se ret
   // 5. Pulsar la fila de lento abre su conversación, igual que al pulsarla en la barra lateral.
   await lento.click();
   await expect(page.getByTestId("title")).toContainText("Anthill · lento", { timeout: 30_000 });
+});
+
+// AH-26: un miembro cuyo turno espera a una conversación de fuera sale en «Activos» como «En cola»,
+// con el punto de detenido, y no como «Trabajando».
+test("un miembro en cola sale en Activos con su etiqueta, no como Trabajando", async () => {
+  const { page } = await entorno.open();
+  await openConversation(page);
+  await page.getByTestId("work-mode").click();
+  await page.getByTestId("work-mode-anthill").click();
+  await page.locator('[data-testid="anthill-model"][data-key="claude:sonnet"]').click();
+  await expect(page.getByTestId("work-mode")).toHaveAttribute("data-forma", "anthill");
+  await page.getByTestId("composer-input").click();
+  await expect(page.getByTestId("work-mode-panel")).toBeHidden();
+  await page.getByTestId("toolbar").getByTestId("open-anthill").click();
+  await expect(page.getByTestId("anthill-empty-state")).toBeVisible();
+
+  // uno trabaja 8 s; mientras, el coordinador le deja un mensaje que recogerá al terminar.
+  await say(
+    page,
+    'orquesta [{"tool":"anthill","arguments":{"action":"add","name":"uno","brief":"calla espera 8000"}}]',
+  );
+  await expect(page.getByTestId("anthill-tabs-miembros")).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId("anthill-tabs-miembros").click();
+  const uno = page.locator('[data-testid="anthill-member-row"][data-name="uno"]');
+  await expect(uno).toHaveAttribute("data-state", "trabajando", { timeout: 30_000 });
+  await say(page, 'orquesta [{"tool":"post_message","arguments":{"text":"@uno otra vez"}}]');
+  await expect(page.getByTestId("transcript")).toContainText("post_message", { timeout: 30_000 });
+
+  // Una conversación de fuera, en la misma carpeta, entra en la cola tras uno: al terminar este su
+  // primer turno, ocupa la carpeta y el segundo turno de uno espera.
+  const titulo = await page.getByTestId("title").innerText();
+  await newConversation(page);
+  await expect(page.getByTestId("composer-input")).toBeVisible();
+  await say(page, "slow");
+  await page.getByTestId("conversation").filter({ hasText: titulo }).first().click();
+  await expect(uno).toHaveAttribute("data-state", "en_cola", { timeout: 30_000 });
+  await expect(uno).toContainText("En cola: espera a que se libere su carpeta");
+  await expect(uno).not.toContainText("Trabajando");
+  await expect(page.getByTestId("anthill-section-activos").locator('[data-testid="anthill-member-row"][data-name="uno"]')).toBeVisible();
+  await expect(page.getByTestId("anthill-section-espera")).toHaveCount(0);
 });

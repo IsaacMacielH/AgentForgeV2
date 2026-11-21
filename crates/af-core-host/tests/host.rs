@@ -16,10 +16,10 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
     CarrilPedido, ConversacionId, Despertar, DondeEjecutar, Efecto, Equipo, EquipoAnthill,
-    EstadoConfig, EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea, FormaTrabajo,
-    GrupoParalelo, Hormiga, HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva, ModeloWorker,
-    ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId, Raiz, RaizId,
-    ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
+    EstadoConfig, EstadoMiembro, EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea,
+    FormaTrabajo, GrupoParalelo, Hormiga, HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva,
+    ModeloWorker, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId,
+    Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
     TextoGuardado, TextoGuardadoId, TipoPost, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
@@ -6303,11 +6303,7 @@ async fn wait_gone(path: &Path) {
 }
 
 /// Espera al mensaje del monitor que contiene `texto`.
-async fn wait_monitor_post(
-    client: &mut Client,
-    id: &ConversacionId,
-    texto: &str,
-) -> PostTablero {
+async fn wait_monitor_post(client: &mut Client, id: &ConversacionId, texto: &str) -> PostTablero {
     for _ in 0..100 {
         let (posts, _) = anthill_board(client, id).await;
         if let Some(post) = posts
@@ -6373,14 +6369,28 @@ async fn kill_with_an_uncommitted_file_keeps_everything_and_says_so() {
     std::fs::write(tree.join("suelto.txt"), "sin confirmar").unwrap();
     kill_worker(&mut client, &id, "uno").await;
     let post = wait_monitor_post(&mut client, &id, "tiene cambios sin confirmar").await;
-    assert!(post.texto.starts_with("@coordinator el worktree de @uno sigue en "));
-    assert!(post.texto.contains(&format!("rama {branch}")), "{}", post.texto);
-    assert!(post.texto.contains("AgentForge no la toca."), "{}", post.texto);
+    assert!(
+        post.texto
+            .starts_with("@coordinator el worktree de @uno sigue en ")
+    );
+    assert!(
+        post.texto.contains(&format!("rama {branch}")),
+        "{}",
+        post.texto
+    );
+    assert!(
+        post.texto.contains("AgentForge no la toca."),
+        "{}",
+        post.texto
+    );
     assert!(tree.join("suelto.txt").exists());
     assert_eq!(anthill_branches(&folder), [branch]);
     let member = anthill_member(&mut client, &id, "uno").await;
     assert!(member.worktree.is_some() && member.rama.is_some());
-    git(&folder, &["worktree", "remove", "--force", &tree.to_string_lossy()]);
+    git(
+        &folder,
+        &["worktree", "remove", "--force", &tree.to_string_lossy()],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -6400,7 +6410,10 @@ async fn kill_with_an_unmerged_commit_keeps_everything_and_says_so() {
     assert!(!post.texto.contains("sin confirmar"), "{}", post.texto);
     assert!(tree.exists());
     assert_eq!(anthill_branches(&folder), [branch]);
-    git(&folder, &["worktree", "remove", "--force", &tree.to_string_lossy()]);
+    git(
+        &folder,
+        &["worktree", "remove", "--force", &tree.to_string_lossy()],
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -15752,40 +15765,55 @@ async fn a_worker_waiting_for_an_outside_conversation_is_queued_not_working() {
     let mut client = core.client().await;
     let id = anthill_in(&mut client, &folder, worker_models()).await;
     client
-        .say(&id, &orquesta(&serde_json::json!([anthill_add("uno", "hola")])))
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([anthill_add("uno", "espera 1500")])),
+        )
         .await;
     client.wait_text(&id, "\"status\":\"added\"").await;
     let worker = anthill_thread(&mut client, &id, "uno").await;
-    assert_eq!(client.wait_turn(&worker).await, TurnState::Idle);
-    // Una conversación de fuera ocupa la carpeta.
-    let outside = client.new_conversation(&folder).await;
-    client.say(&outside, "espera 1500").await;
     let end = Instant::now() + PATIENCE;
-    while !client.turn_of(&outside).await.is_running() {
-        assert!(Instant::now() < end, "la de fuera no empezó");
+    while !client.turn_of(&worker).await.is_running() {
+        assert!(Instant::now() < end, "uno no empezó");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // Se pide un turno al worker: espera, y se ve en cola.
-    client.say(&worker, "hola otra vez").await;
-    client.wait_queued(&worker).await;
+    // Mientras trabaja, el coordinador le deja un mensaje: lo recogerá al terminar. Un miembro del
+    // equipo no espera a otro, así que el coordinador habla sin esperar.
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([post_message("@uno otra vez")])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"posted\"").await;
+    // Una conversación de fuera espera a uno y entra en la cola antes que su siguiente turno.
+    let outside = client.new_conversation(&folder).await;
+    client.say(&outside, "espera 1500").await;
+    client.wait_queued(&outside).await;
+    // Al terminar uno, la de fuera ocupa la carpeta y el segundo turno de uno espera: en cola.
     let end = Instant::now() + PATIENCE;
     loop {
         let member = anthill_member(&mut client, &id, "uno").await;
-        if member.estado == af_core::model::EstadoMiembro::EnCola {
+        if member.estado == EstadoMiembro::EnCola {
+            assert!(matches!(
+                client.turn_of(&worker).await,
+                TurnState::Queued { .. }
+            ));
             break;
         }
-        assert!(Instant::now() < end, "uno no salió en cola: {:?}", member.estado);
+        assert!(
+            Instant::now() < end,
+            "uno no salió en cola: {:?}",
+            member.estado
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     // Y al arrancar, trabaja.
     let end = Instant::now() + PATIENCE;
     loop {
         let member = anthill_member(&mut client, &id, "uno").await;
-        assert_ne!(
-            (member.estado, client.turn_of(&worker).await.is_running()),
-            (af_core::model::EstadoMiembro::Trabajando, false),
-        );
-        if member.estado == af_core::model::EstadoMiembro::Trabajando {
+        if member.estado == EstadoMiembro::Trabajando {
+            assert!(client.turn_of(&worker).await.is_running());
             break;
         }
         assert!(Instant::now() < end, "uno no empezó: {:?}", member.estado);

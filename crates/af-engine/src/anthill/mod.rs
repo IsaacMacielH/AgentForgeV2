@@ -310,6 +310,14 @@ impl Actor {
         self.anthills.get(&key)
     }
 
+    /// Un turno entró en la cola o salió de ella (AH-26): si es de un miembro, el hormiguero
+    /// recalcula su estado y lo anuncia.
+    pub(crate) fn anthill_turn_queued(&mut self, conv: &ConversacionId) {
+        if let Some(id) = self.anthill_of(conv).map(|anthill| anthill.id.clone()) {
+            self.save_anthill(&id);
+        }
+    }
+
     /// El hormiguero y el nombre de quien llama, si está en uno.
     fn anthill_caller(&self, id: &ConversacionId) -> Option<(HormigueroId, String)> {
         let conversacion = &self.conversations.get(id)?.info.conversacion;

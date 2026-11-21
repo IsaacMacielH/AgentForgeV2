@@ -34,6 +34,8 @@ const PACINGS: SegmentedOption<"even" | "real">[] = [
 /** El punto de estado de un nodo, como el de una fila de Miembros: lleno trabajando, hueco esperando. */
 const DOT_CLASS: Record<EstadoMiembro, string> = {
   trabajando: "fill-success animate-pulse",
+  // En cola (AH-26): como detenido, no como quien trabaja.
+  en_cola: "fill-muted-foreground opacity-50",
   esperando: "fill-none stroke-muted-foreground",
   detenido: "fill-muted-foreground opacity-50",
   eliminado: "fill-muted-foreground opacity-50",
