@@ -101,6 +101,21 @@ describe("los miembros de un hormiguero", () => {
     expect(sec.retired).toEqual([]);
   });
 
+  it("los miembros en cola van en activos, debajo de los que trabajan (AH-26)", () => {
+    const h = hormiguero([
+      coordinador(),
+      miembro("ana", { estado: "en_cola" }),
+      miembro("zape", { estado: "trabajando" }),
+    ]);
+    expect(sections(h).active.map((e) => e.miembro.nombre)).toEqual(["zape", "ana"]);
+    expect(sections(h).standingBy).toEqual([]);
+  });
+
+  it("needsYou no si un worker está en cola (AH-26)", () => {
+    const h = hormiguero([coordinador({ leido_hasta: 3 }), miembro("lento", { estado: "en_cola" })]);
+    expect(needsYou(h)).toBe(false);
+  });
+
   it("terminado, los vivos van a EQUIPO y no hay activos ni en espera", () => {
     const h = hormiguero(
       [coordinador(), miembro("zape", { estado: "trabajando" }), miembro("lento", { estado: "detenido" })],
@@ -209,6 +224,9 @@ describe("los miembros de un hormiguero", () => {
     );
     expect(stateLabel(miembro("a", { estado: "esperando", despertar: "cualquiera" }))).toBe(
       "Espera cualquier mensaje",
+    );
+    expect(stateLabel(miembro("a", { estado: "en_cola" }))).toBe(
+      "En cola: espera a que se libere su carpeta",
     );
     expect(stateLabel(miembro("a", { estado: "detenido" }))).toBe("Detenido: un mensaje que lo nombre lo reanuda");
     expect(stateLabel(miembro("a", { estado: "eliminado" }))).toBe("Retirado");

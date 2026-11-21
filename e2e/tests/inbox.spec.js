@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { chromium, expect, test } from "@playwright/test";
 import { clickClosing, Entorno, newConversation, openConversation, openSettings, requestClose, say, target, waitDead } from "../harness.js";
 
-const PROTOCOL = 52;
+const PROTOCOL = 53;
 let entorno;
 
 test.beforeEach(() => {

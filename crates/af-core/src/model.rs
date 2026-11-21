@@ -273,6 +273,8 @@ pub enum EstadoMiembro {
     Esperando,
     /// En un turno.
     Trabajando,
+    /// Su turno espera a que se libere una carpeta.
+    EnCola,
     /// Detenido, a la espera de que se le despierte.
     Detenido,
     /// Se eliminó. Su nombre no se reutiliza.

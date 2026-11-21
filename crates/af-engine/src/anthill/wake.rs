@@ -32,7 +32,7 @@ impl Actor {
                 || miembro.nombre == post.autor
                 || !board::concerns(post, &miembro, miembro.despertar)
                 || miembro.avisado_hasta >= post.seq
-                // Si está en un turno, lo recogerá la guardia al terminarlo.
+                // Si está en un turno o en cola (AH-26), lo recogerá la guardia al terminarlo.
                 || self.conversation_busy(&conversacion)
                 || self.tui_of(&conversacion).is_some()
             {

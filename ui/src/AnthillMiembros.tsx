@@ -38,6 +38,8 @@ import { Tooltip } from "./ui/Tooltip";
  */
 const DOT_CLASS: Record<EstadoMiembro, string> = {
   trabajando: "bg-success animate-pulse",
+  // En cola (AH-26): el mismo punto que detenido, no el de quien trabaja.
+  en_cola: "bg-muted-foreground opacity-50",
   esperando: "border border-muted-foreground",
   detenido: "bg-muted-foreground opacity-50",
   eliminado: "bg-muted-foreground opacity-50",

@@ -262,11 +262,16 @@ impl Actor {
                 .conversacion
                 .as_ref()
                 .is_some_and(|conversacion| self.conversation_busy(conversacion));
+            let queued = member.conversacion.as_ref().is_some_and(|conversacion| {
+                self.conversations
+                    .get(conversacion)
+                    .is_some_and(|state| matches!(state.info.turn, TurnState::Queued { .. }))
+            });
             let stopped = member
                 .conversacion
                 .as_ref()
                 .is_some_and(|conversacion| self.anthill_stopped.contains(conversacion));
-            member.estado = board::state_of(member.eliminado, busy, stopped);
+            member.estado = board::state_of(member.eliminado, busy, queued, stopped);
         }
         if let Err(error) = self.storage.save_anthill(&anthill) {
             tracing::error!(%error, "no se pudo guardar el hormiguero");
@@ -2635,6 +2640,7 @@ fn state_name(estado: EstadoMiembro) -> &'static str {
     match estado {
         EstadoMiembro::Esperando => "waiting",
         EstadoMiembro::Trabajando => "working",
+        EstadoMiembro::EnCola => "queued",
         EstadoMiembro::Detenido => "stopped",
         EstadoMiembro::Eliminado => "killed",
     }

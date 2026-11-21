@@ -7,7 +7,7 @@ import { createInterface } from "node:readline";
 import { expect as base, test } from "@playwright/test";
 import { Entorno, newConversation, say } from "../harness.js";
 
-const PROTOCOL = 52;
+const PROTOCOL = 53;
 const expect = base.configure({ timeout: 30_000 });
 
 // La página intenta pedir al núcleo una concesión para todo: no debe poder.

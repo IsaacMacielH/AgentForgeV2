@@ -41,7 +41,8 @@ pub(crate) struct Memoria {
 pub(crate) struct Visto<'a> {
     /// El miembro.
     pub miembro: &'a Miembro,
-    /// Si está en un turno.
+    /// Si está en un turno o con el turno en cola: uno en cola va a empezar solo (AH-26), así que
+    /// tampoco es un atasco.
     pub ocupado: bool,
 }
 
@@ -490,6 +491,48 @@ mod tests {
                 Tic::Dormir
             ));
         }
+    }
+
+    /// AH-26: un miembro en cola llega al monitor como ocupado, igual que uno que trabaja.
+    #[test]
+    fn a_queued_member_is_never_a_stall() {
+        let anthill = hormiguero(
+            vec![
+                coordinador(1),
+                miembro("monitor", PapelMiembro::Monitor),
+                Miembro {
+                    estado: EstadoMiembro::EnCola,
+                    ..worker("uno", 1, None)
+                },
+            ],
+            2,
+        );
+        let lista: Vec<Visto<'_>> = anthill
+            .miembros
+            .iter()
+            .map(|miembro| Visto {
+                miembro,
+                ocupado: miembro.estado == EstadoMiembro::EnCola,
+            })
+            .collect();
+        let mut memoria = Memoria {
+            quietos: 3,
+            ..Memoria::default()
+        };
+        assert!(matches!(
+            tic(
+                &anthill,
+                &lista,
+                &[
+                    encargo(1, "uno"),
+                    post(2, "coordinator", "@uno más", &["uno"], false)
+                ],
+                &mut memoria,
+                &hora
+            ),
+            Tic::Nada
+        ));
+        assert_eq!(memoria.quietos, 0);
     }
 
     #[test]

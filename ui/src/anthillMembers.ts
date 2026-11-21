@@ -13,7 +13,11 @@ export function needsYou(h: Hormiguero): boolean {
   const coordinador = h.miembros.find((miembro) => miembro.papel === "coordinador");
   if (!coordinador || coordinador.estado !== "esperando") return false;
   if (coordinador.leido_hasta !== h.cabeza) return false;
-  return !h.miembros.some((miembro) => miembro.papel === "worker" && miembro.estado === "trabajando");
+  // Un worker en cola (AH-26) va a empezar solo: cuenta como uno que trabaja.
+  return !h.miembros.some(
+    (miembro) =>
+      miembro.papel === "worker" && (miembro.estado === "trabajando" || miembro.estado === "en_cola"),
+  );
 }
 
 /** Una fila de sección: un worker y, debajo, sus ayudantes (AH-17). */
@@ -40,8 +44,8 @@ function byName(a: Miembro, b: Miembro): number {
 
 /**
  * Cada miembro en su sitio. El monitor no sale en ninguna; los eliminados van a `retired`; terminado
- * el hormiguero, los vivos descansan juntos en `team`; si no, los `trabajando` en `active` y los
- * `esperando` y `detenido` en `standingBy`. Los ayudantes (AH-17) van siempre bajo su worker,
+ * el hormiguero, los vivos descansan juntos en `team`; si no, los `trabajando` y, debajo, los
+ * `en_cola` (AH-26) en `active` y los `esperando` y `detenido` en `standingBy`. Los ayudantes (AH-17) van siempre bajo su worker,
  * sangrados, aunque su estado sea otro: de quién son importa más que en qué estado están, y su
  * punto y su etiqueta siguen contando lo suyo. Solo si su worker se retiró quedan sueltos, en la
  * sección de su propio estado, para que nadie vivo se esconda en la lista plegada.
@@ -70,7 +74,10 @@ export function sections(h: Hormiguero): Sections {
   }
   return {
     coordinator: coordinatorOf(h),
-    active: arriba.filter((m) => m.estado === "trabajando").map(entry),
+    active: [
+      ...arriba.filter((m) => m.estado === "trabajando"),
+      ...arriba.filter((m) => m.estado === "en_cola"),
+    ].map(entry),
     standingBy: arriba
       .filter((m) => m.estado === "esperando" || m.estado === "detenido")
       .map(entry),
@@ -89,6 +96,8 @@ export function stateLabel(m: Miembro): string {
   switch (m.estado) {
     case "trabajando":
       return "Trabajando";
+    case "en_cola":
+      return "En cola: espera a que se libere su carpeta";
     case "esperando":
       return m.despertar === "menciones" ? "Espera a que lo nombren" : "Espera cualquier mensaje";
     case "detenido":

@@ -3,4 +3,4 @@
 /**
  * En qué punto está un miembro de un hormiguero.
  */
-export type EstadoMiembro = "esperando" | "trabajando" | "detenido" | "eliminado";
+export type EstadoMiembro = "esperando" | "trabajando" | "en_cola" | "detenido" | "eliminado";

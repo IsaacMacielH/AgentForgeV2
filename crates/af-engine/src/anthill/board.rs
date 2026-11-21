@@ -272,11 +272,13 @@ pub(crate) fn find_model<'a>(asked: &str, allowed: &'a [ModeloWorker]) -> Option
         .find(|model| model_key(model).eq_ignore_ascii_case(asked))
 }
 
-/// El estado de un miembro. `busy`: está en un turno. `stopped`: no se ha movido desde el último
-/// arranque.
-pub(crate) fn state_of(killed: bool, busy: bool, stopped: bool) -> EstadoMiembro {
+/// El estado de un miembro. `queued`: su turno espera a que se libere una carpeta. `busy`: está
+/// en un turno. `stopped`: no se ha movido desde el último arranque.
+pub(crate) fn state_of(killed: bool, busy: bool, queued: bool, stopped: bool) -> EstadoMiembro {
     if killed {
         EstadoMiembro::Eliminado
+    } else if queued {
+        EstadoMiembro::EnCola
     } else if busy {
         EstadoMiembro::Trabajando
     } else if stopped {
@@ -635,20 +637,25 @@ mod tests {
     #[test]
     fn a_killed_member_is_killed_whatever_else() {
         let casos = [
-            (false, false, false, EstadoMiembro::Esperando),
-            (false, false, true, EstadoMiembro::Detenido),
-            (false, true, false, EstadoMiembro::Trabajando),
-            (false, true, true, EstadoMiembro::Trabajando),
-            (true, false, false, EstadoMiembro::Eliminado),
-            (true, false, true, EstadoMiembro::Eliminado),
-            (true, true, false, EstadoMiembro::Eliminado),
-            (true, true, true, EstadoMiembro::Eliminado),
+            (false, false, false, false, EstadoMiembro::Esperando),
+            (false, false, false, true, EstadoMiembro::Detenido),
+            (false, true, false, false, EstadoMiembro::Trabajando),
+            (false, true, false, true, EstadoMiembro::Trabajando),
+            // En cola cuenta como ocupado en el núcleo, pero se ve en cola.
+            (false, true, true, false, EstadoMiembro::EnCola),
+            (false, true, true, true, EstadoMiembro::EnCola),
+            (true, false, false, false, EstadoMiembro::Eliminado),
+            (true, false, false, true, EstadoMiembro::Eliminado),
+            (true, true, false, false, EstadoMiembro::Eliminado),
+            (true, true, false, true, EstadoMiembro::Eliminado),
+            (true, true, true, false, EstadoMiembro::Eliminado),
+            (true, true, true, true, EstadoMiembro::Eliminado),
         ];
-        for (killed, busy, stopped, esperado) in casos {
+        for (killed, busy, queued, stopped, esperado) in casos {
             assert_eq!(
-                state_of(killed, busy, stopped),
+                state_of(killed, busy, queued, stopped),
                 esperado,
-                "{killed} {busy} {stopped}"
+                "{killed} {busy} {queued} {stopped}"
             );
         }
     }
