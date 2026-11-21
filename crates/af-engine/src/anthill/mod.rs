@@ -77,6 +77,10 @@ pub(crate) const READ_LIMIT_MAX: usize = 200;
 /// los tests. Es el valor por defecto cuando no se fija otro.
 pub const MONITOR_EVERY: Duration = Duration::from_secs(180);
 
+/// Un worker recién añadido: su conversación, el `seq` de su encargo y, con `share`, la carpeta y la
+/// rama de su worktree (AH-23).
+type Alta = (ConversacionId, u64, Option<(String, String)>);
+
 /// Lo que `add` ya comprobó para cada worker nuevo: el modelo, el worktree, la bifurcación y los
 /// canales (AH-09, AH-18 y AH-19).
 struct AltaWorker<'a> {
@@ -376,6 +380,7 @@ impl Actor {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            rama: None,
             canales: Vec::new(),
             eliminado: false,
         };
@@ -396,6 +401,7 @@ impl Actor {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            rama: None,
             canales: Vec::new(),
             eliminado: false,
         };
@@ -912,6 +918,9 @@ impl Actor {
                 if let Some(worktree) = &member.worktree {
                     entry.insert("worktree".to_owned(), json!(worktree));
                 }
+                if let Some(rama) = &member.rama {
+                    entry.insert("branch".to_owned(), json!(rama));
+                }
                 Value::Object(entry)
             })
             .collect();
@@ -1186,7 +1195,7 @@ impl Actor {
             fork,
             canales: &canales,
         };
-        let mut created: Vec<(ConversacionId, u64)> = Vec::new();
+        let mut created: Vec<Alta> = Vec::new();
         for (index, worker) in names.iter().enumerate() {
             let encargo = match &tasks {
                 Some(tasks) => format!("Tu parte: {}\n\n{brief}", tasks[index]),
@@ -1202,22 +1211,25 @@ impl Actor {
         let model = board::model_key(&model);
         let tail = add_note_tail(&quien);
         if !group {
-            let (worker, seq) = &created[0];
-            return tool_result(
-                json!({
-                    "status": "added",
-                    "name": name,
-                    "model": model,
-                    "conversation_id": worker.0,
-                    "note": format!("El encargo está en el tablero como #{seq}. {tail}"),
-                })
-                .to_string(),
-            );
+            let (worker, seq, share) = &created[0];
+            let mut answer = json!({
+                "status": "added",
+                "name": name,
+                "model": model,
+                "conversation_id": worker.0,
+                "note": format!("El encargo está en el tablero como #{seq}. {tail}"),
+            });
+            if let Some((folder, branch)) = share {
+                answer["workspace"] = json!(folder);
+                answer["branch"] = json!(branch);
+                answer["note"] = json!(texts::nota_share(*seq, folder, branch, &tail));
+            }
+            return tool_result(answer.to_string());
         }
         let first = created[0].1;
         let ids: Vec<&str> = created
             .iter()
-            .map(|(worker, _)| worker.0.as_str())
+            .map(|(worker, _, _)| worker.0.as_str())
             .collect();
         tool_result(
             json!({
@@ -1253,7 +1265,7 @@ impl Actor {
         name: &str,
         brief: &str,
         alta: &AltaWorker<'_>,
-    ) -> Result<(ConversacionId, u64), String> {
+    ) -> Result<Alta, String> {
         let Some(parent) = self.conversations.get(id).map(|state| state.info.clone()) else {
             return Err(texts::E01.to_owned());
         };
@@ -1301,6 +1313,24 @@ impl Actor {
                 root.estado_config = EstadoConfig::Rechazada;
             }
         }
+        // AH-23: con `share`, la carpeta y la rama del worktree. El sufijo son 8 caracteres
+        // hexadecimales al azar: no choca con el de otro enjambre del mismo repositorio.
+        let share: Option<(String, String, String)> = if alta.worktree {
+            roots.first().map(|root| {
+                let mut bytes = [0_u8; 4];
+                if getrandom::fill(&mut bytes).is_err() {
+                    bytes = now_ms().to_le_bytes()[..4].try_into().unwrap_or([0; 4]);
+                }
+                let suffix: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+                (
+                    root.ruta.clone(),
+                    format!("{}.worktrees\\anthill-{name}-{suffix}", root.ruta),
+                    format!("anthill/{name}-{suffix}"),
+                )
+            })
+        } else {
+            None
+        };
         let modo_permisos = match &forked {
             Some(_) => self
                 .conversations
@@ -1409,6 +1439,7 @@ impl Actor {
                 anadido_por: quien.to_owned(),
                 encargo: Some(seq),
                 worktree: None,
+                rama: share.as_ref().map(|(_, _, branch)| branch.clone()),
                 canales: alta.canales.to_vec(),
                 eliminado: false,
             });
@@ -1418,17 +1449,15 @@ impl Actor {
         // veces por él. A los demás, si el encargo los nombra, sí.
         self.anthill_ring(&anthill_id, &post);
         if alta.worktree {
-            let Some(base) = roots.first().map(|root| root.ruta.clone()) else {
+            let Some((base, folder, branch)) = share.clone() else {
                 return Err(
                     "workspace share necesita un repositorio de Git en la primera carpeta."
                         .to_owned(),
                 );
             };
             // Su worktree es lento: se crea fuera del actor (R6) y su primer turno espera a tenerlo.
-            let short: String = worker_id.0.chars().take(6).collect();
-            let folder = format!("{base}.worktrees\\anthill-{name}-{short}");
-            let branch = format!("anthill/{name}-{short}");
             let git = self.git_at(&base);
+            let git_dir = self.config.data_dir.join("git");
             let messages = self.messages.clone();
             let hormiguero = anthill_id.clone();
             let nombre = name.to_owned();
@@ -1445,7 +1474,7 @@ impl Actor {
             self.anthill_worktrees_pending
                 .insert((hormiguero.clone(), nombre.clone()));
             tokio::spawn(async move {
-                let result = crate::writers::worktree_of(git, folder, branch)
+                let result = crate::writers::share_worktree_of(git, git_dir, folder, branch)
                     .await
                     .map_err(|error| error.to_string());
                 let _ = messages
@@ -1463,7 +1492,11 @@ impl Actor {
                 .map(|(material, origen, _)| (origen.as_str(), material.history.as_str()));
             self.anthill_first_turn(&anthill_id, &worker_id, name, seq, brief, fork_turn);
         }
-        Ok((worker_id, seq))
+        Ok((
+            worker_id,
+            seq,
+            share.map(|(_, folder, branch)| (folder, branch)),
+        ))
     }
 
     /// Crea la conversación y el miembro del narrador (AH-20). Lo llama `ensure_anthill` cuando el
@@ -1555,6 +1588,7 @@ impl Actor {
                 anadido_por: "agentforge".to_owned(),
                 encargo: None,
                 worktree: None,
+                rama: None,
                 canales: Vec::new(),
                 eliminado: false,
             });

@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 
 export const TARGET = process.env.CARGO_TARGET_DIR ?? "D:\\Documentos\\Proyectos\\AgentForgeV2\\target";
-export const PROTOCOL = 51;
+export const PROTOCOL = 52;
 export const NOMBRE = "AgentForge V2";
 export const ACCESO = join(process.env.APPDATA, "Microsoft", "Windows", "Start Menu", "Programs", `${NOMBRE}.lnk`);
 export const espera = (ms) => new Promise((done) => setTimeout(done, ms));

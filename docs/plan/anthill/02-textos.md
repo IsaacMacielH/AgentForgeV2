@@ -219,8 +219,8 @@ Resultados (`tool_result`), JSON en una línea:
 
 | Llamada | Resultado |
 |---|---|
-| `anthill add` | `{"status":"added","name":"…","model":"…","conversation_id":"…","note":"El encargo está en el tablero como #N. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."}` |
-| `anthill status` | `{"title":"…","head":N,"done":false,"members":[{"name","role","model","state","killed","wake_mode","wait_since","last_read_seq","last_post_seq","last_post_time","added_by"}]}`. `role`: `coordinator`, `worker` o `monitor`. `state`: `waiting`, `working`, `stopped` o `killed`. `wake_mode`: `mentions` o `anything`. Sin hormiguero: `{"status":"Aún no hay enjambre: añade un worker para crearlo."}` |
+| `anthill add` | `{"status":"added","name":"…","model":"…","conversation_id":"…","note":"El encargo está en el tablero como #N. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."}`. Con `workspace:"share"` (AH-23): `{"status":"added","name":"…","model":"…","conversation_id":"…","workspace":"…","branch":"…","note":"El encargo está en el tablero como #N. Trabajará en su worktree {carpeta}, rama {rama}: sale de tu commit actual con tus cambios sin confirmar. Fusiona su rama en tu carpeta antes de eliminarlo. Añade a los demás workers en este mismo turno y termínalo: un mensaje que nombre a @coordinator te despierta."}` |
+| `anthill status` | `{"title":"…","head":N,"done":false,"members":[{"name","role","model","state","killed","wake_mode","wait_since","last_read_seq","last_post_seq","last_post_time","added_by","worktree","branch"}]}`. `worktree` y `branch` solo en quien tiene worktree propio (AH-23). `role`: `coordinator`, `worker` o `monitor`. `state`: `waiting`, `working`, `stopped` o `killed`. `wake_mode`: `mentions` o `anything`. Sin hormiguero: `{"status":"Aún no hay enjambre: añade un worker para crearlo."}` |
 | `anthill models` | `{"models":["claude:sonnet","codex"],"default":"claude:sonnet","note":"Solo estos modelos. Sin model, add usa default."}` |
 | `anthill title` | `{"status":"titled","title":"…"}` |
 | `anthill kill` | `{"status":"killed","name":"…"}` |
@@ -228,6 +228,8 @@ Resultados (`tool_result`), JSON en una línea:
 | `post_message` | `{"status":"posted","seq":N}` |
 | `read_board` | `{"messages":[{"seq":N,"agent":"…","text":"…","time":"2026-11-16 00:39:50","kind":"brief"}],"head":N}`. `kind` solo si no es normal: `brief` o `system`. La hora, local |
 | `anthill_wait` | `Esperando un mensaje que te nombre, o que nombre a @all, posterior a #N. Termina tu turno ahora.` · con `mentions_only:false`: `Esperando cualquier mensaje posterior a #N. Termina tu turno ahora.` · si ya hay algo que le atañe: `Hay mensajes posteriores a #N que te atañen (hasta #M). Léelos con read_board{since:N} antes de esperar.` |
+
+**2026-11-20 (AH-23):** `anthill add` con `workspace:"share"` gana `"workspace"` y `"branch"` y una nota propia (ver su fila), y cada miembro de `anthill status` gana `"worktree"` y `"branch"` cuando tiene worktree propio.
 
 **2026-11-18 (AH-19):** la fase 19 añade estas filas y estos cambios: cada miembro de `anthill status` gana `"channels":["…"]` cuando tiene canales; cada mensaje de `read_board` gana `"channel":"…"` cuando no es de `main`.
 

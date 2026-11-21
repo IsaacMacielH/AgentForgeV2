@@ -322,6 +322,9 @@ pub struct Miembro {
     pub encargo: Option<u64>,
     /// Su worktree, si trabaja en uno.
     pub worktree: Option<String>,
+    /// La rama de su worktree (AH-23). Se apunta al darlo de alta; el worktree, cuando está listo.
+    #[serde(default)]
+    pub rama: Option<String>,
     /// Sus canales, en orden de apuntado (AH-19). El primero es su canal por defecto; vacío,
     /// publica en `main`.
     #[serde(default)]

@@ -337,6 +337,7 @@ mod tests {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            rama: None,
             canales: Vec::new(),
             eliminado: false,
         }

@@ -341,6 +341,7 @@ mod tests {
             anadido_por: "coordinator".to_owned(),
             encargo: None,
             worktree: None,
+            rama: None,
             canales: canales.iter().map(|canal| (*canal).to_owned()).collect(),
             eliminado: false,
         }

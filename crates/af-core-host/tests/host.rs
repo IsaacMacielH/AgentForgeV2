@@ -6264,6 +6264,188 @@ async fn share_gives_the_worker_its_own_worktree_and_kill_keeps_it() {
     git(&folder, &["worktree", "remove", "--force", &tree]);
 }
 
+/// El valor de un campo de texto de un JSON que viene dentro de una respuesta.
+fn json_field(reply: &str, field: &str) -> String {
+    let key = format!("\"{field}\":\"");
+    let start = reply
+        .find(&key)
+        .unwrap_or_else(|| panic!("{field}: {reply}"))
+        + key.len();
+    let end = start + reply[start..].find('"').unwrap();
+    reply[start..end].to_owned()
+}
+
+/// `anthill/{name}-` y 8 caracteres hexadecimales.
+fn is_share_branch(branch: &str, name: &str) -> bool {
+    branch
+        .strip_prefix(&format!("anthill/{name}-"))
+        .is_some_and(|suffix| {
+            suffix.len() == 8 && suffix.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+        })
+}
+
+/// Las ramas `anthill/*` de un repositorio.
+fn anthill_branches(dir: &Path) -> Vec<String> {
+    let done = Process::new("git")
+        .current_dir(dir)
+        .args(["branch", "--list", "anthill/*", "--format=%(refname:short)"])
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    String::from_utf8_lossy(&done.stdout)
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
+fn share_add(name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "tool": "anthill",
+        "arguments": {"action": "add", "name": name, "brief": "calla", "workspace": "share"},
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn share_names_the_branch_and_carries_the_uncommitted_changes() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    std::fs::write(folder.join("listo.txt"), "a\n").unwrap();
+    git(&folder, &["add", "-A"]);
+    git(&folder, &["commit", "-qm", "listo"]);
+    // Uno modificado sin preparar, otro preparado y otro sin seguir.
+    std::fs::write(folder.join("base.txt"), "2").unwrap();
+    std::fs::write(folder.join("listo.txt"), "b\n").unwrap();
+    git(&folder, &["add", "listo.txt"]);
+    std::fs::write(folder.join("nuevo.txt"), "nuevo").unwrap();
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    client
+        .say(&id, &orquesta(&serde_json::json!([share_add("uno")])))
+        .await;
+    let reply = client.wait_text(&id, "\"status\":\"added\"").await;
+    let branch = json_field(&reply, "branch");
+    assert!(is_share_branch(&branch, "uno"), "{branch}");
+    assert!(reply.contains("\"workspace\":\""), "{reply}");
+    assert!(reply.contains(&format!("rama {branch}")), "{reply}");
+    assert!(
+        reply.contains(
+            "con tus cambios sin confirmar. Fusiona su rama en tu carpeta antes de eliminarlo."
+        ),
+        "{reply}"
+    );
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    assert_eq!(
+        client.wait_text(&uno, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    let tree = PathBuf::from(client.conversation(&uno).await.raices[0].ruta.clone());
+    assert!(tree.to_string_lossy().contains(".worktrees"), "{tree:?}");
+    assert_eq!(std::fs::read_to_string(tree.join("base.txt")).unwrap(), "2");
+    assert_eq!(
+        std::fs::read_to_string(tree.join("listo.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "b\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(tree.join("nuevo.txt")).unwrap(),
+        "nuevo"
+    );
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert_eq!(member.rama.as_deref(), Some(branch.as_str()));
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(status.contains("\"worktree\":"), "{status}");
+    assert!(
+        status.contains(&format!("\"branch\":\"{branch}\"")),
+        "{status}"
+    );
+    git(
+        &folder,
+        &["worktree", "remove", "--force", &tree.to_string_lossy()],
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_swarms_of_the_same_repository_do_not_clash_on_a_worker_name() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let first = anthill_in(&mut client, &folder, worker_models()).await;
+    let second = anthill_in(&mut client, &folder, worker_models()).await;
+    let mut trees = Vec::new();
+    let mut branches = Vec::new();
+    for id in [&first, &second] {
+        client
+            .say(id, &orquesta(&serde_json::json!([share_add("uno")])))
+            .await;
+        let reply = client.wait_text(id, "\"status\":\"added\"").await;
+        branches.push(json_field(&reply, "branch"));
+        let uno = anthill_thread(&mut client, id, "uno").await;
+        assert_eq!(
+            client.wait_text(&uno, "Sin publicar.").await,
+            "Sin publicar."
+        );
+        trees.push(client.conversation(&uno).await.raices[0].ruta.clone());
+    }
+    assert_ne!(branches[0], branches[1]);
+    assert_ne!(trees[0], trees[1]);
+    assert!(Path::new(&trees[0]).exists() && Path::new(&trees[1]).exists());
+    for tree in &trees {
+        git(&folder, &["worktree", "remove", "--force", tree]);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn share_with_more_than_64_mib_untracked_creates_nothing() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    std::fs::write(folder.join("enorme.bin"), vec![7_u8; 65 * 1024 * 1024]).unwrap();
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    client
+        .say(&id, &orquesta(&serde_json::json!([share_add("uno")])))
+        .await;
+    client.wait_text(&id, "\"status\":\"added\"").await;
+    let mut found = None;
+    for _ in 0..100 {
+        let (posts, _) = anthill_board(&mut client, &id).await;
+        found = posts.into_iter().find(|post| {
+            post.autor == "monitor" && post.texto.contains("no se pudo crear el worktree de @uno")
+        });
+        if found.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let post = found.expect("el monitor no publicó el error");
+    assert!(post.texto.contains("64 MiB"), "{}", post.texto);
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    // Su primer turno, el del encargo, no empezó: nunca tuvo worktree.
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert!(member.worktree.is_none());
+    let encargo = client
+        .messages(&uno)
+        .await
+        .iter()
+        .any(|message| text_of(message).contains("calla"));
+    assert!(!encargo, "el encargo llegó al worker sin worktree");
+    assert!(anthill_branches(&folder).is_empty());
+    let sibling = format!("{}.worktrees", folder.to_string_lossy());
+    assert!(
+        std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none())
+            || !Path::new(&sibling).exists()
+    );
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn share_outside_git_is_refused() {
     let core = Core::start();

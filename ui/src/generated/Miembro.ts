@@ -73,6 +73,10 @@ encargo: number | null,
  */
 worktree: string | null, 
 /**
+ * La rama de su worktree (AH-23). Se apunta al darlo de alta; el worktree, cuando está listo.
+ */
+rama: string | null, 
+/**
  * Sus canales, en orden de apuntado (AH-19). El primero es su canal por defecto; vacío,
  * publica en `main`.
  */

@@ -270,6 +270,13 @@ pub(crate) fn e33(canal: &str) -> String {
     format!("Ya hay un canal llamado {canal}.")
 }
 
+/// T8 (AH-23): la nota de `add` con `workspace:"share"`, antes de la cola de siempre.
+pub(crate) fn nota_share(seq: u64, carpeta: &str, rama: &str, tail: &str) -> String {
+    format!(
+        "El encargo está en el tablero como #{seq}. Trabajará en su worktree {carpeta}, rama {rama}: sale de tu commit actual con tus cambios sin confirmar. Fusiona su rama en tu carpeta antes de eliminarlo. {tail}"
+    )
+}
+
 /// E34: no hay ningún canal con ese nombre (AH-19).
 pub(crate) fn e34(canal: &str) -> String {
     format!("No hay ningún canal llamado {canal}.")

@@ -28,7 +28,7 @@ const PLAZO_MS = 15 * 60_000;
 const TRANQUILOS_MS = 60_000;
 const TURNO_MS = 240_000;
 // El del núcleo, crates/af-core/src/ipc.rs. El de orquestar-real.mjs (15) va viejo: no copiar.
-const PROTOCOL = 51;
+const PROTOCOL = 52;
 
 // La tarea de la ficha, tal cual, y la retirada final de los workers.
 const TAREA =

@@ -423,6 +423,32 @@ impl Actor {
     }
 }
 
+/// El worktree de un worker de Anthill con `share` (AH-23): sale de `HEAD` de `git` y lleva sus
+/// cambios sin confirmar. Si no se pueden repetir, borra el worktree y su rama y devuelve el error.
+pub(crate) async fn share_worktree_of(
+    git: Result<Git, GitError>,
+    git_dir: std::path::PathBuf,
+    folder: String,
+    branch: String,
+) -> Result<String, GitError> {
+    let git = git?;
+    let cambios = git.uncommitted().await?;
+    let path = worktree_of(Ok(git.clone()), folder.clone(), branch.clone()).await?;
+    let copied = async {
+        let there = Git::new(Path::new(&path), &git_dir)?;
+        there.apply_uncommitted(&cambios).await
+    }
+    .await;
+    if let Err(error) = copied {
+        let _ = git.remove_worktree(Path::new(&folder), true).await;
+        let _ = git.delete_branch(&branch, true).await;
+        return Err(GitError::Failed(format!(
+            "no se pudieron copiar tus cambios sin confirmar al worktree: {error}"
+        )));
+    }
+    Ok(path)
+}
+
 /// Crea el worktree. Si la raíz es una subcarpeta del repositorio, devuelve esa misma subcarpeta dentro.
 pub(crate) async fn worktree_of(
     git: Result<Git, GitError>,

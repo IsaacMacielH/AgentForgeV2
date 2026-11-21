@@ -36,6 +36,7 @@ const miembro = (nombre: string, extra: Partial<Miembro> = {}): Miembro => ({
   anadido_por: "coordinator",
   encargo: null,
   worktree: null,
+  rama: null,
   canales: [],
   eliminado: false,
   ...extra,
