@@ -6199,7 +6199,7 @@ async fn killing_the_base_name_kills_the_group() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn share_gives_the_worker_its_own_worktree_and_kill_keeps_it() {
+async fn share_gives_the_worker_its_own_worktree_and_kill_cleans_it() {
     let core = Core::start();
     let folder = project(&core);
     repository(&folder);
@@ -6244,24 +6244,233 @@ async fn share_gives_the_worker_its_own_worktree_and_kill_keeps_it() {
         .await;
     let status = client.wait_text(&id, "\"members\"").await;
     assert!(status.contains("\"worktree\":"), "{status}");
+}
 
-    // `kill` no borra el worktree: lo dice y la carpeta sigue.
+/// Los turnos que hizo un worker: sus mensajes de agente que no son un simple aviso del motor.
+async fn worker_turns(client: &mut Client, id: &ConversacionId) -> usize {
+    client
+        .messages(id)
+        .await
+        .iter()
+        .filter(|message| {
+            matches!(message.autor, Autor::Agente { .. })
+                && message
+                    .partes
+                    .iter()
+                    .any(|parte| !matches!(parte, Parte::Notice { .. }))
+        })
+        .count()
+}
+
+/// Añade un worker `share` y espera a que tenga worktree. Devuelve su carpeta y su rama.
+async fn share_worker(client: &mut Client, id: &ConversacionId, name: &str) -> (PathBuf, String) {
+    client
+        .say(id, &orquesta(&serde_json::json!([share_add(name)])))
+        .await;
+    let reply = client.wait_text(id, "\"status\":\"added\"").await;
+    let branch = json_field(&reply, "branch");
+    let thread = anthill_thread(client, id, name).await;
+    assert_eq!(
+        client.wait_text(&thread, "Sin publicar.").await,
+        "Sin publicar."
+    );
+    let tree = PathBuf::from(client.conversation(&thread).await.raices[0].ruta.clone());
+    (tree, branch)
+}
+
+/// `kill` de un worker, y su respuesta.
+async fn kill_worker(client: &mut Client, id: &ConversacionId, name: &str) -> String {
     client
         .say(
-            &id,
+            id,
             &orquesta(&serde_json::json!([{
-                "tool": "anthill", "arguments": {"action": "kill", "name": "parser"},
+                "tool": "anthill", "arguments": {"action": "kill", "name": name},
             }])),
         )
         .await;
-    let reply = client.wait_text(&id, "\"status\":\"killed\"").await;
+    client.wait_text(id, "\"status\":\"killed\"").await
+}
+
+/// Espera a que la carpeta ya no exista.
+async fn wait_gone(path: &Path) {
+    for _ in 0..100 {
+        if !path.exists() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("la carpeta sigue: {path:?}");
+}
+
+/// Espera al mensaje del monitor que contiene `texto`.
+async fn wait_monitor_post(
+    client: &mut Client,
+    id: &ConversacionId,
+    texto: &str,
+) -> PostTablero {
+    for _ in 0..100 {
+        let (posts, _) = anthill_board(client, id).await;
+        if let Some(post) = posts
+            .into_iter()
+            .find(|post| post.autor == "monitor" && post.texto.contains(texto))
+        {
+            return post;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("el monitor no publicó {texto:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kill_without_changes_deletes_the_worktree_and_the_branch() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    let (tree, _) = share_worker(&mut client, &id, "uno").await;
+    let (_, head) = anthill_board(&mut client, &id).await;
+    let reply = kill_worker(&mut client, &id, "uno").await;
     assert!(reply.contains("\"worktree\":"), "{reply}");
     assert!(
-        reply.contains("Su worktree sigue ahí: fusiona o descarta su rama."),
+        reply.contains(
+            "AgentForge borrará su worktree y su rama si no les queda nada sin fusionar. Si queda algo, te lo dirá en el tablero."
+        ),
         "{reply}"
     );
-    assert!(Path::new(&tree).exists(), "{tree}");
-    git(&folder, &["worktree", "remove", "--force", &tree]);
+    wait_gone(&tree).await;
+    for _ in 0..100 {
+        let member = anthill_member(&mut client, &id, "uno").await;
+        if member.worktree.is_none() {
+            assert!(member.rama.is_none());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert!(member.worktree.is_none() && member.rama.is_none());
+    assert!(anthill_branches(&folder).is_empty());
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([{"tool": "anthill", "arguments": {"action": "status"}}])),
+        )
+        .await;
+    let status = client.wait_text(&id, "\"members\"").await;
+    assert!(!status.contains("\"worktree\":"), "{status}");
+    let (_, now) = anthill_board(&mut client, &id).await;
+    assert_eq!(now, head, "el tablero tiene mensajes nuevos");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kill_with_an_uncommitted_file_keeps_everything_and_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    let (tree, branch) = share_worker(&mut client, &id, "uno").await;
+    std::fs::write(tree.join("suelto.txt"), "sin confirmar").unwrap();
+    kill_worker(&mut client, &id, "uno").await;
+    let post = wait_monitor_post(&mut client, &id, "tiene cambios sin confirmar").await;
+    assert!(post.texto.starts_with("@coordinator el worktree de @uno sigue en "));
+    assert!(post.texto.contains(&format!("rama {branch}")), "{}", post.texto);
+    assert!(post.texto.contains("AgentForge no la toca."), "{}", post.texto);
+    assert!(tree.join("suelto.txt").exists());
+    assert_eq!(anthill_branches(&folder), [branch]);
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert!(member.worktree.is_some() && member.rama.is_some());
+    git(&folder, &["worktree", "remove", "--force", &tree.to_string_lossy()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kill_with_an_unmerged_commit_keeps_everything_and_says_so() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    let (tree, branch) = share_worker(&mut client, &id, "uno").await;
+    std::fs::write(tree.join("hecho.txt"), "hecho").unwrap();
+    git(&tree, &["add", "-A"]);
+    git(&tree, &["commit", "-qm", "trabajo"]);
+    kill_worker(&mut client, &id, "uno").await;
+    let post = wait_monitor_post(&mut client, &id, "tiene un commit sin fusionar").await;
+    assert!(post.texto.starts_with("@coordinator "), "{}", post.texto);
+    assert!(!post.texto.contains("sin confirmar"), "{}", post.texto);
+    assert!(tree.exists());
+    assert_eq!(anthill_branches(&folder), [branch]);
+    git(&folder, &["worktree", "remove", "--force", &tree.to_string_lossy()]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kill_with_the_commit_already_merged_deletes_everything_silently() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    let (tree, branch) = share_worker(&mut client, &id, "uno").await;
+    std::fs::write(tree.join("hecho.txt"), "hecho").unwrap();
+    git(&tree, &["add", "-A"]);
+    git(&tree, &["commit", "-qm", "trabajo"]);
+    git(&folder, &["merge", "--no-edit", &branch]);
+    let (_, head) = anthill_board(&mut client, &id).await;
+    kill_worker(&mut client, &id, "uno").await;
+    wait_gone(&tree).await;
+    for _ in 0..100 {
+        if anthill_branches(&folder).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(anthill_branches(&folder).is_empty());
+    assert!(folder.join("hecho.txt").exists());
+    let (_, now) = anthill_board(&mut client, &id).await;
+    assert_eq!(now, head, "el tablero tiene mensajes nuevos");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn kill_while_the_worktree_is_being_created_deletes_it_and_the_worker_never_starts() {
+    let core = Core::start();
+    let folder = project(&core);
+    repository(&folder);
+    let mut client = core.client().await;
+    let id = anthill_in(&mut client, &folder, worker_models()).await;
+    client
+        .say(
+            &id,
+            &orquesta(&serde_json::json!([
+                share_add("uno"),
+                {"tool": "anthill", "arguments": {"action": "kill", "name": "uno"}},
+            ])),
+        )
+        .await;
+    client.wait_text(&id, "\"status\":\"killed\"").await;
+    let sibling = PathBuf::from(format!("{}.worktrees", folder.to_string_lossy()));
+    for _ in 0..100 {
+        let empty = !sibling.exists()
+            || std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none());
+        if empty && anthill_branches(&folder).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(anthill_branches(&folder).is_empty());
+    assert!(
+        !sibling.exists() || std::fs::read_dir(&sibling).is_ok_and(|mut dir| dir.next().is_none())
+    );
+    let uno = anthill_thread(&mut client, &id, "uno").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(worker_turns(&mut client, &uno).await, 0);
+    for _ in 0..100 {
+        if anthill_member(&mut client, &id, "uno").await.worktree.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let member = anthill_member(&mut client, &id, "uno").await;
+    assert!(member.eliminado && member.worktree.is_none() && member.rama.is_none());
 }
 
 /// El valor de un campo de texto de un JSON que viene dentro de una respuesta.
@@ -6419,7 +6628,7 @@ async fn share_with_more_than_64_mib_untracked_creates_nothing() {
     for _ in 0..100 {
         let (posts, _) = anthill_board(&mut client, &id).await;
         found = posts.into_iter().find(|post| {
-            post.autor == "monitor" && post.texto.contains("no se pudo crear el worktree de @uno")
+            post.autor == "monitor" && post.texto.contains("no se pudo crear el worktree de uno")
         });
         if found.is_some() {
             break;
@@ -6428,10 +6637,17 @@ async fn share_with_more_than_64_mib_untracked_creates_nothing() {
     }
     let post = found.expect("el monitor no publicó el error");
     assert!(post.texto.contains("64 MiB"), "{}", post.texto);
+    // AH-24: el aviso no nombra al worker con `@`: no lo timbra ni lo despierta.
+    assert!(!post.texto.contains("@uno"), "{}", post.texto);
+    assert!(post.menciones.iter().all(|nombre| nombre != "uno"));
     let uno = anthill_thread(&mut client, &id, "uno").await;
-    // Su primer turno, el del encargo, no empezó: nunca tuvo worktree.
+    // Su primer turno, el del encargo, no empezó: nunca tuvo worktree. Sin él, el worker se elimina y
+    // no hace ningún turno, ni siquiera el de «Despertado.».
     let member = anthill_member(&mut client, &id, "uno").await;
-    assert!(member.worktree.is_none());
+    assert!(member.worktree.is_none() && member.rama.is_none());
+    assert!(member.eliminado);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(worker_turns(&mut client, &uno).await, 0);
     let encargo = client
         .messages(&uno)
         .await
