@@ -24,6 +24,20 @@ pub fn valid_branch_name(name: &str) -> bool {
         && !name.contains("//")
 }
 
+/// Lo que una carpeta tiene sin confirmar: lo preparado, lo no preparado y los archivos sin seguir.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SinConfirmar {
+    /// El parche de lo preparado (`diff --binary --cached`).
+    pub preparado: Vec<u8>,
+    /// El parche de lo no preparado (`diff --binary`).
+    pub sin_preparar: Vec<u8>,
+    /// Ruta relativa con `/` y su contenido.
+    pub sin_seguir: Vec<(String, Vec<u8>)>,
+}
+
+/// Lo máximo que suman los archivos sin seguir que se copian a un worktree.
+const MAX_UNTRACKED_BYTES: u64 = 64 * 1024 * 1024;
+
 impl Git {
     /// Las ramas locales y remotas. Las locales primero; dentro de cada grupo, por nombre.
     ///
@@ -140,6 +154,97 @@ impl Git {
         }
         args.extend(["--", &path]);
         self.run(&args, None).await.map(|_| ())
+    }
+
+    /// Lo que esta carpeta tiene sin confirmar. Un enlace simbólico, o algo que no es un archivo normal,
+    /// se salta.
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla, si no se puede leer un archivo, o si los archivos sin seguir suman más de 64 MiB.
+    pub async fn uncommitted(&self) -> Result<SinConfirmar> {
+        let preparado = self.run(&["diff", "--binary", "--cached"], None).await?;
+        let sin_preparar = self.run(&["diff", "--binary"], None).await?;
+        let listed = self
+            .run(&["ls-files", "--others", "--exclude-standard", "-z"], None)
+            .await?;
+        let mut sin_seguir = Vec::new();
+        let mut total: u64 = 0;
+        for name in listed.split(|byte| *byte == 0).filter(|n| !n.is_empty()) {
+            let name = String::from_utf8_lossy(name).into_owned();
+            let path = self
+                .cwd()
+                .join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            total += meta.len();
+            if total > MAX_UNTRACKED_BYTES {
+                return Err(GitError::Failed(
+                    "hay más de 64 MiB de archivos sin seguir".into(),
+                ));
+            }
+            sin_seguir.push((name, std::fs::read(&path)?));
+        }
+        Ok(SinConfirmar {
+            preparado,
+            sin_preparar,
+            sin_seguir,
+        })
+    }
+
+    /// Repite en esta carpeta lo que otra tenía sin confirmar.
+    ///
+    /// # Errors
+    ///
+    /// `GitError::Failed("ruta no válida")`, sin escribir nada, si un archivo sin seguir tiene una ruta
+    /// absoluta o con `..`. Si no, si Git o el disco fallan.
+    pub async fn apply_uncommitted(&self, cambios: &SinConfirmar) -> Result<()> {
+        for (name, _) in &cambios.sin_seguir {
+            let bad = name.is_empty()
+                || name.starts_with(['/', '\\'])
+                || name.contains(':')
+                || name.split(['/', '\\']).any(|part| part == "..");
+            if bad {
+                return Err(GitError::Failed("ruta no válida".into()));
+            }
+        }
+        if !cambios.preparado.is_empty() {
+            self.run_with_stdin(&["apply", "--index", "--binary"], &cambios.preparado)
+                .await?;
+        }
+        if !cambios.sin_preparar.is_empty() {
+            self.run_with_stdin(&["apply", "--binary"], &cambios.sin_preparar)
+                .await?;
+        }
+        for (name, content) in &cambios.sin_seguir {
+            let path = self
+                .cwd()
+                .join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(path, content)?;
+        }
+        Ok(())
+    }
+
+    /// Borra una rama: con `-d`, solo si está fusionada; con `force`, con `-D`.
+    ///
+    /// # Errors
+    ///
+    /// `GitError::Failed` sin llamar a Git si el nombre no vale. Si no, si Git se niega.
+    pub async fn delete_branch(&self, name: &str, force: bool) -> Result<()> {
+        if !valid_branch_name(name) {
+            return Err(GitError::Failed("nombre de rama no válido".into()));
+        }
+        let flag = if force { "-D" } else { "-d" };
+        self.run(&["branch", flag, "--", name], None)
+            .await
+            .map(|_| ())
     }
 
     /// Hay cambios sin confirmar o archivos sin seguir en esta carpeta.
@@ -502,7 +607,11 @@ mod tests {
 
         plain(
             repo.dir.path(),
-            &["config", "remote.origin.url", "https://example.com/repo.git"],
+            &[
+                "config",
+                "remote.origin.url",
+                "https://example.com/repo.git",
+            ],
         );
         plain(
             repo.dir.path(),
@@ -819,5 +928,118 @@ mod tests {
     /// Las dos rutas son la misma carpeta, aunque Git las escriba con `/`.
     fn same_folder(git_path: &str, path: &Path) -> bool {
         fs::canonicalize(git_path).unwrap() == fs::canonicalize(path).unwrap()
+    }
+
+    /// Un repositorio con un archivo preparado, uno modificado sin preparar, uno sin seguir en una
+    /// subcarpeta y uno binario.
+    fn dirty_repo() -> Repo {
+        let repo = Repo::committed();
+        let dir = repo.dir.path();
+        fs::write(dir.join("fijo.txt"), "a\n").unwrap();
+        fs::write(dir.join("preparado.txt"), "p0\n").unwrap();
+        plain(dir, &["add", "-A"]);
+        plain(dir, &["commit", "-qm", "base"]);
+        fs::write(dir.join("preparado.txt"), "p1\n").unwrap();
+        plain(dir, &["add", "preparado.txt"]);
+        fs::write(dir.join("fijo.txt"), "a\nb\n").unwrap();
+        fs::create_dir_all(dir.join("sub/hondo")).unwrap();
+        fs::write(dir.join("sub/hondo/nuevo.txt"), "nuevo").unwrap();
+        fs::write(dir.join("dato.bin"), [0u8, 159, 146, 150, 0, 255]).unwrap();
+        repo
+    }
+
+    #[tokio::test]
+    async fn uncommitted_changes_are_repeated_in_a_new_worktree() {
+        let repo = dirty_repo();
+        let cambios = repo.git().uncommitted().await.unwrap();
+        assert_eq!(cambios.sin_seguir.len(), 2);
+        let place = tempfile::tempdir().unwrap();
+        let path = place.path().join("arbol");
+        repo.git()
+            .add_worktree_at(&path, "ant/uno", true, None)
+            .await
+            .unwrap();
+        let there = repo.git_at(&path);
+        there.apply_uncommitted(&cambios).await.unwrap();
+        assert_eq!(
+            fs::read_to_string(path.join("preparado.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "p1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("fijo.txt"))
+                .unwrap()
+                .replace("\r\n", "\n"),
+            "a\nb\n"
+        );
+        assert_eq!(
+            fs::read_to_string(path.join("sub/hondo/nuevo.txt")).unwrap(),
+            "nuevo"
+        );
+        assert_eq!(
+            fs::read(path.join("dato.bin")).unwrap(),
+            [0u8, 159, 146, 150, 0, 255]
+        );
+        assert_eq!(
+            plain(&path, &["diff", "--cached", "--name-only"]).trim(),
+            "preparado.txt"
+        );
+        assert_eq!(plain(&path, &["diff", "--name-only"]).trim(), "fijo.txt");
+        assert_eq!(there.uncommitted().await.unwrap(), cambios);
+    }
+
+    #[tokio::test]
+    async fn without_changes_nothing_is_captured_or_touched() {
+        let repo = Repo::committed();
+        let cambios = repo.git().uncommitted().await.unwrap();
+        assert_eq!(cambios, SinConfirmar::default());
+        repo.git().apply_uncommitted(&cambios).await.unwrap();
+        assert!(!repo.git().is_dirty().await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn ignored_files_are_not_copied() {
+        let repo = Repo::committed();
+        let dir = repo.dir.path();
+        fs::write(dir.join(".gitignore"), "secreto.txt\n").unwrap();
+        plain(dir, &["add", "-A"]);
+        plain(dir, &["commit", "-qm", "ignorar"]);
+        fs::write(dir.join("secreto.txt"), "x").unwrap();
+        fs::write(dir.join("visible.txt"), "y").unwrap();
+        let cambios = repo.git().uncommitted().await.unwrap();
+        let names: Vec<&str> = cambios.sin_seguir.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["visible.txt"]);
+    }
+
+    #[tokio::test]
+    async fn a_path_with_dots_is_refused_and_nothing_is_written() {
+        let repo = Repo::committed();
+        let cambios = SinConfirmar {
+            sin_seguir: vec![
+                ("bueno.txt".into(), b"1".to_vec()),
+                ("../fuera.txt".into(), b"2".to_vec()),
+            ],
+            ..SinConfirmar::default()
+        };
+        let error = failure(repo.git().apply_uncommitted(&cambios).await);
+        assert!(error.contains("ruta no válida"), "{error}");
+        assert!(!repo.dir.path().join("bueno.txt").exists());
+        assert!(!repo.dir.path().parent().unwrap().join("fuera.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn delete_branch_needs_force_for_an_unmerged_one() {
+        let repo = Repo::committed();
+        let git = repo.git();
+        plain(repo.dir.path(), &["branch", "fusionada"]);
+        git.delete_branch("fusionada", false).await.unwrap();
+        plain(repo.dir.path(), &["checkout", "-q", "-b", "aparte"]);
+        commit_file(repo.dir.path(), "otro.txt", "2", "otro");
+        plain(repo.dir.path(), &["checkout", "-q", "main"]);
+        assert!(git.delete_branch("aparte", false).await.is_err());
+        git.delete_branch("aparte", true).await.unwrap();
+        let error = failure(git.delete_branch("-x", true).await);
+        assert!(error.contains("nombre de rama no válido"), "{error}");
     }
 }

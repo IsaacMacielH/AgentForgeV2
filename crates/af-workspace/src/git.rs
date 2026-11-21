@@ -107,11 +107,26 @@ impl Git {
         command
     }
 
+    /// La carpeta en la que corre Git.
+    pub(crate) fn cwd(&self) -> &Path {
+        &self.cwd
+    }
+
     async fn execute(
         &self,
         args: &[&str],
         index: Option<&Path>,
         configs: &[String],
+    ) -> Result<Output> {
+        self.execute_with_input(args, index, configs, None).await
+    }
+
+    async fn execute_with_input(
+        &self,
+        args: &[&str],
+        index: Option<&Path>,
+        configs: &[String],
+        input: Option<&[u8]>,
     ) -> Result<Output> {
         let mut command = self.command();
         for config in configs {
@@ -119,7 +134,11 @@ impl Git {
         }
         command
             .args(args)
-            .stdin(Stdio::null())
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         if let Some(index) = index {
@@ -139,13 +158,29 @@ impl Git {
             .stderr()
             .take()
             .ok_or_else(|| GitError::Parse("sin stderr".into()))?;
+        let mut stdin = if input.is_some() {
+            child.stdin().take()
+        } else {
+            None
+        };
         let operation = async {
             let mut out = Vec::new();
             let mut err = Vec::new();
-            let (status, _, _) = tokio::try_join!(
+            let feed = async {
+                if let (Some(stdin), Some(input)) = (stdin.as_mut(), input) {
+                    use tokio::io::AsyncWriteExt;
+                    // Si Git sale antes de leerlo todo, el motivo está en su salida de error.
+                    let _ = stdin.write_all(input).await;
+                    let _ = stdin.shutdown().await;
+                }
+                drop(stdin.take());
+                Ok::<_, std::io::Error>(())
+            };
+            let (status, _, _, ()) = tokio::try_join!(
                 child.inner_mut().wait(),
                 stdout.read_to_end(&mut out),
                 stderr.read_to_end(&mut err),
+                feed,
             )?;
             Ok::<_, std::io::Error>(Output {
                 status,
@@ -204,6 +239,21 @@ impl Git {
     /// Ejecuta una orden y devuelve su salida, o su error.
     pub(crate) async fn run(&self, args: &[&str], index: Option<&Path>) -> Result<Vec<u8>> {
         let output = self.raw(args, index).await?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(GitError::Failed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ))
+        }
+    }
+
+    /// Como [`Self::run`], con `input` por la entrada estándar.
+    pub(crate) async fn run_with_stdin(&self, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
+        let configs = self.filter_configs().await?;
+        let output = self
+            .execute_with_input(args, None, &configs, Some(input))
+            .await?;
         if output.status.success() {
             Ok(output.stdout)
         } else {
