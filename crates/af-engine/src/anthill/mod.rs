@@ -1715,8 +1715,23 @@ impl Actor {
         }) else {
             return;
         };
-        // Eliminado mientras se creaba: no arranca, y su worktree se queda donde esté.
+        // Eliminado mientras se creaba: no arranca. Si el worktree se creó, está recién hecho y limpio:
+        // se borra con su rama (AH-24).
         if miembro.eliminado {
+            if let Ok(path) = result
+                && let Some(rama) = miembro.rama.clone()
+                && let Some(base) = self.anthill_base_folder(id)
+            {
+                if let Some(anthill) = self.anthills.get_mut(id)
+                    && let Some(member) = anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == name)
+                {
+                    member.worktree = Some(path.clone());
+                }
+                self.spawn_worktree_clean(id, name, &miembro.anadido_por, base, path, rama);
+            }
             return;
         }
         let Some(conversation) = miembro.conversacion.clone() else {
@@ -1757,9 +1772,19 @@ impl Actor {
                 }
             }
             Err(error) => {
-                let texto = format!(
-                    "@coordinator no se pudo crear el worktree de @{name}: {error}. Elimínalo y añádelo sin workspace, o arregla el repositorio."
-                );
+                // AH-24: sin worktree no trabaja: se le elimina, y el aviso no lo nombra con `@`
+                // para que no lo despierte, porque su carpeta es la del coordinador.
+                let _ = self.anthill_kill_member(id, name, "monitor");
+                if let Some(anthill) = self.anthills.get_mut(id)
+                    && let Some(member) = anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == name)
+                {
+                    member.rama = None;
+                }
+                self.save_anthill(id);
+                let texto = texts::m8(name, &error);
                 if let Some(post) =
                     self.anthill_append(id, "monitor", &texto, TipoPost::Sistema, None)
                 {
@@ -2101,7 +2126,7 @@ impl Actor {
             }
             let mut killed = Vec::new();
             for member in names {
-                if let Err(error) = self.anthill_kill_member(&anthill_id, &member, &quien) {
+                if let Err(error) = self.anthill_kill_and_clean(&anthill_id, &member, &quien) {
                     return tool_error(&error);
                 }
                 killed.push(member);
@@ -2134,13 +2159,16 @@ impl Actor {
             return tool_error(&texts::e24("kill", name));
         }
         let worktree = member.worktree.clone();
-        match self.anthill_kill_member(&anthill_id, name, &quien) {
+        let cleans = member.rama.is_some() && !member.eliminado;
+        match self.anthill_kill_and_clean(&anthill_id, name, &quien) {
             Ok(()) => {
                 let mut answer = json!({"status": "killed", "name": name});
                 let mut notes = Vec::new();
                 if let Some(path) = worktree {
                     answer["worktree"] = json!(path);
-                    notes.push("Su worktree sigue ahí: fusiona o descarta su rama.".to_owned());
+                    if cleans {
+                        notes.push(texts::KILL_WORKTREE_NOTE.to_owned());
+                    }
                 }
                 if let Some(note) = self
                     .anthill_live_helpers_note(&anthill_id, std::slice::from_ref(&name.to_owned()))
@@ -2203,6 +2231,144 @@ impl Actor {
             .map(|member| member.nombre.clone())
             .collect();
         if names.is_empty() { None } else { Some(names) }
+    }
+
+    /// La baja de un miembro como la hace `kill`, y la limpieza de su worktree propio si tenía (AH-24).
+    fn anthill_kill_and_clean(
+        &mut self,
+        id: &HormigueroId,
+        name: &str,
+        quien: &str,
+    ) -> Result<(), String> {
+        let was_dead = self
+            .anthills
+            .get(id)
+            .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
+            .is_none_or(|member| member.eliminado);
+        self.anthill_kill_member(id, name, quien)?;
+        if !was_dead {
+            self.anthill_clean_worktree(id, name, quien);
+        }
+        Ok(())
+    }
+
+    /// La primera carpeta del coordinador: de ella salió el worktree de un worker con `share`.
+    fn anthill_base_folder(&self, id: &HormigueroId) -> Option<String> {
+        let anthill = self.anthills.get(id)?;
+        let state = self.conversations.get(&anthill.coordinador)?;
+        state
+            .info
+            .conversacion
+            .raices
+            .first()
+            .map(|root| root.ruta.clone())
+    }
+
+    /// Lanza, fuera del actor (R6), la limpieza del worktree y la rama de un worker eliminado. Sin
+    /// efecto si aún no tiene worktree: si se está creando, lo limpia `anthill_worktree_ready` al
+    /// llegar (AH-24).
+    fn anthill_clean_worktree(&mut self, id: &HormigueroId, name: &str, quien: &str) {
+        let Some(member) = self
+            .anthills
+            .get(id)
+            .and_then(|anthill| anthill.miembros.iter().find(|member| member.nombre == name))
+        else {
+            return;
+        };
+        let (Some(worktree), Some(rama)) = (member.worktree.clone(), member.rama.clone()) else {
+            return;
+        };
+        if let Some(base) = self.anthill_base_folder(id) {
+            self.spawn_worktree_clean(id, name, quien, base, worktree, rama);
+        }
+    }
+
+    /// El `tokio::spawn` de la limpieza, común a `kill` y a un worktree que llega a un worker ya
+    /// eliminado (AH-24).
+    fn spawn_worktree_clean(
+        &self,
+        id: &HormigueroId,
+        name: &str,
+        quien: &str,
+        base: String,
+        worktree: String,
+        rama: String,
+    ) {
+        let git = self.git_at(&base);
+        let git_dir = self.config.data_dir.join("git");
+        let messages = self.messages.clone();
+        let hormiguero = id.clone();
+        let nombre = name.to_owned();
+        let quien = quien.to_owned();
+        tokio::spawn(async move {
+            let result = crate::writers::clean_worktree(git, git_dir, worktree, rama)
+                .await
+                .map_err(|error| error.to_string());
+            let _ = messages
+                .send(crate::Message::AnthillWorktreeCleaned {
+                    hormiguero,
+                    nombre,
+                    quien,
+                    result,
+                })
+                .await;
+        });
+    }
+
+    /// La limpieza de un worktree de un worker eliminado terminó (AH-24). Si no quedaba nada, el
+    /// miembro olvida su worktree y su rama; si no, el monitor se lo dice a quien lo eliminó.
+    pub(crate) fn anthill_worktree_cleaned(
+        &mut self,
+        id: &HormigueroId,
+        name: &str,
+        quien: &str,
+        result: Result<crate::writers::Limpieza, String>,
+    ) {
+        let Some(member) = self.anthills.get(id).and_then(|anthill| {
+            anthill
+                .miembros
+                .iter()
+                .find(|member| member.nombre == name)
+                .cloned()
+        }) else {
+            return;
+        };
+        let ruta = member.worktree.clone().unwrap_or_default();
+        let rama = member.rama.clone().unwrap_or_default();
+        let texto = match result {
+            Ok(crate::writers::Limpieza::Borrado) => {
+                if let Some(anthill) = self.anthills.get_mut(id)
+                    && let Some(member) = anthill
+                        .miembros
+                        .iter_mut()
+                        .find(|member| member.nombre == name)
+                {
+                    member.worktree = None;
+                    member.rama = None;
+                }
+                self.save_anthill(id);
+                return;
+            }
+            Ok(crate::writers::Limpieza::Queda {
+                sin_confirmar,
+                sin_fusionar,
+            }) => {
+                let mut motivos = Vec::new();
+                if sin_confirmar {
+                    motivos.push("tiene cambios sin confirmar".to_owned());
+                }
+                match sin_fusionar {
+                    0 => {}
+                    1 => motivos.push("tiene un commit sin fusionar".to_owned()),
+                    n => motivos.push(format!("tiene {n} commits sin fusionar")),
+                }
+                texts::m6(quien, name, &ruta, &rama, &motivos.join(" y "))
+            }
+            Err(error) => texts::m7(quien, name, &ruta, &error),
+        };
+        if let Some(post) = self.anthill_append(id, "monitor", &texto, TipoPost::Sistema, None) {
+            self.anthill_ring(id, &post);
+        }
     }
 
     /// La baja de un miembro, como la hace `kill`: definitiva, sin publicar. `quien` es quien la

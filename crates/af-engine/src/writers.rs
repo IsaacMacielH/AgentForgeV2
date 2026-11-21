@@ -467,6 +467,57 @@ pub(crate) async fn share_worktree_of(
     Ok(path)
 }
 
+/// Lo que queda en el worktree de un worker eliminado (AH-24).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Limpieza {
+    /// No quedaba nada: worktree y rama borrados.
+    Borrado,
+    /// Queda algo: no se ha tocado nada.
+    Queda {
+        sin_confirmar: bool,
+        sin_fusionar: usize,
+    },
+}
+
+/// Borra el worktree de un worker eliminado y su rama, solo si no queda nada sin fusionar en la rama
+/// actual de `base` (AH-24). Si queda algo, no toca nada.
+pub(crate) async fn clean_worktree(
+    base: Result<Git, GitError>,
+    git_dir: std::path::PathBuf,
+    worktree: String,
+    branch: String,
+) -> Result<Limpieza, GitError> {
+    let base = base?;
+    let path = Path::new(&worktree);
+    if !path.exists() {
+        let exists = base
+            .branches()
+            .await?
+            .iter()
+            .any(|known| !known.remota && known.nombre == branch);
+        if exists {
+            base.delete_branch(&branch, false).await?;
+        }
+        return Ok(Limpieza::Borrado);
+    }
+    let there = Git::new(path, &git_dir)?;
+    let sin_confirmar = there.is_dirty().await?;
+    let sin_fusionar = there.commits_ahead(&base.head_commit().await?).await?.len();
+    if sin_confirmar || sin_fusionar > 0 {
+        return Ok(Limpieza::Queda {
+            sin_confirmar,
+            sin_fusionar,
+        });
+    }
+    // La carpeta del worker puede ser una subcarpeta del worktree: Git quita la raíz.
+    let prefix = there.prefix().await?;
+    let depth = prefix.split('/').filter(|part| !part.is_empty()).count();
+    let root = path.ancestors().nth(depth).unwrap_or(path);
+    base.remove_worktree(root, false).await?;
+    base.delete_branch(&branch, true).await?;
+    Ok(Limpieza::Borrado)
+}
+
 /// Crea el worktree. Si la raíz es una subcarpeta del repositorio, devuelve esa misma subcarpeta dentro.
 pub(crate) async fn worktree_of(
     git: Result<Git, GitError>,

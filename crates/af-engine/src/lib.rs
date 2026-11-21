@@ -434,6 +434,14 @@ enum Message {
         nombre: String,
         result: Result<String, String>,
     },
+    /// Se limpió, o no, el worktree de un worker eliminado de un hormiguero (AH-24). `quien` es
+    /// quien lo eliminó.
+    AnthillWorktreeCleaned {
+        hormiguero: HormigueroId,
+        nombre: String,
+        quien: String,
+        result: Result<crate::writers::Limpieza, String>,
+    },
     /// Se crearon, o no, los worktrees de un carril: cada par es una raíz y la ruta de su worktree.
     LaneReady {
         grupo: af_core::model::GrupoId,
@@ -788,6 +796,12 @@ impl Actor {
                             nombre,
                             result,
                         } => self.anthill_worktree_ready(&hormiguero, &nombre, result),
+                        Message::AnthillWorktreeCleaned {
+                            hormiguero,
+                            nombre,
+                            quien,
+                            result,
+                        } => self.anthill_worktree_cleaned(&hormiguero, &nombre, &quien, result),
                         Message::LaneReady { grupo, conversation, result } => {
                             self.lane_ready(grupo, conversation, result).await;
                         }

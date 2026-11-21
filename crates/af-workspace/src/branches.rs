@@ -257,6 +257,16 @@ impl Git {
         Ok(!output.iter().all(u8::is_ascii_whitespace))
     }
 
+    /// El hash completo del commit de `HEAD`, sin espacios (AH-24).
+    ///
+    /// # Errors
+    ///
+    /// Si Git falla, por ejemplo en un repositorio sin commits.
+    pub async fn head_commit(&self) -> Result<String> {
+        let output = self.run(&["rev-parse", "HEAD"], None).await?;
+        Ok(String::from_utf8_lossy(&output).trim().to_owned())
+    }
+
     /// Los commits de `HEAD` que no están en `base`, del más antiguo al más reciente. Como mucho 200.
     ///
     /// No cuenta los que ya tienen en `base` una copia con los mismos cambios: tras `cherry_pick`, las
@@ -787,6 +797,14 @@ mod tests {
         fs::write(at.join(file), text).unwrap();
         plain(at, &["add", "-A"]);
         plain(at, &["commit", "-qm", message]);
+    }
+
+    #[tokio::test]
+    async fn head_commit_is_a_full_hash() {
+        let repo = Repo::committed();
+        let head = repo.git().head_commit().await.unwrap();
+        assert_eq!(head.len(), 40);
+        assert!(head.chars().all(|c| c.is_ascii_hexdigit()), "{head}");
     }
 
     #[tokio::test]

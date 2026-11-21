@@ -337,6 +337,31 @@ pub(crate) fn m5(canal: &str, lista: &str, hora: &str) -> String {
     )
 }
 
+/// La nota de un `kill` de un worker con worktree propio (T8, AH-24).
+pub(crate) const KILL_WORKTREE_NOTE: &str = "AgentForge borrará su worktree y su rama si no les queda nada sin fusionar. Si queda algo, te lo dirá en el tablero.";
+
+/// M6: el worktree de un worker eliminado conserva algo y no se tocó (T9, AH-24). `motivo` es
+/// `tiene cambios sin confirmar`, `tiene un commit sin fusionar`, `tiene N commits sin fusionar` o
+/// dos unidas con `y`.
+pub(crate) fn m6(quien: &str, nombre: &str, ruta: &str, rama: &str, motivo: &str) -> String {
+    format!(
+        "@{quien} el worktree de @{nombre} sigue en {ruta}, rama {rama}: {motivo}. Fusiona su rama en tu carpeta o bórrala tú; AgentForge no la toca."
+    )
+}
+
+/// M7: no se pudo comprobar el worktree de un worker eliminado (T9, AH-24).
+pub(crate) fn m7(quien: &str, nombre: &str, ruta: &str, error: &str) -> String {
+    format!("@{quien} no se pudo comprobar el worktree de @{nombre} ({ruta}): {error}. Sigue ahí.")
+}
+
+/// M8: no se pudo crear el worktree de un worker, y ya no está en el enjambre (T9, AH-9, AH-24).
+/// No lo nombra con `@`: no debe despertar a quien no tiene carpeta donde trabajar.
+pub(crate) fn m8(nombre: &str, error: &str) -> String {
+    format!(
+        "@coordinator no se pudo crear el worktree de {nombre}: {error}. Se ha eliminado a {nombre}: añádelo sin workspace, o arregla el repositorio."
+    )
+}
+
 /// La respuesta de `anthill_wait` que espera solo menciones (T8).
 pub(crate) fn wait_mentions(since: u64) -> String {
     format!(
