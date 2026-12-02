@@ -25,7 +25,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Q3 | Navegador | Real, con WebView2, en un panel y controlable por los agentes. Windows primero |
 | Q4 | Incomodidades de V1, por prioridad | 1) demasiadas decisiones antes de enviar; 2) tarjetas que interrumpen sin explicar; 3) abrir y cambiar de carpeta; 4) aspecto «de herramienta»; 5) texto y scroll distintos a una app web. Objetivo visual: Claude de escritorio y Antigravity |
 | Q5 | No-objetivos | Ver §3 |
-| Q7 | Modos | Dos controles: permisos (Solo lectura, Preguntar, Aceptar ediciones, Automático, Acceso total) y forma de trabajo (Directo, Orquestar o Anthill; Anthill desde 2026-11-16, ver `docs/plan/anthill/README.md`). Acceso total exige confirmación por conversación y nunca se guarda como predeterminado |
+| Q7 | Modos | Dos controles: permisos y forma de trabajo (Directo, Orquestar o Anthill; Anthill desde 2026-11-16, ver `docs/plan/anthill/README.md`). Desde 2026-12-01 (`PP-00`), el control de permisos muestra los preajustes y el vocabulario nativo de la app de escritorio de cada proveedor; por debajo, el motor conserva cinco categorías comunes (Solo lectura, Preguntar, Aceptar ediciones, Automático, Acceso total) para las reglas transversales (Q22, Q24). Cualquier preajuste de acceso total exige confirmación por conversación y nunca se guarda como predeterminado; un modo nuevo aún sin clasificar pide esa misma confirmación al elegirlo, pero el núcleo evalúa sus tarjetas propias como Preguntar |
 | Q8 | Transcript y TUI | Protocolo por defecto, con la TUI nativa de la sesión en un panel de terminal. **Debe funcionar de verdad**, a diferencia de V1 |
 | Q9 | Núcleo | Proceso aparte comunicado por IPC, instalado junto con la app. Al cerrar la ventana se ofrece seguir en segundo plano o detener todo |
 | Q10 | Primer alcance | Lienzo con paneles, varias raíces, transcript, permisos, Inbox, selector de modelos, terminal, navegador, los cuatro proveedores, orquestador con workers. Se muestran los límites de uso. Lo demás, en [PROMPTPENDIENTE](PROMPTPENDIENTE.md) |
@@ -34,7 +34,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Q13 | Historial de V1 | No se importa. V1 sigue instalable para consultarlo |
 | Q14 | Framework de UI | **Tauri 2 + WebView2**, condicionado a la prueba del primer hito |
 | Q15 | TUI nativa | Terminal normal bajo la autoridad del usuario, con el comando de reanudación de cada CLI. Sin presupuestos ni archivos de permisos. Única condición: esa sesión no tiene un turno en curso; si lo tiene, se ofrece detenerlo |
-| Q16 | Modos de Claude | Solo lectura = `plan`; Preguntar = `manual` (predeterminado); Aceptar ediciones = `acceptEdits`; Automático = `auto` con aviso; Acceso total = `bypassPermissions` |
+| Q16 | Modos de Claude | Desde 2026-12-01 (`PP-00`), se muestran con los preajustes nativos de Claude Desktop, clasificados debajo en las categorías de Q7: `Plan` (`plan`, Solo lectura), `Manual` (`manual` en `--permission-mode` / `default` en protocolo; Preguntar, predeterminado), `Accept edits` (`acceptEdits`, Aceptar ediciones), `Auto` (`auto` con aviso, Automático) y `Bypass permissions` (`bypassPermissions`, Acceso total) |
 | Q17 | Rutas | **Una ruta que indica el usuario no pide autorización.** Funciona como en esta sesión de Claude Code |
 | Q18 | Workers | Varios a la vez, con un solo escritor por carpeta. Salvo en Anthill: los miembros de un mismo hormiguero no se esperan entre sí; el coordinador reparte por archivos y da worktree propio a quien escribe a la vez (desde 2026-11-20, `AH-22`) |
 | Q19 | Ramas | La conversación se guarda en árbol. La interfaz de ramas queda pendiente |
@@ -45,6 +45,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Q24 | Restricciones de workers | Se mantienen: no delegar a su vez, salvo en Anthill, donde un worker puede añadir ayudantes de un solo nivel (desde 2026-11-18, `AH-17`), y no hacer push salvo que el mensaje del usuario lo pida. Se quitan: no trabajar en `main` y no crear worktrees |
 | Q25 | Repositorio | Nuevo en `D:\Documentos\Proyectos\AgentForgeV2`. V1 se congela (solo correcciones graves) y P27.8 se cierra antes de empezar V2. Este análisis se fusiona en `main` de V1 al aprobar el plan |
 | Q26 | Construcción | Mismo flujo git, fichas paso a paso, hitos cortos que se puedan usar y aprobar, tests propios por tarea y suite completa en GitHub Actions, un documento vivo por tema, **tracker HTML simple**, tests de interfaz con Playwright, React con TypeScript, Tailwind y `xterm.js`. **Sin límite de líneas por tarea** |
+| Q27 | Definición y paridad | AgentForge es una sola app de escritorio ligera (Q21) para usar todas las suscripciones del usuario sin abrir cada herramienta por separado. La referencia de cada proveedor es **su app de escritorio**, y el objetivo es **paridad de capacidades y vocabulario dentro de una interfaz única**: el catálogo de comandos, modos y opciones se descubre de la CLI cuando el protocolo lo expone (respetando Q11 y Q23), lo desconocido se envía tal cual sin bloquear —o avisa sin bloquear si el protocolo del proveedor lo trataría solo como texto— y lo que solo existe en modo interactivo se abre en la TUI de la misma sesión (Q8, Q15) (decisión del dueño, 2026-12-01, `PP-00`; ver `docs/research/paridad-proveedores.md`) |
 
 ## 3. No-objetivos
 
@@ -86,7 +87,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Orden `deny → ask → allow` con comodines | LibreChat | **Adoptar** | Predecible; `deny` siempre gana |
 | Permitir una vez, por sesión o siempre | LibreChat y V1 | **Adaptar** | Pedido por R1 |
 | Concesión por ruta | Sin referencia | **Diseño nuevo** | R1 la pide |
-| Modos de permisos separados de la forma de trabajo | LibreChat | **Adoptar** | Q7 |
+| Modos de permisos separados de la forma de trabajo | LibreChat | **Adoptar** | Q7: preajustes nativos en superficie y categoría común debajo (2026-12-01) |
 | Solo lectura | V1 (Plan) | **Adaptar** | Se dice cuándo solo lo sostiene un prompt |
 | Aprobar, rechazar, editar, responder | LibreChat | **Adaptar** | Editar y responder dependen de la CLI |
 | Lote con previsualización tipada | LibreChat | **Adoptar** | Menos interrupciones |
@@ -95,7 +96,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 | Pausa duradera del turno | LibreChat | **Adaptar** | Depende de que la CLI reanude; H3 lo mide |
 | Plazo de 240 s por el corte de MCP | V1 | **Descartar** | Sin esperas largas dentro de una herramienta |
 | Reglas devueltas a la CLI (`updatedPermissions`) | Claude, sin usar en V1 | **Adaptar** | Disponible; H3 decide si aporta |
-| Modo `auto` de Claude | V1 | **Adaptar** | Opcional, como Automático (Q16) |
+| Modo `auto` de Claude | V1 | **Adaptar** | Opcional, con su nombre nativo y aviso (Q16, 2026-12-01) |
 | Bypass permanente de Agy | V1 | **Adoptar** | Q11 |
 | Restricciones fijas del worker | V1 | **Adaptar** | Q24 |
 | Prohibir escribir solo por prompt, como garantía | V1 | **Descartar** | Se midió que escribe por shell; se declara como política, no como barrera |
@@ -183,7 +184,7 @@ Reúne [00-lecciones-v1](00-lecciones-v1.md), [01-herdr](01-herdr.md) y [02-libr
 
 | Requisito | Se resuelve con |
 |---|---|
-| **R1** Concesión en el momento | Modelo único de concesiones; una vez, sesión o siempre; por herramienta o ruta; Preguntar como predeterminado |
+| **R1** Concesión en el momento | Modelo único de concesiones; una vez, sesión o siempre; por herramienta o ruta; preajuste equivalente a Preguntar como predeterminado (Q7) |
 | **R2** Interfaz cómoda | Una sola elección antes de enviar, presets, dos controles de modo, criterios medibles ([04-plan §7](04-plan.md)) |
 | **R3** Ruta sin registro | Q17 y Q22: el motor añade la ruta que indicas |
 | **R4** Varias carpetas | Lista de raíces, `--add-dir` o equivalente, escritor por carpeta |

@@ -8,7 +8,7 @@ Entorno de escritorio en Windows que orquesta las CLIs Claude Code, Codex, OpenC
 
 1. `docs/tracker.html`: qué toca y en qué estado está.
 2. La ficha de tu tarea (`docs/roadmap/h10.md` en H10). Sigue sus pasos, sus archivos y su aceptación.
-3. `docs/v2/03-sintesis.md`: decisiones Q1–Q26. Son vinculantes: no las reabras.
+3. `docs/v2/03-sintesis.md`: decisiones Q1–Q27. Son vinculantes: no las reabras.
 4. `docs/v2/04-plan.md`: arquitectura e hitos. Lee solo las secciones que cita tu ficha.
 5. `docs/design/README.md`: decisiones visuales y tokens, si tocas la interfaz. Los `.dc.html` no funcionan fuera de su editor: usa `docs/design/capturas/`.
 

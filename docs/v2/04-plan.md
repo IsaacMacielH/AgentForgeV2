@@ -1,6 +1,6 @@
 # Plan de AgentForge V2
 
-Decisiones en [03-sintesis](03-sintesis.md); las referencias Q1–Q26 apuntan allí. Este documento es de diseño: los esquemas describen contratos y no son código de producción.
+Decisiones en [03-sintesis](03-sintesis.md); las referencias Q1–Q27 apuntan allí. Este documento es de diseño: los esquemas describen contratos y no son código de producción.
 
 **Qué es V2:** un entorno para desarrolladores en el que abres una o varias carpetas y chat, terminal, navegador y agentes viven en un mismo lienzo. Orquesta las CLIs que ya tienes instaladas, y cualquiera de ellas puede ser orquestador.
 
