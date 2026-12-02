@@ -59,7 +59,7 @@
 <!-- Datos: edita solo este bloque. Estados: pendiente, en_curso, bloqueada, revision, hecha. -->
 <script type="application/json" id="datos">
 {
-  "actualizado": "2026-11-20",
+  "actualizado": "2026-12-02",
   "estado_actual": "H10 en curso: capturas finales y cierre. Openference por su API, con su clave cifrada (H10-24), hecha el 2026-11-20 y pendiente de la aprobación del dueño; sustituye a H10-23. Plan de funciones tomadas de OpenChamber completo el 2026-11-13: 80 fases en docs/plan/openchamber/. H4 a H9 aprobados por el dueño el 2026-11-03. H1-09 espera la CI, porque no hay remoto.",
   "hitos": [
     {
@@ -345,7 +345,7 @@
         { "id": "AH-27", "titulo": "Prueba real de la paridad con Swarm", "estado": "bloqueada", "rama": "task/AH-27-prueba-paridad", "fecha": "2026-11-21", "nota": "Guion listo y probado en seco; falta que el dueño autorice y lance las ejecuciones reales (gastan tokens) Ventana completa tras AH-22 a AH-26 (protocolo 53): 249 de 256. Fallan 7 que no son de esta tanda: orquestar.spec.js 4 (previos desde OC-61, ver AH-10), comandos.spec.js:64 y snippets.spec.js:80 (previos, fila fija /anthill) y anthill-modo.spec.js:15, que pasa al repetirlo solo (3 de 3)." }
       ] },
     { "id": "PP", "titulo": "Paridad con los proveedores: capacidades y vocabulario nativo", "ficha": "research/paridad-proveedores.md", "nota": "Decisión del dueño el 2026-12-01 (Q27, Q7 y Q16): la referencia de cada proveedor es su app de escritorio, con paridad de capacidades y vocabulario dentro de una interfaz única.", "tareas": [
-        { "id": "PP-00", "titulo": "Decisiones Q7, Q16 y Q27 e investigación de paridad por proveedor", "estado": "en_curso", "rama": "task/PP-00-paridad-proveedores", "fecha": "2026-12-01", "nota": "" }
+        { "id": "PP-00", "titulo": "Decisiones Q7, Q16 y Q27 e investigación de paridad por proveedor", "estado": "hecha", "rama": "task/PP-00-paridad-proveedores", "fecha": "2026-12-02", "nota": "Registradas Q27 y las actualizaciones de Q7 y Q16 en docs/v2/03-sintesis.md (con referencias Q1–Q27 en AGENTS.md, CLAUDE.md y docs/v2/04-plan.md). Documento vivo docs/research/paridad-proveedores.md con el inventario, la matriz de paridad de los 5 proveedores, las fases propuestas PP-01 a PP-08 y las decisiones D1–D5 para el dueño. Verificado sin gastar tokens: control_request initialize en Claude Code 2.1.323 (86 comandos: 53 integrados + 33 skills, 7 modelos con niveles de esfuerzo, agentes y estilos), generate-json-schema (106 métodos) + permissionProfile/list + skills/list en Codex 0.164.0, e initialize + session/new + available_commands_update en OpenCode 2.3.0; auditorías de consistencia y de huecos de especificación aplicadas; AGENTS.md idéntico a CLAUDE.md, enlaces relativos resueltos y JSON del tracker válido. Sin comprobar: Agy no ejecutado (Q11, solo lectura documental de docs/antigravity-reference/ y agy.toml), etiquetas en vivo de las ventanas de Claude Desktop y Codex App, precedencia sin tokens de permisos en agentes personalizados de OpenCode (queda en PP-01) y ejecución de comandos con gasto de tokens." }
       ] }
   ]
 }
