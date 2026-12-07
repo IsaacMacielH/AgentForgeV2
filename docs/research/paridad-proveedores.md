@@ -76,7 +76,7 @@ Para cumplir Q27 sin romper las garantías transversales del motor (confirmació
 | **Ask on request** | `sandbox: "workspace-write"`, `approvalPolicy: "on-request"`, `approvalsReviewer: "user"` | `AceptarEdiciones` | **No en Windows** (`codex.toml:44-48`) | Edita y ejecuta sin preguntar; en Windows su sandbox no impidió escribir fuera de la carpeta (`security.md`) |
 | **Approve for me** | `sandbox: "workspace-write"`, `approvalPolicy: "on-request"`, `approvalsReviewer: "auto_review"` | `Automatico` | **No en Windows** | **Nuevo frente a `codex.toml` actual**: usa el revisor automático de Codex, con el mismo aviso de sandbox en Windows |
 | **Full access** | `sandbox: "danger-full-access"`, `approvalPolicy: "never"` | `AccesoTotal` | No | Exige confirmación por conversación; nunca predeterminado (Q7) |
-| Perfiles extra de `config.toml` | Devueltos por `permissionProfile/list` | Según perfil (`AccesoTotal` si se desconoce) | Depende (`No` si no es `read-only` en Windows) | Descubiertos sin tokens al sondar Codex (respetando Q23 sobre `.codex/` del proyecto) |
+| Perfiles extra de `config.toml` | Devueltos por `permissionProfile/list` | `Preguntar` para el evaluador, con confirmación al elegirlo (invariante 1 de `docs/plan/paridad/00-guia-comun.md`) | Depende (`No` si no es `read-only` en Windows) | Descubiertos sin tokens al sondar Codex (respetando Q23 sobre `.codex/` del proyecto) |
 
 #### OpenCode (`opencode.toml`)
 
@@ -87,7 +87,7 @@ Para conservar la barra de **dos controles** de Q7 y R2 sin perder agentes perso
 | Combinación en el control único | Valor en protocolo | Categoría Q7 | Barrera real | Notas |
 |---|---|---|---|---|
 | **Agente `Plan`** *(permisos fijos en `ask`)* | `mode: "plan"`, permisos en `ask` | `SoloLectura` | Sí | Descubierto dinámicamente en `configOptions` |
-| **Agente `Build` (o `<custom>`) + `Ask`** *(predeterminado)* | `mode: "<agente>"`, `{ edit: "ask", bash: "ask", ... }` | `Preguntar` | Sí en `Build`; `[sin comprobar]` en `<custom>` | `PP-01` comprueba sin tokens que `OPENCODE_CONFIG_CONTENT` prevalece sobre permisos propios de `.opencode/agents/*.md`; si no prevalece, `<custom>` pide confirmación |
+| **Agente `Build` (o `<custom>`) + `Ask`** *(predeterminado)* | `mode: "<agente>"`, `{ edit: "ask", bash: "ask", ... }` | `Preguntar` | Sí en `Build`; `[sin comprobar]` en `<custom>` | Un `<custom>` siempre pide confirmación al elegirlo (`PP-PLAN`, 2026-12-07), porque `.opencode/agents/*.md` puede traer permisos propios. `PP-01` puede medir sin tokens si `OPENCODE_CONFIG_CONTENT` prevalece y dejarlo aquí |
 | **Agente `Build` (o `<custom>`) + `Allow edits`** | `mode: "<agente>"`, `{ edit: "allow", bash: "ask", ... }` | `AceptarEdiciones` | Sí en `Build` (`bash` y rutas externas); `[sin comprobar]` en `<custom>` | Edita dentro del proyecto sin preguntar |
 | **Agente `Build` (o `<custom>`) + `Allow all`** (`--auto`) | `mode: "<agente>"`, permisos en `allow` | `AccesoTotal` | No | Confirmación por conversación (Q7) |
 
@@ -122,7 +122,7 @@ Para conservar la barra de **dos controles** de Q7 y R2 sin perder agentes perso
 - **Cómo funcionan `/` y `$` en Codex (`[doc]` + `[medido]`):** `app-server` **no** interpreta cadenas `/comando` dentro del texto de `turn/start`. La app de escritorio de Codex ofrece el menú `/` en cliente y traduce cada orden a llamadas JSON-RPC tipadas:
   - `/compact` → `thread/compact/start`
   - `/review` → `review/start` (cambios sin confirmar, rama, commit o instrucciones)
-  - `/fork` → `thread/fork`
+  - `/fork` → bifurcación local de AgentForge (`fork_conversation`, `OC-66..67`); `thread/fork` existe pero el plan no lo usa (`PP-06`, `PP-07`, decidido en `PP-PLAN` el 2026-12-07)
   - `/undo` / revertir → `thread/revert`
   - `/rename` → `thread/name/set`
   - `/clear` o `/new` → conversación nueva (`thread/start`)
@@ -189,7 +189,7 @@ Ordenadas de mayor retorno inmediato y menor riesgo a las integraciones más pro
 1. **`PP-01` · Preajustes y vocabulario nativo de permisos (Q7 y Q16):** separar en `af-core`, manifiestos, `af-engine` e interfaz el preajuste nativo de la categoría interna de Q7 (`SoloLectura`..`AccesoTotal`), con `resolve_preset` monótono en cambios de proveedor y workers (`Q18`, `Q24`), selección con confirmación pero evaluación `Preguntar` para modos sin clasificar, `Approve for me` y `Plan` en Codex (aislando `.codex/` según Q23), selector de dos secciones (`Agente` + `Permisos`) en OpenCode, etiquetas nativas en Claude, regla uniforme para `Plan` al coordinar Orquestar/Anthill y atajos `Shift+Tab` (Claude) / `Tab` (OpenCode).
 2. **`PP-02` · Sondeo sin tokens de Claude por `initialize`:** sustituir en `discover.rs` el raspado por PTY de `claude/models.rs` por `control_request: {"subtype": "initialize"}` con tope corto (`5 s` Windows / `10 s` WSL), aislamiento `--setting-sources user --strict-mcp-config` y caché en SQLite para arranque en frío o sin red; dejar el PTY solo cuando `Disponible` falle por protocolo antiguo (nunca tras *timeout* ni `SinSesion`).
 3. **`PP-03` · Catálogo dinámico en «/» y passthrough universal:** ampliar el contrato de `Proveedor` / `Sesion` con los comandos descubiertos (global en `discover.rs` y de primera raíz solo con `EstadoConfig` aceptado según Q23; tope de catálogo `250`), mostrando en `Composer.tsx` el selector `/` agrupado por origen con descripción y `argumentHint`, pasando el origen elegido por IPC sin eclipsar `/anthill` ni duplicar `<instrucciones-adjuntas>` en `$skill`, y mostrando en Codex un aviso no bloqueante ante `/desconocido` para elegir entre enviar como texto o abrir TUI.
-4. **`PP-04` · Acciones mapeadas a controles y RPCs nativos:** conectar los comandos de menú y acciones estructuradas: `/model`, `/permissions`, `/effort`, `/clear`, `/rename`, y en Codex `/compact` (`thread/compact/start`), `/review` (`review/start`), `/fork` (`thread/fork`), `/undo` (`thread/revert`) y `$skill` (`UserInput::Skill`).
+4. **`PP-04` · Acciones mapeadas a controles y RPCs nativos:** conectar los comandos de menú y acciones estructuradas: `/model`, `/permissions`, `/effort`, `/clear`, `/rename`, y en Codex `/compact` (`thread/compact/start`), `/review` (`review/start`), `/fork` (bifurcación local), `/undo` (`thread/revert`) y `$skill` (`UserInput::Skill`).
 5. **`PP-05` · Salto fluido a la TUI (`OpenTui` con orden inicial segura y sincronización al cerrar):** permitir que un comando interactivo (`/config`, `/mcp`, `/doctor`, `/login`) abra la TUI dejando la orden lista sin enviar `\r` a ciegas antes de verificar que el prompt está listo (salvaguarda de `claude/models.rs` y `03-sintesis` §4), y estudiar la lectura del historial al cerrar la TUI (`terminals.rs:422`).
 6. **`PP-06` · Vigilante de cambios de versión por proveedor:** guardar en SQLite/estado la huella del catálogo de comandos y modos por `(proveedor, versión)` —excluido `agy` por Q11— y mostrar un aviso discreto cuando una actualización de CLI traiga comandos o modos nuevos.
 7. **`PP-07` · Decisión e integración profunda de OpenCode (`opencode serve`) y *steering*:** evaluar con mediciones de RAM frente al tope de Q21 (`≤ 1000 MB` / `< 500 MB` sin navegador) si migrar OpenCode de `acp` a `opencode serve` para ganar `/undo` de archivos, skills/prompts MCP nativos y `!shell`, y habilitar `turn/steer` en sesiones vivas de Codex/OpenCode/Claude.
@@ -197,9 +197,11 @@ Ordenadas de mayor retorno inmediato y menor riesgo a las integraciones más pro
 
 ---
 
-## 7. Decisiones abiertas para el dueño antes de escribir las fichas `PP-01..`
+## 7. Decisiones aprobadas por el dueño (`2026-12-07`)
 
-| # | Pregunta | Propuesta recomendada |
+**2026-12-07 (`PP-PLAN`):** el dueño aprobó `D1` a `D5` con las propuestas recomendadas. Los 8 bloques del §6 quedan desglosados en 12 fichas atómicas (`PP-01` a `PP-12`) en [`docs/plan/paridad/README.md`](../plan/paridad/README.md).
+
+| # | Pregunta | Decisión aprobada |
 |---|---|---|
 | **D1** | **Colisión de nombres en «/» y con `$skill`** (ej. `/compact`, `/review`, `/goal`, comandos guardados en Ajustes y `/anthill`) | Mantener `/anthill` siempre fijo arriba; mostrar el resto **agrupado por origen** (primero el proveedor activo, debajo AgentForge) enviando `command_source` por IPC; si se teclea crudo sin elegir fila, gana el proveedor salvo `/anthill`; y no expandir `<instrucciones-adjuntas>` si la misma `$skill` ya viaja como `UserInput::Skill` o `/skill` nativo |
 | **D2** | **Preajustes visibles de Codex:** ¿incluir tanto `Ask for approval` (`untrusted`, `Preguntar`, con barrera) como `Ask on request` (`on-request`, `AceptarEdiciones`, sin barrera real en Windows)? | Mostrar los cinco preajustes claros (**`Plan` · `Ask for approval` · `Ask on request` · `Approve for me` · `Full access`**) más los perfiles de `config.toml`, manteniendo en `Ask on request` y `Approve for me` el aviso honesto de `codex.toml` sobre el sandbox de Windows |
