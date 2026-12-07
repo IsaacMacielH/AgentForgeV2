@@ -38,6 +38,10 @@ pub struct CodexTurn {
     pub sandbox: String,
     /// El `approvalPolicy` del modo.
     pub approval: String,
+    /// El `approvalsReviewer` del preajuste, si lo tiene.
+    pub approvals_reviewer: Option<String>,
+    /// El modo de colaboración del preajuste.
+    pub collaboration: Option<String>,
     /// Las raíces añadidas.
     pub add_dirs: Vec<String>,
     /// El servidor de AgentForge, al orquestar o trabajar.
@@ -246,12 +250,16 @@ impl CodexDriver {
         let mut params = json!({
             "cwd": self.turn.cwd,
             "approvalPolicy": self.turn.approval,
-            "approvalsReviewer": "user",
             "sandbox": self.turn.sandbox,
             "developerInstructions": EDIT_TOOL_HINT,
             "config": config,
         });
+        if let Some(reviewer) = &self.turn.approvals_reviewer {
+            params["approvalsReviewer"] = json!(reviewer);
+        }
         if let Some(model) = model.or_else(|| self.turn.model.clone()) {
+            // `collaborationMode.settings` necesita el mismo modelo elegido para el hilo.
+            self.turn.model = Some(model.clone());
             params["model"] = json!(model);
         }
         let method = if let Some(thread) = &self.turn.resume {
@@ -279,7 +287,10 @@ impl CodexDriver {
         match kind {
             Request::Initialize => {
                 let mut actions = vec![line(&json!({"method": "initialized"}))];
-                if self.turn.model.is_none() && self.turn.resume.is_none() {
+                let needs_model = self.turn.model.is_none()
+                    && (self.turn.resume.is_none()
+                        || self.turn.collaboration.as_deref() == Some("plan"));
+                if needs_model {
                     actions.push(self.call(Request::ModelList, "model/list", &json!({})));
                 } else {
                     actions.extend(self.open_thread(None));
@@ -311,6 +322,15 @@ impl CodexDriver {
                 });
                 if let Some(effort) = &self.turn.effort {
                     params["effort"] = json!(effort);
+                }
+                if let Some(reviewer) = &self.turn.approvals_reviewer {
+                    params["approvalsReviewer"] = json!(reviewer);
+                }
+                if self.turn.collaboration.as_deref() == Some("plan")
+                    && let Some(model) = &self.turn.model
+                {
+                    params["collaborationMode"] =
+                        json!({"mode": "plan", "settings": {"model": model}});
                 }
                 let start = self.call(Request::TurnStart, "turn/start", &params);
                 vec![

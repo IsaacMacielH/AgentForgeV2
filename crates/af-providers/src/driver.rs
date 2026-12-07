@@ -102,6 +102,10 @@ pub struct TurnSpec<'a> {
     pub manifest: &'a Manifest,
     /// El modo de permisos.
     pub mode: ModoPermisos,
+    /// El preajuste nativo elegido. Si ya no existe, se usa el modo canónico.
+    pub preset: Option<&'a str>,
+    /// El agente primario de sesión elegido en un proveedor ACP.
+    pub session_agent: Option<&'a str>,
     /// El modelo. Sin valor, el predeterminado de la CLI.
     pub model: Option<&'a str>,
     /// El nivel de esfuerzo. Sin valor, el predeterminado. Las CLIs que no lo admiten no lo reciben.
@@ -255,6 +259,19 @@ pub(crate) fn base_env(manifest: &Manifest) -> EnvAdditions {
     env
 }
 
+/// El preajuste nativo del turno. Los perfiles dinámicos de Codex no tienen transporte verificado:
+/// se evalúan siempre como el preajuste canónico de `Preguntar`.
+fn selected_mode<'a>(spec: &TurnSpec<'a>) -> Option<&'a crate::manifest::ModoCli> {
+    match spec.preset {
+        Some(id) if id.starts_with("profile:") => spec.manifest.mode(ModoPermisos::Preguntar),
+        Some(id) => spec
+            .manifest
+            .preset(id)
+            .or_else(|| spec.manifest.mode(spec.mode)),
+        None => spec.manifest.mode(spec.mode),
+    }
+}
+
 fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueRejected> {
     let mut args: Vec<OsString> = spec
         .manifest
@@ -262,7 +279,7 @@ fn plan_ndjson(spec: TurnSpec<'_>, env: EnvAdditions) -> Result<TurnPlan, ValueR
         .iter()
         .map(OsString::from)
         .collect();
-    let entry = spec.manifest.mode(spec.mode);
+    let entry = selected_mode(&spec);
     if let Some(entry) = entry {
         args.extend(entry.argumentos.iter().map(OsString::from));
     }
@@ -367,7 +384,7 @@ fn add_rule(permission: &mut Map<String, Value>, key: &str, pattern: &str, effec
 
 /// La sección `permission` del modo, con el patrón de cada raíz añadida y las reglas `deny`.
 fn acp_permissions(spec: &TurnSpec<'_>) -> Option<Value> {
-    let entry = spec.manifest.mode(spec.mode)?;
+    let entry = selected_mode(spec)?;
     let mut permission = entry.permisos.clone()?.as_object()?.clone();
     if let Some(key) = &spec.manifest.acp.raices_en {
         for root in spec.add_dirs {
@@ -451,7 +468,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             })
         }
         Familia::CodexAppServer => {
-            let entry = spec.manifest.mode(spec.mode);
+            let entry = selected_mode(&spec);
             let setting = |pick: fn(&crate::manifest::ModoCli) -> &Option<String>| {
                 entry
                     .and_then(|entry| pick(entry).clone())
@@ -477,6 +494,8 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     resume: spec.resume.map(str::to_owned),
                     sandbox: setting(|entry| &entry.sandbox),
                     approval: setting(|entry| &entry.aprobacion),
+                    approvals_reviewer: entry.and_then(|entry| entry.revisor.clone()),
+                    collaboration: entry.and_then(|entry| entry.colaboracion.clone()),
                     add_dirs: spec.add_dirs.to_vec(),
                     // Codex pregunta por su protocolo: el servidor solo hace falta para orquestar.
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
@@ -508,10 +527,12 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     env = env.set(name, value);
                 }
             }
-            let session_mode = spec
-                .manifest
-                .mode(spec.mode)
-                .and_then(|entry| entry.modo_sesion.clone());
+            let session_mode = selected_mode(&spec).and_then(|entry| entry.modo_sesion.clone());
+            let session_mode = if spec.mode == ModoPermisos::SoloLectura {
+                session_mode
+            } else {
+                spec.session_agent.map(str::to_owned).or(session_mode)
+            };
             Ok(TurnPlan {
                 args: spec
                     .manifest
@@ -681,6 +702,8 @@ mod bridge_tests {
         plan_turn(TurnSpec {
             manifest: registry.get(id).unwrap(),
             mode: ModoPermisos::Preguntar,
+            preset: None,
+            session_agent: None,
             model: Some("m"),
             effort: None,
             resume: None,
@@ -735,6 +758,8 @@ mod bridge_tests {
         let spec = |id: &str, mode: ModoPermisos, no_subagents: bool| TurnSpec {
             manifest: registry.get(id).unwrap(),
             mode,
+            preset: None,
+            session_agent: None,
             model: Some("m"),
             effort: None,
             resume: None,
@@ -987,6 +1012,154 @@ mod bridge_tests {
         }
     }
 
+    fn native_plan(
+        id: &str,
+        mode: ModoPermisos,
+        preset: Option<&str>,
+        session_agent: Option<&str>,
+    ) -> TurnPlan {
+        let registry = Registry::load(None);
+        let state_dir = std::env::temp_dir();
+        plan_turn(TurnSpec {
+            manifest: registry.get(id).unwrap(),
+            mode,
+            preset,
+            session_agent,
+            model: (id == "codex").then_some("gpt-6-luna"),
+            effort: None,
+            resume: None,
+            prompt: "hola".to_owned(),
+            attachments: Vec::new(),
+            cwd: r"D:\p",
+            add_dirs: &[],
+            bridge: None,
+            extra_mcp: &[],
+            disallowed: &[],
+            denials: &Denials::default(),
+            no_subagents: false,
+            max_budget_usd: None,
+            repo_settings: false,
+            repo_mcp: false,
+            state_dir: &state_dir,
+            api_key: None,
+        })
+        .unwrap()
+    }
+
+    fn codex_native_start(mode: ModoPermisos, preset: &str) -> (Value, Value, String) {
+        let mut plan = native_plan("codex", mode, Some(preset), None);
+        let sent = stdin_of(
+            &mut plan.driver,
+            &[
+                br#"{"id":1,"result":{}}"#,
+                br#"{"id":2,"result":{"thread":{"id":"t"}}}"#,
+            ],
+        );
+        let messages: Vec<Value> = sent
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        let thread = messages
+            .iter()
+            .find(|message| message["method"] == "thread/start")
+            .unwrap()
+            .clone();
+        let turn = messages
+            .iter()
+            .find(|message| message["method"] == "turn/start")
+            .unwrap()
+            .clone();
+        (thread, turn, sent)
+    }
+
+    #[test]
+    fn native_codex_presets_send_their_reviewer_and_plan_collaboration() {
+        let (thread, turn, _) = codex_native_start(ModoPermisos::Automatico, "approve_for_me");
+        assert_eq!(thread["params"]["sandbox"], "workspace-write");
+        assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+        assert_eq!(thread["params"]["approvalsReviewer"], "auto_review");
+        assert_eq!(turn["params"]["approvalsReviewer"], "auto_review");
+        assert!(turn["params"].get("collaborationMode").is_none());
+
+        let (thread, turn, sent) = codex_native_start(ModoPermisos::SoloLectura, "plan");
+        assert_eq!(thread["params"]["sandbox"], "read-only");
+        assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+        assert_eq!(
+            turn["params"]["collaborationMode"],
+            json!({"mode": "plan", "settings": {"model": "gpt-6-luna"}})
+        );
+        assert!(!sent.contains("permissionProfile"));
+    }
+
+    #[test]
+    fn dynamic_or_unknown_presets_use_the_safe_canonical_mode_without_a_profile_field() {
+        let (thread, turn, sent) =
+            codex_native_start(ModoPermisos::Automatico, "profile:equipo-custom");
+        assert_eq!(thread["params"]["sandbox"], "workspace-write");
+        assert_eq!(thread["params"]["approvalPolicy"], "untrusted");
+        assert_eq!(thread["params"]["approvalsReviewer"], "user");
+        assert_eq!(turn["params"]["approvalsReviewer"], "user");
+        assert!(!sent.contains("permissionProfile"));
+
+        let (thread, turn, _) =
+            codex_native_start(ModoPermisos::AccesoTotal, "ya-no-existe");
+        assert_eq!(thread["params"]["sandbox"], "danger-full-access");
+        assert_eq!(thread["params"]["approvalPolicy"], "never");
+        assert!(thread["params"].get("approvalsReviewer").is_none());
+        assert!(turn["params"].get("approvalsReviewer").is_none());
+    }
+
+    fn acp_native_mode(
+        mode: ModoPermisos,
+        preset: &str,
+        session_agent: &str,
+    ) -> (Value, Value) {
+        let mut plan = native_plan("opencode", mode, Some(preset), Some(session_agent));
+        let config = EnvSpec::allowlist_from(
+            TargetOs::Windows,
+            Vec::<(OsString, OsString)>::new(),
+        )
+        .plus(plan.env.clone())
+        .build()
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("OPENCODE_CONFIG_CONTENT"))
+        .map(|(_, value)| serde_json::from_str(&value.to_string_lossy()).unwrap())
+        .unwrap();
+        let sent = stdin_of(
+            &mut plan.driver,
+            &[
+                br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#,
+                br#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"mode"}]}}"#,
+            ],
+        );
+        let mode = sent
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|message| message["method"] == "session/set_config_option")
+            .unwrap();
+        (mode, config)
+    }
+
+    #[test]
+    fn acp_session_agent_overrides_only_the_mode_outside_read_only() {
+        let (mode, config) = acp_native_mode(
+            ModoPermisos::AceptarEdiciones,
+            "allow_edits",
+            "revisor",
+        );
+        assert_eq!(mode["params"]["configId"], "mode");
+        assert_eq!(mode["params"]["value"], "revisor");
+        assert_eq!(config["permission"]["edit"], "allow");
+        assert_eq!(config["permission"]["bash"], "ask");
+        assert_eq!(config["permission"]["external_directory"], "ask");
+
+        let (mode, config) =
+            acp_native_mode(ModoPermisos::SoloLectura, "plan", "revisor");
+        assert_eq!(mode["params"]["value"], "plan");
+        assert_eq!(config["permission"]["edit"], "ask");
+        assert_eq!(config["permission"]["bash"], "ask");
+    }
+
     #[test]
     fn a_user_server_secret_never_goes_in_the_argv() {
         let dir = std::env::temp_dir();
@@ -1062,6 +1235,8 @@ mod coverage_tests {
                 let plan = plan_turn(TurnSpec {
                     manifest,
                     mode: entry.modo,
+                    preset: Some(&entry.id),
+                    session_agent: None,
                     model: None,
                     effort: None,
                     resume: None,

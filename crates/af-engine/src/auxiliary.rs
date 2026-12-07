@@ -262,6 +262,8 @@ impl Actor {
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode: ModoPermisos::SoloLectura,
+            preset: None,
+            session_agent: None,
             model: modelo.modelo.as_deref(),
             effort: None,
             resume: None,

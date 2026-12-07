@@ -2779,6 +2779,8 @@ impl Actor {
             .map(|root| root.path.clone())
             .collect();
         let mode = state.info.conversacion.modo_permisos;
+        let preset = state.info.conversacion.preajuste_permisos.clone();
+        let session_agent = state.info.conversacion.agente_sesion.clone();
         let espacio = state.info.conversacion.espacio.clone();
         let resume = state.provider_session.clone();
         // Solo Claude las carga por su cuenta: a las demás les llegan siempre por el prompt.
@@ -2917,6 +2919,8 @@ impl Actor {
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode,
+            preset: preset.as_deref(),
+            session_agent: session_agent.as_deref(),
             model: model.as_deref(),
             effort: effort.as_deref(),
             resume: resume.as_deref(),

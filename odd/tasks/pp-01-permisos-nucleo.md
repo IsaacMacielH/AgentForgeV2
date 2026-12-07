@@ -28,8 +28,8 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 
 - T1 — Contratos IPC/modelo y protocolo 54 (S1-S3) — padre — hecho: RED/GREEN `af-core` 231/231; propagación compilada en engine/host/storage; `af-engine` 235/235.
 - T2 — Manifiestos, IDs nativos y agentes estáticos (S4-S5) — padre — hecho: `af-providers` 128/128; `cargo check -p af-engine` limpio.
-- T3 — Drivers Codex/ACP y transporte de preset/agente (S6-S7) — padre — en curso.
-- T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — pendiente.
+- T3 — Drivers Codex/ACP y transporte de preset/agente (S6-S7) — padre — hecho: `af-providers` 131/131; `af-engine` 235/235; checks limpios.
+- T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — en curso.
 - T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — pendiente.
 - T6 — Workers, turnos y reglas de seguridad (S10, S14, S16) — padre — pendiente.
 - T7 — Fake-agent y perfiles/agentes de prueba (S11-S12) — padre — pendiente.
@@ -44,4 +44,6 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - L4 (2026-12-07): `codex app-server generate-json-schema --out <tmp>` sin tokens confirmó que `ThreadStartParams` y `TurnStartParams` no tienen campo `permissionProfile`; solo `approvalsReviewer`, `approvalPolicy`, `sandbox`/`sandboxPolicy`. Conforme a la precisión 3, los perfiles extra se guardarán en `Probe`/`Known` y no se mostrarán en el selector.
 - L5 (2026-12-07): Decisión técnica: `Manifest` tendrá `agentes_sesion` estático (`id`, `nombre`, `descripcion`) para OpenCode; `AgenteSesionInfo` no gana `pide_confirmacion`, que se derivará por ID (`build`/`plan` no piden; el resto sí).
 - L6 (2026-12-07): T1 RED observado: `cargo test -p af-core` falló con 11 errores de compilación por los campos/new type aún ausentes. Tras implementar contratos y protocolo 54, GREEN: `af-core` 231/231. Propagación mecánica delegada: `cargo check` de engine/host/storage y `af-engine` 235/235 en verde. `cargo check -p af-storage --tests` sigue fallando por un inicializador previo de `Hormiguero` sin `vista`, fuera de esta tarea. Commit T1: `e48bcff`.
-- L7 (2026-12-07): T2 RED observado con 20 errores por campos ausentes. Implementación delegada completada: compatibilidad de manifiestos legacy, confirmación forzada para `AccesoTotal`, cinco catálogos nativos y agentes estáticos de OpenCode. GREEN: `af-providers` 128/128 y `cargo check -p af-engine`.
+- L7 (2026-12-07): T2 RED observado con 20 errores por campos ausentes. Implementación delegada completada: compatibilidad de manifiestos legacy, confirmación forzada para `AccesoTotal`, cinco catálogos nativos y agentes estáticos de OpenCode. GREEN: `af-providers` 128/128 y `cargo check -p af-engine`. Commit T2: `15566e7`.
+- L8 (2026-12-07): Frontera de slice registrada tras `15566e7`: 420 líneas autoradas desde `main`. Estrategia `ask-on-risk`; la forma de entrega se decide solo al publicar.
+- L9 (2026-12-07): T3 implementado con RED/GREEN: `TurnSpec` transporta preset/agente; Codex emite `approvalsReviewer` y `collaborationMode` con modelo obligatorio; ACP conserva `permission` y solo cambia el modo de sesión fuera de solo lectura. Los perfiles `profile:` usan `Preguntar` sin campo inventado. GREEN: `af-providers` 131/131, `af-engine` 235/235.
