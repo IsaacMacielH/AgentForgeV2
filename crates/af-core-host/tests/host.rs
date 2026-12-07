@@ -2433,7 +2433,7 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
         client
             .call(Command::SetAgent {
                 conversation: id.clone(),
-                agent: "codex".to_owned(),
+                agent: "opencode".to_owned(),
                 model: Some("modelo-falso".to_owned()),
                 effort: None,
             })
@@ -2447,11 +2447,12 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
         .into_iter()
         .find(|info| info.conversacion.id == id)
         .unwrap();
-    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::Preguntar);
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::AceptarEdiciones);
+    assert_eq!(info.conversacion.preajuste_permisos.as_deref(), Some("allow_edits"));
     assert_eq!(info.conversacion.modelo.as_deref(), Some("modelo-falso"));
     let all = format!("{:?}", client.messages(&id).await);
     assert!(all.contains("Empieza sin el historial"), "{all}");
-    assert!(all.contains("pasa a Preguntar"), "{all}");
+    assert!(all.contains("pasa a Allow edits"), "{all}");
 
     client.say(&id, "hola").await;
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
@@ -12379,7 +12380,8 @@ async fn a_fallback_to_another_cli_does_not_keep_full_access() {
         .find(|c| c.conversacion.id == id)
         .unwrap();
     assert_eq!(info.conversacion.agente, "codex");
-    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::Preguntar);
+    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::AceptarEdiciones);
+    assert_eq!(info.conversacion.preajuste_permisos.as_deref(), Some("ask_on_request"));
 
     let msgs = client.messages(&id).await;
     let agent_msgs: Vec<_> = msgs
@@ -12406,7 +12408,8 @@ async fn a_fallback_to_another_cli_does_not_keep_full_access() {
         panic!("la segunda parte debe ser el aviso de acceso total");
     };
     assert!(
-        aviso_acceso.contains("Acceso total se confirma para cada CLI"),
+        aviso_acceso.contains("Acceso total se confirma para cada CLI")
+            && aviso_acceso.contains("Ask on request"),
         "aviso inesperado: {aviso_acceso}"
     );
 }

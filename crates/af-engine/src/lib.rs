@@ -25,6 +25,7 @@ mod message_search;
 mod multirun;
 mod orchestration;
 mod organize;
+mod preset_modes;
 mod providers;
 mod results;
 mod review;
@@ -70,6 +71,7 @@ use af_providers::{
     classify_error,
 };
 use af_storage::{Storage, StorageError};
+use preset_modes::{manifest_modes, resolve_preset};
 use tokio::sync::{OnceCell, broadcast, mpsc, oneshot, watch};
 use transcript::Change;
 
@@ -958,9 +960,9 @@ impl Actor {
                 conversation,
                 mode,
                 confirmed,
-                preset: _,
-                session_agent: _,
-            } => self.set_mode(&conversation, mode, confirmed),
+                preset,
+                session_agent,
+            } => self.set_mode_with_preset(&conversation, mode, confirmed, preset, session_agent),
             Command::SetAgent {
                 conversation,
                 agent,
@@ -1852,18 +1854,60 @@ impl Actor {
         mode: ModoPermisos,
         confirmed: bool,
     ) -> CommandResult {
+        self.set_mode_with_preset(id, mode, confirmed, None, None)
+    }
+
+    fn set_mode_with_preset(
+        &mut self,
+        id: &ConversacionId,
+        mode: ModoPermisos,
+        confirmed: bool,
+        preset: Option<String>,
+        session_agent: Option<String>,
+    ) -> CommandResult {
         if mode == ModoPermisos::AccesoTotal && !confirmed {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
                 message: "Acceso total exige confirmarlo en esta conversación".to_owned(),
             };
         }
-        if let Some(manifest) = self.manifest_of(id)
-            && manifest.mode(mode).is_none()
+        let chosen = if let Some(manifest) = self.manifest_of(id) {
+            let modes = manifest_modes(&manifest);
+            let selected = match preset.as_deref() {
+                Some(id) => modes.iter().find(|entry| entry.id == id),
+                None => modes.iter().find(|entry| entry.modo == mode),
+            };
+            let Some(selected) = selected else {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: match preset.as_deref() {
+                        Some(id) => format!("{} no tiene el preajuste {id}", manifest.nombre),
+                        None => format!("{} no tiene ese modo", manifest.nombre),
+                    },
+                };
+            };
+            if selected.pide_confirmacion && !confirmed {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: format!(
+                        "{} exige confirmarlo en esta conversación",
+                        selected.etiqueta
+                    ),
+                };
+            }
+            Some(resolve_preset(&modes, mode, preset.as_deref(), confirmed))
+        } else {
+            None
+        };
+        if let Some(agent) = session_agent.as_deref()
+            && !matches!(agent, "build" | "plan")
+            && !confirmed
         {
             return CommandResult::Error {
                 code: ErrorCode::BadRequest,
-                message: format!("{} no tiene ese modo", manifest.nombre),
+                message: format!(
+                    "El agente de sesión {agent} exige confirmarlo en esta conversación"
+                ),
             };
         }
         let Some(state) = self.conversations.get_mut(id) else {
@@ -1872,16 +1916,24 @@ impl Actor {
                 message: "la conversación no existe".to_owned(),
             };
         };
-        state.info.conversacion.modo_permisos = mode;
+        let conversation = &mut state.info.conversacion;
+        if let Some(chosen) = chosen {
+            conversation.modo_permisos = chosen.modo;
+            conversation.preajuste_permisos = Some(chosen.id);
+        } else {
+            conversation.modo_permisos = mode;
+            conversation.preajuste_permisos = preset;
+        }
+        conversation.agente_sesion = session_agent;
         let info = state.info.clone();
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
         CommandResult::Done
     }
 
-    /// Otra CLI no ve lo anterior, así que no se reutiliza su sesión y el transcript lo dice. Un modo que
-    /// no tiene pasa a Preguntar: un permiso nunca se amplía solo. Un nivel de esfuerzo que el modelo no
-    /// ofrece se rechaza.
+    /// Otra CLI no ve lo anterior, así que no se reutiliza su sesión y el transcript lo dice. El preajuste
+    /// se resuelve sin trasladar confirmaciones y desciende de forma monótona. Un nivel de esfuerzo que el
+    /// modelo no ofrece se rechaza.
     fn set_agent(
         &mut self,
         id: &ConversacionId,
@@ -1922,6 +1974,15 @@ impl Actor {
         }
         let conversation = &mut state.info.conversacion;
         let changed = conversation.agente != agent;
+        let previous_mode = conversation.modo_permisos;
+        let resolved = changed.then(|| {
+            resolve_preset(
+                &manifest_modes(&manifest),
+                previous_mode,
+                None,
+                false,
+            )
+        });
         let chosen = (agent.clone(), model.clone(), effort.clone());
         conversation.agente = agent;
         conversation.modelo = model;
@@ -1939,19 +2000,25 @@ impl Actor {
                     manifest.nombre
                 ));
             }
-            if manifest.mode(conversation.modo_permisos).is_none() {
-                conversation.modo_permisos = ModoPermisos::Preguntar;
-                notes.push(format!(
-                    "{} no tiene ese modo: la conversación pasa a Preguntar.",
-                    manifest.nombre
-                ));
-            } else if conversation.modo_permisos == ModoPermisos::AccesoTotal {
-                // La confirmación era para otra CLI.
-                conversation.modo_permisos = ModoPermisos::Preguntar;
-                notes.push(
-                    "Acceso total se confirma para cada CLI: la conversación pasa a Preguntar."
-                        .to_owned(),
-                );
+            if let Some(resolved) = resolved {
+                let descended = resolved.modo != previous_mode;
+                conversation.modo_permisos = resolved.modo;
+                conversation.preajuste_permisos = Some(resolved.id);
+                conversation.agente_sesion = None;
+                if descended {
+                    let notice = if previous_mode == ModoPermisos::AccesoTotal {
+                        format!(
+                            "Acceso total se confirma para cada CLI: la conversación pasa a {}.",
+                            resolved.etiqueta
+                        )
+                    } else {
+                        format!(
+                            "{} no tiene ese modo: la conversación pasa a {}.",
+                            manifest.nombre, resolved.etiqueta
+                        )
+                    };
+                    notes.push(notice);
+                }
             }
         }
         let info = state.info.clone();

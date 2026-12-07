@@ -3,6 +3,7 @@
 use af_core::ipc::{CommandResult, CoreEvent, ErrorCode, TurnState};
 use af_core::model::{Autor, ConversacionId, Mensaje, ModeloReserva, ModoPermisos, Parte};
 
+use crate::preset_modes::{manifest_modes, resolve_preset};
 use crate::{Actor, internal};
 
 const FALLBACK_KEY: &str = "modelo_reserva";
@@ -178,27 +179,40 @@ impl Actor {
             conv_state.fallback_used = true;
             conv_state.provider_session = None;
             let conversation = &mut conv_state.info.conversacion;
+            let previous_mode = conversation.modo_permisos;
+            let resolved = manifest.as_ref().map(|manifest| {
+                resolve_preset(
+                    &manifest_modes(manifest),
+                    previous_mode,
+                    None,
+                    false,
+                )
+            });
             conversation.agente.clone_from(&fallback.agente);
             conversation.modelo.clone_from(&fallback.modelo);
             conversation.esfuerzo = None;
             conversation.uso.contexto_tokens = None;
             conversation.uso.contexto_ventana = None;
+            conversation.agente_sesion = None;
 
-            if let Some(manifest) = manifest {
-                if manifest.mode(conversation.modo_permisos).is_none() {
-                    conversation.modo_permisos = ModoPermisos::Preguntar;
-                    notices.push(Parte::Notice {
-                        texto: format!(
-                            "{} no tiene ese modo: la conversación pasa a Preguntar.",
-                            manifest.nombre
-                        ),
-                    });
-                } else if conversation.modo_permisos == ModoPermisos::AccesoTotal {
-                    conversation.modo_permisos = ModoPermisos::Preguntar;
-                    notices.push(Parte::Notice {
-                        texto: "Acceso total se confirma para cada CLI: la conversación pasa a Preguntar."
-                            .to_owned(),
-                    });
+            if let Some(resolved) = resolved {
+                let descended = resolved.modo != previous_mode;
+                conversation.modo_permisos = resolved.modo;
+                conversation.preajuste_permisos = Some(resolved.id);
+                if descended {
+                    let texto = if previous_mode == ModoPermisos::AccesoTotal {
+                        format!(
+                            "Acceso total se confirma para cada CLI: la conversación pasa a {}.",
+                            resolved.etiqueta
+                        )
+                    } else {
+                        format!(
+                            "{} no tiene ese modo: la conversación pasa a {}.",
+                            manifest.as_ref().expect("resuelto con manifiesto").nombre,
+                            resolved.etiqueta
+                        )
+                    };
+                    notices.push(Parte::Notice { texto });
                 }
             }
 

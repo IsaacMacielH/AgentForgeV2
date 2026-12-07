@@ -30,8 +30,8 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - T2 — Manifiestos, IDs nativos y agentes estáticos (S4-S5) — padre — hecho: `af-providers` 128/128; `cargo check -p af-engine` limpio.
 - T3 — Drivers Codex/ACP y transporte de preset/agente (S6-S7) — padre — hecho: `af-providers` 131/131; `af-engine` 235/235; checks limpios.
 - T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — hecho: `af-providers` 133/133; `af-engine` 238/238; dos tests de host en verde.
-- T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — en curso.
-- T6 — Workers, turnos y reglas de seguridad (S10, S14, S16) — padre — pendiente.
+- T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — hecho: resolver 5 tests; `af-engine` 243/243; dos tests de host actualizados en verde.
+- T6 — Workers, turnos y reglas de seguridad (S10, S14, S16) — padre — en curso.
 - T7 — Fake-agent y perfiles/agentes de prueba (S11-S12) — padre — pendiente.
 - T8 — Generados TypeScript y ajustes de compilación (S13) — padre — pendiente.
 - T9 — Verificación completa, E2E afectado y cierre del tracker (S15-S18) — padre — pendiente.
@@ -47,4 +47,5 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - L7 (2026-12-07): T2 RED observado con 20 errores por campos ausentes. Implementación delegada completada: compatibilidad de manifiestos legacy, confirmación forzada para `AccesoTotal`, cinco catálogos nativos y agentes estáticos de OpenCode. GREEN: `af-providers` 128/128 y `cargo check -p af-engine`. Commit T2: `15566e7`.
 - L8 (2026-12-07): Frontera de slice registrada tras `15566e7`: 420 líneas autoradas desde `main`. Estrategia `ask-on-risk`; la forma de entrega se decide solo al publicar.
 - L9 (2026-12-07): T3 implementado con RED/GREEN: `TurnSpec` transporta preset/agente; Codex emite `approvalsReviewer` y `collaborationMode` con modelo obligatorio; ACP conserva `permission` y solo cambia el modo de sesión fuera de solo lectura. Los perfiles `profile:` usan `Preguntar` sin campo inventado. GREEN: `af-providers` 131/131, `af-engine` 235/235. Commit T3: `89893b8`.
-- L10 (2026-12-07): T4 completado: `Probe` descubre agentes ACP y perfiles Codex; `Known` los persiste; los perfiles extra quedan fuera de `ProviderInfo.modos`. Un primer job se detuvo por invocación accidental del padre y se relanzó una vez. GREEN: `af-providers` 133/133, `af-engine` 238/238, `opencode_probe_discovers_session_agents` y test de estado/modelos/límites de host.
+- L10 (2026-12-07): T4 completado: `Probe` descubre agentes ACP y perfiles Codex; `Known` los persiste; los perfiles extra quedan fuera de `ProviderInfo.modos`. Un primer job se detuvo por invocación accidental del padre y se relanzó una vez. GREEN: `af-providers` 133/133, `af-engine` 238/238, `opencode_probe_discovers_session_agents` y test de estado/modelos/límites de host. Commit T4: `526599d`.
+- L11 (2026-12-07): T5 implementado con RED/GREEN. Los tests de host reprodujeron que reutilizar el ID preset de la CLI anterior convertía el descenso `Automatico → AceptarEdiciones` en `Preguntar`; `set_agent` y `fallback` ahora resuelven por categoría al cambiar de CLI. Añadida y probada guarda monótona contra IDs válidos de categoría superior. GREEN: `af-engine` 243/243 y los dos tests de host de cambio/reserva.
