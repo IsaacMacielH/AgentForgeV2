@@ -2289,6 +2289,28 @@ impl Actor {
         self.registry.get(agent).cloned()
     }
 
+    /// Un worker hereda la categoría, no la confirmación de otra CLI. Solo puede reutilizar el ID
+    /// cuando es de la misma CLI y sigue siendo el preajuste válido que el coordinador confirmó.
+    pub(crate) fn worker_preset(
+        &self,
+        parent: &Conversacion,
+        worker: &Manifest,
+        category: ModoPermisos,
+    ) -> af_core::ipc::ModoInfo {
+        let confirmed = (parent.agente == worker.id)
+            .then(|| parent.preajuste_permisos.as_deref())
+            .flatten()
+            .and_then(|id| self.registry.get(&parent.agente)?.preset(id))
+            .filter(|preset| preset.modo == parent.modo_permisos);
+        let requested_id = confirmed.map(|preset| preset.id.as_str());
+        resolve_preset(
+            &manifest_modes(worker),
+            category,
+            requested_id,
+            requested_id.is_some(),
+        )
+    }
+
     /// Dónde guarda su estado una CLI. Un perfil privado es uno solo: sus diálogos de la primera vez, entre
     /// ellos los términos de servicio, los contesta el usuario una vez y no en cada conversación.
     fn state_dir_of(&self, manifest: &Manifest, id: &ConversacionId) -> PathBuf {
@@ -2684,6 +2706,37 @@ impl Actor {
         text: String,
         attachments: Vec<af_core::attachments::Contenido>,
     ) {
+        // Un preajuste estático puede desaparecer al cambiar el manifiesto. Los perfiles dinámicos
+        // no están en esa lista: se conservan y su driver ya los evalúa de forma cerrada.
+        let repair = self.conversations.get(&id).and_then(|state| {
+            let saved = state.info.conversacion.preajuste_permisos.as_deref()?;
+            if saved.starts_with("profile:") {
+                return None;
+            }
+            let manifest = self.manifest_of(&id)?;
+            let modes = manifest_modes(&manifest);
+            if modes.iter().any(|entry| entry.id == saved) {
+                return None;
+            }
+            let chosen = resolve_preset(&modes, ModoPermisos::Preguntar, None, false);
+            Some((saved.to_owned(), manifest.nombre.clone(), chosen))
+        });
+        let mut parts = parts;
+        if let Some((removed, provider, chosen)) = repair {
+            let notice = format!(
+                "El preajuste {removed} ya no existe en {provider}: la conversación pasa a {}.",
+                chosen.etiqueta
+            );
+            let Some(state) = self.conversations.get_mut(&id) else {
+                return;
+            };
+            state.info.conversacion.modo_permisos = chosen.modo;
+            state.info.conversacion.preajuste_permisos = Some(chosen.id);
+            let info = state.info.clone();
+            self.save_conversation(&id);
+            self.emit(CoreEvent::ConversationChanged { info });
+            parts.push(Parte::Notice { texto: notice });
+        }
         let agent_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return;

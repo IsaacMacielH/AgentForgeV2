@@ -530,9 +530,9 @@ impl Actor {
                 .unwrap_or(&team[0]),
         };
         let agent = member.rol.agente.clone();
-        if self.registry.get(&agent).is_none() {
+        let Some(worker_manifest) = self.registry.get(&agent).cloned() else {
             return tool_error(&format!("{agent} no existe."));
-        }
+        };
         let known_models = self
             .provider_infos()
             .into_iter()
@@ -547,6 +547,8 @@ impl Actor {
         let role_instructions =
             Some(member.rol.instrucciones.trim().to_owned()).filter(|text| !text.is_empty());
         let mode = crate::roles::capped(parent.conversacion.modo_permisos, member.rol.permisos);
+        let preset = self.worker_preset(&parent.conversacion, &worker_manifest, mode);
+        let mode = preset.modo;
         let depends: Vec<TareaId> = ids_of(arguments, "depends_on");
         if let Some(error) = self.foreign(id, &depends) {
             return error;
@@ -618,7 +620,7 @@ impl Actor {
                 forma_trabajo: FormaTrabajo::Directo,
                 // Nunca más que el modo de quien delega, ni que su rol.
                 modo_permisos: mode,
-                preajuste_permisos: None,
+                preajuste_permisos: Some(preset.id),
                 agente_sesion: None,
                 agente: agent.clone(),
                 modelo: model,

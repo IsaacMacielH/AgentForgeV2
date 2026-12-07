@@ -2489,6 +2489,76 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_removed_saved_preset_is_repaired_when_the_next_turn_begins() {
+    let providers = tempfile::tempdir().unwrap();
+    std::fs::write(
+        providers.path().join("agente-de-prueba.toml"),
+        r##"
+id = "agente-de-prueba"
+nombre = "Agente de prueba"
+letra = "P"
+color = "#7c3aed"
+familia = "acp"
+argumentos = ["acp"]
+tarjetas = true
+
+[localizar]
+env = "AF_AGENTE_DE_PRUEBA"
+
+[[modos]]
+id = "preguntar"
+etiqueta = "Preguntar"
+modo = "preguntar"
+cobertura = "pregunta el agente"
+descripcion = "Pregunta antes de escribir o de ejecutar."
+barrera = true
+
+[[modos]]
+id = "automatico_temporal"
+etiqueta = "Automático temporal"
+modo = "automatico"
+cobertura = "automático"
+descripcion = "Un preajuste que desaparecerá."
+barrera = true
+"##,
+    )
+    .unwrap();
+    let mut core = Core::start_with(&[(
+        "AF_PROVIDERS_DIR",
+        providers.path().to_str().unwrap(),
+    )]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "agente-de-prueba").await;
+    assert_eq!(
+        client
+            .call(Command::SetMode {
+                conversation: id.clone(),
+                mode: ModoPermisos::Automatico,
+                confirmed: false,
+                preset: Some("automatico_temporal".to_owned()),
+                session_agent: None,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    core.child.wait().unwrap();
+
+    // Al reiniciar vuelve el manifiesto ordinario, que ya no contiene el preajuste guardado.
+    core.restart();
+    let mut client = core.client().await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.modo_permisos, ModoPermisos::Preguntar);
+    assert_eq!(conversation.preajuste_permisos.as_deref(), Some("preguntar"));
+    let messages = format!("{:?}", client.messages(&id).await);
+    assert!(messages.contains("automatico_temporal"), "{messages}");
+    assert!(messages.contains("ya no existe"), "{messages}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn opencode_converses_resumes_and_ignores_the_replay() {
     let core = Core::start();
     let folder = project(&core);
@@ -4372,6 +4442,8 @@ async fn an_orchestrator_delegates_and_is_woken_with_facts_apart_from_what_was_d
     let worker = client.conversation(&task.conversacion).await;
     assert_eq!(worker.tarea.as_ref(), Some(&task.id));
     assert_eq!(worker.modo_permisos, ModoPermisos::AceptarEdiciones);
+    assert_eq!(worker.preajuste_permisos.as_deref(), Some("accept_edits"));
+    assert_eq!(worker.agente_sesion, None);
     assert_eq!(worker.forma_trabajo, FormaTrabajo::Directo);
 
     // El orquestador ve la delegación y despierta con los resultados como datos.
@@ -4394,6 +4466,59 @@ async fn an_orchestrator_delegates_and_is_woken_with_facts_apart_from_what_was_d
             |part| matches!(part, Parte::Notice { texto } if texto == "Encargo: edit hecho.txt")
         )
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_claude_auto_coordinator_delegating_to_opencode_keeps_denials_and_steps_down() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    assert_eq!(
+        client
+            .call(Command::AddGrant {
+                efecto: Efecto::Deny,
+                sujeto: Sujeto::Comando {
+                    patron: "rm *".to_owned(),
+                },
+                ambito: Ambito::Todas,
+            })
+            .await,
+        CommandResult::Done
+    );
+    let boss = client
+        .orchestrator(&folder, "claude", ModoPermisos::Automatico)
+        .await;
+    assert_eq!(
+        client.conversation(&boss).await.preajuste_permisos.as_deref(),
+        Some("auto")
+    );
+
+    client
+        .say(
+            &boss,
+            &orquesta(&serde_json::json!([delegate("bash rm -rf .", "opencode")])),
+        )
+        .await;
+    let tasks = client
+        .wait_tasks("el worker de OpenCode termina y se entrega", |tasks| {
+            all_notified(tasks, 1)
+        })
+        .await;
+    let worker = client.conversation(&tasks[0].conversacion).await;
+    assert_eq!(worker.agente, "opencode");
+    assert_eq!(worker.modo_permisos, ModoPermisos::AceptarEdiciones);
+    assert_eq!(worker.preajuste_permisos.as_deref(), Some("allow_edits"));
+    assert_eq!(worker.agente_sesion, None);
+    assert_eq!(worker.raices.len(), 1);
+    assert_eq!(worker.raices[0].ruta, folder.to_string_lossy());
+    let messages = client.messages(&tasks[0].conversacion).await;
+    assert!(
+        messages.iter().flat_map(|message| &message.partes).any(
+            |part| matches!(part, Parte::ToolCall { ok: Some(false), .. })
+        ),
+        "{messages:#?}"
+    );
+    assert!(client.snapshot().await.approvals.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -5239,6 +5364,8 @@ async fn adding_a_worker_creates_its_thread_and_posts_its_brief() {
         conversacion.modo_permisos,
         client.conversation(&id).await.modo_permisos
     );
+    assert_eq!(conversacion.preajuste_permisos.as_deref(), Some("manual"));
+    assert_eq!(conversacion.agente_sesion, None);
 
     // El encargo es el #1, del coordinador, y nombra al worker.
     let (posts, cabeza) = anthill_board(&mut client, &id).await;

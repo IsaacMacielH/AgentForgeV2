@@ -1344,14 +1344,23 @@ impl Actor {
         } else {
             None
         };
-        let modo_permisos = match &forked {
+        let permission_parent = match &forked {
             Some(_) => self
                 .conversations
                 .get(&ConversacionId(anthill_id.0.clone()))
-                .map(|state| state.info.conversacion.modo_permisos)
-                .unwrap_or(parent.conversacion.modo_permisos),
-            None => parent.conversacion.modo_permisos,
+                .map(|state| &state.info.conversacion)
+                .unwrap_or(&parent.conversacion),
+            None => &parent.conversacion,
         };
+        let Some(worker_manifest) = self.registry.get(&alta.modelo.agente).cloned() else {
+            return Err(format!("{} no existe.", alta.modelo.agente));
+        };
+        let preset = self.worker_preset(
+            permission_parent,
+            &worker_manifest,
+            permission_parent.modo_permisos,
+        );
+        let modo_permisos = preset.modo;
         let worker_id = ConversacionId(self.next_id("c"));
         let info = ConversationInfo {
             conversacion: Conversacion {
@@ -1362,7 +1371,7 @@ impl Actor {
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
                 modo_permisos,
-                preajuste_permisos: None,
+                preajuste_permisos: Some(preset.id),
                 agente_sesion: None,
                 agente: alta.modelo.agente.clone(),
                 modelo: alta.modelo.modelo.clone(),
@@ -1531,6 +1540,17 @@ impl Actor {
                 root.estado_config = EstadoConfig::Rechazada;
             }
         }
+        let preset = self.registry.get(&model.agente).map(|manifest| {
+            self.worker_preset(
+                &parent.conversacion,
+                manifest,
+                parent.conversacion.modo_permisos,
+            )
+        });
+        let modo_permisos = preset
+            .as_ref()
+            .map_or(parent.conversacion.modo_permisos, |preset| preset.modo);
+        let preajuste_permisos = preset.map(|preset| preset.id);
         let narrator_id = ConversacionId(self.next_id("c"));
         let info = ConversationInfo {
             conversacion: Conversacion {
@@ -1540,8 +1560,8 @@ impl Actor {
                 titulo_manual: false,
                 raices: roots.clone(),
                 forma_trabajo: FormaTrabajo::Directo,
-                modo_permisos: parent.conversacion.modo_permisos,
-                preajuste_permisos: None,
+                modo_permisos,
+                preajuste_permisos,
                 agente_sesion: None,
                 agente: model.agente.clone(),
                 modelo: model.modelo.clone(),
