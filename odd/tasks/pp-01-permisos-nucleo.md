@@ -1,0 +1,45 @@
+# PP-01: preajustes nativos de permisos: núcleo y manifiestos
+
+Objetivo: separar preajustes nativos y categorías internas, actualizar manifiestos/drivers y garantizar descensos monótonos entre proveedores y workers.
+Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner: Cargo, Vitest/TypeScript y Playwright según la ficha.
+
+## Specs
+
+- S1. «En `ipc.rs`, añade `AgenteSesionInfo` y amplía `ModoInfo` y `ProviderInfo` tal como define el apartado 2.1 de `00-guia-comun.md` (`id`, `etiqueta`, `pide_confirmacion` en `ModoInfo`; `agentes_sesion` en `ProviderInfo`).»
+- S2. «En `model.rs`, añade a `Conversacion` con `#[serde(default)]`: `pub preajuste_permisos: Option<String>` y `pub agente_sesion: Option<String>`.»
+- S3. «En `ipc.rs`, amplía `Command::SetMode` con `#[serde(default)] preset: Option<String>` y `#[serde(default)] session_agent: Option<String>`. Actualiza `every_command_round_trips` y sube `PROTOCOL_VERSION` en 1 (actualiza las referencias en `e2e/`).»
+- S4. «En `manifest.rs`, amplía `ModoCli` con: `pub id: String`, `pub etiqueta: String`, `#[serde(default)] pub revisor: Option<String>` y `#[serde(default)] pub colaboracion: Option<String>`. Añade `Manifest::preset(&self, id: &str) -> Option<&ModoCli>` y haz que `Manifest::mode(&self, categoria: ModoPermisos)` devuelva el **primer** `ModoCli` de esa categoría (el preajuste canónico).»
+- S5. «Actualiza los cinco manifiestos en `crates/af-providers/manifests/`» con los preajustes, etiquetas, categorías, barreras y parámetros exactos de `fase-01-permisos-nucleo.md`, incluidas las decisiones D2 y D3.
+- S6. «En `codex.rs` (`CodexTurn`) y `driver.rs`: pasa `approvals_reviewer` (`revisor`) y, cuando `colaboracion == Some("plan")`, `collaborationMode: { "mode": "plan", "settings": { ... } }` en `turn/start` (y `approvalsReviewer` en `thread/start` / `turn/start`).»
+- S7. «En `acp.rs` y `driver.rs`: si la conversación trae `session_agent: Some(agent)` (p. ej. un agente personalizado en OpenCode) y `modo != SoloLectura`, usa ese `agent` como `modo_sesion` en `session/set_config_option` (`id: "mode"`), manteniendo intacto el objeto `permission` de `OPENCODE_CONFIG_CONTENT` según el preajuste elegido.»
+- S8. «En `discover.rs`: `Probe` gana `pub agentes_sesion: Option<Vec<AgenteSesionInfo>>` y `pub perfiles_permisos: Option<Vec<ModoInfo>>`.» Extrae agentes ACP y perfiles Codex sin tokens; persiste ambos en `Known`.
+- S9. «Crea `crates/af-engine/src/preset_modes.rs` (reglas puras, sin `Actor` ni IO)» con `resolve_preset(modes: &[ModoInfo], requested_cat: ModoPermisos, requested_id: Option<&str>, target_confirmed: bool) -> ModoInfo` y los descensos de la ficha.
+- S10. «Conecta `resolve_preset` en: `Actor::set_mode`... `Actor::set_agent`... `fallback.rs`... `orchestration.rs`... `anthill/mod.rs`... Al preparar un turno (`begin_turn`)...» conservando `deny`, raíces y `no_subagents`, y emitiendo `Parte::Notice` cuando corresponda.
+- S11. «En `crates/fake-agent/src/codex.rs`: responde a `permissionProfile/list` con los tres perfiles base (y un cuarto perfil `"equipo-custom"` si existe la variable `AF_FAKE_CODEX_CUSTOM_PROFILE=1`), e incluye `approvalsReviewer` y `collaborationMode` en la salida cuando el prompt pida `args`.»
+- S12. «En `crates/fake-agent/src/acp.rs`: incluye `id: "mode"` (`Build` y `Plan`, más `"revisor"` si `AF_FAKE_ACP_CUSTOM_AGENT=1`) en `configOptions` de `session/new`.»
+- S13. «Regenera `ui/src/generated` con `cargo test -p af-core` y pasa `preset: null, session_agent: null` donde `ui/src` llame a `set_mode` para que TypeScript compile limpio (la interfaz nueva es `PP-02`).»
+- S14. Tests unitarios de tabla: `automatico_steps_down_to_accept_edits_on_provider_without_auto`, `unconfirmed_full_access_never_transfers_across_clis`, `unknown_dynamic_profile_requires_confirmation_but_evaluates_as_ask`, `removed_saved_preset_falls_back_to_ask`.
+- S15. Tests de `af-providers`: todos los manifiestos parsean, tienen `id` y `etiqueta` únicos por proveedor, y `codex.rs` serializa `approvalsReviewer: "auto_review"` y `collaborationMode: "plan"`.
+- S16. Tests de `host.rs`: `a_claude_auto_coordinator_delegating_to_opencode_keeps_denials_and_steps_down`, `a_custom_codex_profile_requires_confirmation_and_still_asks_on_bridge`, `opencode_probe_discovers_session_agents`.
+- S17. «`proveedores.spec.js` cambia en esta fase, y solo en lo que deciden `D2` e invariante 2.» Cambia la prueba de modos a OpenCode y actualiza `coverage-codex-automatico`; no toques `permisos.spec.js`.
+- S18. Verificación exacta de la ficha: `cargo fmt --all`, Clippy con `-D warnings`, tests de `af-core`, `af-providers`, `af-engine`, `fake-agent`, `af-core-host --test host`, typecheck y Vitest de UI; más `tests\proveedores.spec.js` tras compilar.
+
+## Tasks
+
+- T1 — Contratos IPC/modelo y protocolo 54 (S1-S3) — padre — pendiente.
+- T2 — Manifiestos, IDs nativos y agentes estáticos (S4-S5) — padre — pendiente.
+- T3 — Drivers Codex/ACP y transporte de preset/agente (S6-S7) — padre — pendiente.
+- T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — pendiente.
+- T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — pendiente.
+- T6 — Workers, turnos y reglas de seguridad (S10, S14, S16) — padre — pendiente.
+- T7 — Fake-agent y perfiles/agentes de prueba (S11-S12) — padre — pendiente.
+- T8 — Generados TypeScript y ajustes de compilación (S13) — padre — pendiente.
+- T9 — Verificación completa, E2E afectado y cierre del tracker (S15-S18) — padre — pendiente.
+
+## Log
+
+- L1 (2026-12-07): «Implementa PP-01».
+- L2 (2026-12-07): Worktree creado en `D:/Documentos/Proyectos/AgentForgeV2.worktrees/PP-01`; rama `task/PP-01-permisos-nucleo`.
+- L3 (2026-12-07): Exploración delegada a `gentle-ai-explore`; entregó mapa con referencias y tres precisiones pendientes.
+- L4 (2026-12-07): `codex app-server generate-json-schema --out <tmp>` sin tokens confirmó que `ThreadStartParams` y `TurnStartParams` no tienen campo `permissionProfile`; solo `approvalsReviewer`, `approvalPolicy`, `sandbox`/`sandboxPolicy`. Conforme a la precisión 3, los perfiles extra se guardarán en `Probe`/`Known` y no se mostrarán en el selector.
+- L5 (2026-12-07): Decisión técnica: `Manifest` tendrá `agentes_sesion` estático (`id`, `nombre`, `descripcion`) para OpenCode; `AgenteSesionInfo` no gana `pide_confirmacion`, que se derivará por ID (`build`/`plan` no piden; el resto sí).
