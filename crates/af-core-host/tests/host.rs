@@ -2936,7 +2936,42 @@ async fn each_cli_says_its_state_its_models_and_its_limits_without_a_turn() {
     let claude = client.provider("claude").await;
     assert_eq!(claude.origen_modelos, OrigenModelos::Manifiesto);
     assert_eq!(claude.modos.len(), 5);
-    assert_eq!(codex.modos.len(), 4);
+    assert_eq!(codex.modos.len(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn opencode_probe_discovers_session_agents() {
+    use af_core::ipc::AgenteSesionInfo;
+    use af_core::model::EstadoProveedor;
+
+    let mut core = Core::start_discovering(&[("AF_CODEX", r"C:\no\existe\codex.exe")]);
+    let mut client = core.client().await;
+    client
+        .wait_probed("opencode", EstadoProveedor::Disponible)
+        .await;
+    let expected = vec![
+        AgenteSesionInfo {
+            id: "build".into(),
+            nombre: "Build".into(),
+            descripcion: String::new(),
+        },
+        AgenteSesionInfo {
+            id: "plan".into(),
+            nombre: "Plan".into(),
+            descripcion: String::new(),
+        },
+    ];
+    assert_eq!(client.provider("opencode").await.agentes_sesion, expected);
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart_discovering(&[("AF_NO_DISCOVERY", "1")]);
+    let mut client = core.client().await;
+    assert_eq!(
+        client.provider("opencode").await.agentes_sesion,
+        expected,
+        "los agentes sondeados sobreviven sin volver al respaldo del manifiesto"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

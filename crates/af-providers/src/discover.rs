@@ -5,7 +5,8 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo};
+use af_core::ipc::{AgenteSesionInfo, ModoInfo};
+use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo, ModoPermisos};
 use af_process::{EnvSpec, Executable, ProcessEvent, ProcessSpec, StdinMode, TargetOs};
 use serde_json::{Value, json};
 
@@ -15,6 +16,8 @@ use crate::locate::locate;
 use crate::manifest::{Familia, Manifest};
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+/// Un método opcional no debe impedir leer el estado y los modelos en una CLI que no lo conoce.
+const OPTIONAL_RPC_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_MODELS: usize = 500;
 
 /// Lo que se averiguó. Lo que falta no cambia lo guardado.
@@ -28,6 +31,10 @@ pub struct Probe {
     pub modelos: Option<Vec<ModeloInfo>>,
     /// Los límites, si se pudieron leer.
     pub limites: Option<Vec<LimiteUso>>,
+    /// Los agentes primarios de sesión, si el protocolo los anunció.
+    pub agentes_sesion: Option<Vec<AgenteSesionInfo>>,
+    /// Los perfiles de permisos dinámicos, si la CLI los anunció.
+    pub perfiles_permisos: Option<Vec<ModoInfo>>,
     /// Dónde se encontró, como «Windows» o «WSL · Ubuntu». Sin valor, no se encontró.
     pub ejecuta_en: Option<String>,
 }
@@ -39,6 +46,8 @@ impl Probe {
             detalle: None,
             modelos: None,
             limites: None,
+            agentes_sesion: None,
+            perfiles_permisos: None,
             ejecuta_en: None,
         }
     }
@@ -147,6 +156,7 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
         Rpc::call("account/read", json!({})),
         Rpc::call("model/list", json!({})),
         Rpc::call("account/rateLimits/read", Value::Null),
+        Rpc::optional_call("permissionProfile/list", json!({})),
     ];
     let answers = run_rpc(manifest, executable, work, &requests, Vec::new()).await;
     let Some(account) = answers.get(&3) else {
@@ -160,8 +170,39 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
             .get(&5)
             .and_then(|limits| limits.get("rateLimits"))
             .map(limits::codex),
+        agentes_sesion: None,
+        perfiles_permisos: answers.get(&6).and_then(codex_permission_profiles),
         ejecuta_en: None,
     }
+}
+
+/// Los perfiles adicionales de Codex. Sin una respuesta `data`, no se pisa lo que ya se sabía.
+fn codex_permission_profiles(list: &Value) -> Option<Vec<ModoInfo>> {
+    let profiles = list.get("data")?.as_array()?;
+    Some(
+        profiles
+            .iter()
+            .filter_map(|profile| {
+                let id = profile.get("id")?.as_str()?;
+                if matches!(id, ":read-only" | ":workspace" | ":danger-full-access") {
+                    return None;
+                }
+                Some(ModoInfo {
+                    id: format!("profile:{id}"),
+                    etiqueta: id.to_owned(),
+                    modo: ModoPermisos::Preguntar,
+                    cobertura: "permissionProfile/list".to_owned(),
+                    descripcion: profile
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    barrera: false,
+                    pide_confirmacion: true,
+                })
+            })
+            .collect(),
+    )
 }
 
 fn codex_state(account: &Value) -> EstadoProveedor {
@@ -298,6 +339,7 @@ async fn probe_acp(
         return Probe::state(EstadoProveedor::SinComprobar);
     };
     let session_id = session_id.to_owned();
+    let agentes_sesion = acp_session_agents(&session);
     let mut modelos = acp_models(&session);
     // Los niveles de esfuerzo dependen del modelo: se fija cada uno en la misma sesión y se leen los
     // que ofrece. Solo se hace si el agente los anuncia; los turnos no gastan tokens.
@@ -338,8 +380,43 @@ async fn probe_acp(
     handle.cancel(Duration::from_millis(200));
     Probe {
         modelos,
+        agentes_sesion,
         ..Probe::state(EstadoProveedor::Disponible)
     }
+}
+
+/// Los agentes primarios que ACP anuncia como la opción `mode` de la sesión.
+fn acp_session_agents(session: &Value) -> Option<Vec<AgenteSesionInfo>> {
+    let option = session
+        .get("configOptions")?
+        .as_array()?
+        .iter()
+        .find(|option| option.get("id").and_then(Value::as_str) == Some("mode"))?;
+    Some(
+        option
+            .get("options")?
+            .as_array()?
+            .iter()
+            .filter_map(|entry| {
+                let id = entry.get("value")?.as_str()?.to_owned();
+                let nombre = entry
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&id)
+                    .to_owned();
+                let descripcion = entry
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                Some(AgenteSesionInfo {
+                    id,
+                    nombre,
+                    descripcion,
+                })
+            })
+            .collect(),
+    )
 }
 
 /// Una petición ACP y su respuesta. Las notificaciones que llegan entre medias se ignoran.
@@ -546,6 +623,7 @@ struct Rpc {
     method: &'static str,
     params: Value,
     expects_answer: bool,
+    optional: bool,
 }
 
 impl Rpc {
@@ -554,6 +632,16 @@ impl Rpc {
             method,
             params,
             expects_answer: true,
+            optional: false,
+        }
+    }
+
+    const fn optional_call(method: &'static str, params: Value) -> Self {
+        Self {
+            method,
+            params,
+            expects_answer: true,
+            optional: true,
         }
     }
 
@@ -562,6 +650,7 @@ impl Rpc {
             method,
             params: Value::Null,
             expects_answer: false,
+            optional: false,
         }
     }
 }
@@ -618,7 +707,24 @@ async fn run_rpc(
                 waiting = Some(id);
             }
         }
-        let Some(event) = events.recv().await else {
+        let optional = waiting.is_some_and(|id| {
+            requests
+                .get((id - 1) as usize)
+                .is_some_and(|request| request.optional)
+        });
+        let event = if optional {
+            match tokio::time::timeout(OPTIONAL_RPC_TIMEOUT, events.recv()).await {
+                Ok(event) => event,
+                Err(_) => {
+                    stdin.close().await;
+                    handle.cancel(Duration::from_millis(200));
+                    return answers;
+                }
+            }
+        } else {
+            events.recv().await
+        };
+        let Some(event) = event else {
             return answers;
         };
         match event {
@@ -726,6 +832,42 @@ mod tests {
     }
 
     #[test]
+    fn codex_only_turns_extra_permission_profiles_into_dynamic_modes() {
+        let profiles = codex_permission_profiles(&json!({"data": [
+            {"id": ":read-only", "allowed": true},
+            {"id": ":workspace", "allowed": true},
+            {"id": ":danger-full-access", "allowed": true},
+            {"id": "equipo-custom", "description": "Permisos del equipo.", "allowed": true},
+            {"id": "sin-descripcion", "allowed": false},
+        ], "nextCursor": null}))
+        .unwrap();
+        assert_eq!(
+            profiles,
+            [
+                af_core::ipc::ModoInfo {
+                    id: "profile:equipo-custom".into(),
+                    etiqueta: "equipo-custom".into(),
+                    modo: af_core::model::ModoPermisos::Preguntar,
+                    cobertura: "permissionProfile/list".into(),
+                    descripcion: "Permisos del equipo.".into(),
+                    barrera: false,
+                    pide_confirmacion: true,
+                },
+                af_core::ipc::ModoInfo {
+                    id: "profile:sin-descripcion".into(),
+                    etiqueta: "sin-descripcion".into(),
+                    modo: af_core::model::ModoPermisos::Preguntar,
+                    cobertura: "permissionProfile/list".into(),
+                    descripcion: String::new(),
+                    barrera: false,
+                    pide_confirmacion: true,
+                },
+            ]
+        );
+        assert!(codex_permission_profiles(&json!({})).is_none());
+    }
+
+    #[test]
     fn acp_reads_the_options_of_its_session() {
         let models = acp_models(&json!({"configOptions": [
             {"id": "mode", "options": [{"value": "build"}]},
@@ -735,6 +877,34 @@ mod tests {
         assert_eq!(models[0].id, "o/x");
         assert_eq!(models[0].nombre, "o/X");
         assert_eq!(acp_models(&json!({"configOptions": []})), None);
+    }
+
+    #[test]
+    fn acp_reads_session_agents_from_mode_options() {
+        let agents = acp_session_agents(&json!({"configOptions": [
+            {"id": "model", "options": [{"value": "o/x"}]},
+            {"id": "mode", "options": [
+                {"value": "build", "name": "Build"},
+                {"value": "revisor", "name": "Reviewer", "description": "Revisa cambios."},
+            ]},
+        ]}))
+        .unwrap();
+        assert_eq!(
+            agents,
+            [
+                af_core::ipc::AgenteSesionInfo {
+                    id: "build".into(),
+                    nombre: "Build".into(),
+                    descripcion: String::new(),
+                },
+                af_core::ipc::AgenteSesionInfo {
+                    id: "revisor".into(),
+                    nombre: "Reviewer".into(),
+                    descripcion: "Revisa cambios.".into(),
+                },
+            ]
+        );
+        assert!(acp_session_agents(&json!({"configOptions": []})).is_none());
     }
 
     #[test]

@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use af_core::ipc::{
-    ClaveApi, CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo, Secreto,
+    AgenteSesionInfo, ClaveApi, CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo,
+    Secreto,
 };
 use af_core::model::{
     DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset, PresetId,
@@ -42,6 +43,12 @@ pub(crate) struct Known {
     modelos_ms: Option<u64>,
     limites: Vec<LimiteUso>,
     limites_ms: Option<u64>,
+    /// Los agentes primarios que anunció la CLI. Vacío si aún no los leyó.
+    #[serde(default)]
+    agentes_sesion: Vec<AgenteSesionInfo>,
+    /// Los perfiles dinámicos de Codex; no son modos activables por el protocolo actual.
+    #[serde(default)]
+    perfiles_permisos: Vec<ModoInfo>,
     /// Dónde se encontró la última vez.
     #[serde(default)]
     ejecuta_en: Option<String>,
@@ -57,6 +64,8 @@ impl Default for Known {
             modelos_ms: None,
             limites: Vec::new(),
             limites_ms: None,
+            agentes_sesion: Vec::new(),
+            perfiles_permisos: Vec::new(),
             ejecuta_en: None,
         }
     }
@@ -106,6 +115,20 @@ fn vigentes(limites: &[LimiteUso], ahora_ms: u64) -> Vec<LimiteUso> {
 fn forget_limits(known: &mut Known) {
     known.limites.clear();
     known.limites_ms = None;
+}
+
+/// Solo una lectura presente sustituye lo guardado; un sondeo parcial no borra el resto.
+fn merge_discovered(
+    known: &mut Known,
+    agentes_sesion: Option<Vec<AgenteSesionInfo>>,
+    perfiles_permisos: Option<Vec<ModoInfo>>,
+) {
+    if let Some(agentes) = agentes_sesion {
+        known.agentes_sesion = agentes;
+    }
+    if let Some(perfiles) = perfiles_permisos {
+        known.perfiles_permisos = perfiles;
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -205,7 +228,12 @@ fn info_of(
                 pide_confirmacion: entry.pide_confirmacion,
             })
             .collect(),
-        agentes_sesion: manifest.agentes_sesion.clone(),
+        agentes_sesion: known
+            .filter(|known| !known.agentes_sesion.is_empty())
+            .map_or_else(
+                || manifest.agentes_sesion.clone(),
+                |known| known.agentes_sesion.clone(),
+            ),
         limites: known.map_or_else(Vec::new, |known| vigentes(&known.limites, now_ms())),
         limites_ms: known.and_then(|known| known.limites_ms),
         donde: donde.clone(),
@@ -561,6 +589,7 @@ impl Actor {
     /// Lo que se averiguó. Lo que no se pudo leer conserva lo anterior.
     pub(crate) fn on_probed(&mut self, id: &str, probe: Probe) {
         let known = self.providers.known.entry(id.to_owned()).or_default();
+        merge_discovered(known, probe.agentes_sesion, probe.perfiles_permisos);
         // Un turno ya demostró que funciona: un sondeo que no sabe no lo borra.
         if probe.estado != EstadoProveedor::SinComprobar
             || known.estado == EstadoProveedor::SinInstalar
@@ -824,6 +853,105 @@ mod tests {
         forget_limits(&mut known);
         assert!(known.limites.is_empty());
         assert_eq!(known.limites_ms, None);
+    }
+
+    #[test]
+    fn probed_session_agents_replace_the_manifest_fallback() {
+        let registry = Registry::load(None);
+        let opencode = registry.get("opencode").unwrap();
+        let auto = DondeEjecutar::Automatico;
+        let fallback = info_of(opencode, Some(&Known::default()), false, &auto, false);
+        assert_eq!(fallback.agentes_sesion, opencode.agentes_sesion);
+        assert!(
+            fallback
+                .agentes_sesion
+                .iter()
+                .all(|agent| !agent.descripcion.is_empty())
+        );
+
+        let probed = vec![af_core::ipc::AgenteSesionInfo {
+            id: "revisor".into(),
+            nombre: "Reviewer".into(),
+            descripcion: String::new(),
+        }];
+        let known = Known {
+            agentes_sesion: probed.clone(),
+            ..Known::default()
+        };
+        assert_eq!(
+            info_of(opencode, Some(&known), false, &auto, false).agentes_sesion,
+            probed
+        );
+    }
+
+    #[test]
+    fn discovered_vectors_merge_without_erasing_what_a_probe_did_not_read() {
+        let old_agent = af_core::ipc::AgenteSesionInfo {
+            id: "build".into(),
+            nombre: "Build".into(),
+            descripcion: String::new(),
+        };
+        let old_profile = ModoInfo {
+            id: "profile:old".into(),
+            etiqueta: "old".into(),
+            modo: af_core::model::ModoPermisos::Preguntar,
+            cobertura: "permissionProfile/list".into(),
+            descripcion: String::new(),
+            barrera: false,
+            pide_confirmacion: true,
+        };
+        let mut known = Known {
+            agentes_sesion: vec![old_agent.clone()],
+            perfiles_permisos: vec![old_profile.clone()],
+            ..Known::default()
+        };
+        merge_discovered(&mut known, None, None);
+        assert_eq!(known.agentes_sesion, [old_agent.clone()]);
+        assert_eq!(known.perfiles_permisos, [old_profile.clone()]);
+
+        let new_profile = ModoInfo {
+            id: "profile:new".into(),
+            etiqueta: "new".into(),
+            ..old_profile
+        };
+        merge_discovered(&mut known, Some(Vec::new()), Some(vec![new_profile.clone()]));
+        assert!(known.agentes_sesion.is_empty());
+        assert_eq!(known.perfiles_permisos, [new_profile]);
+    }
+
+    #[test]
+    fn codex_profiles_survive_serde_but_stay_out_of_provider_modes() {
+        let profile = ModoInfo {
+            id: "profile:equipo-custom".into(),
+            etiqueta: "equipo-custom".into(),
+            modo: af_core::model::ModoPermisos::Preguntar,
+            cobertura: "permissionProfile/list".into(),
+            descripcion: "Permisos del equipo.".into(),
+            barrera: false,
+            pide_confirmacion: true,
+        };
+        let known = Known {
+            perfiles_permisos: vec![profile],
+            ..Known::default()
+        };
+        let saved = serde_json::to_string(&known).unwrap();
+        let restored: Known = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.perfiles_permisos, known.perfiles_permisos);
+
+        let registry = Registry::load(None);
+        let info = info_of(
+            registry.get("codex").unwrap(),
+            Some(&restored),
+            false,
+            &DondeEjecutar::Automatico,
+            false,
+        );
+        assert!(
+            !info
+                .modos
+                .iter()
+                .any(|mode| mode.id.starts_with("profile:"))
+        );
     }
 
     #[test]
