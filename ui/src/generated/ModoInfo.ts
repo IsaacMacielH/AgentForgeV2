@@ -6,6 +6,14 @@ import type { ModoPermisos } from "./ModoPermisos";
  */
 export type ModoInfo = { 
 /**
+ * Identificador estable del preajuste dentro del proveedor (`"manual"`, `"approve_for_me"`).
+ */
+id: string, 
+/**
+ * Etiqueta nativa visible en el selector (`"Manual"`, `"Approve for me"`).
+ */
+etiqueta: string, 
+/**
  * El modo.
  */
 modo: ModoPermisos, 
@@ -20,4 +28,8 @@ descripcion: string,
 /**
  * Si la CLI lo hace cumplir.
  */
-barrera: boolean, };
+barrera: boolean, 
+/**
+ * Si elegirlo exige confirmación por conversación y prohíbe guardarlo como predeterminado.
+ */
+pide_confirmacion: boolean, };

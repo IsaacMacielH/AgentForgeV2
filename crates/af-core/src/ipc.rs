@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 53;
+pub const PROTOCOL_VERSION: u32 = 54;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -271,6 +271,12 @@ pub enum Command {
         mode: ModoPermisos,
         /// Acceso total exige confirmarlo por conversación.
         confirmed: bool,
+        /// El preajuste nativo elegido. Sin valor, el canónico de la categoría.
+        #[serde(default)]
+        preset: Option<String>,
+        /// El agente primario de sesión elegido en un proveedor ACP.
+        #[serde(default)]
+        session_agent: Option<String>,
     },
     /// Elige proveedor y modelo. Entre turnos.
     SetAgent {
@@ -1446,10 +1452,29 @@ pub struct ServidorLocal {
     pub del_proyecto: bool,
 }
 
+/// Un agente primario de sesión que anuncia un proveedor ACP (por ejemplo `build` o `plan` en OpenCode).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct AgenteSesionInfo {
+    /// Identificador que recibe el protocolo (`"build"`, `"plan"`, `"revisor"`).
+    pub id: String,
+    /// Nombre visible (`"Build"`, `"Plan"`).
+    pub nombre: String,
+    /// Descripción corta anunciada por la CLI.
+    #[serde(default)]
+    pub descripcion: String,
+}
+
 /// Un modo de permisos en una CLI: lo que hace de verdad.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct ModoInfo {
+    /// Identificador estable del preajuste dentro del proveedor (`"manual"`, `"approve_for_me"`).
+    #[serde(default)]
+    pub id: String,
+    /// Etiqueta nativa visible en el selector (`"Manual"`, `"Approve for me"`).
+    #[serde(default)]
+    pub etiqueta: String,
     /// El modo.
     pub modo: ModoPermisos,
     /// Qué lo implementa, en pocas palabras.
@@ -1458,6 +1483,9 @@ pub struct ModoInfo {
     pub descripcion: String,
     /// Si la CLI lo hace cumplir.
     pub barrera: bool,
+    /// Si elegirlo exige confirmación por conversación y prohíbe guardarlo como predeterminado.
+    #[serde(default)]
+    pub pide_confirmacion: bool,
 }
 
 /// Un texto secreto, como una clave de API. `Debug` no lo muestra: no llega a ningún registro.
@@ -1513,6 +1541,9 @@ pub struct ProviderInfo {
     pub origen_modelos: OrigenModelos,
     /// Sus modos.
     pub modos: Vec<ModoInfo>,
+    /// Sus agentes primarios de sesión, si el protocolo los anuncia.
+    #[serde(default)]
+    pub agentes_sesion: Vec<AgenteSesionInfo>,
     /// Sus límites de uso, si los hay.
     pub limites: Vec<LimiteUso>,
     /// Cuándo se leyeron, en milisegundos desde 1970.
@@ -2071,6 +2102,33 @@ mod tests {
     }
 
     #[test]
+    fn legacy_mode_payloads_fill_native_preset_defaults() {
+        let mode: ModoInfo = serde_json::from_value(serde_json::json!({
+            "modo": "preguntar",
+            "cobertura": "ask",
+            "descripcion": "Pregunta antes de actuar.",
+            "barrera": true
+        }))
+        .unwrap();
+
+        assert_eq!(mode.id, "");
+        assert_eq!(mode.etiqueta, "");
+        assert!(!mode.pide_confirmacion);
+    }
+
+    #[test]
+    fn session_agent_info_round_trips() {
+        let agent = AgenteSesionInfo {
+            id: "revisor".into(),
+            nombre: "Revisor".into(),
+            descripcion: "Revisa cambios".into(),
+        };
+        let json = serde_json::to_string(&agent).unwrap();
+
+        assert_eq!(serde_json::from_str::<AgenteSesionInfo>(&json).unwrap(), agent);
+    }
+
+    #[test]
     fn every_command_round_trips() {
         let commands = [
             Command::Hello {
@@ -2228,6 +2286,8 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 mode: ModoPermisos::AccesoTotal,
                 confirmed: true,
+                preset: Some("bypass_permissions".into()),
+                session_agent: Some("revisor".into()),
             },
             Command::AddGrant {
                 efecto: Efecto::Deny,

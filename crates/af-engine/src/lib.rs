@@ -958,6 +958,8 @@ impl Actor {
                 conversation,
                 mode,
                 confirmed,
+                preset: _,
+                session_agent: _,
             } => self.set_mode(&conversation, mode, confirmed),
             Command::SetAgent {
                 conversation,
@@ -2418,6 +2420,8 @@ impl Actor {
                 }],
                 forma_trabajo: FormaTrabajo::default(),
                 modo_permisos: ModoPermisos::default(),
+                preajuste_permisos: None,
+                agente_sesion: None,
                 agente: choice.0,
                 modelo: choice.1,
                 esfuerzo: choice.2,

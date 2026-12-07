@@ -264,7 +264,15 @@ mode: ModoPermisos,
 /**
  * Acceso total exige confirmarlo por conversación.
  */
-confirmed: boolean, } | { "type": "set_agent", 
+confirmed: boolean, 
+/**
+ * El preajuste nativo elegido. Sin valor, el canónico de la categoría.
+ */
+preset: string | null, 
+/**
+ * El agente primario de sesión elegido en un proveedor ACP.
+ */
+session_agent: string | null, } | { "type": "set_agent", 
 /**
  * La conversación.
  */

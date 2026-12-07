@@ -298,6 +298,8 @@ impl Actor {
             raices: roots.clone(),
             forma_trabajo: FormaTrabajo::Directo,
             modo_permisos,
+            preajuste_permisos: None,
+            agente_sesion: None,
             agente: chosen_agente,
             modelo: chosen_modelo,
             esfuerzo: None,

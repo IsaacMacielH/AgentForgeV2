@@ -1440,6 +1440,8 @@ mod tests {
                 }],
                 forma_trabajo: FormaTrabajo::Directo,
                 modo_permisos: ModoPermisos::Preguntar,
+                preajuste_permisos: None,
+                agente_sesion: None,
                 agente: "claude".into(),
                 modelo: None,
                 esfuerzo: None,

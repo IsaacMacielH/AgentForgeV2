@@ -39,7 +39,7 @@ const CAPTURAS = resolve(AQUI, "../docs/plan/anthill/capturas-reales");
 const PLAZO_MS = 15 * 60_000;
 const TRANQUILOS_MS = 120_000;
 // El del núcleo, crates/af-core/src/ipc.rs.
-const PROTOCOL = 53;
+const PROTOCOL = 54;
 
 // El mensaje de la ficha, tal cual.
 const TAREA =

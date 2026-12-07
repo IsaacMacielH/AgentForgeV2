@@ -618,6 +618,8 @@ impl Actor {
                 forma_trabajo: FormaTrabajo::Directo,
                 // Nunca más que el modo de quien delega, ni que su rol.
                 modo_permisos: mode,
+                preajuste_permisos: None,
+                agente_sesion: None,
                 agente: agent.clone(),
                 modelo: model,
                 esfuerzo: None,

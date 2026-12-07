@@ -47,6 +47,14 @@ forma_trabajo: FormaTrabajo,
  */
 modo_permisos: ModoPermisos, 
 /**
+ * El preajuste nativo elegido dentro del proveedor.
+ */
+preajuste_permisos: string | null, 
+/**
+ * El agente primario de sesión elegido en un proveedor ACP.
+ */
+agente_sesion: string | null, 
+/**
  * Agente: el identificador de su manifiesto.
  */
 agente: string, 

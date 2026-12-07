@@ -745,6 +745,12 @@ pub struct Conversacion {
     pub forma_trabajo: FormaTrabajo,
     /// Modo de permisos.
     pub modo_permisos: ModoPermisos,
+    /// El preajuste nativo elegido dentro del proveedor.
+    #[serde(default)]
+    pub preajuste_permisos: Option<String>,
+    /// El agente primario de sesión elegido en un proveedor ACP.
+    #[serde(default)]
+    pub agente_sesion: Option<String>,
     /// Agente: el identificador de su manifiesto.
     pub agente: String,
     /// Modelo. Sin valor, el predeterminado de la CLI.
@@ -1924,7 +1930,21 @@ mod tests {
             bifurcada_de: None,
             anthill: EquipoAnthill::default(),
             hormiga: None,
+            preajuste_permisos: None,
+            agente_sesion: None,
         }
+    }
+
+    #[test]
+    fn legacy_conversations_without_native_preset_fields_load() {
+        let mut value = serde_json::to_value(conversacion()).unwrap();
+        value.as_object_mut().unwrap().remove("preajuste_permisos");
+        value.as_object_mut().unwrap().remove("agente_sesion");
+
+        let loaded: Conversacion = serde_json::from_value(value).unwrap();
+
+        assert_eq!(loaded.preajuste_permisos, None);
+        assert_eq!(loaded.agente_sesion, None);
     }
 
     #[test]

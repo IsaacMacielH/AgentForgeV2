@@ -26,8 +26,8 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 
 ## Tasks
 
-- T1 — Contratos IPC/modelo y protocolo 54 (S1-S3) — padre — pendiente.
-- T2 — Manifiestos, IDs nativos y agentes estáticos (S4-S5) — padre — pendiente.
+- T1 — Contratos IPC/modelo y protocolo 54 (S1-S3) — padre — hecho: RED/GREEN `af-core` 231/231; propagación compilada en engine/host/storage; `af-engine` 235/235.
+- T2 — Manifiestos, IDs nativos y agentes estáticos (S4-S5) — padre — en curso.
 - T3 — Drivers Codex/ACP y transporte de preset/agente (S6-S7) — padre — pendiente.
 - T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — pendiente.
 - T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — pendiente.
@@ -43,3 +43,4 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - L3 (2026-12-07): Exploración delegada a `gentle-ai-explore`; entregó mapa con referencias y tres precisiones pendientes.
 - L4 (2026-12-07): `codex app-server generate-json-schema --out <tmp>` sin tokens confirmó que `ThreadStartParams` y `TurnStartParams` no tienen campo `permissionProfile`; solo `approvalsReviewer`, `approvalPolicy`, `sandbox`/`sandboxPolicy`. Conforme a la precisión 3, los perfiles extra se guardarán en `Probe`/`Known` y no se mostrarán en el selector.
 - L5 (2026-12-07): Decisión técnica: `Manifest` tendrá `agentes_sesion` estático (`id`, `nombre`, `descripcion`) para OpenCode; `AgenteSesionInfo` no gana `pide_confirmacion`, que se derivará por ID (`build`/`plan` no piden; el resto sí).
+- L6 (2026-12-07): T1 RED observado: `cargo test -p af-core` falló con 11 errores de compilación por los campos/new type aún ausentes. Tras implementar contratos y protocolo 54, GREEN: `af-core` 231/231. Propagación mecánica delegada: `cargo check` de engine/host/storage y `af-engine` 235/235 en verde. `cargo check -p af-storage --tests` sigue fallando por un inicializador previo de `Hormiguero` sin `vista`, fuera de esta tarea.

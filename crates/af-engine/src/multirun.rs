@@ -167,6 +167,8 @@ impl Actor {
                     raices: roots.clone(),
                     forma_trabajo: FormaTrabajo::Directo,
                     modo_permisos: mode,
+                    preajuste_permisos: None,
+                    agente_sesion: None,
                     agente: lane.agente.clone(),
                     modelo: lane.modelo.clone(),
                     esfuerzo: lane.esfuerzo,

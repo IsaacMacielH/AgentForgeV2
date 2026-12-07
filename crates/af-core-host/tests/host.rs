@@ -378,6 +378,8 @@ impl Client {
                 conversation: conversation.clone(),
                 mode,
                 confirmed: true,
+                preset: None,
+                session_agent: None,
             })
             .await,
             CommandResult::Done
@@ -1158,6 +1160,8 @@ async fn full_access_needs_confirmation_and_is_not_a_default() {
             conversation: id.clone(),
             mode: ModoPermisos::AccesoTotal,
             confirmed: false,
+            preset: None,
+            session_agent: None,
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
@@ -2419,6 +2423,8 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
                 conversation: id.clone(),
                 mode: ModoPermisos::Automatico,
                 confirmed: false,
+                preset: None,
+                session_agent: None,
             })
             .await,
         CommandResult::Done
@@ -2470,6 +2476,8 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
                 conversation: id.clone(),
                 mode: ModoPermisos::Automatico,
                 confirmed: false,
+                preset: None,
+                session_agent: None,
             })
             .await,
         CommandResult::Error {
@@ -2582,6 +2590,8 @@ async fn accept_edits_in_opencode_writes_without_a_card_and_a_deny_reaches_its_c
                 conversation: id.clone(),
                 mode: ModoPermisos::AceptarEdiciones,
                 confirmed: false,
+                preset: None,
+                session_agent: None,
             })
             .await,
         CommandResult::Done
@@ -2758,6 +2768,8 @@ async fn read_only_in_agy_is_only_a_request_in_the_prompt() {
                 conversation: id.clone(),
                 mode: ModoPermisos::SoloLectura,
                 confirmed: false,
+                preset: None,
+                session_agent: None,
             })
             .await,
         CommandResult::Done

@@ -161,6 +161,8 @@ impl Actor {
             raices: roots,
             forma_trabajo: FormaTrabajo::Directo,
             modo_permisos: ModoPermisos::SoloLectura,
+            preajuste_permisos: None,
+            agente_sesion: None,
             agente,
             modelo,
             esfuerzo: None,
