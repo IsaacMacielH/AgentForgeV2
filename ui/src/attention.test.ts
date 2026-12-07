@@ -13,6 +13,8 @@ const info = (id: string, turn: TurnState, sinVer = false, updated = 1): Convers
     raices: [],
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
+    preajuste_permisos: null,
+    agente_sesion: null,
     agente: "claude",
     modelo: null,
     esfuerzo: null,

@@ -23,6 +23,8 @@ const info: ConversationInfo = {
     ],
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
+    preajuste_permisos: null,
+    agente_sesion: null,
     agente: "claude",
     modelo: "opus",
     esfuerzo: null,

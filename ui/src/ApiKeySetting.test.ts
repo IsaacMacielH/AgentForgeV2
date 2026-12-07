@@ -17,6 +17,7 @@ const provider = (clave: ProviderInfo["clave"]): ProviderInfo => ({
   esfuerzos_predeterminado: [],
   origen_modelos: "manifiesto",
   modos: [],
+  agentes_sesion: [],
   limites: [],
   limites_ms: null,
   donde: { tipo: "automatico" },

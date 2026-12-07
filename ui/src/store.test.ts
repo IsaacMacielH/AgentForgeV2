@@ -23,6 +23,8 @@ const conversation = (id: string, turn: TurnState = { state: "idle" }): Conversa
     raices: [],
     forma_trabajo: "directo",
     modo_permisos: "preguntar",
+    preajuste_permisos: null,
+    agente_sesion: null,
     agente: "claude",
     modelo: null,
     esfuerzo: null,

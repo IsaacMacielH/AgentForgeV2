@@ -21,6 +21,7 @@ const mockProvider = (id: string, estado: ProviderInfo["estado"] = "disponible")
   esfuerzos_predeterminado: [],
   origen_modelos: "cli",
   modos: [],
+  agentes_sesion: [],
   limites: [],
   limites_ms: null,
   donde: { tipo: "automatico" },

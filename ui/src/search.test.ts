@@ -59,6 +59,8 @@ function info(
       raices: [],
       forma_trabajo: "directo",
       modo_permisos: "preguntar",
+      preajuste_permisos: null,
+      agente_sesion: null,
       agente: "fake",
       modelo: null,
       esfuerzo: null,

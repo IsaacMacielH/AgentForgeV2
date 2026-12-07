@@ -231,6 +231,8 @@ function mkConv(id: string, titulo: string, bifurcada_de: Bifurcacion | null = n
       raices: [],
       forma_trabajo: "directo",
       modo_permisos: "preguntar",
+      preajuste_permisos: null,
+      agente_sesion: null,
       agente: "claude",
       modelo: null,
       esfuerzo: null,

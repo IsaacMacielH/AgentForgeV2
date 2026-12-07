@@ -680,7 +680,7 @@ export function App() {
       setConfirmFull(true);
       return;
     }
-    void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false });
+    void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false, preset: null, session_agent: null });
   };
 
   const espacioId = current?.conversacion.espacio;
@@ -1680,6 +1680,8 @@ export function App() {
                     conversation: selectedId,
                     mode: "acceso_total",
                     confirmed: true,
+                    preset: null,
+                    session_agent: null,
                   });
                 }}
               >
