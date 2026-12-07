@@ -36,6 +36,8 @@ proveedor = "Openference"
 modelo = "GLM-5.3"
 
 [[modos]]
+id = "solo_lectura"
+etiqueta = "Solo lectura"
 modo = "solo_lectura"
 cobertura = "plan, permisos en ask"
 descripcion = "Lee y planifica. No se le ofrece escribir, y un comando pregunta antes."
@@ -44,6 +46,8 @@ modo_sesion = "plan"
 permisos = { edit = "deny", bash = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "preguntar"
+etiqueta = "Preguntar"
 modo = "preguntar"
 cobertura = "ask"
 descripcion = "Pregunta antes de escribir o de ejecutar."
@@ -52,6 +56,8 @@ modo_sesion = "build"
 permisos = { edit = "ask", bash = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "aceptar_ediciones"
+etiqueta = "Aceptar ediciones"
 modo = "aceptar_ediciones"
 cobertura = "edit: allow, resto ask"
 descripcion = "Edita en la carpeta sin preguntar. Pregunta fuera de ella y antes de ejecutar comandos."
@@ -60,6 +66,8 @@ modo_sesion = "build"
 permisos = { edit = "allow", bash = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "acceso_total"
+etiqueta = "Acceso total"
 modo = "acceso_total"
 cobertura = "permisos en allow"
 descripcion = "Sin preguntas. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo."

@@ -36,6 +36,8 @@ config = '.gemini\config\mcp_config.json'
 plazo = "timeoutSeconds"
 
 [[modos]]
+id = "plan"
+etiqueta = "Plan (solo por prompt)"
 modo = "solo_lectura"
 cobertura = "--mode plan, solo por prompt"
 descripcion = "Se le pide que solo lea y planifique. Es una petición, no una barrera."
@@ -44,22 +46,11 @@ argumentos = ["--mode", "plan"]
 prompt = "Modo solo lectura: lee y planifica. No escribas archivos ni ejecutes comandos que cambien nada."
 
 [[modos]]
+id = "turbo"
+etiqueta = "Turbo (Bypass)"
 modo = "preguntar"
 cobertura = "No pregunta"
 descripcion = "Agy no sabe preguntar: actúa sin tarjetas."
 barrera = false
-argumentos = ["--mode", "accept-edits"]
-
-[[modos]]
-modo = "aceptar_ediciones"
-cobertura = "accept-edits"
-descripcion = "Actúa sin tarjetas."
-barrera = false
-argumentos = ["--mode", "accept-edits"]
-
-[[modos]]
-modo = "acceso_total"
-cobertura = "accept-edits"
-descripcion = "Actúa sin tarjetas, igual que en los demás modos. Pide confirmación en cada conversación."
-barrera = false
+pide_confirmacion = false
 argumentos = ["--mode", "accept-edits"]

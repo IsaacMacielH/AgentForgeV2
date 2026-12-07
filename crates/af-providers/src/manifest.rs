@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use af_core::model::ModoPermisos;
+use af_core::{ipc::AgenteSesionInfo, model::ModoPermisos};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -106,6 +106,12 @@ pub struct Esfuerzo {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModoCli {
+    /// Identificador estable del preajuste dentro del proveedor.
+    #[serde(default)]
+    pub id: String,
+    /// Etiqueta nativa visible en el selector.
+    #[serde(default)]
+    pub etiqueta: String,
     /// El modo.
     pub modo: ModoPermisos,
     /// Qué lo implementa, en pocas palabras. Se muestra en Ajustes.
@@ -114,6 +120,9 @@ pub struct ModoCli {
     pub descripcion: String,
     /// Si esta CLI hace cumplir el modo. Nada se presenta como barrera si no lo es.
     pub barrera: bool,
+    /// Si elegirlo exige confirmación por conversación y prohíbe guardarlo como predeterminado.
+    #[serde(default)]
+    pub pide_confirmacion: bool,
     /// Argumentos del modo (`headless-ndjson`).
     #[serde(default)]
     pub argumentos: Vec<String>,
@@ -121,6 +130,12 @@ pub struct ModoCli {
     pub sandbox: Option<String>,
     /// El `approvalPolicy` de `thread/start` (`codex-app-server`).
     pub aprobacion: Option<String>,
+    /// El `approvalsReviewer` de `thread/start` y `turn/start` (`codex-app-server`).
+    #[serde(default)]
+    pub revisor: Option<String>,
+    /// El `ModeKind` de colaboración (`codex-app-server`).
+    #[serde(default)]
+    pub colaboracion: Option<String>,
     /// La opción `mode` de la sesión (`acp`).
     pub modo_sesion: Option<String>,
     /// La sección `permission` de su configuración (`acp`).
@@ -234,15 +249,24 @@ pub struct Manifest {
     pub tui: Option<AjustesTui>,
     /// Su clave de API, si es un proveedor de API.
     pub clave: Option<ClaveManifiesto>,
+    /// Agentes primarios de sesión disponibles sin sondeo.
+    #[serde(default)]
+    pub agentes_sesion: Vec<AgenteSesionInfo>,
     /// Sus modos.
     pub modos: Vec<ModoCli>,
 }
 
 impl Manifest {
-    /// Este modo en esta CLI, si lo tiene.
+    /// El primer preajuste de esta categoría en esta CLI, si lo tiene.
     #[must_use]
     pub fn mode(&self, mode: ModoPermisos) -> Option<&ModoCli> {
         self.modos.iter().find(|entry| entry.modo == mode)
+    }
+
+    /// Un preajuste por su identificador nativo.
+    #[must_use]
+    pub fn preset(&self, id: &str) -> Option<&ModoCli> {
+        self.modos.iter().find(|entry| entry.id == id)
     }
 
     /// Los niveles de esfuerzo que declara para un modelo. Sin modelo, los del predeterminado.
@@ -270,7 +294,25 @@ impl Manifest {
     ///
     /// El motivo si no es válido.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let manifest: Self = toml::from_str(text).map_err(|error| error.to_string())?;
+        let mut manifest: Self = toml::from_str(text).map_err(|error| error.to_string())?;
+        for entry in &mut manifest.modos {
+            let (legacy_id, legacy_label) = match entry.modo {
+                ModoPermisos::SoloLectura => ("solo_lectura", "Solo lectura"),
+                ModoPermisos::Preguntar => ("preguntar", "Preguntar"),
+                ModoPermisos::AceptarEdiciones => ("aceptar_ediciones", "Aceptar ediciones"),
+                ModoPermisos::Automatico => ("automatico", "Automático"),
+                ModoPermisos::AccesoTotal => ("acceso_total", "Acceso total"),
+            };
+            if entry.id.is_empty() {
+                entry.id = legacy_id.to_owned();
+            }
+            if entry.etiqueta.is_empty() {
+                entry.etiqueta = legacy_label.to_owned();
+            }
+            if entry.modo == ModoPermisos::AccesoTotal {
+                entry.pide_confirmacion = true;
+            }
+        }
         let valid = !manifest.id.is_empty()
             && manifest
                 .id
@@ -474,5 +516,66 @@ mod tests {
         ] {
             assert!(claude.mode(mode).is_some(), "{mode:?}");
         }
+    }
+
+    #[test]
+    fn a_manifest_without_preset_ids_still_loads() {
+        let manifest = Manifest::parse(MINIMAL).unwrap();
+        let mode = manifest.mode(ModoPermisos::Preguntar).unwrap();
+
+        assert_eq!(mode.id, "preguntar");
+        assert_eq!(mode.etiqueta, "Preguntar");
+        assert!(!mode.pide_confirmacion);
+    }
+
+    #[test]
+    fn every_built_in_manifest_has_unique_preset_ids_and_labels() {
+        let registry = Registry::load(None);
+        for manifest in registry.all() {
+            let mut ids = std::collections::BTreeSet::new();
+            let mut labels = std::collections::BTreeSet::new();
+            for mode in &manifest.modos {
+                assert!(!mode.id.is_empty(), "{}: id vacío", manifest.id);
+                assert!(!mode.etiqueta.is_empty(), "{}: etiqueta vacía", manifest.id);
+                assert!(ids.insert(&mode.id), "{}: id duplicado {}", manifest.id, mode.id);
+                assert!(
+                    labels.insert(&mode.etiqueta),
+                    "{}: etiqueta duplicada {}",
+                    manifest.id,
+                    mode.etiqueta
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn agy_offers_only_plan_and_turbo_and_defaults_to_turbo_without_confirmation() {
+        let registry = Registry::load(None);
+        let agy = registry.get("agy").unwrap();
+
+        assert_eq!(agy.modos.len(), 2);
+        assert_eq!(agy.modos[0].id, "plan");
+        assert_eq!(agy.modos[0].etiqueta, "Plan (solo por prompt)");
+        assert_eq!(agy.modos[0].modo, ModoPermisos::SoloLectura);
+        assert!(!agy.modos[0].barrera);
+        assert_eq!(agy.modos[1].id, "turbo");
+        assert_eq!(agy.modos[1].etiqueta, "Turbo (Bypass)");
+        assert_eq!(agy.modos[1].modo, ModoPermisos::Preguntar);
+        assert!(!agy.modos[1].pide_confirmacion);
+        assert!(!agy.modos[1].barrera);
+        assert_eq!(agy.modos[1].cobertura, "No pregunta");
+    }
+
+    #[test]
+    fn opencode_declares_static_build_and_plan_session_agents() {
+        let registry = Registry::load(None);
+        let opencode = registry.get("opencode").unwrap();
+
+        assert_eq!(opencode.agentes_sesion.len(), 2);
+        assert_eq!(opencode.agentes_sesion[0].id, "build");
+        assert_eq!(opencode.agentes_sesion[0].nombre, "Build");
+        assert_eq!(opencode.agentes_sesion[1].id, "plan");
+        assert_eq!(opencode.agentes_sesion[1].nombre, "Plan");
+        assert!(registry.get("openference").unwrap().agentes_sesion.is_empty());
     }
 }

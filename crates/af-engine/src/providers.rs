@@ -196,16 +196,16 @@ fn info_of(
             .modos
             .iter()
             .map(|entry| ModoInfo {
-                id: String::new(),
-                etiqueta: String::new(),
+                id: entry.id.clone(),
+                etiqueta: entry.etiqueta.clone(),
                 modo: entry.modo,
                 cobertura: entry.cobertura.clone(),
                 descripcion: entry.descripcion.clone(),
                 barrera: entry.barrera,
-                pide_confirmacion: false,
+                pide_confirmacion: entry.pide_confirmacion,
             })
             .collect(),
-        agentes_sesion: Vec::new(),
+        agentes_sesion: manifest.agentes_sesion.clone(),
         limites: known.map_or_else(Vec::new, |known| vigentes(&known.limites, now_ms())),
         limites_ms: known.and_then(|known| known.limites_ms),
         donde: donde.clone(),

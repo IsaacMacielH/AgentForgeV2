@@ -34,30 +34,40 @@ id = "haiku"
 nombre = "Haiku"
 
 [[modos]]
+id = "plan"
+etiqueta = "Plan"
 modo = "solo_lectura"
 cobertura = "plan"
 descripcion = "Claude planifica y lee. No escribe ni ejecuta."
 barrera = true
 
 [[modos]]
+id = "manual"
+etiqueta = "Manual"
 modo = "preguntar"
 cobertura = "manual con tarjetas"
 descripcion = "Pregunta antes de escribir o de ejecutar un comando que no sea trivial."
 barrera = true
 
 [[modos]]
+id = "accept_edits"
+etiqueta = "Accept edits"
 modo = "aceptar_ediciones"
 cobertura = "acceptEdits con tarjetas"
 descripcion = "Edita en sus carpetas sin preguntar. Pregunta fuera de ellas y antes de ejecutar comandos."
 barrera = true
 
 [[modos]]
+id = "auto"
+etiqueta = "Auto"
 modo = "automatico"
 cobertura = "auto, decide su clasificador"
 descripcion = "Decide el clasificador de Claude, sin tarjetas. Tus reglas de rechazo siguen valiendo."
 barrera = false
 
 [[modos]]
+id = "bypass_permissions"
+etiqueta = "Bypass permissions"
 modo = "acceso_total"
 cobertura = "bypassPermissions"
 descripcion = "Sin preguntas y sin barreras de la CLI. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo."

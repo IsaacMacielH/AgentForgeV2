@@ -34,7 +34,19 @@ estado_env = "XDG_STATE_HOME"
 OPENCODE_DISABLE_PROJECT_CONFIG = "1"
 OPENCODE_CONFIG_PROJECT_DISABLE = "1"
 
+[[agentes_sesion]]
+id = "build"
+nombre = "Build"
+descripcion = "Edita y ejecuta con los permisos elegidos."
+
+[[agentes_sesion]]
+id = "plan"
+nombre = "Plan"
+descripcion = "Planifica y lee sin editar."
+
 [[modos]]
+id = "plan"
+etiqueta = "Plan"
 modo = "solo_lectura"
 cobertura = "plan, permisos en ask"
 descripcion = "OpenCode planifica y lee. Lo que escriba o ejecute se rechaza."
@@ -43,6 +55,8 @@ modo_sesion = "plan"
 permisos = { edit = "ask", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "ask"
+etiqueta = "Ask"
 modo = "preguntar"
 cobertura = "build, ask"
 descripcion = "Pregunta antes de escribir o de ejecutar."
@@ -51,6 +65,8 @@ modo_sesion = "build"
 permisos = { edit = "ask", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "allow_edits"
+etiqueta = "Allow edits"
 modo = "aceptar_ediciones"
 cobertura = "edit: allow, resto ask"
 descripcion = "Edita en la carpeta sin preguntar. Pregunta fuera de ella y antes de ejecutar comandos."
@@ -59,6 +75,8 @@ modo_sesion = "build"
 permisos = { edit = "allow", bash = "ask", webfetch = "ask", task = "ask", external_directory = "ask" }
 
 [[modos]]
+id = "allow_all"
+etiqueta = "Allow all"
 modo = "acceso_total"
 cobertura = "permisos en allow"
 descripcion = "Sin preguntas. Pide confirmación en cada conversación. Tus reglas de rechazo siguen valiendo."

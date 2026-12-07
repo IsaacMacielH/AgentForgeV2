@@ -24,30 +24,52 @@ app_data = ['npm\node_modules\@openai\codex\bin\codex.exe', 'npm\codex.cmd']
 heredar = ["CODEX_HOME", "OPENAI_API_KEY", "OPENAI_BASE_URL"]
 
 [[modos]]
+id = "plan"
+etiqueta = "Plan"
 modo = "solo_lectura"
 cobertura = "read-only, on-request"
 descripcion = "Codex lee, planifica y ejecuta comandos que no escriben. Su sandbox y las reglas no le dejan escribir."
 barrera = true
 sandbox = "read-only"
 aprobacion = "on-request"
+colaboracion = "plan"
 
 [[modos]]
+id = "ask_for_approval"
+etiqueta = "Ask for approval"
 modo = "preguntar"
 cobertura = "workspace-write, untrusted"
 descripcion = "Pregunta antes de escribir o de ejecutar, también dentro de la carpeta."
 barrera = true
 sandbox = "workspace-write"
 aprobacion = "untrusted"
+revisor = "user"
 
 [[modos]]
+id = "ask_on_request"
+etiqueta = "Ask on request"
 modo = "aceptar_ediciones"
 cobertura = "workspace-write, on-request: sin barrera en Windows"
 descripcion = "Escribe y ejecuta comandos sin preguntar. En Windows, su sandbox no impidió escribir fuera de la carpeta."
 barrera = false
 sandbox = "workspace-write"
 aprobacion = "on-request"
+revisor = "user"
 
 [[modos]]
+id = "approve_for_me"
+etiqueta = "Approve for me"
+modo = "automatico"
+cobertura = "workspace-write, on-request, auto_review: sin barrera en Windows"
+descripcion = "El revisor automático de Codex decide sin tarjetas. En Windows, su sandbox no impidió escribir fuera de la carpeta."
+barrera = false
+sandbox = "workspace-write"
+aprobacion = "on-request"
+revisor = "auto_review"
+
+[[modos]]
+id = "full_access"
+etiqueta = "Full access"
 modo = "acceso_total"
 cobertura = "danger-full-access, never"
 descripcion = "Sin preguntas y sin sandbox. Pide confirmación en cada conversación. Tus reglas de rechazo no le llegan."
