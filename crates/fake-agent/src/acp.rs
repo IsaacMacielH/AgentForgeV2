@@ -52,11 +52,15 @@ fn config_options(model: &str) -> Value {
         .map(|value| json!({"value": value, "name": value}))
         .collect();
     efforts.push(json!({"value": "default", "name": "Default"}));
+    let mut modes = vec![
+        json!({"value": "build", "name": "Build"}),
+        json!({"value": "plan", "name": "Plan"}),
+    ];
+    if env::var("AF_FAKE_ACP_CUSTOM_AGENT").as_deref() == Ok("1") {
+        modes.push(json!({"value": "revisor", "name": "Revisor"}));
+    }
     json!([
-        {"id": "mode", "currentValue": "build", "options": [
-            {"value": "build", "name": "Build"},
-            {"value": "plan", "name": "Plan"},
-        ]},
+        {"id": "mode", "currentValue": "build", "options": modes},
         {"id": "model", "currentValue": model, "options": models},
         {"id": "effort", "name": "Effort", "category": "thought_level",
          "currentValue": "default", "options": efforts},

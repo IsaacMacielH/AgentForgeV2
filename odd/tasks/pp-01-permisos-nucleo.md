@@ -32,8 +32,8 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - T4 — Descubrimiento ACP/Codex y persistencia (S8) — padre — hecho: `af-providers` 133/133; `af-engine` 238/238; dos tests de host en verde.
 - T5 — Resolver puro y transiciones de modo/fallback (S9-S10) — padre — hecho: resolver 5 tests; `af-engine` 243/243; dos tests de host actualizados en verde.
 - T6 — Workers, turnos y reglas de seguridad (S10, S14, S16: delegación) — padre — hecho: `af-engine` 243/243; delegación y reparación de preset en host en verde.
-- T7 — Fake-agent, perfiles/agentes de prueba y test de perfil custom (S11-S12, S16) — padre — en curso.
-- T8 — Generados TypeScript y ajustes de compilación (S13) — padre — pendiente.
+- T7 — Fake-agent, perfiles/agentes de prueba y test de perfil custom (S11-S12, S16) — padre — hecho: `fake-agent` 36/36; `af-engine` 243/243; test de perfil custom en verde.
+- T8 — Generados TypeScript y ajustes de compilación (S13) — padre — en curso.
 - T9 — Verificación completa, E2E afectado y cierre del tracker (S15-S18) — padre — pendiente.
 
 ## Log
@@ -50,4 +50,5 @@ Rama: `task/PP-01-permisos-nucleo`. Estrategia de entrega: `ask-on-risk`. Runner
 - L10 (2026-12-07): T4 completado: `Probe` descubre agentes ACP y perfiles Codex; `Known` los persiste; los perfiles extra quedan fuera de `ProviderInfo.modos`. Un primer job se detuvo por invocación accidental del padre y se relanzó una vez. GREEN: `af-providers` 133/133, `af-engine` 238/238, `opencode_probe_discovers_session_agents` y test de estado/modelos/límites de host. Commit T4: `526599d`.
 - L11 (2026-12-07): T5 implementado con RED/GREEN. Los tests de host reprodujeron que reutilizar el ID preset de la CLI anterior convertía el descenso `Automatico → AceptarEdiciones` en `Preguntar`; `set_agent` y `fallback` ahora resuelven por categoría al cambiar de CLI. Añadida y probada guarda monótona contra IDs válidos de categoría superior. GREEN: `af-engine` 243/243 y los dos tests de host de cambio/reserva. Commit T5: `0df8297`.
 - L12 (2026-12-07): Ajuste de plan: el test `a_custom_codex_profile_requires_confirmation_and_still_asks_on_bridge` se mueve a T7 porque necesita `AF_FAKE_CODEX_CUSTOM_PROFILE`; T6 conserva workers, turnos y el test de delegación Claude Auto → OpenCode.
-- L13 (2026-12-07): T6 completado: workers de Orquestar/Anthill y narradores resuelven preset por categoría; misma CLI reutiliza solo un preset válido, distinta CLI nunca hereda confirmación. `begin_turn` repara presets estáticos eliminados y conserva `profile:`. GREEN: `af-engine` 243/243, delegación Claude Auto → OpenCode con denegaciones, reparación tras reinicio y preservación same-CLI.
+- L13 (2026-12-07): T6 completado: workers de Orquestar/Anthill y narradores resuelven preset por categoría; misma CLI reutiliza solo un preset válido, distinta CLI nunca hereda confirmación. `begin_turn` repara presets estáticos eliminados y conserva `profile:`. GREEN: `af-engine` 243/243, delegación Claude Auto → OpenCode con denegaciones, reparación tras reinicio y preservación same-CLI. Commit T6: `21ad949`.
+- L14 (2026-12-07): T7 completado: fake Codex anuncia perfiles base/custom y ecoa reviewer/collaboration; fake ACP anuncia `revisor` condicional. `SetMode` acepta perfiles descubiertos solo con confirmación y el driver los evalúa como `Preguntar` sin campo `permissionProfile`. GREEN: `fake-agent` 36/36, `af-engine` 243/243 y test de host del perfil custom.

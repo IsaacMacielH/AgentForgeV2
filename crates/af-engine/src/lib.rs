@@ -1872,7 +1872,8 @@ impl Actor {
             };
         }
         let chosen = if let Some(manifest) = self.manifest_of(id) {
-            let modes = manifest_modes(&manifest);
+            let mut modes = manifest_modes(&manifest);
+            modes.extend(self.discovered_profiles(&manifest.id));
             let selected = match preset.as_deref() {
                 Some(id) => modes.iter().find(|entry| entry.id == id),
                 None => modes.iter().find(|entry| entry.modo == mode),

@@ -356,6 +356,14 @@ impl Actor {
             .map_or_else(Vec::new, |known| vigentes(&known.limites, now_ms()))
     }
 
+    /// Los perfiles dinámicos descubiertos de una CLI. No forman parte de `ProviderInfo.modos`.
+    pub(crate) fn discovered_profiles(&self, agent: &str) -> Vec<ModoInfo> {
+        self.providers
+            .known
+            .get(agent)
+            .map_or_else(Vec::new, |known| known.perfiles_permisos.clone())
+    }
+
     /// Lo que se muestra de cada proveedor.
     pub(crate) fn provider_infos(&self) -> Vec<ProviderInfo> {
         self.registry

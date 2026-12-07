@@ -185,7 +185,13 @@ fn user_text(prompt: &str) -> &str {
         .trim()
 }
 
-fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Result<u8> {
+fn run_turn(
+    prompt: &str,
+    thread: &str,
+    open: &Value,
+    turn: &Value,
+    delta_ms: u64,
+) -> io::Result<u8> {
     let server = open.pointer("/config/mcp_servers/agentforge");
     let text = match crate::orquesta::handle(server, user_text(prompt))? {
         crate::orquesta::Next::Reply(reply) => {
@@ -233,7 +239,15 @@ fn run_turn(prompt: &str, thread: &str, open: &Value, delta_ms: u64) -> io::Resu
         )?;
         return Ok(3);
     } else if position("args").is_some() {
-        message("msg", &open.to_string(), 1)?;
+        let mut args = open.clone();
+        if let Some(fields) = args.as_object_mut() {
+            for key in ["approvalsReviewer", "collaborationMode"] {
+                if let Some(value) = turn.get(key) {
+                    fields.insert(key.to_owned(), value.clone());
+                }
+            }
+        }
+        message("msg", &args.to_string(), 1)?;
         completed("completed", Value::Null)?;
     } else if position("mcp").is_some() {
         let names = open
@@ -296,6 +310,21 @@ pub fn run() -> io::Result<u8> {
                  ], "defaultReasoningEffort": "medium"},
                 {"id": "oculto", "displayName": "Oculto", "hidden": true},
             ]}}))?,
+            Some("permissionProfile/list") => {
+                let mut profiles = vec![
+                    json!({"id": ":read-only", "allowed": true}),
+                    json!({"id": ":workspace", "allowed": true}),
+                    json!({"id": ":danger-full-access", "allowed": true}),
+                ];
+                if env::var("AF_FAKE_CODEX_CUSTOM_PROFILE").as_deref() == Ok("1") {
+                    profiles.push(json!({
+                        "id": "equipo-custom",
+                        "description": "Permisos del equipo.",
+                        "allowed": true,
+                    }));
+                }
+                send(&json!({"id": id, "result": {"data": profiles, "nextCursor": null}}))?;
+            }
             Some("account/read") => {
                 let account = if env::var_os("FAKE_AGENT_LOGGED_OUT").is_some() {
                     Value::Null
@@ -353,7 +382,7 @@ pub fn run() -> io::Result<u8> {
                 if let (Some(effort), Some(fields)) = (params.get("effort"), open.as_object_mut()) {
                     fields.insert("turnEffort".to_owned(), effort.clone());
                 }
-                let code = run_turn(&prompt, &thread, &open, delta_ms)?;
+                let code = run_turn(&prompt, &thread, &open, &params, delta_ms)?;
                 if code != 0 {
                     return Ok(code);
                 }

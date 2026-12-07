@@ -3046,6 +3046,81 @@ async fn opencode_probe_discovers_session_agents() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_custom_codex_profile_requires_confirmation_and_still_asks_on_bridge() {
+    use af_core::model::EstadoProveedor;
+
+    // Los procesos de proveedor tienen una allowlist: este lanzador fija el conmutador del fake en su entorno.
+    let launcher_dir = tempfile::tempdir().unwrap();
+    let launcher = launcher_dir.path().join("codex-custom.cmd");
+    std::fs::write(
+        &launcher,
+        format!(
+            "@echo off\r\nset AF_FAKE_CODEX_CUSTOM_PROFILE=1\r\n\"{}\" %*\r\n",
+            fake_agent().display()
+        ),
+    )
+    .unwrap();
+    let core = Core::start_discovering(&[("AF_CODEX", launcher.to_str().unwrap())]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    client
+        .wait_probed("codex", EstadoProveedor::Disponible)
+        .await;
+    assert!(
+        !client
+            .provider("codex")
+            .await
+            .modos
+            .iter()
+            .any(|mode| mode.id == "profile:equipo-custom"),
+        "el perfil descubierto no es un preajuste estático del selector"
+    );
+
+    let id = client.conversation_with(&folder, "codex").await;
+    client.set_mode(&id, ModoPermisos::AceptarEdiciones).await;
+    assert_eq!(
+        client.conversation(&id).await.preajuste_permisos.as_deref(),
+        Some("ask_on_request"),
+        "los preajustes estáticos siguen eligiéndose sin confirmación dinámica"
+    );
+    let before = client.conversation(&id).await;
+    let set_profile = |confirmed| Command::SetMode {
+        conversation: id.clone(),
+        mode: ModoPermisos::Preguntar,
+        confirmed,
+        preset: Some("profile:equipo-custom".into()),
+        session_agent: None,
+    };
+    let refused = client.call(set_profile(false)).await;
+    assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
+    let after = client.conversation(&id).await;
+    assert_eq!(after.modo_permisos, before.modo_permisos);
+    assert_eq!(after.preajuste_permisos, before.preajuste_permisos);
+
+    assert_eq!(client.call(set_profile(true)).await, CommandResult::Done);
+    let conversation = client.conversation(&id).await;
+    assert_eq!(conversation.modo_permisos, ModoPermisos::Preguntar);
+    assert_eq!(
+        conversation.preajuste_permisos.as_deref(),
+        Some("profile:equipo-custom")
+    );
+
+    let args = reply_to(&mut client, &id, "args").await;
+    let args: serde_json::Value = serde_json::from_str(&args).unwrap();
+    assert_eq!(args["sandbox"], "workspace-write");
+    assert_eq!(args["approvalPolicy"], "untrusted");
+    assert_eq!(args["approvalsReviewer"], "user");
+    assert!(args.get("collaborationMode").is_none());
+    assert!(args.get("permissionProfile").is_none());
+
+    client.set_mode(&id, ModoPermisos::SoloLectura).await;
+    let args = reply_to(&mut client, &id, "args").await;
+    let args: serde_json::Value = serde_json::from_str(&args).unwrap();
+    assert_eq!(args["collaborationMode"]["mode"], "plan");
+    assert!(args["collaborationMode"]["settings"]["model"].is_string());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_openference_key_is_saved_encrypted_used_and_removed() {
     use af_core::ipc::Secreto;
     use af_core::model::EstadoProveedor;
