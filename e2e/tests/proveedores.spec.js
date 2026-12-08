@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, openSettings, requestClose, say, target, waitDead, chooseMode, modeOptions, openRoots } from "../harness.js";
+import { Entorno, openConversation, openSettings, requestClose, say, target, waitDead, chooseMode, openRoots } from "../harness.js";
 
 const AQUI = dirname(fileURLToPath(import.meta.url));
 const MANIFIESTOS = resolve(AQUI, "../../crates/af-core-host/tests/manifiestos");
@@ -56,6 +56,17 @@ async function elegir(page, proveedor, modelo = "") {
   // Un modelo con niveles de esfuerzo deja el panel abierto para elegirlo.
   if (await page.getByTestId("effort").isVisible()) await page.keyboard.press("Escape");
   await expect(page.getByTestId("agent-panel")).toBeHidden();
+}
+
+async function modeRows(page) {
+  await page.getByTestId("mode-select").click();
+  const menu = page.getByRole("menu", { name: "Modo de permisos" });
+  await menu.waitFor();
+  const rows = await menu
+    .locator('[role="menuitemradio"]')
+    .evaluateAll((items) => items.map((item) => item.dataset.testid));
+  await page.keyboard.press("Escape");
+  return rows;
 }
 
 test("se conversa con cada CLI y el compositor lleva su nombre", async () => {
@@ -121,8 +132,7 @@ test("Agy lleva su aviso siempre, sin tarjetas y sin los modos que no tiene", as
   await expect(page.getByTestId("agent-warning")).toHaveCount(0);
   await elegir(page, "agy");
   await expect(page.getByTestId("agent-warning")).toContainText("no pregunta antes de actuar");
-  const opciones = await modeOptions(page);
-  expect(opciones).not.toContain("Automático");
+  expect(await modeRows(page)).not.toContain("mode-select-automatico");
   await sayDone(page, "edit uno.txt");
   await expect(card(page)).toBeHidden();
   expect(existsSync(join(entorno.carpeta, "uno.txt"))).toBe(true);
@@ -132,13 +142,12 @@ test("Agy lleva su aviso siempre, sin tarjetas y sin los modos que no tiene", as
 test("solo se ofrecen los modos de la CLI, y un modo sin barrera lo dice", async () => {
   const { page } = await entorno.open();
   await openConversation(page);
-  const opciones = () => modeOptions(page);
-  expect(await opciones()).toContain("Automático");
+  expect(await modeRows(page)).toContain("mode-select-automatico");
   await chooseMode(page, "automatico");
   await elegir(page, "opencode");
   await expect(page.getByTestId("mode-select")).toHaveAttribute("data-value", "aceptar_ediciones");
   await expect(page.getByText("no tiene ese modo: la conversación pasa a Allow edits")).toBeVisible();
-  expect(await opciones()).not.toContain("Automático");
+  expect(await modeRows(page)).not.toContain("mode-select-automatico");
   await elegir(page, "codex");
   await chooseMode(page, "aceptar_ediciones");
   await expect(page.getByTestId("mode-warning")).toContainText("no impidió escribir fuera");
