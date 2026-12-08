@@ -226,12 +226,19 @@ describe("aviso de coordinación en Plan", () => {
       label: "Allow all",
       preset: "allow_all",
     });
-    // Sin proveedor no hay preajuste que mirar: el acceso total se sigue confirmando, como siempre.
-    expect(confirmationFor(undefined, "acceso_total", null, null)?.label).toBe("Acceso total");
+    // Sin proveedor no hay preajuste que mirar: el acceso total se sigue confirmando, como siempre, y el
+    // diálogo dice qué concede aunque no haya descripción en el manifiesto.
+    expect(confirmationFor(undefined, "acceso_total", null, null)).toMatchObject({
+      label: "Acceso total",
+      description: "Podrá escribir y ejecutar cualquier cosa sin preguntar.",
+      confirm: "Dar acceso total",
+    });
+    expect(confirmationFor(acp, "acceso_total", "allow_all", null)?.confirm).toBe("Dar acceso total");
     expect(confirmationFor(undefined, "preguntar", null, null)).toBeNull();
     expect(confirmationFor(acp, "preguntar", "ask", "revisor")).toMatchObject({
       label: "Revisor · Ask",
       agent: "revisor",
+      confirm: "Usar Revisor",
     });
     expect(confirmationFor(acp, "preguntar", "ask", "build")).toBeNull();
   });

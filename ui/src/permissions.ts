@@ -170,6 +170,8 @@ export type PendingPermission = {
   agent: string | null;
   label: string;
   description: string;
+  /** Lo que dice el botón que concede el preajuste; el acceso total conserva su texto de siempre. */
+  confirm: string;
 };
 
 /**
@@ -188,16 +190,19 @@ export function confirmationFor(
   const asks = chosen ? chosen.pide_confirmacion : mode === "acceso_total";
   const unknownAgent = agent !== null && agentNeedsConfirmation(agent);
   if (!asks && !unknownAgent) return null;
+  const label = unknownAgent
+    ? `${session?.nombre ?? agent} · ${chosen?.etiqueta ?? modeLabel(mode)}`
+    : (chosen?.etiqueta ?? modeLabel(mode));
   return {
     mode,
     preset,
     agent,
-    label: unknownAgent
-      ? `${session?.nombre ?? agent} · ${chosen?.etiqueta ?? modeLabel(mode)}`
-      : (chosen?.etiqueta ?? modeLabel(mode)),
+    label,
+    // Sin preajuste no hay descripción que enseñar, y el diálogo nunca puede quedarse sin decir qué concede.
     description: unknownAgent
       ? `El agente ${session?.nombre ?? agent} no es uno de los base de ${provider?.nombre ?? "la CLI"}: su comportamiento no está verificado.`
-      : (chosen?.descripcion ?? ""),
+      : chosen?.descripcion || "Podrá escribir y ejecutar cualquier cosa sin preguntar.",
+    confirm: mode === "acceso_total" ? "Dar acceso total" : unknownAgent ? `Usar ${session?.nombre ?? agent}` : `Activar ${label}`,
   };
 }
 

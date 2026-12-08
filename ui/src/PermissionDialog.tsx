@@ -26,7 +26,7 @@ export function PermissionDialog({
             Cancelar
           </Button>
           <Button size="md" variant="destructive" data-testid="full-access-confirm" onClick={() => onConfirm(pending)}>
-            Activar
+            {pending.confirm}
           </Button>
         </>
       }
