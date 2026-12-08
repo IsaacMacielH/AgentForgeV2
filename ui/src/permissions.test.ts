@@ -7,10 +7,12 @@ import {
   activePreset,
   agentNeedsConfirmation,
   composerModeButtonLabel,
+  confirmationFor,
   nextClaudeShiftTabPreset,
   nextOpenCodeTabAgent,
   planCoordinationWarning,
   presetForAgent,
+  presetIdFor,
 } from "./permissions";
 
 const preset = (
@@ -157,6 +159,11 @@ describe("atajos", () => {
     expect(nextOpenCodeTabAgent([], "build")).toBeUndefined();
   });
 
+  it("no mete en la rotación de Claude ningún preajuste que no sea de Claude Desktop", () => {
+    const modos = [...claude(), preset("perfil_seguro", "Perfil seguro", "preguntar")];
+    expect(nextClaudeShiftTabPreset(modos, "auto")?.id).toBe("manual");
+  });
+
   it("al salir de Plan con Tab vuelve al último de escritura solo si no pide confirmación", () => {
     const modos = opencode();
     expect(presetForAgent(modos, "plan", modos[1])?.id).toBe("plan");
@@ -173,6 +180,14 @@ describe("atajos", () => {
     // La conversación venía de Claude (`manual`) y ahora es OpenCode: ese id no existe aquí.
     const claudeManual = claude()[1];
     expect(presetForAgent(opencode(), "build", claudeManual)?.id).toBe("ask");
+  });
+
+  it("solo manda al núcleo el id de un preajuste que el proveedor anuncia", () => {
+    const p = provider({ modos: claude() });
+    expect(presetIdFor(p, p.modos[1])).toBe("manual");
+    const respaldo = { ...claude()[1], id: "preguntar" };
+    expect(presetIdFor(p, respaldo)).toBeNull();
+    expect(presetIdFor(undefined, respaldo)).toBeNull();
   });
 });
 
@@ -202,6 +217,23 @@ describe("aviso de coordinación en Plan", () => {
     expect(planCoordinationWarning(conversation({ forma_trabajo: "directo", modo_permisos: "solo_lectura" }), p)).toBeNull();
     expect(planCoordinationWarning(conversation({ forma_trabajo: "orquestar", modo_permisos: "preguntar" }), p)).toBeNull();
     expect(planCoordinationWarning(conversation({ forma_trabajo: "orquestar", modo_permisos: "solo_lectura" }), undefined)).toBeNull();
+  });
+
+  it("confirma lo que pide confirmación, también sin proveedor cargado", () => {
+    const acp = provider({ id: "opencode", modos: opencode(), agentes_sesion: agentes() });
+    expect(confirmationFor(acp, "preguntar", "ask", null)).toBeNull();
+    expect(confirmationFor(acp, "acceso_total", "allow_all", null)).toMatchObject({
+      label: "Allow all",
+      preset: "allow_all",
+    });
+    // Sin proveedor no hay preajuste que mirar: el acceso total se sigue confirmando, como siempre.
+    expect(confirmationFor(undefined, "acceso_total", null, null)?.label).toBe("Acceso total");
+    expect(confirmationFor(undefined, "preguntar", null, null)).toBeNull();
+    expect(confirmationFor(acp, "preguntar", "ask", "revisor")).toMatchObject({
+      label: "Revisor · Ask",
+      agent: "revisor",
+    });
+    expect(confirmationFor(acp, "preguntar", "ask", "build")).toBeNull();
   });
 
   it("en Agy repite el aviso permanente del manifiesto", () => {

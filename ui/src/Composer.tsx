@@ -85,6 +85,7 @@ import {
   nextOpenCodeTabAgent,
   planCoordinationWarning,
   presetForAgent,
+  presetIdFor,
 } from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workingCount } from "./roles";
@@ -867,7 +868,7 @@ export function Composer({
   /** Aplica un preajuste nativo y recuerda el último de escritura: si pide confirmación, la pide App. */
   const applyPreset = (entry: ModoInfo, agent: string | null) => {
     if (entry.modo !== "solo_lectura") lastWritable.current = entry;
-    onMode(entry.modo, entry.id, agent);
+    onMode(entry.modo, presetIdFor(provider, entry), agent);
   };
   const addSettled = (results: PromiseSettledResult<Attachment>[]) => {
     const accepted = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));

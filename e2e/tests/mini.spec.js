@@ -63,3 +63,34 @@ test("cerrarlo no deja procesos de más", async () => {
   await openBtn.click();
   await expect.poll(() => context.pages().length, { timeout: 15_000 }).toBe(1);
 });
+
+test("el mini chat pide confirmación antes de Acceso total", async () => {
+  const { page, browser } = await entorno.open();
+
+  await openConversation(page);
+  await openSettings(page, "atajos");
+  await page.getByTestId("mini-open").click();
+
+  const context = browser.contexts()[0];
+  await expect.poll(() => context.pages().length, { timeout: 15_000 }).toBe(2);
+  const mini = context.pages().find((candidate) => candidate.url().includes("mini=1"));
+  expect(mini).toBeDefined();
+
+  const modo = mini.getByTestId("mode-select");
+  await expect(modo).toHaveAttribute("data-value", "preguntar");
+  await modo.click();
+  await mini.getByTestId("mode-select-acceso_total").click();
+  const dialogo = mini.getByTestId("full-access-dialog");
+  await expect(dialogo).toBeVisible();
+
+  // Cancelar no cambia nada.
+  await mini.getByTestId("full-access-cancel").click();
+  await expect(dialogo).toHaveCount(0);
+  await expect(modo).toHaveAttribute("data-value", "preguntar");
+
+  // Confirmar sí lo aplica, también desde el mini chat.
+  await modo.click();
+  await mini.getByTestId("mode-select-acceso_total").click();
+  await mini.getByTestId("full-access-confirm").click();
+  await expect(modo).toHaveAttribute("data-value", "acceso_total");
+});

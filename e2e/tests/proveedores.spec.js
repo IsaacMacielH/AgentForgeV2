@@ -163,6 +163,7 @@ test("la cobertura de Ajustes sale de los manifiestos", async () => {
   await expect(celda("codex", "automatico")).toHaveText("workspace-write, on-request, auto_review: sin barrera en Windows");
   await expect(celda("opencode", "aceptar_ediciones")).toHaveText("edit: allow, resto ask");
   await expect(celda("agy", "preguntar")).toHaveText("No pregunta");
+  await expect(page.getByTestId("coverage-label-claude-preguntar")).toHaveText("Manual (Preguntar)");
 });
 
 test("con sondeo: estado, modelos, límites y lo que hay que ejecutar", async () => {

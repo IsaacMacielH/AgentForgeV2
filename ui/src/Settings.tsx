@@ -508,7 +508,7 @@ function Coverage({ providers }: { providers: ProviderInfo[] }) {
                       </span>
                       {entry && (
                         <span data-testid={`coverage-label-${provider.id}-${row.value}`} className="block text-muted-foreground">
-                          {entry.etiqueta}
+                          {entry.etiqueta} ({row.label})
                         </span>
                       )}
                     </td>

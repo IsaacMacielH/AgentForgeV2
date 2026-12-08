@@ -80,7 +80,8 @@ import {
 } from "./icons";
 import { Toolbar } from "./Toolbar";
 import { Button } from "./ui/Button";
-import { agentNeedsConfirmation, modeLabel } from "./permissions";
+import { confirmationFor, type PendingPermission } from "./permissions";
+import { PermissionDialog } from "./PermissionDialog";
 import { Dialog } from "./ui/Dialog";
 import { IconButton } from "./ui/IconButton";
 import { Menu, type MenuItem } from "./ui/Menu";
@@ -202,13 +203,7 @@ export function App() {
   const [choosing, setChoosing] = useState(false);
   /** La pantalla de tareas programadas. */
   const [scheduledOpen, setScheduledOpen] = useState(false);
-  const [pendingPermission, setPendingPermission] = useState<{
-    mode: ModoPermisos;
-    preset: string | null;
-    agent: string | null;
-    label: string;
-    description: string;
-  } | null>(null);
+  const [pendingPermission, setPendingPermission] = useState<PendingPermission | null>(null);
   const [confirmTui, setConfirmTui] = useState(false);
   /** El lanzador de multi-runs, sobre la conversación elegida. */
   const [multiRun, setMultiRun] = useState(false);
@@ -683,24 +678,11 @@ export function App() {
 
   const changeMode = (mode: ModoPermisos, preset: string | null, agent: string | null) => {
     if (!selectedId) return;
-    const cli = providerOf(state, current);
-    const chosen = cli?.modos.find((entry) => (preset ? entry.id === preset : entry.modo === mode));
-    const session = agent ? cli?.agentes_sesion.find((entry) => entry.id === agent) : undefined;
-    // Un preajuste que pide confirmación se pide en cada conversación: `Acceso total` o un perfil descubierto.
-    // Un agente de sesión que no es `build` ni `plan` tampoco se elige sin confirmarlo.
-    const unknownAgent = agent !== null && agentNeedsConfirmation(agent);
-    if (chosen?.pide_confirmacion || unknownAgent) {
-      setPendingPermission({
-        mode,
-        preset,
-        agent,
-        label: unknownAgent
-          ? `${session?.nombre ?? agent} · ${chosen?.etiqueta ?? modeLabel(mode)}`
-          : (chosen?.etiqueta ?? modeLabel(mode)),
-        description: unknownAgent
-          ? `El agente ${session?.nombre ?? agent} no es uno de los base de ${cli?.nombre ?? "la CLI"}: su comportamiento no está verificado.`
-          : (chosen?.descripcion ?? ""),
-      });
+    // Un preajuste que pide confirmación se pide en cada conversación: `Acceso total`, un perfil descubierto
+    // o un agente de sesión que no es `build` ni `plan`.
+    const pending = confirmationFor(providerOf(state, current), mode, preset, agent);
+    if (pending) {
+      setPendingPermission(pending);
       return;
     }
     void run({ type: "set_mode", conversation: selectedId, mode, confirmed: false, preset, session_agent: agent });
@@ -1676,31 +1658,21 @@ export function App() {
         />
       )}
 
-      {pendingPermission && selectedId && (
-        <Dialog
-          testId="full-access-dialog"
-          title={`¿Activar ${pendingPermission.label} en esta conversación?`}
-          description={`${pendingPermission.description} No se guarda como predeterminado.`}
-          onClose={() => setPendingPermission(null)}
-          footer={
-            <>
-              <Button size="md" data-autofocus="" data-testid="full-access-cancel" onClick={() => setPendingPermission(null)}>
-                Cancelar
-              </Button>
-              <Button
-                size="md"
-                variant="destructive"
-                data-testid="full-access-confirm"
-                onClick={() => {
-                  const { mode, preset, agent } = pendingPermission;
-                  setPendingPermission(null);
-                  void run({ type: "set_mode", conversation: selectedId, mode, confirmed: true, preset, session_agent: agent });
-                }}
-              >
-                Activar
-              </Button>
-            </>
-          }
+      {selectedId && (
+        <PermissionDialog
+          pending={pendingPermission}
+          onCancel={() => setPendingPermission(null)}
+          onConfirm={(pending) => {
+            setPendingPermission(null);
+            void run({
+              type: "set_mode",
+              conversation: selectedId,
+              mode: pending.mode,
+              confirmed: true,
+              preset: pending.preset,
+              session_agent: pending.agent,
+            });
+          }}
         />
       )}
 

@@ -80,13 +80,12 @@ function shiftTabSafe(entry: ModoInfo): boolean {
   return !entry.pide_confirmacion && entry.modo !== "acceso_total";
 }
 
-/** El siguiente preajuste de la rotación de Claude. Salta siempre los que piden confirmación. */
+/** El siguiente preajuste de la rotación de Claude. Salta siempre los que piden confirmación, y los
+ * preajustes de otras categorías no entran en la rotación: solo los cuatro de Claude Desktop. */
 export function nextClaudeShiftTabPreset(modos: readonly ModoInfo[], currentId: string): ModoInfo | undefined {
-  const ordered: ModoInfo[] = [];
-  for (const id of [...CLAUDE_ROTATION, ...modos.map((entry) => entry.id)]) {
-    const entry = modos.find((candidate) => candidate.id === id);
-    if (entry && shiftTabSafe(entry) && !ordered.includes(entry)) ordered.push(entry);
-  }
+  const ordered = CLAUDE_ROTATION.map((id) => modos.find((entry) => entry.id === id)).filter(
+    (entry): entry is ModoInfo => entry !== undefined && shiftTabSafe(entry),
+  );
   if (ordered.length === 0) return undefined;
   const at = ordered.findIndex((entry) => entry.id === currentId);
   return ordered[(at + 1) % ordered.length];
@@ -114,6 +113,14 @@ export function nextOpenCodeTabAgent(
 /** Si elegir ese agente pide confirmación: los personalizados, que el núcleo no conoce de antemano. */
 export function agentNeedsConfirmation(id: string): boolean {
   return !OPENCODE_AGENTS.includes(id);
+}
+
+/**
+ * El id que viaja al núcleo. Las filas del respaldo, mientras el proveedor no cargó, llevan el nombre de la
+ * categoría en el `id`; eso no es un preajuste suyo y no se le pide.
+ */
+export function presetIdFor(provider: ProviderInfo | undefined, entry: ModoInfo): string | null {
+  return provider?.modos.some((candidate) => candidate.id === entry.id) ? entry.id : null;
 }
 
 /**
@@ -153,6 +160,44 @@ export function planCoordinationWarning(
     targetPreset,
     targetAgent: (provider?.agentes_sesion.length ?? 0) > 0 ? "build" : null,
     notice: targetPreset.barrera ? null : (provider?.aviso ?? null),
+  };
+}
+
+/** Lo que la interfaz confirma antes de aplicar un preajuste: una vez por conversación y sin guardarse. */
+export type PendingPermission = {
+  mode: ModoPermisos;
+  preset: string | null;
+  agent: string | null;
+  label: string;
+  description: string;
+};
+
+/**
+ * Lo que hay que confirmar antes de aplicar un preajuste, o `null` si no pide confirmación: los preajustes
+ * que la piden y los agentes de sesión que no son `build` ni `plan`.
+ */
+export function confirmationFor(
+  provider: ProviderInfo | undefined,
+  mode: ModoPermisos,
+  preset: string | null,
+  agent: string | null,
+): PendingPermission | null {
+  const chosen = provider?.modos.find((entry) => (preset ? entry.id === preset : entry.modo === mode));
+  const session = agent ? provider?.agentes_sesion.find((entry) => entry.id === agent) : undefined;
+  // Sin proveedor cargado no hay preajuste que mirar: el acceso total se confirma igual, como siempre.
+  const asks = chosen ? chosen.pide_confirmacion : mode === "acceso_total";
+  const unknownAgent = agent !== null && agentNeedsConfirmation(agent);
+  if (!asks && !unknownAgent) return null;
+  return {
+    mode,
+    preset,
+    agent,
+    label: unknownAgent
+      ? `${session?.nombre ?? agent} · ${chosen?.etiqueta ?? modeLabel(mode)}`
+      : (chosen?.etiqueta ?? modeLabel(mode)),
+    description: unknownAgent
+      ? `El agente ${session?.nombre ?? agent} no es uno de los base de ${provider?.nombre ?? "la CLI"}: su comportamiento no está verificado.`
+      : (chosen?.descripcion ?? ""),
   };
 }
 

@@ -5,6 +5,8 @@ import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import { IconOpenInNew } from "./icons";
+import { confirmationFor, type PendingPermission } from "./permissions";
+import { PermissionDialog } from "./PermissionDialog";
 import {
   MINI_CONVERSATION_KEY,
   pickMiniConversation,
@@ -70,6 +72,12 @@ export function MiniChat() {
     return send(command);
   }, []);
 
+  // También aquí un preajuste que pide confirmación se confirma en cada conversación.
+  const [pendingPermission, setPendingPermission] = useState<PendingPermission | null>(null);
+  const provider = chosen
+    ? state.providers.find((known) => known.id === chosen.conversacion.agente)
+    : undefined;
+
   const selectOptions = useMemo(
     () =>
       candidates.map((c) => ({
@@ -125,9 +133,13 @@ export function MiniChat() {
             onOpenTerminal={() => {}}
             onCloseTerminal={() => {}}
             onMode={(modo_permisos: ModoPermisos, preset: string | null, agent: string | null) => {
-              if (activeId) {
-                void send({ type: "set_mode", conversation: activeId, mode: modo_permisos, confirmed: false, preset, session_agent: agent });
+              if (!activeId) return;
+              const pending = confirmationFor(provider, modo_permisos, preset, agent);
+              if (pending) {
+                setPendingPermission(pending);
+                return;
               }
+              void send({ type: "set_mode", conversation: activeId, mode: modo_permisos, confirmed: false, preset, session_agent: agent });
             }}
             onAddRoot={() => {}}
             onOpenFile={() => {}}
@@ -140,6 +152,23 @@ export function MiniChat() {
           />
         )}
       </main>
+      {activeId && (
+        <PermissionDialog
+          pending={pendingPermission}
+          onCancel={() => setPendingPermission(null)}
+          onConfirm={(pending) => {
+            setPendingPermission(null);
+            void send({
+              type: "set_mode",
+              conversation: activeId,
+              mode: pending.mode,
+              confirmed: true,
+              preset: pending.preset,
+              session_agent: pending.agent,
+            });
+          }}
+        />
+      )}
     </div>
   );
 }
