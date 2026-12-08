@@ -31,6 +31,7 @@ import type { CommandResult } from "./generated/CommandResult";
 import type { Equipo } from "./generated/Equipo";
 import type { EquipoAnthill } from "./generated/EquipoAnthill";
 import type { FormaTrabajo } from "./generated/FormaTrabajo";
+import type { ModoInfo } from "./generated/ModoInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { ModeloReserva } from "./generated/ModeloReserva";
 import type { Preset } from "./generated/Preset";
@@ -76,7 +77,15 @@ import {
 import { fileIndexFor, mentionText, rankMentions } from "./mentions";
 import { filterTexts, findText, textsFor, toPickerItems } from "./savedTexts";
 import { inShellMode, shellCommand } from "./shellMode";
-import { MODES, modeLabel } from "./permissions";
+import {
+  activePreset,
+  composerModeButtonLabel,
+  MODES,
+  nextClaudeShiftTabPreset,
+  nextOpenCodeTabAgent,
+  planCoordinationWarning,
+  presetForAgent,
+} from "./permissions";
 import type { Project } from "./projects";
 import { teamRows, workingCount } from "./roles";
 import type { FileEntry } from "./search";
@@ -487,56 +496,116 @@ function WorkMode({
   );
 }
 
-/** Los permisos de la conversación: cada modo con su icono y lo que hace de verdad en esta CLI. */
+/** Los preajustes del respaldo, mientras el proveedor aún no cargó. */
+function fallbackPresets(): ModoInfo[] {
+  return MODES.map((entry) => ({
+    id: entry.value,
+    etiqueta: entry.label,
+    modo: entry.value,
+    cobertura: "",
+    descripcion: entry.description,
+    barrera: true,
+    pide_confirmacion: entry.value === "acceso_total",
+  }));
+}
+
+/** Los preajustes de esta CLI, con el respaldo de siempre si aún no cargó. */
+function permissionPresets(provider: ProviderInfo | undefined): ModoInfo[] {
+  const modes = provider?.modos ?? [];
+  return modes.length > 0 ? modes : fallbackPresets();
+}
+
+/** El preajuste canónico de su categoría es el primero del manifiesto: ese conserva su `data-testid` de siempre. */
+function presetRowId(rows: readonly ModoInfo[], entry: ModoInfo): string {
+  const canonical = rows.find((candidate) => candidate.modo === entry.modo)?.id === entry.id;
+  return `mode-select-${entry.modo}${canonical ? "" : `-${entry.id}`}`;
+}
+
+/**
+ * Los permisos de la conversación: cada preajuste nativo con su nombre, lo que hace en esta CLI y, si no es una
+ * barrera, la etiqueta que lo dice. En un proveedor con agentes de sesión (OpenCode) el mismo menú elige agente
+ * y permisos, porque su `Plan` es un agente de solo lectura.
+ */
 function ModePicker({
-  mode,
+  conversation,
   provider,
   disabled,
-  onMode,
+  lastWritable,
+  onPreset,
 }: {
-  mode: ModoPermisos;
+  conversation: ConversationInfo;
   provider: ProviderInfo | undefined;
   disabled: boolean;
-  onMode: (mode: ModoPermisos) => void;
+  /** El último preajuste de escritura: al salir de `Plan` se vuelve a él si no pide confirmación. */
+  lastWritable: ModoInfo | undefined;
+  onPreset: (preset: ModoInfo, agent: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  // Solo los modos que tiene esta CLI, con lo que hacen de verdad en ella.
-  const modes = provider?.modos ?? [];
-  const options =
-    modes.length > 0
-      ? modes.map((entry) => ({ value: entry.modo, description: entry.descripcion }))
-      : MODES.map((entry) => ({ value: entry.value, description: entry.description }));
-  const items: MenuItem[] = [
-    { kind: "heading", label: "Permisos" },
-    ...options.map(
-      (option): MenuItem => ({
+  const conv = conversation.conversacion;
+  const rows = permissionPresets(provider);
+  const agents = provider?.agentes_sesion ?? [];
+  const preset = activePreset(provider, conv);
+  const label = composerModeButtonLabel(provider, conv);
+  const activeAgent = agents.find((entry) => entry.id === conv.agente_sesion) ?? agents[0];
+  // `Plan` es de solo lectura: mientras esté, los permisos no se eligen.
+  const readOnlyAgent = activeAgent?.id === "plan";
+  const permissionItems: MenuItem[] = rows
+    .filter((entry) => agents.length === 0 || entry.modo !== "solo_lectura")
+    .map(
+      (entry): MenuItem => ({
         kind: "radio",
-        label: modeLabel(option.value),
-        description: option.description,
-        testId: `mode-select-${option.value}`,
-        icon: MODE_ICON[option.value],
-        checked: option.value === mode,
-        onSelect: () => onMode(option.value),
+        label: entry.etiqueta,
+        description: entry.descripcion,
+        testId: presetRowId(rows, entry),
+        icon: MODE_ICON[entry.modo],
+        checked: entry.id === preset?.id,
+        disabled: readOnlyAgent,
+        muted: readOnlyAgent,
+        trailing: entry.barrera ? undefined : "Sin barrera",
+        onSelect: () => onPreset(entry, agents.length > 0 ? (activeAgent?.id ?? null) : null),
       }),
-    ),
-  ];
+    );
+  const agentItems: MenuItem[] = agents.map(
+    (entry): MenuItem => ({
+      kind: "radio",
+      label: entry.nombre,
+      description: entry.descripcion,
+      testId: `mode-select-agent-${entry.id}`,
+      checked: entry.id === activeAgent?.id,
+      onSelect: () => {
+        const target = presetForAgent(rows, entry.id, lastWritable);
+        if (target) onPreset(target, entry.id);
+      },
+    }),
+  );
+  const items: MenuItem[] =
+    agents.length > 0
+      ? [
+          { kind: "heading", label: "Agente" },
+          ...agentItems,
+          { kind: "separator" },
+          { kind: "heading", label: "Permisos" },
+          ...permissionItems,
+        ]
+      : [{ kind: "heading", label: "Permisos" }, ...permissionItems];
   return (
     <>
       <button
         ref={trigger}
         type="button"
         data-testid="mode-select"
-        data-value={mode}
+        data-value={conv.modo_permisos}
+        data-preset={preset?.id}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`Modo de permisos: ${modeLabel(mode)}`}
+        aria-label={`Modo de permisos: ${label}`}
         disabled={disabled}
         onClick={() => setOpen((was) => !was)}
         className={`${pickerPill} ml-auto text-sm`}
       >
-        <span className="flex shrink-0">{MODE_ICON[mode]}</span>
-        {modeLabel(mode)}
+        <span className="flex shrink-0">{MODE_ICON[conv.modo_permisos]}</span>
+        {label}
         <IconChevronUp className="shrink-0" />
       </button>
       {open && (
@@ -619,7 +688,7 @@ export function Composer({
   /** Pone el mensaje en la cola del turno en curso. Resuelve `false` si el núcleo lo rechazó. */
   onQueue: (text: string, attachments: string[]) => Promise<boolean>;
   onStop: () => void;
-  onMode: (mode: ModoPermisos) => void;
+  onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;
   onAddRoot: () => void;
   onRemoveRoot: (root: string) => void;
   onGitInit: (root: string) => void;
@@ -766,7 +835,13 @@ export function Composer({
   const mode = conversation.conversacion.modo_permisos;
   const roots = conversation.conversacion.raices;
   const agent = provider?.nombre ?? "la CLI";
-  const current = provider?.modos.find((entry) => entry.modo === mode);
+  const modos = permissionPresets(provider);
+  // El preajuste nativo de la conversación, y el último de escritura para volver a él desde `Plan`.
+  const current = activePreset(provider, conversation.conversacion);
+  const lastWritable = useRef<ModoInfo | undefined>(
+    current && current.modo !== "solo_lectura" ? current : undefined,
+  );
+  const warning = planCoordinationWarning(conversation.conversacion, provider);
   const noGit = roots.find((candidate) => !candidate.es_git);
   const isWorker = conversation.conversacion.tarea !== null;
   const goalRunning = conversation.conversacion.objetivo?.estado === "activo";
@@ -789,6 +864,11 @@ export function Composer({
   // Con un turno en curso también se adjunta: el mensaje irá a la cola.
   const canAttach = !disabled && !locked;
 
+  /** Aplica un preajuste nativo y recuerda el último de escritura: si pide confirmación, la pide App. */
+  const applyPreset = (entry: ModoInfo, agent: string | null) => {
+    if (entry.modo !== "solo_lectura") lastWritable.current = entry;
+    onMode(entry.modo, entry.id, agent);
+  };
   const addSettled = (results: PromiseSettledResult<Attachment>[]) => {
     const accepted = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     const refused = results.find((result) => result.status === "rejected");
@@ -1086,6 +1166,24 @@ export function Composer({
 
   return (
     <div ref={root} className="mx-auto w-full max-w-[816px] px-6 pb-6">
+      {warning && (
+        <div
+          data-testid="plan-coordination-warning"
+          className="mb-1.5 rounded-md border border-card-border bg-card px-2.5 py-2 text-sm"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 text-warning">{warning.message}</span>
+            <Button data-testid="plan-coordination-fix" onClick={() => applyPreset(warning.targetPreset, warning.targetAgent)}>
+              Cambiar a {warning.targetPreset.etiqueta}
+            </Button>
+          </div>
+          {warning.notice && (
+            <p data-testid="plan-coordination-notice" className="mt-1 text-muted-foreground">
+              {warning.notice}
+            </p>
+          )}
+        </div>
+      )}
       <form
         ref={frame}
         data-testid="composer"
@@ -1269,6 +1367,38 @@ export function Composer({
                   }
                 }
               }
+              // Shift+Tab en Claude y Tab en OpenCode cambian de preajuste o de agente: nunca suben de permisos.
+              if (
+                event.key === "Tab" &&
+                !picker &&
+                !event.nativeEvent.isComposing &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+              ) {
+                const area = event.currentTarget;
+                const selection = text.slice(area.selectionStart, area.selectionEnd);
+                // Una selección de varias líneas es de quien indenta: ahí Tab no cambia nada.
+                if (area.selectionStart === area.selectionEnd || !selection.includes("\n")) {
+                  if (event.shiftKey && conversation.conversacion.agente === "claude") {
+                    const next = nextClaudeShiftTabPreset(modos, current?.id ?? "");
+                    if (next) {
+                      event.preventDefault();
+                      applyPreset(next, null);
+                      return;
+                    }
+                  }
+                  if (!event.shiftKey && (provider?.agentes_sesion.length ?? 0) > 0) {
+                    const next = nextOpenCodeTabAgent(provider?.agentes_sesion ?? [], conversation.conversacion.agente_sesion);
+                    const target = next ? presetForAgent(modos, next.id, lastWritable.current) : undefined;
+                    if (next && target) {
+                      event.preventDefault();
+                      applyPreset(target, next.id);
+                      return;
+                    }
+                  }
+                }
+              }
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 submit();
@@ -1362,7 +1492,13 @@ export function Composer({
               agente={agent}
               sinDatos={provider?.id === "agy"}
             />
-            <ModePicker mode={mode} provider={provider} disabled={disabled} onMode={onMode} />
+            <ModePicker
+              conversation={conversation}
+              provider={provider}
+              disabled={disabled}
+              lastWritable={lastWritable.current}
+              onPreset={applyPreset}
+            />
             {running ? (
               <>
                 <IconButton

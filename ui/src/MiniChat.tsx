@@ -124,9 +124,9 @@ export function MiniChat() {
             onEditRoles={() => {}}
             onOpenTerminal={() => {}}
             onCloseTerminal={() => {}}
-            onMode={(modo_permisos: ModoPermisos) => {
+            onMode={(modo_permisos: ModoPermisos, preset: string | null, agent: string | null) => {
               if (activeId) {
-                void send({ type: "set_mode", conversation: activeId, mode: modo_permisos, confirmed: false, preset: null, session_agent: null });
+                void send({ type: "set_mode", conversation: activeId, mode: modo_permisos, confirmed: false, preset, session_agent: agent });
               }
             }}
             onAddRoot={() => {}}

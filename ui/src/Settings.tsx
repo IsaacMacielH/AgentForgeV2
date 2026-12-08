@@ -496,13 +496,21 @@ function Coverage({ providers }: { providers: ProviderInfo[] }) {
                 {providers.map((provider) => {
                   const entry = provider.modos.find((mode) => mode.modo === row.value);
                   return (
-                    <td
-                      key={provider.id}
-                      data-testid={`coverage-${provider.id}-${row.value}`}
-                      aria-description={entry?.descripcion}
-                      className={`${cell} ${entry && !entry.barrera ? "text-warning" : "text-secondary-foreground"}`}
-                    >
-                      {entry?.cobertura ?? "No aplica"}
+                    <td key={provider.id} className={cell}>
+                      {/* La etiqueta nativa es hermana de la celda de cobertura, nunca parte de su texto: la
+                          cobertura sigue siendo el texto exacto del manifiesto. */}
+                      <span
+                        data-testid={`coverage-${provider.id}-${row.value}`}
+                        aria-description={entry?.descripcion}
+                        className={entry && !entry.barrera ? "text-warning" : "text-secondary-foreground"}
+                      >
+                        {entry?.cobertura ?? "No aplica"}
+                      </span>
+                      {entry && (
+                        <span data-testid={`coverage-label-${provider.id}-${row.value}`} className="block text-muted-foreground">
+                          {entry.etiqueta}
+                        </span>
+                      )}
                     </td>
                   );
                 })}

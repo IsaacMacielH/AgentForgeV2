@@ -58,6 +58,13 @@ export type MenuItem =
       /** Una segunda línea en tono tenue (selector de permisos, inventory.md, 6). */
       description?: string;
       disabled?: boolean;
+      /** Una etiqueta discreta a la derecha, como `Sin barrera` en el selector de permisos. */
+      trailing?: ReactNode;
+      /**
+       * Apagado pero legible: ni acento ni opacidad, para que el texto siga por encima de 3:1
+       * (selector de permisos con un agente de solo lectura).
+       */
+      muted?: boolean;
     }
   /** Un rótulo sin acción que titula las filas siguientes. */
   | { kind: "heading"; label: string }
@@ -330,7 +337,7 @@ export function Menu({
                 data-testid={item.testId}
                 disabled={item.kind === "radio" ? item.disabled : undefined}
                 tabIndex={-1}
-                className={`${MENU_ROW} ${description ? TALL : ""}`}
+                className={`${MENU_ROW} ${description ? TALL : ""} ${item.kind === "radio" && item.muted ? "text-muted-foreground! disabled:opacity-100!" : ""}`}
                 onPointerEnter={(event) => hover(event)}
                 onClick={() => {
                   if (item.kind === "radio") {
@@ -343,6 +350,7 @@ export function Menu({
               >
                 <Icon>{item.icon}</Icon>
                 <Label label={item.label} description={description} />
+                {item.kind === "radio" && item.trailing && <Trail>{item.trailing}</Trail>}
                 {item.checked && (
                   <Trail>
                     <IconCheck />

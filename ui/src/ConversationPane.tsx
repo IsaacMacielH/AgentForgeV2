@@ -72,7 +72,7 @@ export function ConversationPane({
   onOpenTerminal: () => void;
   /** Cierra la terminal donde sigue su CLI. */
   onCloseTerminal: (terminal: string) => void;
-  onMode: (mode: ModoPermisos) => void;
+  onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;
   onAddRoot: () => void;
   /** Abre un archivo de una carpeta suya en el panel de archivos. */
   onOpenFile: (root: string, path: string) => void;
