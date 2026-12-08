@@ -1,6 +1,6 @@
 // Los preajustes nativos de PP-02, contra la ventana real con fake-agent.
 import { expect, test } from "@playwright/test";
-import { Entorno, openConversation, say, chooseMode, modeOptions } from "../harness.js";
+import { Entorno, openConversation, chooseMode, modeOptions } from "../harness.js";
 
 let entorno;
 

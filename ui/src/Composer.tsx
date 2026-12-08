@@ -837,11 +837,13 @@ export function Composer({
   const roots = conversation.conversacion.raices;
   const agent = provider?.nombre ?? "la CLI";
   const modos = permissionPresets(provider);
-  // El preajuste nativo de la conversación, y el último de escritura para volver a él desde `Plan`.
+  // El preajuste nativo de la conversación, y el último de escritura que de verdad llegó a tener: al volver
+  // desde `Plan` se usa ese, no el que se pidió y se canceló en el diálogo de confirmación.
   const current = activePreset(provider, conversation.conversacion);
-  const lastWritable = useRef<ModoInfo | undefined>(
-    current && current.modo !== "solo_lectura" ? current : undefined,
-  );
+  const lastWritable = useRef<ModoInfo | undefined>(undefined);
+  useEffect(() => {
+    if (current && current.modo !== "solo_lectura") lastWritable.current = current;
+  }, [current]);
   const warning = planCoordinationWarning(conversation.conversacion, provider);
   const noGit = roots.find((candidate) => !candidate.es_git);
   const isWorker = conversation.conversacion.tarea !== null;
@@ -865,9 +867,8 @@ export function Composer({
   // Con un turno en curso también se adjunta: el mensaje irá a la cola.
   const canAttach = !disabled && !locked;
 
-  /** Aplica un preajuste nativo y recuerda el último de escritura: si pide confirmación, la pide App. */
+  /** Aplica un preajuste nativo: si pide confirmación, la pide App antes de que llegue a la conversación. */
   const applyPreset = (entry: ModoInfo, agent: string | null) => {
-    if (entry.modo !== "solo_lectura") lastWritable.current = entry;
     onMode(entry.modo, presetIdFor(provider, entry), agent);
   };
   const addSettled = (results: PromiseSettledResult<Attachment>[]) => {
