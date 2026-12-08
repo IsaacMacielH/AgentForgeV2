@@ -1976,14 +1976,8 @@ impl Actor {
         let conversation = &mut state.info.conversacion;
         let changed = conversation.agente != agent;
         let previous_mode = conversation.modo_permisos;
-        let resolved = changed.then(|| {
-            resolve_preset(
-                &manifest_modes(&manifest),
-                previous_mode,
-                None,
-                false,
-            )
-        });
+        let resolved =
+            changed.then(|| resolve_preset(&manifest_modes(&manifest), previous_mode, None, false));
         let chosen = (agent.clone(), model.clone(), effort.clone());
         conversation.agente = agent;
         conversation.modelo = model;
@@ -2299,7 +2293,7 @@ impl Actor {
         category: ModoPermisos,
     ) -> af_core::ipc::ModoInfo {
         let confirmed = (parent.agente == worker.id)
-            .then(|| parent.preajuste_permisos.as_deref())
+            .then_some(parent.preajuste_permisos.as_deref())
             .flatten()
             .and_then(|id| self.registry.get(&parent.agente)?.preset(id))
             .filter(|preset| preset.modo == parent.modo_permisos);

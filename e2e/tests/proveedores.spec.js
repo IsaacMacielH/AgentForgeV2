@@ -135,10 +135,11 @@ test("solo se ofrecen los modos de la CLI, y un modo sin barrera lo dice", async
   const opciones = () => modeOptions(page);
   expect(await opciones()).toContain("Automático");
   await chooseMode(page, "automatico");
-  await elegir(page, "codex");
-  await expect(page.getByTestId("mode-select")).toHaveAttribute("data-value", "preguntar");
-  await expect(page.getByText("no tiene ese modo: la conversación pasa a Preguntar")).toBeVisible();
+  await elegir(page, "opencode");
+  await expect(page.getByTestId("mode-select")).toHaveAttribute("data-value", "aceptar_ediciones");
+  await expect(page.getByText("no tiene ese modo: la conversación pasa a Allow edits")).toBeVisible();
   expect(await opciones()).not.toContain("Automático");
+  await elegir(page, "codex");
   await chooseMode(page, "aceptar_ediciones");
   await expect(page.getByTestId("mode-warning")).toContainText("no impidió escribir fuera");
 });
@@ -150,7 +151,7 @@ test("la cobertura de Ajustes sale de los manifiestos", async () => {
   const celda = (id, modo) => page.getByTestId(`coverage-${id}-${modo}`);
   await expect(celda("claude", "preguntar")).toHaveText("manual con tarjetas");
   await expect(celda("codex", "preguntar")).toHaveText("workspace-write, untrusted");
-  await expect(celda("codex", "automatico")).toHaveText("No aplica");
+  await expect(celda("codex", "automatico")).toHaveText("workspace-write, on-request, auto_review: sin barrera en Windows");
   await expect(celda("opencode", "aceptar_ediciones")).toHaveText("edit: allow, resto ask");
   await expect(celda("agy", "preguntar")).toHaveText("No pregunta");
 });

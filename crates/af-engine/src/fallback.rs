@@ -181,12 +181,7 @@ impl Actor {
             let conversation = &mut conv_state.info.conversacion;
             let previous_mode = conversation.modo_permisos;
             let resolved = manifest.as_ref().map(|manifest| {
-                resolve_preset(
-                    &manifest_modes(manifest),
-                    previous_mode,
-                    None,
-                    false,
-                )
+                resolve_preset(&manifest_modes(manifest), previous_mode, None, false)
             });
             conversation.agente.clone_from(&fallback.agente);
             conversation.modelo.clone_from(&fallback.modelo);

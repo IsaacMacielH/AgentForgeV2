@@ -1101,30 +1101,22 @@ mod bridge_tests {
         assert_eq!(turn["params"]["approvalsReviewer"], "user");
         assert!(!sent.contains("permissionProfile"));
 
-        let (thread, turn, _) =
-            codex_native_start(ModoPermisos::AccesoTotal, "ya-no-existe");
+        let (thread, turn, _) = codex_native_start(ModoPermisos::AccesoTotal, "ya-no-existe");
         assert_eq!(thread["params"]["sandbox"], "danger-full-access");
         assert_eq!(thread["params"]["approvalPolicy"], "never");
         assert!(thread["params"].get("approvalsReviewer").is_none());
         assert!(turn["params"].get("approvalsReviewer").is_none());
     }
 
-    fn acp_native_mode(
-        mode: ModoPermisos,
-        preset: &str,
-        session_agent: &str,
-    ) -> (Value, Value) {
+    fn acp_native_mode(mode: ModoPermisos, preset: &str, session_agent: &str) -> (Value, Value) {
         let mut plan = native_plan("opencode", mode, Some(preset), Some(session_agent));
-        let config = EnvSpec::allowlist_from(
-            TargetOs::Windows,
-            Vec::<(OsString, OsString)>::new(),
-        )
-        .plus(plan.env.clone())
-        .build()
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case("OPENCODE_CONFIG_CONTENT"))
-        .map(|(_, value)| serde_json::from_str(&value.to_string_lossy()).unwrap())
-        .unwrap();
+        let config = EnvSpec::allowlist_from(TargetOs::Windows, Vec::<(OsString, OsString)>::new())
+            .plus(plan.env.clone())
+            .build()
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("OPENCODE_CONFIG_CONTENT"))
+            .map(|(_, value)| serde_json::from_str(&value.to_string_lossy()).unwrap())
+            .unwrap();
         let sent = stdin_of(
             &mut plan.driver,
             &[
@@ -1142,19 +1134,15 @@ mod bridge_tests {
 
     #[test]
     fn acp_session_agent_overrides_only_the_mode_outside_read_only() {
-        let (mode, config) = acp_native_mode(
-            ModoPermisos::AceptarEdiciones,
-            "allow_edits",
-            "revisor",
-        );
+        let (mode, config) =
+            acp_native_mode(ModoPermisos::AceptarEdiciones, "allow_edits", "revisor");
         assert_eq!(mode["params"]["configId"], "mode");
         assert_eq!(mode["params"]["value"], "revisor");
         assert_eq!(config["permission"]["edit"], "allow");
         assert_eq!(config["permission"]["bash"], "ask");
         assert_eq!(config["permission"]["external_directory"], "ask");
 
-        let (mode, config) =
-            acp_native_mode(ModoPermisos::SoloLectura, "plan", "revisor");
+        let (mode, config) = acp_native_mode(ModoPermisos::SoloLectura, "plan", "revisor");
         assert_eq!(mode["params"]["value"], "plan");
         assert_eq!(config["permission"]["edit"], "ask");
         assert_eq!(config["permission"]["bash"], "ask");

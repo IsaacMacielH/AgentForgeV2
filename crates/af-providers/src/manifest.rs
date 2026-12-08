@@ -537,7 +537,12 @@ mod tests {
             for mode in &manifest.modos {
                 assert!(!mode.id.is_empty(), "{}: id vacío", manifest.id);
                 assert!(!mode.etiqueta.is_empty(), "{}: etiqueta vacía", manifest.id);
-                assert!(ids.insert(&mode.id), "{}: id duplicado {}", manifest.id, mode.id);
+                assert!(
+                    ids.insert(&mode.id),
+                    "{}: id duplicado {}",
+                    manifest.id,
+                    mode.id
+                );
                 assert!(
                     labels.insert(&mode.etiqueta),
                     "{}: etiqueta duplicada {}",
@@ -576,6 +581,12 @@ mod tests {
         assert_eq!(opencode.agentes_sesion[0].nombre, "Build");
         assert_eq!(opencode.agentes_sesion[1].id, "plan");
         assert_eq!(opencode.agentes_sesion[1].nombre, "Plan");
-        assert!(registry.get("openference").unwrap().agentes_sesion.is_empty());
+        assert!(
+            registry
+                .get("openference")
+                .unwrap()
+                .agentes_sesion
+                .is_empty()
+        );
     }
 }

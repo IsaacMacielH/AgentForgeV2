@@ -128,12 +128,7 @@ mod tests {
 
     #[test]
     fn automatico_steps_down_to_accept_edits_on_provider_without_auto() {
-        let chosen = resolve_preset(
-            &opencode_modes(),
-            ModoPermisos::Automatico,
-            None,
-            false,
-        );
+        let chosen = resolve_preset(&opencode_modes(), ModoPermisos::Automatico, None, false);
 
         assert_eq!(chosen.id, "allow_edits");
         assert_eq!(chosen.modo, ModoPermisos::AceptarEdiciones);
@@ -144,12 +139,8 @@ mod tests {
     fn unconfirmed_full_access_never_transfers_across_clis() {
         let with_edits = opencode_modes();
         for requested_id in [None, Some("allow_all")] {
-            let chosen = resolve_preset(
-                &with_edits,
-                ModoPermisos::AccesoTotal,
-                requested_id,
-                false,
-            );
+            let chosen =
+                resolve_preset(&with_edits, ModoPermisos::AccesoTotal, requested_id, false);
 
             assert_eq!(chosen.id, "allow_edits", "preset: {requested_id:?}");
             assert_eq!(chosen.modo, ModoPermisos::AceptarEdiciones);
@@ -161,12 +152,7 @@ mod tests {
             mode("ask", ModoPermisos::Preguntar, false),
             mode("plan", ModoPermisos::SoloLectura, false),
         ];
-        let chosen = resolve_preset(
-            &without_edits,
-            ModoPermisos::AccesoTotal,
-            None,
-            false,
-        );
+        let chosen = resolve_preset(&without_edits, ModoPermisos::AccesoTotal, None, false);
         assert_eq!(chosen.id, "ask");
         assert!(!chosen.pide_confirmacion);
 
@@ -209,6 +195,20 @@ mod tests {
     }
 
     #[test]
+    fn role_cap_wins_even_when_full_access_was_confirmed() {
+        let modes = vec![
+            mode("ask", ModoPermisos::Preguntar, false),
+            mode("auto", ModoPermisos::Automatico, false),
+            mode("full", ModoPermisos::AccesoTotal, true),
+        ];
+
+        let chosen = resolve_preset(&modes, ModoPermisos::Automatico, Some("full"), true);
+
+        assert_eq!(chosen.id, "auto");
+        assert_eq!(chosen.modo, ModoPermisos::Automatico);
+    }
+
+    #[test]
     fn mismatched_preset_never_raises_the_requested_category() {
         let modes = vec![
             mode("allow_all", ModoPermisos::AccesoTotal, true),
@@ -216,12 +216,7 @@ mod tests {
             mode("plan", ModoPermisos::SoloLectura, false),
         ];
 
-        let chosen = resolve_preset(
-            &modes,
-            ModoPermisos::Preguntar,
-            Some("allow_all"),
-            true,
-        );
+        let chosen = resolve_preset(&modes, ModoPermisos::Preguntar, Some("allow_all"), true);
 
         assert_eq!(chosen.id, "ask");
         assert_eq!(chosen.modo, ModoPermisos::Preguntar);

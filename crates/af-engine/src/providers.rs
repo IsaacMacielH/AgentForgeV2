@@ -914,15 +914,21 @@ mod tests {
             ..Known::default()
         };
         merge_discovered(&mut known, None, None);
-        assert_eq!(known.agentes_sesion, [old_agent.clone()]);
-        assert_eq!(known.perfiles_permisos, [old_profile.clone()]);
+        assert_eq!(known.agentes_sesion.len(), 1);
+        assert_eq!(known.agentes_sesion[0], old_agent);
+        assert_eq!(known.perfiles_permisos.len(), 1);
+        assert_eq!(known.perfiles_permisos[0], old_profile);
 
         let new_profile = ModoInfo {
             id: "profile:new".into(),
             etiqueta: "new".into(),
             ..old_profile
         };
-        merge_discovered(&mut known, Some(Vec::new()), Some(vec![new_profile.clone()]));
+        merge_discovered(
+            &mut known,
+            Some(Vec::new()),
+            Some(vec![new_profile.clone()]),
+        );
         assert!(known.agentes_sesion.is_empty());
         assert_eq!(known.perfiles_permisos, [new_profile]);
     }

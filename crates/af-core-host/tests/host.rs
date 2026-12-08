@@ -2447,8 +2447,14 @@ async fn changing_the_cli_says_it_starts_without_the_history_and_lowers_the_mode
         .into_iter()
         .find(|info| info.conversacion.id == id)
         .unwrap();
-    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::AceptarEdiciones);
-    assert_eq!(info.conversacion.preajuste_permisos.as_deref(), Some("allow_edits"));
+    assert_eq!(
+        info.conversacion.modo_permisos,
+        ModoPermisos::AceptarEdiciones
+    );
+    assert_eq!(
+        info.conversacion.preajuste_permisos.as_deref(),
+        Some("allow_edits")
+    );
     assert_eq!(info.conversacion.modelo.as_deref(), Some("modelo-falso"));
     let all = format!("{:?}", client.messages(&id).await);
     assert!(all.contains("Empieza sin el historial"), "{all}");
@@ -2523,10 +2529,7 @@ barrera = true
 "##,
     )
     .unwrap();
-    let mut core = Core::start_with(&[(
-        "AF_PROVIDERS_DIR",
-        providers.path().to_str().unwrap(),
-    )]);
+    let mut core = Core::start_with(&[("AF_PROVIDERS_DIR", providers.path().to_str().unwrap())]);
     let folder = project(&core);
     let mut client = core.client().await;
     let id = client.conversation_with(&folder, "agente-de-prueba").await;
@@ -2552,7 +2555,10 @@ barrera = true
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
     let conversation = client.conversation(&id).await;
     assert_eq!(conversation.modo_permisos, ModoPermisos::Preguntar);
-    assert_eq!(conversation.preajuste_permisos.as_deref(), Some("preguntar"));
+    assert_eq!(
+        conversation.preajuste_permisos.as_deref(),
+        Some("preguntar")
+    );
     let messages = format!("{:?}", client.messages(&id).await);
     assert!(messages.contains("automatico_temporal"), "{messages}");
     assert!(messages.contains("ya no existe"), "{messages}");
@@ -4564,7 +4570,11 @@ async fn a_claude_auto_coordinator_delegating_to_opencode_keeps_denials_and_step
         .orchestrator(&folder, "claude", ModoPermisos::Automatico)
         .await;
     assert_eq!(
-        client.conversation(&boss).await.preajuste_permisos.as_deref(),
+        client
+            .conversation(&boss)
+            .await
+            .preajuste_permisos
+            .as_deref(),
         Some("auto")
     );
 
@@ -4588,9 +4598,16 @@ async fn a_claude_auto_coordinator_delegating_to_opencode_keeps_denials_and_step
     assert_eq!(worker.raices[0].ruta, folder.to_string_lossy());
     let messages = client.messages(&tasks[0].conversacion).await;
     assert!(
-        messages.iter().flat_map(|message| &message.partes).any(
-            |part| matches!(part, Parte::ToolCall { ok: Some(false), .. })
-        ),
+        messages
+            .iter()
+            .flat_map(|message| &message.partes)
+            .any(|part| matches!(
+                part,
+                Parte::ToolCall {
+                    ok: Some(false),
+                    ..
+                }
+            )),
         "{messages:#?}"
     );
     assert!(client.snapshot().await.approvals.is_empty());
@@ -12582,8 +12599,14 @@ async fn a_fallback_to_another_cli_does_not_keep_full_access() {
         .find(|c| c.conversacion.id == id)
         .unwrap();
     assert_eq!(info.conversacion.agente, "codex");
-    assert_eq!(info.conversacion.modo_permisos, ModoPermisos::AceptarEdiciones);
-    assert_eq!(info.conversacion.preajuste_permisos.as_deref(), Some("ask_on_request"));
+    assert_eq!(
+        info.conversacion.modo_permisos,
+        ModoPermisos::AceptarEdiciones
+    );
+    assert_eq!(
+        info.conversacion.preajuste_permisos.as_deref(),
+        Some("ask_on_request")
+    );
 
     let msgs = client.messages(&id).await;
     let agent_msgs: Vec<_> = msgs

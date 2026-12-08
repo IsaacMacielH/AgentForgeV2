@@ -2125,7 +2125,10 @@ mod tests {
         };
         let json = serde_json::to_string(&agent).unwrap();
 
-        assert_eq!(serde_json::from_str::<AgenteSesionInfo>(&json).unwrap(), agent);
+        assert_eq!(
+            serde_json::from_str::<AgenteSesionInfo>(&json).unwrap(),
+            agent
+        );
     }
 
     #[test]
