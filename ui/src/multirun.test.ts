@@ -43,6 +43,7 @@ const provider = (id: string, over: Partial<ProviderInfo> = {}): ProviderInfo =>
   version_cli: null,
   comandos: [],
   novedad: null,
+  admite_steer: false,
   ...over,
 });
 

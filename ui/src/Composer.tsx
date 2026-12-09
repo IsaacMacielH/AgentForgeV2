@@ -103,6 +103,7 @@ import {
 import { ProviderNews } from "./ProviderNews";
 import { teamRows, workingCount } from "./roles";
 import type { FileEntry } from "./search";
+import { canSteerNow } from "./steer";
 import { isBusy } from "./store";
 import { TeamPicker } from "./Team";
 import { applyTrigger, findTrigger, type Trigger, type TriggerChar } from "./triggers";
@@ -881,6 +882,13 @@ export function Composer({
   const warning = planCoordinationWarning(conversation.conversacion, provider);
   const noGit = roots.find((candidate) => !candidate.es_git);
   const isWorker = conversation.conversacion.tarea !== null;
+  // Enviar ahora, en caliente dentro del turno (`PP-10`): solo corriendo, con un proveedor que lo
+  // admite y fuera de un hilo de worker (de Orquestar o de un hormiguero, que es de solo lectura).
+  const steerOk = canSteerNow({
+    turn: conversation.turn,
+    admiteSteer: provider?.admite_steer,
+    esWorker: isWorker || conversation.conversacion.hormiga !== null,
+  });
   const goalRunning = conversation.conversacion.objetivo?.estado === "activo";
   const goalLabel = !canUseGoals
     ? "Los objetivos necesitan un modelo auxiliar (Ajustes → Proveedores)"
@@ -1333,6 +1341,28 @@ export function Composer({
     }
   };
 
+  // Enviar ahora (`PP-10`): el texto entra en el turno en curso, sin pasar por la cola. Solo texto:
+  // con adjuntos en el campo, el botón se apaga y Enter sigue mandándolos a la cola.
+  const steerNow = () => {
+    if (!steerOk || blocked || !text.trim() || attachments.length > 0) return;
+    closePicker();
+    const sentText = text;
+    if (draftTimer.current !== null) {
+      clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+    setText("");
+    void send({ type: "steer_message", conversation: id, text: sentText }).then((result) => {
+      if (result.type === "error") {
+        toast({ title: result.message, tone: "error" });
+        setText((current) => current || sentText);
+        return;
+      }
+      saveDraft(id, "");
+      saveHistory(pushSent(loadHistory(), sentText));
+    });
+  };
+
   const submit = () => {
     if (blocked || !hasContent) return;
     closePicker();
@@ -1586,6 +1616,21 @@ export function Composer({
               if (pickerTrigger.current) closePicker();
             }}
             onKeyDown={(event) => {
+              // Ctrl+Enter envía ahora, en caliente dentro del turno (`PP-10`); Enter a secas sigue
+              // encolando. Solo manda si enviar ahora está ofrecido; si no, cae al Enter de siempre.
+              if (
+                steerOk &&
+                event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey &&
+                !event.metaKey &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing
+              ) {
+                event.preventDefault();
+                steerNow();
+                return;
+              }
               // Con el selector abierto, sus teclas van antes que todo lo demás; el foco no sale del campo.
               if (picker && !event.nativeEvent.isComposing) {
                 const count = picker.items.length;
@@ -1808,6 +1853,17 @@ export function Composer({
                 >
                   <IconStop className="text-error" />
                 </IconButton>
+                {/* Enviar ahora, junto a encolar (`PP-10`): inyecta en el turno en curso. */}
+                {steerOk && (
+                  <Button
+                    variant="secondary"
+                    data-testid="steer-message-button"
+                    disabled={blocked || !text.trim() || attachments.length > 0}
+                    onClick={steerNow}
+                  >
+                    Enviar ahora
+                  </Button>
+                )}
                 {/* Con algo escrito, a la derecha de detener, el botón que lo pone en cola. */}
                 {hasContent && (
                   <button

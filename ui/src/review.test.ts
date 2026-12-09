@@ -31,6 +31,7 @@ const mockProvider = (id: string, estado: ProviderInfo["estado"] = "disponible")
   version_cli: null,
   comandos: [],
   novedad: null,
+  admite_steer: false,
 });
 
 describe("defaultReviewer", () => {
