@@ -19,6 +19,32 @@ use crate::plan_steps::steps_from;
 /// Una concesión de ruta solo puede responder sin tarjeta si sabe qué archivo se toca, y un comando no lo dice.
 const EDIT_TOOL_HINT: &str = "Para crear o editar archivos usa tu herramienta de edición (apply_patch), también fuera del directorio de trabajo. No escribas archivos con comandos de shell: cada comando pide permiso al usuario.";
 
+/// Una skill de Codex que viaja como `UserInput::Skill` en `turn/start` (`PP-06`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexSkillRef {
+    /// Su nombre (`"accesibilidad"`).
+    pub name: String,
+    /// Su `SKILL.md` en disco, tal como lo guarda el catálogo (`ruta_skill` de `PP-04`).
+    pub path: String,
+}
+
+/// Lo que se le pide a `app-server` en un turno: un prompt normal o una operación estructurada.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum CodexOperation {
+    /// Un turno de prompt (`turn/start`), con las skills nativas que traiga el turno.
+    #[default]
+    Prompt,
+    /// Compactar el hilo (`thread/compact/start` tras `thread/resume`).
+    Compact,
+    /// Revisar con el revisor nativo (`review/start` tras abrir el hilo).
+    Review {
+        /// Rama, commit o instrucción opcional; sin valor, los cambios sin confirmar.
+        target: Option<String>,
+    },
+    /// Revertir el último turno del hilo (`thread/revert`).
+    RevertLastTurn,
+}
+
 /// Lo que necesita un turno.
 #[derive(Debug, Clone, Default)]
 pub struct CodexTurn {
@@ -50,6 +76,10 @@ pub struct CodexTurn {
     pub extra_mcp: Vec<crate::driver::ExtraMcp>,
     /// Sin sus subagentes: al orquestar solo se delega con `delegate_task`.
     pub no_subagents: bool,
+    /// La operación de este turno (`Prompt` por defecto, o una acción `PP-06`).
+    pub operation: CodexOperation,
+    /// Las skills que viajan tipadas como `UserInput::Skill`, antes del texto.
+    pub native_skills: Vec<CodexSkillRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +88,9 @@ enum Request {
     ModelList,
     OpenThread,
     TurnStart,
+    CompactStart,
+    ReviewStart,
+    RevertThread,
 }
 
 /// Una petición de permiso sin responder.
@@ -314,11 +347,56 @@ impl CodexDriver {
                     return self.fail("Codex no devolvió el hilo.");
                 };
                 self.thread = Some(thread.to_owned());
+                let started = event(AgentEvent::SessionStarted {
+                    session_id: thread.to_owned(),
+                });
+                // Las acciones estructuradas no abren un turno de texto: van por su método.
+                match &self.turn.operation {
+                    CodexOperation::Compact => {
+                        let start = self.call(
+                            Request::CompactStart,
+                            "thread/compact/start",
+                            &json!({"threadId": thread}),
+                        );
+                        return vec![started, start];
+                    }
+                    CodexOperation::Review { target } => {
+                        let mut params = json!({"threadId": thread});
+                        if let Some(target) =
+                            target.as_deref().map(str::trim).filter(|t| !t.is_empty())
+                        {
+                            params["target"] = json!(target);
+                        }
+                        let start = self.call(Request::ReviewStart, "review/start", &params);
+                        return vec![started, start];
+                    }
+                    CodexOperation::RevertLastTurn => {
+                        let start = self.call(
+                            Request::RevertThread,
+                            "thread/revert",
+                            &json!({"threadId": thread}),
+                        );
+                        return vec![started, start];
+                    }
+                    CodexOperation::Prompt => {}
+                }
                 let prompt = std::mem::take(&mut self.turn.prompt);
                 let attachments = std::mem::take(&mut self.turn.attachments);
+                let mut input: Vec<Value> = self
+                    .turn
+                    .native_skills
+                    .iter()
+                    .map(|skill| {
+                        json!({"type": "skill", "name": skill.name, "path": skill.path})
+                    })
+                    .collect();
+                if let Value::Array(rest) = crate::attachments::codex_input(&prompt, &attachments)
+                {
+                    input.extend(rest);
+                }
                 let mut params = json!({
                     "threadId": thread,
-                    "input": crate::attachments::codex_input(&prompt, &attachments),
+                    "input": input,
                 });
                 if let Some(effort) = &self.turn.effort {
                     params["effort"] = json!(effort);
@@ -333,14 +411,14 @@ impl CodexDriver {
                         json!({"mode": "plan", "settings": {"model": model}});
                 }
                 let start = self.call(Request::TurnStart, "turn/start", &params);
-                vec![
-                    event(AgentEvent::SessionStarted {
-                        session_id: thread.to_owned(),
-                    }),
-                    start,
-                ]
+                vec![started, start]
             }
-            Request::TurnStart => Vec::new(),
+            // La respuesta acusa recibo: cierran las notificaciones de cada operación
+            // y el turn/completed de los turnos de texto y de revisión.
+            Request::TurnStart
+            | Request::CompactStart
+            | Request::ReviewStart
+            | Request::RevertThread => Vec::new(),
         }
     }
 
@@ -537,7 +615,27 @@ impl CodexDriver {
         }
     }
 
+    /// Cierra una operación estructurada ya confirmada por su notificación.
+    fn succeed(&mut self, text: &str) -> Vec<Action> {
+        self.finish(Outcome::Success);
+        vec![
+            event(AgentEvent::Message {
+                text: text.to_owned(),
+            }),
+            event(AgentEvent::TurnCompleted {
+                final_text: None,
+                stop: StopReason::EndTurn,
+            }),
+            Action::CloseStdin,
+            Action::Stop,
+        ]
+    }
+
     fn turn_completed(&mut self, turn: &Value) -> Vec<Action> {
+        // Una operación ya cerrada por su notificación no se cierra dos veces.
+        if self.outcome.is_some() {
+            return Vec::new();
+        }
         let status = turn.get("status").and_then(Value::as_str);
         if status == Some("failed") {
             let message = turn
@@ -626,6 +724,20 @@ impl CodexDriver {
                     self.error = Some(error_text(message));
                 }
                 Vec::new()
+            }
+            "thread/compacted" => {
+                if self.outcome.is_some() {
+                    Vec::new()
+                } else {
+                    self.succeed("Contexto compactado.")
+                }
+            }
+            "thread/reverted" => {
+                if self.outcome.is_some() {
+                    Vec::new()
+                } else {
+                    self.succeed("Último turno revertido.")
+                }
             }
             "turn/completed" => params
                 .get("turn")
@@ -1006,5 +1118,120 @@ mod tests {
         let empty = CodexDriver::new(turn())
             .on_line(br#"{"method":"turn/plan/updated","params":{"plan":{}}}"#);
         assert!(empty.is_empty());
+    }
+    #[test]
+    fn native_skill_goes_before_the_text_in_turn_start() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            native_skills: vec![CodexSkillRef {
+                name: "accesibilidad".to_owned(),
+                path: r"C:\fake\skills\accesibilidad\SKILL.md".to_owned(),
+            }],
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let sent = written(&actions);
+        let start = sent.iter().find(|m| m["method"] == "turn/start").unwrap();
+        assert_eq!(
+            start["params"]["input"][0],
+            json!({"type": "skill", "name": "accesibilidad", "path": r"C:\fake\skills\accesibilidad\SKILL.md"})
+        );
+        assert_eq!(
+            start["params"]["input"][1],
+            json!({"type": "text", "text": "hola"})
+        );
+    }
+
+    #[test]
+    fn compact_sends_compact_start_and_closes_on_compacted() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            resume: Some("t".to_owned()),
+            operation: CodexOperation::Compact,
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let sent = written(&actions);
+        assert!(sent
+            .iter()
+            .any(|m| m["method"] == "thread/compact/start" && m["params"]["threadId"] == "t"));
+        assert!(!sent.iter().any(|m| m["method"] == "turn/start"));
+        assert!(driver.on_line(br#"{"id":3,"result":{}}"#).is_empty());
+        let actions = driver.on_line(br#"{"method":"thread/compacted","params":{"threadId":"t"}}"#);
+        assert!(events(&actions)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Message { text } if text == "Contexto compactado.")));
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
+        assert!(driver
+            .on_line(br#"{"method":"turn/completed","params":{"turn":{"id":"u","status":"completed"}}}"#)
+            .is_empty());
+    }
+
+    #[test]
+    fn review_sends_review_start_with_and_without_target() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            resume: Some("t".to_owned()),
+            operation: CodexOperation::Review {
+                target: Some("rama-x".to_owned()),
+            },
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let sent = written(&actions);
+        let review = sent.iter().find(|m| m["method"] == "review/start").unwrap();
+        assert_eq!(review["params"]["threadId"], "t");
+        assert_eq!(review["params"]["target"], "rama-x");
+        assert!(!sent.iter().any(|m| m["method"] == "turn/start"));
+        // Los deltas de la revisión se leen como texto del asistente.
+        let actions = driver.on_line(
+            br#"{"method":"item/agentMessage/delta","params":{"itemId":"i","delta":"0 fallos"}}"#,
+        );
+        assert!(events(&actions)
+            .iter()
+            .any(|e| matches!(e, AgentEvent::TextDelta { text } if text == "0 fallos")));
+
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            operation: CodexOperation::Review { target: None },
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let sent = written(&actions);
+        let review = sent.iter().find(|m| m["method"] == "review/start").unwrap();
+        assert_eq!(review["params"]["threadId"], "t");
+        assert!(review["params"].get("target").is_none());
+    }
+
+    #[test]
+    fn revert_sends_thread_revert_and_closes_on_reverted() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            resume: Some("t".to_owned()),
+            operation: CodexOperation::RevertLastTurn,
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
+        let sent = written(&actions);
+        assert!(sent
+            .iter()
+            .any(|m| m["method"] == "thread/revert" && m["params"]["threadId"] == "t"));
+        assert!(!sent.iter().any(|m| m["method"] == "turn/start"));
+        assert!(driver.on_line(br#"{"id":3,"result":{}}"#).is_empty());
+        let actions = driver.on_line(br#"{"method":"thread/reverted","params":{"threadId":"t"}}"#);
+        assert!(events(&actions).iter().any(
+            |e| matches!(e, AgentEvent::Message { text } if text == "Último turno revertido.")
+        ));
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
     }
 }

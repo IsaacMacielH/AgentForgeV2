@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use crate::acp::{AcpDriver, AcpTurn};
 use crate::claude;
-use crate::codex::{CodexDriver, CodexTurn};
+use crate::codex::{CodexDriver, CodexOperation, CodexSkillRef, CodexTurn};
 use crate::manifest::{Familia, Manifest};
 use crate::ndjson::NdjsonDriver;
 
@@ -137,6 +137,11 @@ pub struct TurnSpec<'a> {
     pub repo_settings: bool,
     /// Si se cargan también los MCP del repositorio.
     pub repo_mcp: bool,
+    /// La operación de Codex de este turno (`Prompt` en un turno normal; el resto, `PP-06`).
+    /// Las demás familias la ignoran.
+    pub operation: CodexOperation,
+    /// Las skills que Codex recibe tipadas como `UserInput::Skill` (`PP-06`).
+    pub native_skills: Vec<CodexSkillRef>,
     /// Una carpeta propia de esta conversación y esta CLI.
     pub state_dir: &'a Path,
     /// La clave de API guardada, si el proveedor la pide. Solo va en el entorno de este proceso.
@@ -501,6 +506,8 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                     mcp: spec.bridge.filter(|bridge| bridge.tools).cloned(),
                     extra_mcp: spec.extra_mcp.to_vec(),
                     no_subagents: spec.no_subagents,
+                    operation: spec.operation,
+                    native_skills: spec.native_skills,
                 })),
             })
         }
@@ -719,6 +726,8 @@ mod bridge_tests {
             max_budget_usd: None,
             repo_settings: false,
             repo_mcp: false,
+            operation: CodexOperation::Prompt,
+            native_skills: Vec::new(),
             state_dir,
             api_key: Some("sk-del-turno"),
         })
@@ -775,6 +784,8 @@ mod bridge_tests {
             max_budget_usd: None,
             repo_settings: false,
             repo_mcp: false,
+            operation: CodexOperation::Prompt,
+            native_skills: Vec::new(),
             state_dir: &dir,
             api_key: None,
         };
@@ -1040,6 +1051,8 @@ mod bridge_tests {
             max_budget_usd: None,
             repo_settings: false,
             repo_mcp: false,
+            operation: CodexOperation::Prompt,
+            native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: None,
         })
@@ -1240,6 +1253,8 @@ mod coverage_tests {
                     max_budget_usd: None,
                     repo_settings: false,
                     repo_mcp: false,
+                    operation: CodexOperation::Prompt,
+                    native_skills: Vec::new(),
                     state_dir: &state_dir,
                     api_key: None,
                 })

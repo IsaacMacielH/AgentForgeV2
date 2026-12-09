@@ -279,6 +279,8 @@ impl Actor {
             max_budget_usd: None,
             repo_settings: false,
             repo_mcp: false,
+            operation: af_providers::codex::CodexOperation::Prompt,
+            native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
         });

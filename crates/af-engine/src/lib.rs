@@ -3103,6 +3103,8 @@ impl Actor {
             max_budget_usd: budget.as_deref(),
             repo_settings,
             repo_mcp,
+            operation: af_providers::codex::CodexOperation::Prompt,
+            native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
         });
