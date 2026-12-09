@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 55;
+pub const PROTOCOL_VERSION: u32 = 56;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -53,6 +53,27 @@ pub struct ClientMessage {
     pub id: u64,
     /// La orden.
     pub command: Command,
+}
+
+/// Una operación estructurada sobre la sesión del proveedor activo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum AccionProveedor {
+    /// Compactar el contexto de la sesión (`/compact`).
+    Compact {
+        /// Instrucciones opcionales de resumen.
+        #[serde(default)]
+        instructions: Option<String>,
+    },
+    /// Revisar cambios con el revisor nativo del proveedor (`/review`).
+    Review {
+        /// Rama, commit o instrucción opcional; vacío revisa cambios sin confirmar.
+        #[serde(default)]
+        target: Option<String>,
+    },
+    /// Revertir el último turno en el proveedor (`/undo` en Codex).
+    UndoTurn,
 }
 
 /// Una orden al núcleo.
@@ -119,6 +140,13 @@ pub enum Command {
         /// De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
         #[serde(default)]
         command_source: Option<OrigenComando>,
+    },
+    /// Ejecuta una acción nativa del proveedor sobre la conversación (`compact`, `review`, `undo`).
+    RunProviderAction {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// Qué acción ejecutar.
+        action: AccionProveedor,
     },
     /// Quita un mensaje de la cola.
     RemoveQueued {
@@ -2180,6 +2208,30 @@ mod tests {
                 text: "hola".into(),
                 attachments: Vec::new(),
                 command_source: None,
+            },
+            Command::RunProviderAction {
+                conversation: ConversacionId("c".into()),
+                action: AccionProveedor::Compact {
+                    instructions: Some("solo lo último".into()),
+                },
+            },
+            Command::RunProviderAction {
+                conversation: ConversacionId("c".into()),
+                action: AccionProveedor::Compact { instructions: None },
+            },
+            Command::RunProviderAction {
+                conversation: ConversacionId("c".into()),
+                action: AccionProveedor::Review {
+                    target: Some("main".into()),
+                },
+            },
+            Command::RunProviderAction {
+                conversation: ConversacionId("c".into()),
+                action: AccionProveedor::Review { target: None },
+            },
+            Command::RunProviderAction {
+                conversation: ConversacionId("c".into()),
+                action: AccionProveedor::UndoTurn,
             },
             Command::RemoveQueued {
                 conversation: ConversacionId("c".into()),

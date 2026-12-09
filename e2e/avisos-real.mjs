@@ -16,7 +16,7 @@ const CAPTURAS = resolve(AQUI, "../docs/roadmap/h7-capturas");
 mkdirSync(DATOS, { recursive: true });
 mkdirSync(CAPTURAS, { recursive: true });
 const APP_ID = "AgentForge.App";
-const PROTOCOL = 55;
+const PROTOCOL = 56;
 
 const dir = mkdtempSync(join(tmpdir(), "af-avisos-"));
 const carpeta = join(dir, "proyecto");
