@@ -1,6 +1,9 @@
 //! `fake-agent` hablando como `claude -p --output-format stream-json`: lee el prompt de stdin hasta
 //! EOF, escribe el flujo medido y termina. Reanuda con `--resume`.
 //!
+//! Responde `control_request` `initialize` antes de EOF; `AF_FAKE_CLAUDE_NO_INIT=1` simula una CLI
+//! antigua que no lo admite.
+//!
 //! El prompt elige el guion, por la primera palabra que contenga:
 //!
 //! | Palabra | Qué hace | Sale con |
@@ -54,7 +57,7 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, BufWriter, Read, Stdout, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Stdout, Write};
 use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
@@ -598,10 +601,75 @@ fn announce(stream: &mut Stream, calls: &[orquesta::Call]) -> io::Result<()> {
     Ok(())
 }
 
+/// Si la primera línea pide la inicialización sin tokens de Claude Code.
+fn initialize_request(line: &str) -> bool {
+    serde_json::from_str::<Value>(line.trim()).is_ok_and(|request| {
+        request.get("type").and_then(Value::as_str) == Some("control_request")
+            && request.pointer("/request/subtype").and_then(Value::as_str) == Some("initialize")
+    })
+}
+
+/// Contesta `initialize`; devuelve si simula una CLI antigua que debe salir sin leer un turno.
+fn answer_initialize(stream: &mut Stream) -> io::Result<bool> {
+    if env::var_os("AF_FAKE_CLAUDE_NO_INIT").is_some_and(|value| value == "1") {
+        stream.line(&json!({
+            "type": "control_response",
+            "response": {"subtype": "error", "request_id": "af-init-1", "error": "unsupported"},
+        }))?;
+        return Ok(true);
+    }
+    stream.line(&json!({
+        "type": "control_response",
+        "response": {
+            "subtype": "success", "request_id": "af-init-1",
+            "response": {
+                "claude_code_version": "2.1.323-fake",
+                "models": [
+                    {"value": "default", "displayName": "Default (recommended)", "description": "Use the default model", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
+                    {"value": "sonnet", "displayName": "Sonnet", "description": "Balanced performance and speed", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
+                    {"value": "opus", "displayName": "Opus", "description": "Most capable for complex tasks", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
+                    {"value": "haiku", "displayName": "Haiku", "description": "Fastest for lightweight tasks", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
+                ],
+                "commands": [
+                    {"name": "compact", "description": "Compact the conversation", "argumentHint": "[instructions]", "builtin": true},
+                    {"name": "code-review", "description": "Review code changes", "argumentHint": "[files]", "builtin": true},
+                    {"name": "config", "description": "Manage configuration", "argumentHint": "[setting] [value]", "builtin": true},
+                    {"name": "model", "description": "Select a model", "argumentHint": "<model>", "builtin": true},
+                    {"name": "mi-skill", "description": "Run the example user skill", "argumentHint": "[arguments]", "builtin": false},
+                ],
+            },
+        },
+    }))?;
+    Ok(false)
+}
+
 /// Ejecuta el turno y devuelve el código de salida.
 pub fn run(args: &[String]) -> io::Result<u8> {
+    let delta_ms = env::var("FAKE_AGENT_DELTA_MS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(33);
+    let session = session_id(args);
+    let mut stream = Stream {
+        out: BufWriter::new(io::stdout()),
+        session: session.clone(),
+        delta_ms,
+    };
     let mut whole = String::new();
-    io::stdin().lock().read_to_string(&mut whole)?;
+    let mut input = BufReader::new(io::stdin().lock());
+    input.read_line(&mut whole)?;
+    let initialize = initialize_request(&whole);
+    if initialize {
+        whole.clear();
+        if answer_initialize(&mut stream)? {
+            return Ok(0);
+        }
+    }
+    input.read_to_string(&mut whole)?;
+    // Tras `initialize`, EOF sin mensaje de usuario no abre ningún turno.
+    if initialize && whole.trim().is_empty() {
+        return Ok(0);
+    }
     // Con `--input-format stream-json` llega un mensaje de usuario, con los adjuntos detrás del texto.
     if args
         .windows(2)
@@ -617,16 +685,6 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     }
     let (context, prompt) = split_context(&whole);
     run_project_hooks(args);
-    let delta_ms = env::var("FAKE_AGENT_DELTA_MS")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(33);
-    let session = session_id(args);
-    let mut stream = Stream {
-        out: BufWriter::new(io::stdout()),
-        session: session.clone(),
-        delta_ms,
-    };
     stream.init()?;
     let turn = next_turn(&session);
     let server =
