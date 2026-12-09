@@ -647,6 +647,7 @@ impl Actor {
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
             en_cola: Vec::new(),
+            comandos_proyecto: Vec::new(),
         };
         self.conversations.insert(
             worker_id.clone(),

@@ -264,6 +264,7 @@ function mkConv(id: string, titulo: string, bifurcada_de: Bifurcacion | null = n
     turn: { state: "idle" },
     updated_at_ms: 1000,
     en_cola: [],
+    comandos_proyecto: [],
   };
 }
 

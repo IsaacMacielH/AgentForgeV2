@@ -814,6 +814,7 @@ export function App() {
         conversation: current.conversacion.id,
         text: retryText,
         attachments: [],
+        command_source: null,
       });
     }
   };

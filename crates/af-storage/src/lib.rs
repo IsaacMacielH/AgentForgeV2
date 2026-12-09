@@ -535,6 +535,7 @@ impl Storage {
                     turn: serde_json::from_str(&turn)?,
                     updated_at_ms: to_u64(updated),
                     en_cola: Vec::new(),
+                    comandos_proyecto: Vec::new(),
                 },
                 session,
             ));
@@ -1467,6 +1468,7 @@ mod tests {
             turn,
             updated_at_ms: updated,
             en_cola: Vec::new(),
+            comandos_proyecto: Vec::new(),
         }
     }
 
@@ -2094,6 +2096,7 @@ mod tests {
             adjuntos: Vec::new(),
             creado_ms: 1,
             error: None,
+            origen_comando: None,
         }
     }
 
@@ -2540,6 +2543,7 @@ mod tests {
             canales: Vec::new(),
             cabeza: 0,
             terminado: false,
+            vista: None,
             creado_ms: 1,
         }
     }

@@ -396,9 +396,17 @@ pub fn run() -> io::Result<u8> {
                 let session = format!("ses-{}-{nanos}", std::process::id());
                 let _ = fs::write(sessions_dir().join(&session), "0");
                 send(json!({"id": id, "result": {
-                    "sessionId": session,
+                    "sessionId": session.clone(),
                     "configOptions": config_options("falso/uno"),
                 }}))?;
+                update(
+                    &session,
+                    json!({"sessionUpdate": "available_commands_update", "availableCommands": [
+                        {"name": "compact", "description": "Compacta el historial", "input": {"hint": "[instrucciones]"}},
+                        {"name": "review", "description": "Revisa los cambios"},
+                        {"name": "init", "description": "Inicializa el proyecto"},
+                    ]}),
+                )?;
             }
             Some("session/load") => {
                 cwd = text("cwd");

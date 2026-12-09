@@ -310,6 +310,33 @@ pub fn run() -> io::Result<u8> {
                  ], "defaultReasoningEffort": "medium"},
                 {"id": "oculto", "displayName": "Oculto", "hidden": true},
             ]}}))?,
+            Some("skills/list") => {
+                let mut skills = vec![json!({
+                    "name": "accesibilidad",
+                    "description": "Audita la accesibilidad",
+                    "path": "C:\\fake\\.agents\\skills\\accesibilidad\\SKILL.md",
+                    "scope": "user",
+                    "enabled": true,
+                })];
+                if let Some(cwd) = params.pointer("/cwds/0").and_then(Value::as_str) {
+                    let base = PathBuf::from(cwd).join(".agents").join("skills");
+                    if let Ok(entries) = fs::read_dir(&base) {
+                        for entry in entries.flatten() {
+                            let skill_md = entry.path().join("SKILL.md");
+                            if skill_md.is_file() {
+                                skills.push(json!({
+                                    "name": entry.file_name().to_string_lossy().into_owned(),
+                                    "description": "Skill del proyecto",
+                                    "path": skill_md.to_string_lossy().into_owned(),
+                                    "scope": "project",
+                                    "enabled": true,
+                                }));
+                            }
+                        }
+                    }
+                }
+                send(&json!({"id": id, "result": {"data": skills}}))?;
+            }
             Some("permissionProfile/list") => {
                 let mut profiles = vec![
                     json!({"id": ":read-only", "allowed": true}),

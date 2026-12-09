@@ -328,20 +328,28 @@ impl Actor {
         } else {
             EstadoConfig::SinConfiguracion
         };
-        let Some(state) = self.conversations.get_mut(id) else {
-            return;
+        let changed_info = {
+            let Some(state) = self.conversations.get_mut(id) else {
+                return;
+            };
+            let Some(root) = state.info.conversacion.raices.first_mut() else {
+                return;
+            };
+            if root.estado_config == estado && root.elementos_config == found.items {
+                None
+            } else {
+                root.estado_config = estado;
+                root.elementos_config = found.items;
+                Some(state.info.clone())
+            }
         };
-        let Some(root) = state.info.conversacion.raices.first_mut() else {
-            return;
-        };
-        if root.estado_config == estado && root.elementos_config == found.items {
-            return;
+        if let Some(info) = changed_info {
+            self.save_conversation(id);
+            self.emit(CoreEvent::ConversationChanged { info });
         }
-        root.estado_config = estado;
-        root.elementos_config = found.items;
-        let info = state.info.clone();
-        self.save_conversation(id);
-        self.emit(CoreEvent::ConversationChanged { info });
+        // La aceptación manda sobre los comandos de proyecto (`Q23`, `PP-04`): sin ella se
+        // vacían al instante; con ella se sondean o se sirven de la caché.
+        self.sync_project_commands(id);
     }
 
     /// Responde al aviso. Vale para todas las conversaciones de esa carpeta.

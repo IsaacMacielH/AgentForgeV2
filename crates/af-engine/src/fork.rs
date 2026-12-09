@@ -331,6 +331,7 @@ impl Actor {
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
             en_cola: Vec::new(),
+            comandos_proyecto: Vec::new(),
         };
 
         // Regla 5: provider_session = None

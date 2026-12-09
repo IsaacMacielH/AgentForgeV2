@@ -132,7 +132,7 @@ export function ConversationPane({
     if (action === "settings") onSettings();
     else if (action === "terminal") onOpenTerminal();
     else if (retryText) {
-      void run({ type: "send_message", conversation: id, text: retryText, attachments: [] });
+      void run({ type: "send_message", conversation: id, text: retryText, attachments: [], command_source: null });
     }
   };
   // Si el turno ya falló por la sesión, su recuadro lo dice con su botón: el aviso del proveedor sobra.
@@ -521,7 +521,13 @@ export function ConversationPane({
             onRefresh={() => void run({ type: "refresh_providers" })}
             disabled={!connected}
             onSend={async (text, attachments) =>
-              run({ type: "send_message", conversation: id, text, attachments })
+              run({
+                type: "send_message",
+                conversation: id,
+                text,
+                attachments,
+                command_source: null,
+              })
             }
             canUseGoals={state.auxiliar !== null}
             onOpenGoal={() => setGoalOpen(true)}
@@ -529,11 +535,23 @@ export function ConversationPane({
               // Primero se fija el objetivo; si el núcleo lo rechaza, `run` muestra el error y no se envía nada.
               const goal = await run({ type: "set_goal", conversation: id, texto: text, presupuesto_tokens: null });
               if (goal.type === "error") return false;
-              const result = await run({ type: "send_message", conversation: id, text, attachments });
+              const result = await run({
+                type: "send_message",
+                conversation: id,
+                text,
+                attachments,
+                command_source: null,
+              });
               return result.type !== "error";
             }}
             onQueue={async (text, attachments) => {
-              const result = await run({ type: "queue_message", conversation: id, text, attachments });
+              const result = await run({
+                type: "queue_message",
+                conversation: id,
+                text,
+                attachments,
+                command_source: null,
+              });
               return result.type !== "error";
             }}
             onStop={() => void run({ type: "cancel_turn", conversation: id })}

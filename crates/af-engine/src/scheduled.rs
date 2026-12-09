@@ -310,7 +310,7 @@ impl Actor {
 
         // 4. self.send_message(id.clone(), texto, Vec::new()).await; un error es Err.
         let send_res = self
-            .send_message(id.clone(), tarea.texto.clone(), Vec::new())
+            .send_message(id.clone(), tarea.texto.clone(), Vec::new(), None)
             .await;
         if let CommandResult::Error { message, .. } = send_res {
             return Err(message);

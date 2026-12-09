@@ -4,7 +4,7 @@
 //! entrega en orden cuando el turno termina bien.
 
 use af_core::ipc::{CommandResult, ErrorCode, TurnState};
-use af_core::model::{ConversacionId, MensajeEnCola};
+use af_core::model::{ConversacionId, MensajeEnCola, OrigenComando};
 
 use super::{Actor, Message, internal, now_ms};
 
@@ -41,6 +41,7 @@ impl Actor {
         id: ConversacionId,
         text: String,
         attachments: Vec<String>,
+        command_source: Option<OrigenComando>,
     ) -> CommandResult {
         if text.trim().is_empty() && attachments.is_empty() {
             return error(ErrorCode::BadRequest, "el mensaje está vacío");
@@ -69,7 +70,9 @@ impl Actor {
         }
         // Libre: no hay carrera entre la interfaz y el final del turno.
         if !turn.is_busy() && turn != TurnState::WaitingDecision {
-            return self.send_message(id, text, attachments).await;
+            return self
+                .send_message(id, text, attachments, command_source)
+                .await;
         }
         if queued_len >= MAX_QUEUED {
             return error(ErrorCode::BadRequest, "la cola está llena");
@@ -80,6 +83,7 @@ impl Actor {
             adjuntos: attachments,
             creado_ms: now_ms(),
             error: None,
+            origen_comando: command_source,
         };
         if let Err(error) = self.storage.save_queued(&id, &item) {
             return internal(&error.to_string());
@@ -170,7 +174,7 @@ impl Actor {
         // La fila se borra de la base cuando el envío sale bien. Si falla, `save_queued` sobre el
         // mismo id solo cambia `data`: el mensaje sigue el primero, también tras reiniciar.
         match self
-            .send_message(conversation, item.texto, item.adjuntos)
+            .send_message(conversation, item.texto, item.adjuntos, item.origen_comando)
             .await
         {
             CommandResult::Error { message, .. } => {

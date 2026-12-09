@@ -194,6 +194,7 @@ impl Actor {
                 turn: TurnState::Idle,
                 updated_at_ms: now_ms(),
                 en_cola: Vec::new(),
+                comandos_proyecto: Vec::new(),
             };
             self.conversations.insert(
                 id.clone(),
@@ -236,7 +237,7 @@ impl Actor {
             let mut failed = false;
             for lane in &group.carriles {
                 let result = self
-                    .send_message(lane.conversacion.clone(), text.clone(), Vec::new())
+                    .send_message(lane.conversacion.clone(), text.clone(), Vec::new(), None)
                     .await;
                 if let CommandResult::Error { message, .. } = result {
                     self.set_lane_error(&group_id, &lane.conversacion, message);
@@ -352,7 +353,7 @@ impl Actor {
         }
         self.announce(&conversation);
         match self
-            .send_message(conversation.clone(), brief, Vec::new())
+            .send_message(conversation.clone(), brief, Vec::new(), None)
             .await
         {
             CommandResult::Error { message, .. } => {
@@ -595,7 +596,9 @@ impl Actor {
         }
 
         let prompt = fusion_prompt(&group.encargo, &lane_outputs);
-        let send_result = self.send_message(id.clone(), prompt, Vec::new()).await;
+        let send_result = self
+            .send_message(id.clone(), prompt, Vec::new(), None)
+            .await;
         if matches!(send_result, CommandResult::Error { .. }) {
             return send_result;
         }

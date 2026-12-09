@@ -191,6 +191,7 @@ impl Actor {
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
             en_cola: Vec::new(),
+            comandos_proyecto: Vec::new(),
         };
 
         self.conversations.insert(
@@ -221,7 +222,7 @@ impl Actor {
 
         let prompt = review_prompt(request_cut, &diffs);
         let send_res = self
-            .send_message(revisor_id.clone(), prompt, Vec::new())
+            .send_message(revisor_id.clone(), prompt, Vec::new(), None)
             .await;
         if matches!(send_res, CommandResult::Error { .. })
             && let Some(state) = self.conversations.get_mut(id)
@@ -259,7 +260,9 @@ impl Actor {
         let texto = rev.texto.clone().unwrap_or_default();
         let prompt = feedback_prompt(&texto);
 
-        let res = self.queue_message(id.clone(), prompt, Vec::new()).await;
+        let res = self
+            .queue_message(id.clone(), prompt, Vec::new(), None)
+            .await;
         if matches!(res, CommandResult::Error { .. }) {
             return res;
         }

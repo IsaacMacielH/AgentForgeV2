@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use af_core::ipc::{AgenteSesionInfo, ModoInfo};
-use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo, ModoPermisos};
+use af_core::model::{ComandoProveedor, EstadoProveedor, LimiteUso, ModeloInfo, ModoPermisos};
 use af_process::{EnvSpec, Executable, ProcessEvent, ProcessSpec, StdinMode, TargetOs};
 use serde_json::{Value, json};
 
-use crate::claude::{ClaudeInit, InitError, RawClaudeCommand};
+use crate::claude::{ClaudeInit, InitError};
 use crate::driver::{acp_config, base_env};
 use crate::limits;
 use crate::locate::locate;
@@ -39,9 +39,9 @@ pub struct Probe {
     /// Dónde se encontró, como «Windows» o «WSL · Ubuntu». Sin valor, no se encontró.
     pub ejecuta_en: Option<String>,
     /// La versión que la CLI dice ser, si la dijo sin gastar tokens.
-    pub version: Option<String>,
-    /// Los comandos y skills que anunció, si los anunció. El catálogo de «/» los usa.
-    pub comandos: Option<Vec<RawClaudeCommand>>,
+    pub version_cli: Option<String>,
+    /// Los comandos y skills que anunció, ya clasificados (`PP-04`). El catálogo de «/» los usa.
+    pub comandos: Option<Vec<ComandoProveedor>>,
 }
 
 impl Probe {
@@ -54,7 +54,7 @@ impl Probe {
             agentes_sesion: None,
             perfiles_permisos: None,
             ejecuta_en: None,
-            version: None,
+            version_cli: None,
             comandos: None,
         }
     }
@@ -121,12 +121,14 @@ async fn probe_claude(
         executable.clone(),
         &fresh_folder(work, "init-probe"),
         base_env(manifest),
+        false,
+        false,
     )
     .await;
     let mut probe = Probe::state(estado);
     if let Ok(init) = &init {
-        probe.version = init.version.clone();
-        probe.comandos = Some(init.commands.clone());
+        probe.version_cli = init.version.clone();
+        probe.comandos = Some(crate::commands::claude_commands(&init.commands));
         if !init.models.is_empty() {
             probe.modelos = Some(init.models.clone());
         }
@@ -198,6 +200,7 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
         Rpc::call("model/list", json!({})),
         Rpc::call("account/rateLimits/read", Value::Null),
         Rpc::optional_call("permissionProfile/list", json!({})),
+        Rpc::optional_call("skills/list", json!({"cwds": [work.to_string_lossy()]})),
     ];
     let answers = run_rpc(manifest, executable, work, &requests, Vec::new()).await;
     let Some(account) = answers.get(&3) else {
@@ -214,8 +217,15 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
         agentes_sesion: None,
         perfiles_permisos: answers.get(&6).and_then(codex_permission_profiles),
         ejecuta_en: None,
-        version: None,
-        comandos: None,
+        version_cli: answers
+            .get(&1)
+            .and_then(|answer| answer.get("userAgent"))
+            .and_then(Value::as_str)
+            .and_then(crate::commands::codex_version),
+        // Solo las skills del usuario: el sondeo corre en una carpeta vacía (`Q23`).
+        comandos: answers.get(&7).map(|answer| {
+            crate::commands::codex_commands(&crate::commands::codex_skills_of(answer))
+        }),
     }
 }
 
@@ -335,6 +345,7 @@ async fn probe_acp(
         return Probe::state(EstadoProveedor::SinComprobar);
     };
     let mut events = handle.events();
+    let mut comandos: Vec<ComandoProveedor> = Vec::new();
     let Some(initialized) = acp_ask(
         &stdin,
         &mut events,
@@ -345,6 +356,7 @@ async fn probe_acp(
             "clientCapabilities": {},
             "clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")},
         }),
+        &mut comandos,
     )
     .await
     else {
@@ -353,12 +365,14 @@ async fn probe_acp(
     if initialized.get("protocolVersion").and_then(Value::as_u64) != Some(1) {
         return Probe::state(EstadoProveedor::SinComprobar);
     }
+    let version_cli = crate::commands::acp_version(&initialized);
     let Some(session) = acp_ask(
         &stdin,
         &mut events,
         2,
         "session/new",
         json!({"cwd": cwd, "mcpServers": []}),
+        &mut comandos,
     )
     .await
     else {
@@ -403,6 +417,7 @@ async fn probe_acp(
                     next_id,
                     "session/set_config_option",
                     json!({"sessionId": session_id, "configId": "model", "value": model.id}),
+                    &mut comandos,
                 )
                 .await;
                 next_id += 1;
@@ -420,12 +435,57 @@ async fn probe_acp(
             model.esfuerzos = efforts.get(&model.id).cloned().unwrap_or_default();
         }
     }
+    // Lo que OpenCode anuncia tras `session/new` puede no haber pasado entre dos respuestas.
+    acp_drain_commands(&mut events, &mut comandos).await;
     stdin.close().await;
     handle.cancel(Duration::from_millis(200));
     Probe {
         modelos,
         agentes_sesion,
+        version_cli,
+        comandos: (!comandos.is_empty()).then_some(comandos),
         ..Probe::state(EstadoProveedor::Disponible)
+    }
+}
+
+/// Recoge un `available_commands_update` si la línea es uno: el último anuncio entero sustituye
+/// al anterior, como el evento de un turno.
+fn collect_acp_commands(value: &Value, destino: &mut Vec<ComandoProveedor>) {
+    let Some(update) = value.pointer("/params/update") else {
+        return;
+    };
+    if update.get("sessionUpdate").and_then(Value::as_str) != Some("available_commands_update") {
+        return;
+    }
+    let anunciados = crate::commands::acp_commands(update);
+    if !anunciados.is_empty() {
+        *destino = anunciados;
+    }
+}
+
+/// Espera un momento breve a que llegue el anuncio de comandos tras `session/new`.
+async fn acp_drain_commands(
+    events: &mut tokio::sync::mpsc::Receiver<ProcessEvent>,
+    destino: &mut Vec<ComandoProveedor>,
+) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let Some(left) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
+            return;
+        };
+        let espera = left.min(Duration::from_millis(400));
+        match tokio::time::timeout(espera, events.recv()).await {
+            Ok(Some(ProcessEvent::Stdout(line))) => {
+                if let Ok(value) = serde_json::from_slice::<Value>(line.as_bytes())
+                    && value.get("id").is_none()
+                {
+                    collect_acp_commands(&value, destino);
+                }
+            }
+            Ok(Some(ProcessEvent::Exited(_))) | Ok(None) => return,
+            Ok(Some(_)) => {}
+            Err(_) => return,
+        }
     }
 }
 
@@ -463,13 +523,15 @@ fn acp_session_agents(session: &Value) -> Option<Vec<AgenteSesionInfo>> {
     )
 }
 
-/// Una petición ACP y su respuesta. Las notificaciones que llegan entre medias se ignoran.
+/// Una petición ACP y su respuesta. Las notificaciones que llegan entre medias se guardan si
+/// anuncian comandos (`available_commands_update`); el resto se ignora.
 async fn acp_ask(
     stdin: &af_process::StdinSender,
     events: &mut tokio::sync::mpsc::Receiver<ProcessEvent>,
     id: u64,
     method: &str,
     params: Value,
+    comandos: &mut Vec<ComandoProveedor>,
 ) -> Option<Value> {
     let mut message = json!({"jsonrpc": "2.0", "id": id, "method": method});
     if !params.is_null() {
@@ -485,6 +547,9 @@ async fn acp_ask(
                     continue;
                 };
                 if value.get("id").and_then(Value::as_u64) != Some(id) {
+                    if value.get("id").is_none() {
+                        collect_acp_commands(&value, comandos);
+                    }
                     continue;
                 }
                 return Some(match value.get("error") {
@@ -588,8 +653,72 @@ fn acp_models(session: &Value) -> Option<Vec<ModeloInfo>> {
     (!models.is_empty()).then_some(models)
 }
 
+/// Los comandos/skills que la primera raíz aporta, sin gastar tokens (`PP-04`, `Q23`).
+///
+/// Solo debe llamarse cuando la raíz está aceptada (`SinConfiguracion` o `Cargada`; eso lo
+/// decide el motor). `probe_work` es una carpeta propia para el saludo RPC de Codex: el
+/// proceso de Codex no trabaja en el proyecto, solo pide `skills/list` con esa raíz.
+/// Claude sí corre en la raíz, con las banderas de aislamiento que digan los dos booleanos.
+/// OpenCode no se lanza: sus skills locales se leen de disco. `agy` no se toca nunca (`Q11`).
+pub async fn probe_project_commands(
+    manifest: &Manifest,
+    donde: &af_core::model::DondeEjecutar,
+    probe_work: &Path,
+    project: &Path,
+    repo_settings: bool,
+    repo_mcp: bool,
+) -> Vec<ComandoProveedor> {
+    if manifest.id == "opencode" {
+        return crate::commands::local_project_skills(project);
+    }
+    let executable = match locate(manifest, donde).await {
+        Ok(executable) => executable,
+        Err(_) => return Vec::new(),
+    };
+    match manifest.familia {
+        Familia::ClaudeStreamJson => {
+            match crate::claude::read_init(
+                executable,
+                project,
+                base_env(manifest),
+                repo_settings,
+                repo_mcp,
+            )
+            .await
+            {
+                Ok(init) => crate::commands::claude_commands(&init.commands)
+                    .into_iter()
+                    .filter(|command| !command.integrado)
+                    .collect(),
+                Err(_) => Vec::new(),
+            }
+        }
+        Familia::CodexAppServer => {
+            let _ = std::fs::create_dir_all(probe_work);
+            let requests = [
+                Rpc::call(
+                    "initialize",
+                    json!({"clientInfo": {"name": "agentforge", "version": env!("CARGO_PKG_VERSION")}}),
+                ),
+                Rpc::note("initialized"),
+                Rpc::optional_call("skills/list", json!({"cwds": [project.to_string_lossy()]})),
+            ];
+            let answers = run_rpc(manifest, executable, probe_work, &requests, Vec::new()).await;
+            answers.get(&3).map_or_else(Vec::new, |answer| {
+                crate::commands::codex_commands(&crate::commands::codex_skills_of(answer))
+                    .into_iter()
+                    .filter(|command| !command.integrado)
+                    .collect()
+            })
+        }
+        // ACP anuncia sus comandos en la sesión: el global ya los trae. `agy`, ni eso (`Q11`).
+        Familia::Acp | Familia::HeadlessNdjson => Vec::new(),
+    }
+}
+
 async fn probe_ndjson(manifest: &Manifest, executable: Executable, work: &Path) -> Probe {
-    // Agy no tiene comando de estado: la sesión se sabe al primer turno (Q11).
+    // Agy no tiene comando de estado: la sesión se sabe al primer turno (Q11). `PP-04` no
+    // lanza ningún comando nuevo contra `agy`: su catálogo queda vacío.
     let output = run_once(manifest, executable, work, &["models"], Vec::new()).await;
     Probe {
         modelos: output.as_deref().and_then(tabbed_models),
@@ -1100,18 +1229,18 @@ mod tests {
         let haiku = models.iter().find(|model| model.id == "haiku").unwrap();
         assert_eq!(haiku.esfuerzos, ["low", "medium", "high"]);
         assert!(haiku.esfuerzos_leidos);
-        assert_eq!(probe.version.as_deref(), Some("2.1.323-fake"));
+        assert_eq!(probe.version_cli.as_deref(), Some("2.1.323-fake"));
         let commands = probe.comandos.as_ref().unwrap();
         let code_review = commands
             .iter()
-            .find(|command| command.name == "code-review")
+            .find(|command| command.nombre == "code-review")
             .unwrap();
-        assert!(code_review.builtin);
+        assert!(code_review.integrado);
         let skill = commands
             .iter()
-            .find(|command| command.name == "mi-skill")
+            .find(|command| command.nombre == "mi-skill")
             .unwrap();
-        assert!(!skill.builtin);
+        assert!(!skill.integrado);
         assert!(
             elapsed < Duration::from_secs(2),
             "El sondeo tardó {elapsed:?}"

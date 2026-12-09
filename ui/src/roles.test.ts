@@ -39,6 +39,8 @@ const provider = (id: string, estado: ProviderInfo["estado"] = "disponible"): Pr
   ejecuta_en: null,
   admite_wsl: true,
   clave: null,
+  version_cli: null,
+  comandos: [],
 });
 
 const rol = (id: string, agente = "claude", modelos: string[] = []): Rol => ({

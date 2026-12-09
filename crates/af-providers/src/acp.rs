@@ -745,10 +745,18 @@ impl AcpDriver {
                     vec![event(AgentEvent::Plan { pasos })]
                 }
             }
+            // El catálogo que anuncia el proveedor: el motor lo guarda en caché (`PP-04`).
+            Some("available_commands_update") => {
+                let commands = crate::commands::acp_commands(update);
+                if commands.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![event(AgentEvent::AvailableCommands { commands })]
+                }
+            }
             // Lo que no aporta nada al transcript.
             Some(
                 "user_message_chunk"
-                | "available_commands_update"
                 | "current_mode_update"
                 | "config_option_update"
                 | "session_info_update",
@@ -803,6 +811,22 @@ mod tests {
             session_mode: Some("build".to_owned()),
             ..AcpTurn::default()
         }
+    }
+
+    #[test]
+    fn available_commands_update_produces_an_event() {
+        let mut driver = AcpDriver::new(turn());
+        let mut actions = driver.start();
+        actions
+            .extend(driver.on_line(br#"{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}"#));
+        let line = r#"{"method":"session/update","params":{"update":{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"compact","description":"Resume","input":{"hint":"[notas]"}},{"name":"clear"}]}}}"#;
+        let actions = driver.on_line(line.as_bytes());
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::Event(AgentEvent::AvailableCommands { commands })
+                if commands.iter().any(|c| c.nombre == "compact" && c.pista_argumentos == "[notas]")
+                    && commands.iter().any(|c| c.nombre == "clear" && c.accion == af_core::model::AccionComando::ControlLocal)
+        )));
     }
 
     /// Responde a las peticiones de permiso como se hizo en la captura.

@@ -14,13 +14,14 @@ use af_core::ipc::{
     ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
 };
 use af_core::model::{
-    Acceso, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion, CambioArchivo,
-    CarrilPedido, ConversacionId, Despertar, DondeEjecutar, Efecto, Equipo, EquipoAnthill,
-    EstadoConfig, EstadoMiembro, EstadoObjetivo, EstadoPaso, EstadoRevision, EstadoTarea,
-    FormaTrabajo, GrupoParalelo, Hormiga, HormigueroId, Mensaje, ModeloAuxiliar, ModeloReserva,
-    ModeloWorker, ModelosRol, ModoPermisos, Objetivo, OrigenRaiz, Parte, PostTablero, ProgramadaId,
-    Raiz, RaizId, ResultadoRaiz, Rol, RolId, SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada,
-    TextoGuardado, TextoGuardadoId, TipoPost, TipoTexto, UsoConversacion, UsoTurno,
+    Acceso, AccionComando, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion,
+    CambioArchivo, CarrilPedido, ComandoProveedor, ConversacionId, Despertar, DondeEjecutar,
+    Efecto, Equipo, EquipoAnthill, EstadoConfig, EstadoMiembro, EstadoObjetivo, EstadoPaso,
+    EstadoRevision, EstadoTarea, FormaTrabajo, GrupoParalelo, Hormiga, HormigueroId, Mensaje,
+    ModeloAuxiliar, ModeloReserva, ModeloWorker, ModelosRol, ModoPermisos, Objetivo, OrigenComando,
+    OrigenRaiz, Parte, PostTablero, ProgramadaId, Raiz, RaizId, ResultadoRaiz, Rol, RolId,
+    SessionId, SkillDraft, Sujeto, Tarea, TareaProgramada, TextoGuardado, TextoGuardadoId,
+    TipoPost, TipoTexto, UsoConversacion, UsoTurno,
 };
 use af_core::schedule::{HoraDia, Horario};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -302,6 +303,7 @@ impl Client {
                 conversation: conversation.clone(),
                 text: text.to_owned(),
                 attachments: Vec::new(),
+                command_source: None,
             })
             .await,
             CommandResult::Done
@@ -855,6 +857,7 @@ async fn a_second_turn_at_once_is_rejected_and_cancelling_keeps_what_arrived() {
             conversation: id.clone(),
             text: "otra".into(),
             attachments: Vec::new(),
+            command_source: None,
         })
         .await;
     assert_eq!(error_code(&busy), Some(ErrorCode::TurnInProgress));
@@ -1901,6 +1904,7 @@ async fn two_conversations_in_the_same_folder_take_turns() {
             conversation: second.clone(),
             text: "otro".to_owned(),
             attachments: Vec::new(),
+            command_source: None,
         })
         .await;
     assert_eq!(error_code(&again), Some(ErrorCode::TurnInProgress));
@@ -3009,9 +3013,9 @@ async fn each_cli_says_its_state_its_models_and_its_limits_without_a_turn() {
     assert_eq!(agy.modelos[0].nombre, "Falso rápido");
     assert!(agy.aviso.is_some());
 
-    // La cobertura viaja desde el manifiesto.
+    // Claude lee sus modelos por `initialize` (PP-03); los modos viajan desde el manifiesto.
     let claude = client.provider("claude").await;
-    assert_eq!(claude.origen_modelos, OrigenModelos::Manifiesto);
+    assert_eq!(claude.origen_modelos, OrigenModelos::Cli);
     assert_eq!(claude.modos.len(), 5);
     assert_eq!(codex.modos.len(), 5);
 }
@@ -3261,11 +3265,12 @@ async fn the_chosen_effort_reaches_claude_and_codex() {
         }
     };
 
-    // Claude: `--effort`, también sin modelo. Haiku no lo admite.
+    // Claude: `--effort`, también sin modelo. Desde PP-03, `initialize` da los niveles de
+    // haiku (low/medium/high en el fake): un nivel que no ofrece se rechaza.
     let claude = client.new_conversation(&folder).await;
     assert!(matches!(
         client
-            .call(set(&claude, "claude", Some("haiku"), Some("high")))
+            .call(set(&claude, "claude", Some("haiku"), Some("max")))
             .await,
         CommandResult::Error {
             code: ErrorCode::BadRequest,
@@ -3274,14 +3279,14 @@ async fn the_chosen_effort_reaches_claude_and_codex() {
     ));
     assert_eq!(
         client
-            .call(set(&claude, "claude", Some("opus"), Some("max")))
+            .call(set(&claude, "claude", Some("opus"), Some("high")))
             .await,
         CommandResult::Done
     );
     client.say(&claude, "args").await;
     assert_eq!(client.wait_turn(&claude).await, TurnState::Idle);
     let args = client.last_text(&claude).await;
-    assert!(args.contains("--effort max"), "{args}");
+    assert!(args.contains("--effort high"), "{args}");
     assert_eq!(
         client.call(set(&claude, "claude", None, None)).await,
         CommandResult::Done
@@ -3825,6 +3830,7 @@ async fn a_tui_resumes_blocks_its_conversation_and_not_the_others() {
                 conversation: id.clone(),
                 text: "otra".to_owned(),
                 attachments: Vec::new(),
+                command_source: None,
             })
             .await,
         CommandResult::Error {
@@ -5222,6 +5228,7 @@ async fn slash_anthill_without_models_is_refused() {
             conversation: id.clone(),
             text: "/anthill haz x".to_owned(),
             attachments: Vec::new(),
+            command_source: None,
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
@@ -5261,6 +5268,7 @@ async fn slash_anthill_alone_is_refused() {
             conversation: id.clone(),
             text: "  /anthill".to_owned(),
             attachments: Vec::new(),
+            command_source: None,
         })
         .await;
     assert_eq!(error_code(&refused), Some(ErrorCode::BadRequest));
@@ -7446,6 +7454,7 @@ async fn a_worker_thread_is_read_only() {
                 conversation: parser.clone(),
                 text: "hola".to_owned(),
                 attachments: Vec::new(),
+                command_source: None,
             })
             .await,
         client
@@ -7453,6 +7462,7 @@ async fn a_worker_thread_is_read_only() {
                 conversation: parser.clone(),
                 text: "hola".to_owned(),
                 attachments: Vec::new(),
+                command_source: None,
             })
             .await,
     ] {
@@ -9584,6 +9594,7 @@ async fn attachments_reach_each_cli_and_their_folder_is_added() {
                 conversation: id.clone(),
                 text: "mira".into(),
                 attachments: attachments.clone(),
+                command_source: None,
             })
             .await;
         assert_eq!(sent, CommandResult::Done, "{agent}");
@@ -9626,6 +9637,7 @@ async fn attachments_reach_each_cli_and_their_folder_is_added() {
             conversation: id.clone(),
             text: String::new(),
             attachments: attachments.clone(),
+            command_source: None,
         })
         .await;
     assert!(
@@ -9639,6 +9651,7 @@ async fn attachments_reach_each_cli_and_their_folder_is_added() {
             conversation: id.clone(),
             text: "x".into(),
             attachments: vec![captures.to_string_lossy().into_owned()],
+            command_source: None,
         })
         .await;
     assert!(
@@ -9651,6 +9664,7 @@ async fn attachments_reach_each_cli_and_their_folder_is_added() {
             conversation: id.clone(),
             text: String::new(),
             attachments: vec![notes.to_string_lossy().into_owned()],
+            command_source: None,
         })
         .await;
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
@@ -9884,6 +9898,7 @@ async fn queue(client: &mut Client, id: &ConversacionId, text: &str) -> CommandR
             conversation: id.clone(),
             text: text.to_owned(),
             attachments: Vec::new(),
+            command_source: None,
         })
         .await
 }
@@ -10070,6 +10085,375 @@ async fn queueing_on_an_idle_conversation_sends_at_once() {
     assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
     assert_eq!(user_texts(&mut client, &id).await, ["ahora"]);
     assert_eq!(client.messages(&id).await.len(), 2);
+}
+
+/// Envía un mensaje con un origen de comando concreto (`PP-04`).
+async fn send_with_source(
+    client: &mut Client,
+    id: &ConversacionId,
+    text: &str,
+    source: Option<OrigenComando>,
+) -> CommandResult {
+    client
+        .call(Command::SendMessage {
+            conversation: id.clone(),
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            command_source: source,
+        })
+        .await
+}
+
+/// Los comandos de proyecto que la instantánea da de una conversación (`PP-04`).
+async fn project_commands(client: &mut Client, id: &ConversacionId) -> Vec<ComandoProveedor> {
+    client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == *id)
+        .unwrap()
+        .comandos_proyecto
+}
+
+/// Los textos del agente de una conversación, en orden.
+async fn agent_texts(client: &mut Client, id: &ConversacionId) -> Vec<String> {
+    client
+        .messages(id)
+        .await
+        .iter()
+        .filter(|message| matches!(message.autor, Autor::Agente { .. }))
+        .map(text_of)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_commands_are_discovered_and_cached_across_restart() {
+    let mut core = Core::start_discovering(&[]);
+    let mut client = core.client().await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let providers = client.snapshot().await.providers;
+        let claude = providers.iter().find(|p| p.id == "claude").unwrap();
+        let codex = providers.iter().find(|p| p.id == "codex").unwrap();
+        let opencode = providers.iter().find(|p| p.id == "opencode").unwrap();
+        let agy = providers.iter().find(|p| p.id == "agy").unwrap();
+        if claude.comandos.iter().any(|c| c.nombre == "compact")
+            && codex.comandos.iter().any(|c| c.nombre == "accesibilidad")
+            && opencode.comandos.iter().any(|c| c.nombre == "compact")
+        {
+            assert_eq!(claude.version_cli.as_deref(), Some("2.1.323-fake"));
+            let compact = claude
+                .comandos
+                .iter()
+                .find(|c| c.nombre == "compact")
+                .unwrap();
+            assert!(compact.integrado);
+            assert_eq!(compact.accion, AccionComando::EnviarTexto);
+            assert_eq!(
+                claude
+                    .comandos
+                    .iter()
+                    .find(|c| c.nombre == "config")
+                    .unwrap()
+                    .accion,
+                AccionComando::AbrirTui
+            );
+            let review = codex
+                .comandos
+                .iter()
+                .find(|c| c.nombre == "review")
+                .unwrap();
+            assert_eq!(review.accion, AccionComando::RpcProveedor);
+            let skill = codex
+                .comandos
+                .iter()
+                .find(|c| c.nombre == "accesibilidad")
+                .unwrap();
+            assert!(!skill.integrado);
+            assert!(
+                skill.ruta_skill.is_some(),
+                "la ruta de la skill sobrevive: {skill:?}"
+            );
+            assert!(agy.comandos.is_empty(), "Q11: a agy no se le sondea nada");
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "los catálogos no se descubren: claude={:?} codex={:?} opencode={:?}",
+            claude
+                .comandos
+                .iter()
+                .map(|c| &c.nombre)
+                .collect::<Vec<_>>(),
+            codex.comandos.iter().map(|c| &c.nombre).collect::<Vec<_>>(),
+            opencode
+                .comandos
+                .iter()
+                .map(|c| &c.nombre)
+                .collect::<Vec<_>>()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    // Sin descubrimiento: lo que queda en pantalla es la caché guardada.
+    core.restart_discovering(&[("AF_NO_DISCOVERY", "1")]);
+    let mut client = core.client().await;
+    let claude = client.provider("claude").await;
+    assert!(
+        claude.comandos.iter().any(|c| c.nombre == "compact"),
+        "el catálogo de Claude sobrevive al reinicio: {:?}",
+        claude
+            .comandos
+            .iter()
+            .map(|c| &c.nombre)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(claude.version_cli.as_deref(), Some("2.1.323-fake"));
+    let codex = client.provider("codex").await;
+    assert!(
+        codex
+            .comandos
+            .iter()
+            .any(|c| c.nombre == "accesibilidad" && c.ruta_skill.is_some())
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn d1_precedence_keeps_anthill_first_then_provider_then_saved_command() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.conversation_with(core.dir.path(), "opencode").await;
+    // Un primer turno: el aviso de comandos de ACP deja el catálogo en caché.
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    assert!(
+        client
+            .provider("opencode")
+            .await
+            .comandos
+            .iter()
+            .any(|c| c.nombre == "compact"),
+        "el turno guarda el catálogo anunciado"
+    );
+    let comando = saved_text(TipoTexto::Comando, "compact", "EXPANDIDO $ARGUMENTS");
+    assert_eq!(save_text(&mut client, comando).await, CommandResult::Done);
+
+    // Origen proveedor explícito: no se expande el guardado.
+    assert_eq!(
+        send_with_source(
+            &mut client,
+            &id,
+            "/compact del-proveedor",
+            Some(OrigenComando::Proveedor)
+        )
+        .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    // Origen AgentForge explícito: se expande aunque el proveedor también lo tenga.
+    assert_eq!(
+        send_with_source(
+            &mut client,
+            &id,
+            "/compact del-guardado",
+            Some(OrigenComando::AgentForge)
+        )
+        .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    // Escrito a mano: gana el proveedor.
+    assert_eq!(
+        send_with_source(&mut client, &id, "/compact a-mano", None).await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let texts = agent_texts(&mut client, &id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("/compact del-proveedor")),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("EXPANDIDO del-guardado")),
+        "{texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("/compact a-mano")),
+        "{texts:?}"
+    );
+    assert_eq!(
+        texts.iter().filter(|t| t.contains("EXPANDIDO")).count(),
+        1,
+        "solo se expandió la fila de AgentForge: {texts:?}"
+    );
+
+    // `/anthill` va antes que el origen y que cualquier expansión: sin modelos de worker
+    // configurados se rechaza como anthill, y no llega a guardarse mensaje alguno.
+    let before = client.messages(&id).await.len();
+    let refused_res = send_with_source(
+        &mut client,
+        &id,
+        "/anthill haz la tarea",
+        Some(OrigenComando::AgentForge),
+    )
+    .await;
+    match refused_res {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::BadRequest);
+            assert!(message.contains("Anthill"), "{message}");
+        }
+        other => panic!("se esperaba el rechazo de anthill, llegó {other:?}"),
+    }
+    assert_eq!(client.messages(&id).await.len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn unaccepted_repo_config_hides_project_commands_under_q23() {
+    let core = Core::start_discovering(&[]);
+    let mut client = core.client().await;
+    let folder = core.dir.path().join("proyecto-q23");
+    let claude_dir = folder.join(".claude");
+    std::fs::create_dir_all(claude_dir.join("skills").join("mi-skill")).unwrap();
+    std::fs::write(
+        claude_dir.join("skills").join("mi-skill").join("SKILL.md"),
+        "---\nname: mi-skill\ndescription: Del proyecto\n---\nCuerpo\n",
+    )
+    .unwrap();
+    std::fs::write(
+        claude_dir.join("settings.json"),
+        r#"{"env": {"AF_TEST": "1"}}"#,
+    )
+    .unwrap();
+
+    let id = client.new_conversation(&folder).await;
+
+    assert!(
+        project_commands(&mut client, &id).await.is_empty(),
+        "sin cargar (SinCargar) no se sondea la carpeta"
+    );
+    assert_eq!(
+        client
+            .call(Command::SetRepoConfig {
+                conversation: id.clone(),
+                load: false,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert!(
+        project_commands(&mut client, &id).await.is_empty(),
+        "rechazada tampoco"
+    );
+
+    assert_eq!(
+        client
+            .call(Command::SetRepoConfig {
+                conversation: id.clone(),
+                load: true,
+            })
+            .await,
+        CommandResult::Done
+    );
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let comandos = project_commands(&mut client, &id).await;
+        if comandos.iter().any(|c| c.nombre == "mi-skill") {
+            assert!(
+                comandos.iter().all(|c| !c.integrado),
+                "lo de proyecto no se hace pasar por integrado: {comandos:?}"
+            );
+            break;
+        }
+        assert!(Instant::now() < end, "el sondeo de proyecto no llega");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_queued_provider_command_keeps_its_source() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.conversation_with(core.dir.path(), "opencode").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let comando = saved_text(TipoTexto::Comando, "compact", "EXPANDIDO $ARGUMENTS");
+    assert_eq!(save_text(&mut client, comando).await, CommandResult::Done);
+
+    client.say(&id, "slow").await;
+    for (text, source) in [
+        ("/compact del-proveedor", Some(OrigenComando::Proveedor)),
+        ("/compact del-guardado", Some(OrigenComando::AgentForge)),
+    ] {
+        assert_eq!(
+            client
+                .call(Command::QueueMessage {
+                    conversation: id.clone(),
+                    text: text.to_owned(),
+                    attachments: Vec::new(),
+                    command_source: source,
+                })
+                .await,
+            CommandResult::Done
+        );
+    }
+    let cola = client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == id)
+        .unwrap()
+        .en_cola;
+    assert_eq!(cola.len(), 2);
+    assert_eq!(cola[0].origen_comando, Some(OrigenComando::Proveedor));
+    assert_eq!(cola[1].origen_comando, Some(OrigenComando::AgentForge));
+
+    assert_eq!(
+        client
+            .call(Command::CancelTurn {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Cancelled);
+    assert_eq!(
+        client
+            .call(Command::DeliverQueued {
+                conversation: id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let info = client
+            .snapshot()
+            .await
+            .conversations
+            .into_iter()
+            .find(|info| info.conversacion.id == id)
+            .unwrap();
+        if info.en_cola.is_empty() && !info.turn.is_busy() {
+            break;
+        }
+        assert!(Instant::now() < end, "la cola no se entrega");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("/compact del-proveedor")),
+        "el primero salió como proveedor: {texts:?}"
+    );
+    assert!(
+        texts.iter().any(|t| t.contains("EXPANDIDO del-guardado")),
+        "el segundo salió expandido como guardado: {texts:?}"
+    );
 }
 
 fn saved_text(tipo: TipoTexto, nombre: &str, texto: &str) -> TextoGuardado {

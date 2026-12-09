@@ -11,19 +11,19 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, CommitGit, Concesion,
-    ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId, DetalleGitHub,
-    DondeEjecutar, Efecto, Equipo, EquipoAnthill, Espacio, EspacioId, EstadoGit, EstadoProveedor,
-    FormaTrabajo, GrupoId, GrupoParalelo, Hormiguero, HormigueroId, ItemGitHub, LimiteUso, Mensaje,
-    MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos,
-    OrigenModelos, PostTablero, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido,
-    RepositorioGitHub, Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillCatalogItem,
-    SkillDraft, StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId,
-    WorktreeGit,
+    AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, ComandoProveedor,
+    CommitGit, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId,
+    DetalleGitHub, DondeEjecutar, Efecto, Equipo, EquipoAnthill, Espacio, EspacioId, EstadoGit,
+    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, Hormiguero, HormigueroId, ItemGitHub,
+    LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
+    ModoPermisos, OrigenComando, OrigenModelos, PostTablero, Preset, PresetId, ProgramadaId,
+    RaizId, RamaGit, Recorrido, RepositorioGitHub, Rol, RolId, ServidorMcp, ServidorMcpId,
+    SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit, Sujeto, Tarea, TareaId,
+    TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 54;
+pub const PROTOCOL_VERSION: u32 = 55;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -103,6 +103,9 @@ pub enum Command {
         /// Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
         #[serde(default)]
         attachments: Vec<String>,
+        /// De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
+        #[serde(default)]
+        command_source: Option<OrigenComando>,
     },
     /// Deja un mensaje en la cola de una conversación. Si no hay turno en curso, lo envía ya.
     QueueMessage {
@@ -113,6 +116,9 @@ pub enum Command {
         /// Rutas de los archivos adjuntos. Se leen al entregar, no al encolar.
         #[serde(default)]
         attachments: Vec<String>,
+        /// De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
+        #[serde(default)]
+        command_source: Option<OrigenComando>,
     },
     /// Quita un mensaje de la cola.
     RemoveQueued {
@@ -1558,6 +1564,12 @@ pub struct ProviderInfo {
     /// Su clave de API, si es un proveedor de API (H10-24).
     #[serde(default)]
     pub clave: Option<ClaveApi>,
+    /// La versión que la CLI dice ser, si la dijo sin gastar tokens (`PP-04`).
+    #[serde(default)]
+    pub version_cli: Option<String>,
+    /// Los comandos y skills globales anunciados por la CLI, guardados en caché.
+    #[serde(default)]
+    pub comandos: Vec<ComandoProveedor>,
 }
 
 /// Una conversación y el estado de su turno.
@@ -1574,6 +1586,10 @@ pub struct ConversationInfo {
     /// La cola de esta conversación, en orden de entrega.
     #[serde(default)]
     pub en_cola: Vec<MensajeEnCola>,
+    /// Los comandos/skills de la primera raíz, solo si su configuración está aceptada (`Q23`, `PP-04`).
+    /// Se calcula en memoria: no se guarda dentro de la fila de `espacios`.
+    #[serde(default)]
+    pub comandos_proyecto: Vec<ComandoProveedor>,
 }
 
 /// La decisión sobre una petición de permiso.
@@ -2157,11 +2173,13 @@ mod tests {
                 conversation: ConversacionId("c".into()),
                 text: "hola".into(),
                 attachments: Vec::new(),
+                command_source: Some(crate::model::OrigenComando::Proveedor),
             },
             Command::QueueMessage {
                 conversation: ConversacionId("c".into()),
                 text: "hola".into(),
                 attachments: Vec::new(),
+                command_source: None,
             },
             Command::RemoveQueued {
                 conversation: ConversacionId("c".into()),

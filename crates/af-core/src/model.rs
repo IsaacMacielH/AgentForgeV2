@@ -139,6 +139,56 @@ pub enum TipoTexto {
     Snippet,
 }
 
+/// De dónde sale una orden de «/».
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum OrigenComando {
+    /// De la CLI o protocolo del proveedor activo.
+    Proveedor,
+    /// Guardada por el usuario en AgentForge.
+    AgentForge,
+}
+
+/// Cómo ejecuta AgentForge un comando del proveedor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AccionComando {
+    /// Se envía tal cual en el texto del turno.
+    #[default]
+    EnviarTexto,
+    /// Abre un selector o acción local de la ventana (`model`, `permissions`, `effort`, `clear`, `rename`, `fork`).
+    ControlLocal,
+    /// Invoca una orden estructurada del núcleo (`RunProviderAction`: `compact`, `review`, `undo`).
+    RpcProveedor,
+    /// Solo existe en modo interactivo: ofrece abrir la TUI de la conversación (`Q15`).
+    AbrirTui,
+}
+
+/// Un comando o skill anunciado por un proveedor para el selector «/».
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ComandoProveedor {
+    /// Nombre sin la barra inicial (`"compact"`, `"review"`).
+    pub nombre: String,
+    /// Descripción corta.
+    #[serde(default)]
+    pub descripcion: String,
+    /// Pista de argumentos (`"[instrucciones]"`).
+    #[serde(default)]
+    pub pista_argumentos: String,
+    /// Si es integrado de la CLI (`true`) o skill/comando de usuario o proyecto (`false`).
+    #[serde(default)]
+    pub integrado: bool,
+    /// Cómo se despacha al elegirlo.
+    #[serde(default)]
+    pub accion: AccionComando,
+    /// Si es una skill con archivo en disco (Codex `skills/list`), su `SKILL.md`: hace falta para `UserInput::Skill`.
+    #[serde(default)]
+    pub ruta_skill: Option<String>,
+}
+
 /// Un comando o un snippet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1133,6 +1183,9 @@ pub struct MensajeEnCola {
     /// Por qué no se pudo entregar la última vez, si falló.
     #[serde(default)]
     pub error: Option<String>,
+    /// De dónde salió el comando elegido en «/», si lo hubo: la cola lo conserva (`PP-04`).
+    #[serde(default)]
+    pub origen_comando: Option<OrigenComando>,
 }
 
 /// Qué le pasó a un archivo en un turno.

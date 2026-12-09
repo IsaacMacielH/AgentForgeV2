@@ -9,7 +9,8 @@ use af_core::ipc::{
     Secreto,
 };
 use af_core::model::{
-    DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset, PresetId,
+    ComandoProveedor, DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset,
+    PresetId,
 };
 use af_providers::Manifest;
 use af_providers::discover::{self, Probe};
@@ -52,6 +53,13 @@ pub(crate) struct Known {
     /// Dónde se encontró la última vez.
     #[serde(default)]
     ejecuta_en: Option<String>,
+    /// La versión que dijo la CLI, si la dijo sin gastar tokens (`PP-04`).
+    #[serde(default)]
+    version_cli: Option<String>,
+    /// El catálogo global de comandos «/» (`PP-04`): sobrevive en SQLite a reinicios sin red.
+    /// La ruta de cada skill de Codex (`ruta_skill`) se guarda con el resto: `PP-06` la necesita.
+    #[serde(default)]
+    comandos: Vec<ComandoProveedor>,
 }
 
 impl Default for Known {
@@ -67,6 +75,8 @@ impl Default for Known {
             agentes_sesion: Vec::new(),
             perfiles_permisos: Vec::new(),
             ejecuta_en: None,
+            version_cli: None,
+            comandos: Vec::new(),
         }
     }
 }
@@ -122,12 +132,23 @@ fn merge_discovered(
     known: &mut Known,
     agentes_sesion: Option<Vec<AgenteSesionInfo>>,
     perfiles_permisos: Option<Vec<ModoInfo>>,
+    version_cli: Option<String>,
+    comandos: Option<Vec<ComandoProveedor>>,
 ) {
     if let Some(agentes) = agentes_sesion {
         known.agentes_sesion = agentes;
     }
     if let Some(perfiles) = perfiles_permisos {
         known.perfiles_permisos = perfiles;
+    }
+    if let Some(version) = version_cli {
+        known.version_cli = Some(version);
+    }
+    if let Some(comandos) = comandos {
+        known.comandos = comandos
+            .into_iter()
+            .take(af_providers::commands::MAX_COMMANDS)
+            .collect();
     }
 }
 
@@ -245,6 +266,8 @@ fn info_of(
             ayuda: clave.ayuda.clone(),
             guardada: key_saved,
         }),
+        version_cli: known.and_then(|known| known.version_cli.clone()),
+        comandos: known.map_or_else(Vec::new, |known| known.comandos.clone()),
     }
 }
 
@@ -599,7 +622,13 @@ impl Actor {
     /// Lo que se averiguó. Lo que no se pudo leer conserva lo anterior.
     pub(crate) fn on_probed(&mut self, id: &str, probe: Probe) {
         let known = self.providers.known.entry(id.to_owned()).or_default();
-        merge_discovered(known, probe.agentes_sesion, probe.perfiles_permisos);
+        merge_discovered(
+            known,
+            probe.agentes_sesion,
+            probe.perfiles_permisos,
+            probe.version_cli,
+            probe.comandos,
+        );
         // Un turno ya demostró que funciona: un sondeo que no sabe no lo borra.
         if probe.estado != EstadoProveedor::SinComprobar
             || known.estado == EstadoProveedor::SinInstalar
@@ -635,6 +664,31 @@ impl Actor {
         }
         known.estado = estado;
         known.detalle = detalle;
+        self.save_known();
+        self.emit_providers();
+    }
+
+    /// El catálogo global de comandos de un proveedor, tal como quedó guardado.
+    pub(crate) fn known_commands(&self, agent: &str) -> Vec<ComandoProveedor> {
+        self.providers
+            .known
+            .get(agent)
+            .map_or_else(Vec::new, |known| known.comandos.clone())
+    }
+
+    /// El catálogo que un turno anunció (`available_commands_update` de ACP, `PP-04`).
+    pub(crate) fn note_commands(&mut self, id: &str, comandos: Vec<ComandoProveedor>) {
+        if comandos.is_empty() {
+            return;
+        }
+        let known = self.providers.known.entry(id.to_owned()).or_default();
+        if known.comandos == comandos {
+            return;
+        }
+        known.comandos = comandos
+            .into_iter()
+            .take(af_providers::commands::MAX_COMMANDS)
+            .collect();
         self.save_known();
         self.emit_providers();
     }
@@ -941,7 +995,7 @@ mod tests {
             perfiles_permisos: vec![old_profile.clone()],
             ..Known::default()
         };
-        merge_discovered(&mut known, None, None);
+        merge_discovered(&mut known, None, None, None, None);
         assert_eq!(known.agentes_sesion.len(), 1);
         assert_eq!(known.agentes_sesion[0], old_agent);
         assert_eq!(known.perfiles_permisos.len(), 1);
@@ -956,9 +1010,37 @@ mod tests {
             &mut known,
             Some(Vec::new()),
             Some(vec![new_profile.clone()]),
+            None,
+            None,
         );
         assert!(known.agentes_sesion.is_empty());
         assert_eq!(known.perfiles_permisos, [new_profile]);
+
+        // La versión y el catálogo siguen la misma regla: solo una lectura presente sustituye.
+        let comando = ComandoProveedor {
+            nombre: "compact".to_owned(),
+            descripcion: String::new(),
+            pista_argumentos: String::new(),
+            integrado: true,
+            accion: af_core::model::AccionComando::EnviarTexto,
+            ruta_skill: None,
+        };
+        merge_discovered(
+            &mut known,
+            None,
+            None,
+            Some("2.1.323".to_owned()),
+            Some(vec![comando]),
+        );
+        assert_eq!(known.version_cli.as_deref(), Some("2.1.323"));
+        assert_eq!(known.comandos.len(), 1);
+        merge_discovered(&mut known, None, None, None, None);
+        assert_eq!(known.version_cli.as_deref(), Some("2.1.323"));
+        assert_eq!(
+            known.comandos.len(),
+            1,
+            "un sondeo sin catálogo no lo borra"
+        );
     }
 
     #[test]

@@ -201,7 +201,8 @@ fn text_of(value: Option<&Value>) -> String {
 }
 
 /// Pregunta `initialize` y devuelve lo que conteste. `work` debería ser una carpeta vacía: el sondeo no
-/// mira el proyecto.
+/// mira el proyecto. Con `repo_settings`/`repo_mcp` (primera raíz aceptada, `Q23`) se sondea en la
+/// propia raíz y sin las banderas de aislamiento.
 ///
 /// # Errors
 ///
@@ -211,24 +212,35 @@ pub async fn read_init(
     executable: Executable,
     work: &Path,
     env: EnvAdditions,
+    repo_settings: bool,
+    repo_mcp: bool,
 ) -> Result<ClaudeInit, InitError> {
     let limit = if executable.wsl().is_none() {
         WINDOWS_LIMIT
     } else {
         WSL_LIMIT
     };
-    let mut spec = ProcessSpec::new(executable, work).args([
+    let mut argv: Vec<std::ffi::OsString> = [
         "-p",
         "--input-format",
         "stream-json",
         "--output-format",
         "stream-json",
         "--verbose",
-        // Sin los ajustes ni los servidores MCP del proyecto: el sondeo no depende de la carpeta.
-        "--setting-sources",
-        "user",
-        "--strict-mcp-config",
-    ]);
+    ]
+    .into_iter()
+    .map(Into::into)
+    .collect();
+    // Sin los ajustes ni los servidores MCP del proyecto, el sondeo no depende de la carpeta.
+    // Con la primera raíz aceptada (`Q23`, precisión 2 de `PP-04`) se quitan las dos banderas.
+    if !repo_settings {
+        argv.push("--setting-sources".into());
+        argv.push("user".into());
+    }
+    if !repo_mcp {
+        argv.push("--strict-mcp-config".into());
+    }
+    let mut spec = ProcessSpec::new(executable, work).args(argv);
     spec.env = EnvSpec::allowlist(TargetOs::current()).plus(env).build();
     spec.stdin = StdinMode::Piped;
     spec.limits.wall_timeout = Some(limit);

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::model::{LimiteUso, PasoPlan};
+use crate::model::{ComandoProveedor, LimiteUso, PasoPlan};
 
 /// Por qué terminó un turno.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -151,6 +151,11 @@ pub enum AgentEvent {
         kind: ProviderErrorKind,
         /// Descripción.
         message: String,
+    },
+    /// El catálogo de comandos y skills que anuncia el proveedor (`PP-04`): sustituye al anterior.
+    AvailableCommands {
+        /// Los comandos.
+        commands: Vec<ComandoProveedor>,
     },
     /// Una línea que el decoder no reconoce. Nunca se pierde en silencio.
     Unrecognized {

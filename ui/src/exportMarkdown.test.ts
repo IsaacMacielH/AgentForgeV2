@@ -49,6 +49,7 @@ const info: ConversationInfo = {
   turn: { state: "idle" },
   updated_at_ms: 1000,
   en_cola: [],
+  comandos_proyecto: [],
 } as ConversationInfo;
 
 const usuario = (id: string, partes: Parte[]): Mensaje => ({

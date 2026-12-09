@@ -40,6 +40,8 @@ const provider = (id: string, over: Partial<ProviderInfo> = {}): ProviderInfo =>
   ejecuta_en: null,
   admite_wsl: false,
   clave: null,
+  version_cli: null,
+  comandos: [],
   ...over,
 });
 
@@ -182,6 +184,7 @@ const info = (id: string, turn: ConversationInfo["turn"] = { state: "idle" }, si
   turn,
   updated_at_ms: 0,
   en_cola: [],
+  comandos_proyecto: [],
 });
 
 const mensaje = (id: string, partes: Parte[], agente = true): Mensaje => ({

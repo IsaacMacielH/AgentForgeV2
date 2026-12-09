@@ -166,6 +166,32 @@ pub(crate) fn named_skills(text: &str) -> Vec<String> {
     names
 }
 
+/// Las skills encontradas que de verdad se adjuntan al prompt.
+///
+/// Una skill global de AgentForge cuyo nombre ya conoce el proveedor (catálogo global o de
+/// proyecto) no se inyecta: el proveedor la ejecuta por su cuenta y repetirla duplicaría el
+/// cuerpo. Eso cubre `$nombre` nativo y el mensaje que empieza por `/nombre`. La skill de
+/// **proyecto** de AgentForge siempre se adjunta: gana a la global del proveedor (precisión 7).
+pub(crate) fn attachable_skills(
+    found: Vec<(Skill, String)>,
+    provider_names: &[String],
+    leading_slash: Option<&str>,
+) -> Vec<(Skill, String)> {
+    found
+        .into_iter()
+        .filter(|(skill, _)| {
+            if skill.ambito == AmbitoSkill::Proyecto {
+                return true;
+            }
+            let por_proveedor = provider_names.iter().any(|known| known == &skill.nombre);
+            let por_barra_inicial = leading_slash == Some(skill.nombre.as_str())
+                && leading_slash
+                    .is_some_and(|leading| provider_names.iter().any(|known| known == leading));
+            !por_proveedor && !por_barra_inicial
+        })
+        .collect()
+}
+
 fn sanitize_instructions(text: &str) -> String {
     text.replace("</instrucciones-adjuntas", "</instrucciones-adjuntas_")
 }
@@ -1247,6 +1273,53 @@ mod tests {
         ));
         engine.wait_stopped().await;
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn attachable_skills_dedupes_provider_global_but_project_wins() {
+        let global = (
+            Skill {
+                nombre: "accesibilidad".to_owned(),
+                descripcion: "Global".to_owned(),
+                ambito: AmbitoSkill::Global,
+            },
+            "cuerpo global".to_owned(),
+        );
+        let de_proyecto = (
+            Skill {
+                nombre: "accesibilidad".to_owned(),
+                descripcion: "Proyecto".to_owned(),
+                ambito: AmbitoSkill::Proyecto,
+            },
+            "cuerpo proyecto".to_owned(),
+        );
+        let otra = (
+            Skill {
+                nombre: "revision".to_owned(),
+                descripcion: "Otra".to_owned(),
+                ambito: AmbitoSkill::Global,
+            },
+            "cuerpo otra".to_owned(),
+        );
+        let providers = vec!["accesibilidad".to_owned()];
+
+        // La global del proveedor no se duplica; la de proyecto sí va (precisión 7).
+        let attached = attachable_skills(
+            vec![global.clone(), de_proyecto.clone(), otra.clone()],
+            &providers,
+            None,
+        );
+        let nombres: Vec<&str> = attached.iter().map(|(s, _)| s.nombre.as_str()).collect();
+        assert_eq!(nombres, ["accesibilidad", "revision"]);
+        assert_eq!(attached[0].0.ambito, AmbitoSkill::Proyecto);
+
+        // Empezar por /nombre del proveedor también excluye la global.
+        let attached = attachable_skills(vec![global], &providers, Some("accesibilidad"));
+        assert!(attached.is_empty());
+
+        // Sin proveedor que la conozca, la global se adjunta como siempre.
+        let attached = attachable_skills(vec![otra], &providers, Some("accesibilidad"));
+        assert_eq!(attached.len(), 1);
     }
 
     #[test]

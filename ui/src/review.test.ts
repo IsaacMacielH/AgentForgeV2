@@ -28,6 +28,8 @@ const mockProvider = (id: string, estado: ProviderInfo["estado"] = "disponible")
   ejecuta_en: "Windows",
   admite_wsl: false,
   clave: null,
+  version_cli: null,
+  comandos: [],
 });
 
 describe("defaultReviewer", () => {

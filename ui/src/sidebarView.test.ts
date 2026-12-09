@@ -97,6 +97,7 @@ function mkInfo(
     turn: mkTurnState(opts.turnState ?? "idle"),
     updated_at_ms: opts.updated_at_ms ?? 1000,
     en_cola: [],
+    comandos_proyecto: [],
   };
 }
 

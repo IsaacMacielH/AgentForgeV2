@@ -25,6 +25,7 @@ import type { MensajeId } from "./MensajeId";
 import type { ModeloAuxiliar } from "./ModeloAuxiliar";
 import type { ModeloReserva } from "./ModeloReserva";
 import type { ModoPermisos } from "./ModoPermisos";
+import type { OrigenComando } from "./OrigenComando";
 import type { PresetId } from "./PresetId";
 import type { ProgramadaId } from "./ProgramadaId";
 import type { RaizId } from "./RaizId";
@@ -84,7 +85,11 @@ text: string,
 /**
  * Rutas de los archivos adjuntos. El núcleo los lee al enviar: sus bytes no pasan por aquí.
  */
-attachments: Array<string>, } | { "type": "queue_message", 
+attachments: Array<string>, 
+/**
+ * De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
+ */
+command_source: OrigenComando | null, } | { "type": "queue_message", 
 /**
  * La conversación.
  */
@@ -96,7 +101,11 @@ text: string,
 /**
  * Rutas de los archivos adjuntos. Se leen al entregar, no al encolar.
  */
-attachments: Array<string>, } | { "type": "remove_queued", 
+attachments: Array<string>, 
+/**
+ * De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
+ */
+command_source: OrigenComando | null, } | { "type": "remove_queued", 
 /**
  * La conversación.
  */

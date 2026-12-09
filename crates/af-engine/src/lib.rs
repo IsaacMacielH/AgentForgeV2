@@ -26,6 +26,7 @@ mod multirun;
 mod orchestration;
 mod organize;
 mod preset_modes;
+mod provider_commands;
 mod providers;
 mod results;
 mod review;
@@ -59,8 +60,8 @@ use af_core::ipc::{
 use af_core::model::{
     Acceso, Alcance, Ambito, Aprobacion, AprobacionId, Autor, Concesion, ConcesionId, Conversacion,
     ConversacionId, Efecto, EquipoAnthill, Espacio, EspacioId, EstadoConfig, EstadoProveedor,
-    FormaTrabajo, HormigueroId, Mensaje, MensajeId, ModoPermisos, OrigenRaiz, Parte, Raiz, RaizId,
-    ServidorMcp, SessionId, Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
+    FormaTrabajo, HormigueroId, Mensaje, MensajeId, ModoPermisos, OrigenComando, OrigenRaiz, Parte,
+    Raiz, RaizId, ServidorMcp, SessionId, Sujeto, TextoGuardado, UsoConversacion, UsoTurno,
 };
 use af_process::{
     EnvAdditions, EnvSpec, Executable, ExitInfo, IoMode, Labels, ProcessEvent, ProcessHandle,
@@ -294,6 +295,8 @@ impl Engine {
             messages: messages.clone(),
             github_jobs: github::Jobs::default(),
             publishing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            project_commands_cache: HashMap::new(),
+            project_commands_probing: std::collections::HashSet::new(),
         };
         actor.load_providers();
         actor.load_roles();
@@ -402,6 +405,15 @@ enum Message {
     },
     /// Terminó el sondeo.
     DiscoveryDone,
+    /// Llegó el sondeo de comandos de la primera raíz de una conversación (`PP-04`).
+    ProjectCommandsReady {
+        /// La conversación que lo pidió.
+        conversation: ConversacionId,
+        /// La clave con la que se pidió: al llegar puede que ya no valga.
+        key: provider_commands::ProjectKey,
+        /// Los comandos de proyecto.
+        comandos: Vec<af_core::model::ComandoProveedor>,
+    },
     /// Las distros de WSL que hay.
     WslDistros(Vec<String>),
     /// La respuesta a una petición que llegó por el protocolo de la CLI.
@@ -624,6 +636,11 @@ struct Actor {
     pub(crate) github_jobs: github::Jobs,
     /// Solo una publicación de Git a la vez en toda la aplicación.
     pub(crate) publishing: Arc<std::sync::atomic::AtomicBool>,
+    /// El catálogo de comandos de proyecto ya sondeado, por `(proveedor, primera raíz, estado)`.
+    pub(crate) project_commands_cache:
+        HashMap<provider_commands::ProjectKey, Vec<af_core::model::ComandoProveedor>>,
+    /// Los sondeos de proyecto en marcha, para no lanzarlos dos veces.
+    pub(crate) project_commands_probing: std::collections::HashSet<provider_commands::ProjectKey>,
 }
 
 impl Actor {
@@ -780,6 +797,11 @@ impl Actor {
                         }
                         Message::ProviderProbed { id, probe } => self.on_probed(&id, probe),
                         Message::DiscoveryDone => self.discovery_done(),
+                        Message::ProjectCommandsReady {
+                            conversation,
+                            key,
+                            comandos,
+                        } => self.on_project_commands_ready(conversation, key, comandos),
                         Message::WslDistros(distros) => self.on_distros(distros),
                         Message::ProtocolAnswer { conversation, key, allow, message } => {
                             self.on_protocol_answer(&conversation, &key, allow, message.as_deref());
@@ -905,12 +927,20 @@ impl Actor {
                 conversation,
                 text,
                 attachments,
-            } => self.send_message(conversation, text, attachments).await,
+                command_source,
+            } => {
+                self.send_message(conversation, text, attachments, command_source)
+                    .await
+            }
             Command::QueueMessage {
                 conversation,
                 text,
                 attachments,
-            } => self.queue_message(conversation, text, attachments).await,
+                command_source,
+            } => {
+                self.queue_message(conversation, text, attachments, command_source)
+                    .await
+            }
             Command::RemoveQueued { conversation, id } => self.remove_queued(&conversation, &id),
             Command::DeliverQueued { conversation } => self.deliver_queued_now(conversation).await,
             Command::AddRoot {
@@ -2021,6 +2051,11 @@ impl Actor {
         self.session_place.remove(id);
         self.save_conversation(id);
         self.emit(CoreEvent::ConversationChanged { info });
+        if changed {
+            // Los comandos de proyecto eran del proveedor anterior: fuera, y a sondear los suyos.
+            self.clear_project_commands(id);
+        }
+        self.sync_project_commands(id);
         self.remember_choice(&chosen.0, chosen.1.as_deref(), chosen.2.as_deref());
         for texto in notes {
             self.add_notice(id, &manifest.id, texto);
@@ -2531,6 +2566,7 @@ impl Actor {
             turn: TurnState::Idle,
             updated_at_ms: now_ms(),
             en_cola: Vec::new(),
+            comandos_proyecto: Vec::new(),
         };
         let id = info.conversacion.id.clone();
         self.conversations.insert(
@@ -2560,6 +2596,7 @@ impl Actor {
         id: ConversacionId,
         text: String,
         attachments: Vec<String>,
+        command_source: Option<OrigenComando>,
     ) -> CommandResult {
         if text.trim().is_empty() && attachments.is_empty() {
             return CommandResult::Error {
@@ -2585,10 +2622,12 @@ impl Actor {
             };
         }
         // `/anthill <tarea>` enciende el enjambre antes de nada, y el mensaje va sin el prefijo.
+        // Es el paso 1 de `D1`: gana siempre, venga el origen que venga.
         let text = match self.slash_anthill(&id, &text) {
             Ok(text) => text,
             Err(result) => return *result,
         };
+        let provider_knows = self.provider_knows_slash(&id, &text);
         let new_id = MensajeId(self.next_id("m"));
         let Some(state) = self.conversations.get_mut(&id) else {
             return CommandResult::Error {
@@ -2664,21 +2703,34 @@ impl Actor {
             conversation: id.clone(),
             message: user,
         });
-        // Un comando `/nombre` llega a la CLI expandido; el transcript y el título guardan lo escrito.
-        let expanded = saved_texts::expand_command(&self.saved_texts, &espacio, &text);
-        let sent = expanded.unwrap_or_else(|| text.clone());
+        // Un comando `/nombre` llega a la CLI según su origen (`D1`); el transcript y el título
+        // guardan lo escrito.
+        let sent = provider_commands::resolve_send_text(
+            &text,
+            command_source,
+            &self.saved_texts,
+            &espacio,
+            provider_knows,
+        );
         let parts = self.add_mentioned_roots(&id, &sent, &attachments).await;
         let mut prompt = sent + &af_core::attachments::texto_para_prompt(&read);
         if let Some(history) = pending_history {
             prompt = format!("{history}{prompt}");
         }
         let skill_names = skills::named_skills(&text);
-        let mut used_skills = Vec::new();
+        let mut found_skills = Vec::new();
         for name in skill_names {
             if let Some(skill_pair) = self.find_skill_for_message(Some(&espacio), &name) {
-                used_skills.push(skill_pair);
+                found_skills.push(skill_pair);
             }
         }
+        // Sin duplicar (`D1`, paso 5): si el proveedor ya trae esa skill, su cuerpo no se
+        // inyecta otra vez -- salvo la de proyecto de AgentForge, que gana (precisión 7).
+        let used_skills = skills::attachable_skills(
+            found_skills,
+            &self.provider_command_names(&id),
+            provider_commands::slash_name(&text).as_deref(),
+        );
         if let Some(block) = skills::skills_block(&used_skills) {
             prompt = format!("{prompt}\n\n{block}");
         }
@@ -3280,6 +3332,7 @@ impl Actor {
         let mut changes = Vec::new();
         let mut session = None;
         let mut limits = None;
+        let mut available_commands = None;
         for event in events {
             match &event {
                 AgentEvent::SessionStarted { session_id } => session = Some(session_id.clone()),
@@ -3309,6 +3362,9 @@ impl Actor {
                     }
                 }
                 AgentEvent::Limits { limites } => limits = Some(limites.clone()),
+                AgentEvent::AvailableCommands { commands } => {
+                    available_commands = Some(commands.clone());
+                }
                 AgentEvent::Unrecognized { raw } => {
                     // Sin el contenido: puede llevar datos del usuario.
                     tracing::info!(bytes = raw.len(), "línea sin reconocer de la CLI");
@@ -3352,6 +3408,14 @@ impl Actor {
                 .map(|state| state.info.conversacion.agente.clone())
         {
             self.note_limits(&agent, limits);
+        }
+        if let Some(commands) = available_commands
+            && let Some(agent) = self
+                .conversations
+                .get(id)
+                .map(|state| state.info.conversacion.agente.clone())
+        {
+            self.note_commands(&agent, commands);
         }
         // Un cambio entero ya incluye los trozos de esta misma línea.
         if let Some(message) = whole {
