@@ -130,6 +130,13 @@ impl Actor {
                 "no hay ningún turno en curso al que enviar ahora: usa la cola para el siguiente turno o responde la tarjeta pendiente",
             );
         }
+        // Esperando una tarjeta, el turno no escucha mensajes nuevos: se responde la tarjeta.
+        if !self.pending_of(&id).is_empty() {
+            return error(
+                ErrorCode::BadRequest,
+                "el turno está esperando una tarjeta: respóndela antes de enviar ahora",
+            );
+        }
         let Some(manifest) = self.manifest_of(&id) else {
             return error(
                 ErrorCode::ProviderMissing,

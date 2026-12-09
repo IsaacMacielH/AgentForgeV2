@@ -1,0 +1,17 @@
+# Proveedor de prueba con la familia de Claude y el steer activado: el manifiesto de producción de
+# Claude lo lleva apagado hasta medirlo con tokens (PP-10, precisión 2), pero el driver y el motor
+# se prueban de verdad con fake-agent a través de este proveedor.
+id = "agente-claude-steer"
+nombre = "Agente Claude Steer"
+letra = "S"
+color = "#7c3aed"
+familia = "claude-stream-json"
+login = "agente-claude-steer login"
+tarjetas = true
+admite_steer = true
+
+[[modos]]
+modo = "preguntar"
+cobertura = "pregunta el agente"
+descripcion = "Pregunta antes de escribir o de ejecutar."
+barrera = true

@@ -338,10 +338,15 @@ fn prompt_turn(
         } else {
             "cancelled"
         })?;
-    } else if position("slow").is_some() {
+    } else if position("slow").is_some() || position("demora").is_some() {
         let mut pending: Vec<Value> = vec![id.clone()];
         let mut seen: Vec<String> = Vec::new();
-        for step in 0..300 {
+        let steps = if position("demora").is_some() {
+            15
+        } else {
+            300
+        };
+        for step in 0..steps {
             collect_steers(rx, &mut pending, &mut seen)?;
             chunk(session, &format!("trozo {step} "))?;
             thread::sleep(Duration::from_millis(200));

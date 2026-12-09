@@ -275,9 +275,14 @@ fn run_turn(
         edit(&words[index + 1..], cwd, policy == "untrusted", sandbox, rx)?;
     } else if let Some(index) = position("bash") {
         bash(&words[index + 1..].join(" "), rx)?;
-    } else if position("slow").is_some() {
+    } else if position("slow").is_some() || position("demora").is_some() {
         let mut seen: Vec<String> = Vec::new();
-        for step in 0..300 {
+        let steps = if position("demora").is_some() {
+            15
+        } else {
+            300
+        };
+        for step in 0..steps {
             seen.extend(drain_steers(rx)?);
             notify(
                 "item/agentMessage/delta",

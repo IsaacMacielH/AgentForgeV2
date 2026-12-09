@@ -10235,6 +10235,145 @@ async fn queued_messages_are_delivered_in_order_when_the_turn_ends() {
     );
 }
 
+/// Espera a que algún mensaje contenga `needle` en su texto.
+async fn wait_for_text(client: &mut Client, id: &ConversacionId, needle: &str) {
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let messages = client.messages(id).await;
+        if messages
+            .iter()
+            .any(|message| text_of(message).contains(needle))
+        {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "no llegó «{needle}»: {}",
+            messages.iter().map(text_of).collect::<Vec<_>>().join(" | ")
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// Inyecta `text` en el turno en curso de la conversación.
+async fn steer(client: &mut Client, id: &ConversacionId, text: &str) -> CommandResult {
+    client
+        .call(Command::SteerMessage {
+            conversation: id.clone(),
+            text: text.to_owned(),
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steering_a_running_turn_injects_text_into_active_claude_and_codex_turns() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    // El manifiesto de producción de Claude lleva el steer apagado hasta medirlo con tokens
+    // (precisión 2); `agente-claude-steer` es la misma familia con él encendido, y prueba el
+    // camino entero con fake-agent. Codex lo trae encendido en el suyo.
+    assert!(!client.provider("claude").await.admite_steer);
+    assert!(client.provider("codex").await.admite_steer);
+    for agent in ["agente-claude-steer", "codex"] {
+        let folder = project(&core);
+        let id = client.conversation_with(&folder, agent).await;
+        client.say(&id, "demora").await;
+        wait_for_text(&mut client, &id, "trozo").await;
+        assert_eq!(
+            steer(&mut client, &id, "mejor así").await,
+            CommandResult::Done,
+            "{agent}"
+        );
+        assert_eq!(client.wait_turn(&id).await, TurnState::Idle, "{agent}");
+        let messages = client.messages(&id).await;
+        let joined: Vec<String> = messages.iter().map(text_of).collect();
+        assert!(
+            messages.iter().zip(&joined).any(|(message, text)| matches!(
+                message.autor,
+                Autor::Agente { .. }
+            ) && text
+                .contains("[steer: mejor así]")),
+            "{agent}: {joined:?}"
+        );
+        assert_eq!(
+            user_texts(&mut client, &id).await,
+            ["demora", "mejor así"],
+            "{agent}"
+        );
+        assert!(queued(&mut client, &id).await.is_empty(), "{agent}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steered_reply_appears_below_the_injected_message() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let folder = project(&core);
+    let id = client.conversation_with(&folder, "opencode").await;
+    assert!(client.provider("opencode").await.admite_steer);
+    client.say(&id, "demora").await;
+    wait_for_text(&mut client, &id, "trozo").await;
+    assert_eq!(
+        steer(&mut client, &id, "mejor así").await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let messages = client.messages(&id).await;
+    assert_eq!(
+        messages.len(),
+        4,
+        "{}",
+        messages.iter().map(text_of).collect::<Vec<_>>().join(" | ")
+    );
+    assert!(matches!(messages[1].autor, Autor::Agente { .. }));
+    assert!(matches!(messages[2].autor, Autor::Usuario));
+    assert_eq!(text_of(&messages[2]), "mejor así");
+    assert!(matches!(messages[3].autor, Autor::Agente { .. }));
+    assert!(
+        text_of(&messages[3]).contains("[steer: mejor así]"),
+        "{}",
+        text_of(&messages[3])
+    );
+    assert!(queued(&mut client, &id).await.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn steer_is_rejected_when_waiting_for_approval_or_unsupported() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    // Sin turno en curso no hay nada al vivo que inyectar: la cola es el sitio.
+    let id = client.new_conversation(core.dir.path()).await;
+    assert_eq!(
+        error_code(&steer(&mut client, &id, "hola").await),
+        Some(ErrorCode::BadRequest)
+    );
+    // La Claude de producción lleva el steer apagado en su manifiesto (precisión 2).
+    client.say(&id, "demora").await;
+    wait_for_text(&mut client, &id, "trozo").await;
+    assert_eq!(
+        error_code(&steer(&mut client, &id, "mejor así").await),
+        Some(ErrorCode::BadRequest)
+    );
+    assert!(
+        queued(&mut client, &id).await.is_empty(),
+        "el rechazo no encola en silencio"
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    // Esperando una tarjeta el turno no está corriendo: se responde la tarjeta.
+    let folder = project(&core);
+    let codex = client.conversation_with(&folder, "codex").await;
+    client.say(&codex, "edit a.txt").await;
+    let pending = client.wait_approvals(1).await;
+    assert_eq!(
+        error_code(&steer(&mut client, &codex, "mejor así").await),
+        Some(ErrorCode::BadRequest)
+    );
+    client
+        .resolve(&pending, ApprovalDecision::Deny { message: None })
+        .await;
+    assert_eq!(client.wait_turn(&codex).await, TurnState::Idle);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_message_can_be_removed() {
     let core = Core::start();
