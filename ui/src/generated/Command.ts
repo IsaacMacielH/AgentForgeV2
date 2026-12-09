@@ -106,7 +106,15 @@ attachments: Array<string>,
 /**
  * De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
  */
-command_source: OrigenComando | null, } | { "type": "run_provider_action", 
+command_source: OrigenComando | null, } | { "type": "steer_message", 
+/**
+ * La conversación.
+ */
+conversation: ConversacionId, 
+/**
+ * El texto que se inyecta.
+ */
+text: string, } | { "type": "run_provider_action", 
 /**
  * La conversación.
  */

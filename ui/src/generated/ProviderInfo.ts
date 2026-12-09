@@ -95,6 +95,10 @@ ejecuta_en: string | null,
  */
 admite_wsl: boolean, 
 /**
+ * Si admite inyectar un mensaje en el turno en curso, en caliente (`PP-10`).
+ */
+admite_steer: boolean, 
+/**
  * Su clave de API, si es un proveedor de API (H10-24).
  */
 clave: ClaveApi | null, 

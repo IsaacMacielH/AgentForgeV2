@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 58;
+pub const PROTOCOL_VERSION: u32 = 59;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -140,6 +140,13 @@ pub enum Command {
         /// De dónde salió la orden de «/» elegida, si la hubo (`PP-04`).
         #[serde(default)]
         command_source: Option<OrigenComando>,
+    },
+    /// Inyecta un mensaje de usuario en el turno que está corriendo ahora mismo (`PP-10`).
+    SteerMessage {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El texto que se inyecta.
+        text: String,
     },
     /// Ejecuta una acción nativa del proveedor sobre la conversación (`compact`, `review`, `undo`).
     RunProviderAction {
@@ -1614,6 +1621,9 @@ pub struct ProviderInfo {
     pub ejecuta_en: Option<String>,
     /// Si se puede ejecutar en WSL.
     pub admite_wsl: bool,
+    /// Si admite inyectar un mensaje en el turno en curso, en caliente (`PP-10`).
+    #[serde(default)]
+    pub admite_steer: bool,
     /// Su clave de API, si es un proveedor de API (H10-24).
     #[serde(default)]
     pub clave: Option<ClaveApi>,
@@ -2714,6 +2724,10 @@ mod tests {
             },
             Command::DismissProviderNews {
                 provider: "claude".into(),
+            },
+            Command::SteerMessage {
+                conversation: ConversacionId("c".into()),
+                text: "mejor así".into(),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {
