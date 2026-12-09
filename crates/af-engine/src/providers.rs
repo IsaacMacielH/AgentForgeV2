@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use af_core::ipc::{
-    AgenteSesionInfo, ClaveApi, CommandResult, CoreEvent, ErrorCode, ModoInfo, ProviderInfo,
-    Secreto,
+    AgenteSesionInfo, ClaveApi, CommandResult, CoreEvent, ErrorCode, ModoInfo, NovedadProveedor,
+    ProviderInfo, Secreto,
 };
 use af_core::model::{
     ComandoProveedor, DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset,
@@ -30,6 +30,8 @@ const API_KEY_PREFIX: &str = "clave_api.";
 const MAX_API_KEY: usize = 4096;
 /// Abrir una TUI para leer modelos pesa: una vez al día, salvo que se pida.
 const MODELS_MAX_AGE_MS: u64 = 24 * 60 * 60 * 1000;
+/// Nombres como mucho en cada lista de una novedad de versión (`PP-09`).
+const MAX_NOVEDAD: usize = 20;
 
 /// Lo que se recuerda de un proveedor.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,6 +62,9 @@ pub(crate) struct Known {
     /// La ruta de cada skill de Codex (`ruta_skill`) se guarda con el resto: `PP-06` la necesita.
     #[serde(default)]
     comandos: Vec<ComandoProveedor>,
+    /// Lo nuevo de la última actualización de la CLI, hasta que se descarte (`PP-09`).
+    #[serde(default)]
+    novedad: Option<NovedadProveedor>,
 }
 
 impl Default for Known {
@@ -77,6 +82,7 @@ impl Default for Known {
             ejecuta_en: None,
             version_cli: None,
             comandos: Vec::new(),
+            novedad: None,
         }
     }
 }
@@ -150,6 +156,111 @@ fn merge_discovered(
             .take(af_providers::commands::MAX_COMMANDS)
             .collect();
     }
+}
+
+/// Nombres nuevos de una lista, en su orden y sin repetir, recortados a `MAX_NOVEDAD`.
+fn new_names<'a>(candidates: impl Iterator<Item = &'a str>, previous: &[&str]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::new();
+    for name in candidates {
+        if names.len() >= MAX_NOVEDAD {
+            break;
+        }
+        if !previous.contains(&name) && !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// Lo que una versión nueva de una CLI trae de nuevo, o nada si no hay aviso que dar (`PP-09`).
+///
+/// La primera lectura de una CLI fija su línea base en silencio: sin versión anterior conocida no
+/// hay «antes» con el que comparar. `agy` nunca produce novedades (Q11).
+pub(crate) fn diff_provider_catalog(
+    provider_id: &str,
+    old_version: Option<&str>,
+    new_version: Option<&str>,
+    old_commands: &[ComandoProveedor],
+    new_commands: &[ComandoProveedor],
+    old_modes: &[String],
+    new_modes: &[String],
+) -> Option<NovedadProveedor> {
+    if provider_id == "agy" {
+        return None;
+    }
+    let (old_version, new_version) = (old_version?, new_version?);
+    if old_version == new_version {
+        return None;
+    }
+    let old_command_names: Vec<&str> = old_commands
+        .iter()
+        .map(|command| command.nombre.as_str())
+        .collect();
+    // Solo lo integrado avisa: una skill que el usuario acaba de crear no es una novedad de la CLI.
+    let comandos_nuevos = new_names(
+        new_commands
+            .iter()
+            .filter(|command| command.integrado)
+            .map(|command| command.nombre.as_str()),
+        &old_command_names,
+    );
+    let old_mode_names: Vec<&str> = old_modes.iter().map(String::as_str).collect();
+    let modos_nuevos = new_names(new_modes.iter().map(String::as_str), &old_mode_names);
+    if comandos_nuevos.is_empty() && modos_nuevos.is_empty() {
+        return None;
+    }
+    Some(NovedadProveedor {
+        version_anterior: old_version.to_owned(),
+        version_nueva: new_version.to_owned(),
+        comandos_nuevos,
+        modos_nuevos,
+    })
+}
+
+/// Une una novedad recién detectada con la que ya esperaba «Entendido» (`PP-09`, precisión 1):
+/// se conserva la versión anterior original, manda la versión nueva más reciente y las listas se
+/// unen sin repetir. Sin novedad nueva, la pendiente queda tal cual.
+fn update_pending_novedad(pending: &mut Option<NovedadProveedor>, fresh: Option<NovedadProveedor>) {
+    let Some(fresh) = fresh else {
+        return;
+    };
+    match pending {
+        None => *pending = Some(fresh),
+        Some(kept) => {
+            kept.version_nueva = fresh.version_nueva;
+            for name in fresh.comandos_nuevos {
+                if kept.comandos_nuevos.len() >= MAX_NOVEDAD {
+                    break;
+                }
+                if !kept.comandos_nuevos.contains(&name) {
+                    kept.comandos_nuevos.push(name);
+                }
+            }
+            for name in fresh.modos_nuevos {
+                if kept.modos_nuevos.len() >= MAX_NOVEDAD {
+                    break;
+                }
+                if !kept.modos_nuevos.contains(&name) {
+                    kept.modos_nuevos.push(name);
+                }
+            }
+        }
+    }
+}
+
+/// Los modos que ya se conocían: agentes de sesión y perfiles dinámicos, por su identificador.
+fn known_mode_names(known: &Known) -> Vec<String> {
+    known
+        .agentes_sesion
+        .iter()
+        .map(|agent| agent.id.clone())
+        .chain(
+            known
+                .perfiles_permisos
+                .iter()
+                .map(|perfil| perfil.id.clone()),
+        )
+        .collect()
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -268,6 +379,7 @@ fn info_of(
         }),
         version_cli: known.and_then(|known| known.version_cli.clone()),
         comandos: known.map_or_else(Vec::new, |known| known.comandos.clone()),
+        novedad: known.and_then(|known| known.novedad.clone()),
     }
 }
 
@@ -622,6 +734,40 @@ impl Actor {
     /// Lo que se averiguó. Lo que no se pudo leer conserva lo anterior.
     pub(crate) fn on_probed(&mut self, id: &str, probe: Probe) {
         let known = self.providers.known.entry(id.to_owned()).or_default();
+        // El vigilante de versión (`PP-09`) compara lo leído con la línea base guardada antes de
+        // pisarla: lo que este sondeo no leyó vale lo anterior, para no inventar novedades.
+        let old_modes = known_mode_names(known);
+        let agentes = probe
+            .agentes_sesion
+            .clone()
+            .unwrap_or_else(|| known.agentes_sesion.clone());
+        let perfiles = probe
+            .perfiles_permisos
+            .clone()
+            .unwrap_or_else(|| known.perfiles_permisos.clone());
+        let new_modes: Vec<String> = agentes
+            .iter()
+            .map(|agent| agent.id.clone())
+            .chain(perfiles.iter().map(|perfil| perfil.id.clone()))
+            .collect();
+        let new_commands = probe
+            .comandos
+            .clone()
+            .unwrap_or_else(|| known.comandos.clone());
+        let new_version = probe
+            .version_cli
+            .clone()
+            .or_else(|| known.version_cli.clone());
+        let diff = diff_provider_catalog(
+            id,
+            known.version_cli.as_deref(),
+            new_version.as_deref(),
+            &known.comandos,
+            &new_commands,
+            &old_modes,
+            &new_modes,
+        );
+        update_pending_novedad(&mut known.novedad, diff);
         merge_discovered(
             known,
             probe.agentes_sesion,
@@ -666,6 +812,28 @@ impl Actor {
         known.detalle = detalle;
         self.save_known();
         self.emit_providers();
+    }
+
+    /// Descarta el aviso de novedades de una CLI: queda limpio aunque ya no hubiera nada.
+    pub(crate) fn dismiss_provider_news(&mut self, provider: &str) -> CommandResult {
+        if self.registry.get(provider).is_none() {
+            return CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: format!("el proveedor {provider} no existe"),
+            };
+        }
+        let cleared = match self.providers.known.get_mut(provider) {
+            Some(known) if known.novedad.is_some() => {
+                known.novedad = None;
+                true
+            }
+            _ => false,
+        };
+        if cleared {
+            self.save_known();
+            self.emit_providers();
+        }
+        CommandResult::Done
     }
 
     /// El catálogo global de comandos de un proveedor, tal como quedó guardado.
@@ -1076,6 +1244,162 @@ mod tests {
                 .iter()
                 .any(|mode| mode.id.starts_with("profile:"))
         );
+    }
+
+    fn comando(nombre: &str, integrado: bool) -> ComandoProveedor {
+        ComandoProveedor {
+            nombre: nombre.to_owned(),
+            descripcion: String::new(),
+            pista_argumentos: String::new(),
+            integrado,
+            accion: af_core::model::AccionComando::EnviarTexto,
+            ruta_skill: None,
+        }
+    }
+
+    #[test]
+    fn first_probe_sets_baseline_without_news() {
+        let nuevos = [comando("compact", true), comando("estreno", true)];
+        assert_eq!(
+            diff_provider_catalog(
+                "claude",
+                None,
+                Some("2.1.323"),
+                &[],
+                &nuevos,
+                &[],
+                &["build".into()]
+            ),
+            None,
+            "sin versión anterior se guarda la línea base sin avisar"
+        );
+        assert_eq!(
+            diff_provider_catalog("claude", Some("2.1.323"), None, &nuevos, &nuevos, &[], &[]),
+            None,
+            "sin versión nueva tampoco hay comparación"
+        );
+    }
+
+    #[test]
+    fn version_bump_reports_only_new_builtin_commands_and_modes() {
+        let old_commands = [comando("compact", true), comando("mi-skill", false)];
+        let new_commands = [
+            comando("compact", true),
+            comando("estreno", true),
+            comando("mi-skill", false),
+            comando("skill-nueva", false),
+        ];
+        let news = diff_provider_catalog(
+            "claude",
+            Some("2.1.320"),
+            Some("2.1.323"),
+            &old_commands,
+            &new_commands,
+            &["build".to_owned()],
+            &["build".to_owned(), "plan".to_owned(), "revisor".to_owned()],
+        )
+        .unwrap();
+        assert_eq!(news.version_anterior, "2.1.320");
+        assert_eq!(news.version_nueva, "2.1.323");
+        assert_eq!(
+            news.comandos_nuevos,
+            ["estreno"],
+            "las skills del usuario no avisan"
+        );
+        assert_eq!(news.modos_nuevos, ["plan", "revisor"]);
+
+        // Misma versión, o versión nueva sin nada nuevo: no hay aviso.
+        assert_eq!(
+            diff_provider_catalog(
+                "claude",
+                Some("2.1.323"),
+                Some("2.1.323"),
+                &old_commands,
+                &new_commands,
+                &[],
+                &[]
+            ),
+            None
+        );
+        assert_eq!(
+            diff_provider_catalog(
+                "claude",
+                Some("2.1.320"),
+                Some("2.1.323"),
+                &old_commands,
+                &old_commands,
+                &["build".into()],
+                &["build".into()]
+            ),
+            None
+        );
+
+        // Cada lista se recorta a veinte nombres.
+        let muchos: Vec<ComandoProveedor> = (0..25)
+            .map(|index| comando(&format!("nueva-{index}"), true))
+            .collect();
+        let recortada =
+            diff_provider_catalog("claude", Some("1"), Some("2"), &[], &muchos, &[], &[]).unwrap();
+        assert_eq!(recortada.comandos_nuevos.len(), MAX_NOVEDAD);
+        assert_eq!(recortada.comandos_nuevos[0], "nueva-0");
+        assert_eq!(recortada.comandos_nuevos[MAX_NOVEDAD - 1], "nueva-19");
+    }
+
+    #[test]
+    fn agy_never_produces_version_news_under_q11() {
+        assert_eq!(
+            diff_provider_catalog(
+                "agy",
+                Some("1.0"),
+                Some("2.0"),
+                &[comando("compact", true)],
+                &[comando("compact", true), comando("estreno", true)],
+                &[],
+                &["turbo".to_owned()],
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn pending_news_survive_a_second_update_without_changes() {
+        let mut pending = Some(NovedadProveedor {
+            version_anterior: "2.1.320".to_owned(),
+            version_nueva: "2.1.323".to_owned(),
+            comandos_nuevos: vec!["estreno".to_owned()],
+            modos_nuevos: vec!["plan".to_owned()],
+        });
+        // Una segunda actualización sin cambios no borra el aviso pendiente.
+        update_pending_novedad(&mut pending, None);
+        let kept = pending.as_ref().unwrap();
+        assert_eq!(kept.version_anterior, "2.1.320");
+        assert_eq!(kept.version_nueva, "2.1.323");
+        assert_eq!(kept.comandos_nuevos, ["estreno"]);
+
+        // Otra novedad antes de «Entendido»: se une, manda su versión y no repite nombres.
+        update_pending_novedad(
+            &mut pending,
+            Some(NovedadProveedor {
+                version_anterior: "2.1.323".to_owned(),
+                version_nueva: "2.1.324".to_owned(),
+                comandos_nuevos: vec!["estreno".to_owned(), "otra".to_owned()],
+                modos_nuevos: vec!["revisor".to_owned()],
+            }),
+        );
+        let merged = pending.as_ref().unwrap();
+        assert_eq!(merged.version_anterior, "2.1.320");
+        assert_eq!(merged.version_nueva, "2.1.324");
+        assert_eq!(merged.comandos_nuevos, ["estreno", "otra"]);
+        assert_eq!(merged.modos_nuevos, ["plan", "revisor"]);
+
+        // Y la novedad guardada sobrevive a guardarse y leerse otra vez.
+        let known = Known {
+            novedad: pending,
+            ..Known::default()
+        };
+        let saved = serde_json::to_string(&known).unwrap();
+        let restored: Known = serde_json::from_str(&saved).unwrap();
+        assert_eq!(restored.novedad, known.novedad);
     }
 
     #[test]

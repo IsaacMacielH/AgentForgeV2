@@ -1068,6 +1068,7 @@ impl Actor {
             }
             Command::SetProviderPlace { provider, donde } => self.set_place(&provider, donde),
             Command::SetProviderKey { provider, clave } => self.set_key(&provider, clave),
+            Command::DismissProviderNews { provider } => self.dismiss_provider_news(&provider),
             Command::AddGrant {
                 efecto,
                 sujeto,
