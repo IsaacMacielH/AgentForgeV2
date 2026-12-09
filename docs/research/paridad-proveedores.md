@@ -153,6 +153,53 @@ Sin embargo, el contraste entre nuestro sondeo `[medido]` y el código de OpenCo
 
 **Implicación arquitectónica:** en una primera entrega corta se puede aprovechar de inmediato `available_commands_update` y `configOptions[mode]` sobre `opencode acp` (que además sirve igual para `af-agent` / Openference) sumando las skills desde el lector local de AgentForge; para paridad completa con OpenCode Desktop (`/undo` de sesión, subagentes `@explore`, `/share`, `!shell` nativo) conviene evaluar migrar el driver de OpenCode a `opencode serve`.
 
+### 4.4 Medición local `opencode serve` frente a `opencode acp` (`PP-11`)
+
+**Fecha: 2026-12-09.** Guion reproducible: `node scripts\medir-opencode-serve.mjs` (Node, sin dependencias). Versión instalada en esta máquina: `opencode v2.5.0` `[medido]` —ojo, `PP-00` midió la `2.3.0` y hay derivas entre ambas, señaladas abajo—. Método `[medido]`: 5 repeticiones con proceso nuevo en cada una, sobre una carpeta temporal con 3 skills de proyecto en `.opencode/skills/` (`prueba-uno`, `prueba-dos`, `prueba-tres`); `XDG_CONFIG_HOME`/`XDG_STATE_HOME`/`XDG_DATA_HOME` temporales por repetición (borrados al terminar), `OPENCODE_DISABLE_AUTOUPDATE=1` y `OPENCODE_DISABLE_MODELS_FETCH=1`, y **sin** `OPENCODE_DISABLE_PROJECT_CONFIG` (precisión 1 de la ficha: sin él no se verían las skills de proyecto). Cero tokens: no se envió ningún prompt ni `POST .../message` en ningún canal; en `serve` solo se creó una sesión vacía. `serve` corrió en `127.0.0.1` con puerto efímero y `OPENCODE_SERVER_PASSWORD` aleatorio por repetición. La RAM es la suma del árbol de procesos (WorkingSet64 en Windows; se anota también la memoria privada porque las páginas del binario compartidas entre procesos del árbol se cuentan una vez por proceso en la primera cifra). Al terminar no quedó ningún proceso `opencode` del guion ni la carpeta temporal (verificado con `Get-Process opencode*`: solo seguían los tres previos del escritorio del usuario).
+
+**Comprobaciones previas `[medido]`:** `opencode serve --standalone --help` responde `ERROR Unrecognized flag: --standalone in command opencode serve`: `--standalone` no existe en `serve` en la `2.5.0` (es una bandera de la TUI en `opencode.toml`), así que el guion no lo pasa. Y `opencode acp` en la `2.5.0` ya lanza por dentro un hijo `opencode serve --stdio --port 0` `[medido: árbol de procesos tras session/new — padre acp 123,6 MB RSS / 288,2 MB privado, hijo serve 227,2 MB RSS / 444,3 MB privado, más dos conhost]`: es decir, el canal ACP ya paga un servidor por sesión.
+
+**Latencias (ms desde el arranque del proceso, mediana y máximo de 5) `[medido]`:**
+
+| Canal | Medida | Mediana | Máximo |
+|---|---|---:|---:|
+| `acp` | `initialize` | 1275 | 1534 |
+| `acp` | `initialize` + `session/new` + `available_commands_update` | 3219 | 3851 |
+| `serve` | primer `200` de `GET /api/agent` | 1568 | 1844 |
+| `serve` | primer `200` de `GET /api/skill` | 969 | 1104 |
+| `serve` | primer `200` de `GET /api/command` | 1008 | 1163 |
+| `serve` | catálogo completo (agentes y comandos no vacíos y las 3 skills de prueba presentes) | 2569 | 2953 |
+
+En `serve` la primera respuesta `200` puede llegar con listas aún vacías (la inicialización es asíncrona en la `2.5.0` `[medido]`), de ahí la fila de «catálogo completo». En ACP, `initialize` se movió entre 1136 y 1534 ms en las cinco repeticiones.
+
+**RAM en reposo tras abrir sesión (`[medido]`, MB):**
+
+| Canal | RSS (mediana / máx.) | Privada (mediana / máx.) |
+|---|---:|---:|
+| `acp` (pareja padre + hijo `serve` interno, por sesión) | 381 / 384 | 760 / 783 |
+| `serve` (un solo proceso, tras `POST /api/session`) | 243 / 243 | 481 / 488 |
+
+Frente a `Q21`: las CLIs se muestran aparte y no cuentan para el tope de la app (`< 1000 MB` con navegador, objetivo `< 500 MB` sin él), y en una máquina de 12 GB ambos canales caben de sobra. Como referencia, un `serve` en reposo (243 MB RSS) queda bajo el objetivo secundario incluso si se contara; la pareja ACP por sesión (381 MB RSS) también, pero su memoria privada (760 MB) lo superaría. Ojo al matiz de arquitectura: `serve` es **un** servidor que podría atender todas las conversaciones, mientras que ACP paga su pareja por sesión —la segunda parte es implicación, no una medición multi-sesión—.
+
+**Rutas en la `2.5.0` (difieren de lo que la ficha suponía para v1) `[medido]`:** bajo `/api/*` con autenticación básica `opencode:<OPENCODE_SERVER_PASSWORD>` (el `Bearer` no vale); `GET /doc` sirve la UI web en HTML sin auth y el OpenAPI está en `/openapi.json` (170 rutas). Las raíces sin `/api/` devuelven la SPA con `200` sin auth: no sirven como señal de API. `POST /api/session` crea una sesión vacía (`200`, sin prompt). `opencode serve --stdio` no habla ni HTTP ni JSON-RPC por stdio: su primera línea por stdout es `{"url":"http://127.0.0.1:<puerto>"}` (respeta `--port`), no responde a un `GET` HTTP ni a un `initialize` JSON-RPC escritos en su stdin, y la URL anunciada sí responde por HTTP/TCP (`GET /api/info` → `200` con la básica). `--stdio` es un anuncio de URL, no un transporte.
+
+**Aislamiento, con un pero `[medido]`:** pese a los `XDG_*` temporales, ambos canales cargaron las 52 skills globales del usuario desde la home (55 en total menos las 3 de prueba). La RAM medida es la de esta máquina con sus skills; sin ellas sería menor en una cantidad no medida.
+
+| Capacidad | `opencode acp` (`2.5.0`) | `opencode serve` (`2.5.0`) |
+|---|---|---|
+| Comandos en `/` | `[medido]` 60 en `available_commands_update`: `init`, `review`, `goal`, `automation`, `compact` y las 55 skills **como comandos**, incluidas las 3 de prueba | `[medido]` 4 en `GET /api/command`: `init`, `review`, `goal`, `automation` (sin `compact` ni skills); las 55 skills van aparte en `GET /api/skill`, incluidas las 3 de prueba |
+| Agentes | `[medido]` modos `build` y `plan` en `configOptions[mode]` | `[medido]` 7 en `GET /api/agent`: `build`, `general`, `explore`, `compaction`, `title`, `summary`, `plan` |
+| Modelos | `[medido]` 13 en `configOptions[model]` (con el aislamiento puesto: sin auth del usuario ni fetch de modelos; no comparable con los 76 de `PP-00` en `2.3.0`) | No medido en esta fase |
+| `steer` | `[medido]` `_meta.steering.supported: true` en `initialize` | No medido en esta fase |
+| `!shell` de sesión | `[doc]` No expuesto en ACP (§4.3) | `[medido]` Existe `POST /api/session/{sessionID}/shell` en el OpenAPI; su comportamiento no se probó (cero tokens) |
+| Deshacer con archivos | `[doc]` No expuesto en ACP; vale la snapshot propia de AgentForge (§4.3) | `[medido]` Existen `POST .../revert`, `.../revert/stage` y `.../revert/commit` en el OpenAPI; comportamiento sin probar |
+| `compact` | `[medido]` Llega como comando `compact` | `[medido]` Existe `POST .../compact` en el OpenAPI; no está en `/api/command` |
+| `/share` | `[doc]` No expuesto (§4.3) | `[medido]` **No hay ruta `share`** entre las 170 del OpenAPI de la `2.5.0`: la ganancia esperada en la ficha no existe en esta versión |
+
+Deriva importante respecto a `PP-00`: en la `2.3.0` las skills **no** llegaban en `available_commands_update` (0 de 40); en la `2.5.0` llegan todas, incluidas las de proyecto `[medido]`. Esa parte del hueco ya la cerró el propio ACP entre versiones (y el lector local de `PP-04` cubre el proyecto igualmente).
+
+**Recomendación cerrada: quedarse en `opencode acp` y no abrir `PP-13` por ahora.** `[medido]` `serve` es más barato en RAM (243 frente a 381 MB RSS en reposo) y arranca en un tiempo comparable (2569 frente a 3219 ms de mediana al catálogo completo), pero la ganancia neta sobre el ACP actual se reduce a superficie del OpenAPI aún sin probar en comportamiento —`shell` de sesión, `revert` de archivos y la lista de subagentes `@general`/`@explore`—, pues las skills ya llegan por ACP en la `2.5.0`, `acp` ya usa `serve --stdio` por dentro y `/share` ni siquiera existe en esta versión. Una quinta familia `opencode-serve` (cliente HTTP/SSE, contraseña de servidor, ciclo de vida compartido) es un coste de driver nuevo a cambio de esas tres piezas. Si el dueño quiere priorizar la paridad `Q27` de `!shell` nativo, `undo` con archivos propios de OpenCode y subagentes en el selector `@`, ábrase entonces una ficha `PP-13` acotada a un `serve` compartido por todas las conversaciones de OpenCode; hasta esa decisión, `PP-11` queda en `revision` con estas cifras.
+
 ---
 
 ## 5. Matriz de paridad por proveedor
