@@ -2727,15 +2727,14 @@ impl Actor {
             .manifest_of(&id)
             .is_some_and(|manifest| manifest.familia == Familia::CodexAppServer);
         let mut native_skills: Vec<af_providers::codex::CodexSkillRef> = Vec::new();
-        if is_codex && command_source != Some(OrigenComando::AgentForge) {
-            if let Some(slash) = provider_commands::slash_name(&text) {
-                if let Some(stripped) = provider_commands::strip_slash_token(&sent, &slash) {
-                    if let Some(skill_ref) = self.codex_skill_ref(&id, &espacio, &slash) {
-                        sent = stripped;
-                        native_skills.push(skill_ref);
-                    }
-                }
-            }
+        if is_codex
+            && command_source != Some(OrigenComando::AgentForge)
+            && let Some(slash) = provider_commands::slash_name(&text)
+            && let Some(stripped) = provider_commands::strip_slash_token(&sent, &slash)
+            && let Some(skill_ref) = self.codex_skill_ref(&id, &espacio, &slash)
+        {
+            sent = stripped;
+            native_skills.push(skill_ref);
         }
         let parts = self.add_mentioned_roots(&id, &sent, &attachments).await;
         let mut prompt = sent + &af_core::attachments::texto_para_prompt(&read);

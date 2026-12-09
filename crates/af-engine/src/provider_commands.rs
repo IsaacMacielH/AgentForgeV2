@@ -148,9 +148,7 @@ impl Actor {
         espacio: &EspacioId,
         name: &str,
     ) -> Option<af_providers::codex::CodexSkillRef> {
-        let Some(state) = self.conversations.get(id) else {
-            return None;
-        };
+        let state = self.conversations.get(id)?;
         let mut catalog = state.info.comandos_proyecto.clone();
         catalog.extend(self.known_commands(&state.info.conversacion.agente));
         let reference = skill_ref_in(&catalog, name)?;
