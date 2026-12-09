@@ -1577,6 +1577,7 @@ mod tests {
             nombre: "Haiku 4.5".into(),
             esfuerzos: Vec::new(),
             esfuerzo_predeterminado: None,
+            esfuerzos_leidos: false,
         }];
         assert_eq!(
             pick_model(None, &allowed, &known),

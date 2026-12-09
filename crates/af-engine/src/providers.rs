@@ -175,6 +175,7 @@ fn info_of(
             nombre: model.nombre.clone(),
             esfuerzos: Vec::new(),
             esfuerzo_predeterminado: None,
+            esfuerzos_leidos: false,
         })
         .collect();
     let read = known.filter(|known| known.leidos && !known.modelos.is_empty());
@@ -183,10 +184,11 @@ fn info_of(
         Some(known) => (known.modelos.clone(), OrigenModelos::Ultima),
         None => (fallback, OrigenModelos::Manifiesto),
     };
-    // Lo que la CLI no dice por modelo lo pone el manifiesto.
+    // El manifiesto solo completa lo que la CLI no leyó: un vacío ya leído significa que el
+    // modelo no admite esfuerzo, no un dato que falte.
     for model in modelos
         .iter_mut()
-        .filter(|model| model.esfuerzos.is_empty())
+        .filter(|model| model.esfuerzos.is_empty() && !model.esfuerzos_leidos)
     {
         model.esfuerzos = manifest.efforts_of(Some(&model.id));
     }
@@ -771,6 +773,7 @@ mod tests {
                 nombre: "X".into(),
                 esfuerzos: Vec::new(),
                 esfuerzo_predeterminado: None,
+                esfuerzos_leidos: false,
             }],
             leidos: true,
             ..Known::default()
@@ -810,6 +813,7 @@ mod tests {
             nombre: "M".into(),
             esfuerzos,
             esfuerzo_predeterminado: None,
+            esfuerzos_leidos: false,
         };
         let known = Known {
             modelos: vec![read(vec!["low".into(), "high".into()]), read(Vec::new())],
@@ -824,6 +828,30 @@ mod tests {
                 .esfuerzos_predeterminado
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn a_claude_model_without_effort_support_gets_no_effort_levels() {
+        let registry = Registry::load(None);
+        let claude = registry.get("claude").unwrap();
+        let auto = DondeEjecutar::Automatico;
+        let known = Known {
+            modelos: vec![ModeloInfo {
+                // `opus` sí lleva niveles en el manifiesto: si el vacío de la CLI no mandara, se verían.
+                id: "opus".into(),
+                nombre: "Opus".into(),
+                esfuerzos: Vec::new(),
+                esfuerzo_predeterminado: None,
+                esfuerzos_leidos: true,
+            }],
+            leidos: true,
+            ..Known::default()
+        };
+
+        // `initialize` respondió que ese modelo no admite esfuerzo: ese vacío es un dato y no debe
+        // rellenarse con los cinco niveles que el manifiesto tiene para `opus`.
+        let info = info_of(claude, Some(&known), true, &auto, false);
+        assert!(info.modelos[0].esfuerzos.is_empty());
     }
 
     fn limite(etiqueta: &str, reinicia_ms: Option<u64>, alcanzado: bool) -> LimiteUso {
