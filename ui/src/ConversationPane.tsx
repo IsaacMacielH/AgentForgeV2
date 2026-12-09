@@ -13,6 +13,7 @@ import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
 import type { ConversationInfo } from "./generated/ConversationInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
+import type { OrigenComando } from "./generated/OrigenComando";
 import type { UsoTurno } from "./generated/UsoTurno";
 import { GoalDialog } from "./GoalDialog";
 import { GoalStrip } from "./GoalStrip";
@@ -44,6 +45,7 @@ export function ConversationPane({
   onSettings,
   onEditRoles,
   onOpenTerminal,
+  onOpenTui,
   onCloseTerminal,
   onMode,
   onAddRoot,
@@ -70,6 +72,8 @@ export function ConversationPane({
   onEditRoles: () => void;
   /** Abre una terminal en la carpeta de esta conversación. */
   onOpenTerminal: () => void;
+  /** Abre la terminal interactiva de la conversación. Sin él (la ventana pequeña), no hay botón de terminal. */
+  onOpenTui?: () => void;
   /** Cierra la terminal donde sigue su CLI. */
   onCloseTerminal: (terminal: string) => void;
   onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;
@@ -520,18 +524,18 @@ export function ConversationPane({
             onRemovePreset={(preset) => void run({ type: "remove_preset", preset })}
             onRefresh={() => void run({ type: "refresh_providers" })}
             disabled={!connected}
-            onSend={async (text, attachments) =>
+            onSend={async (text, attachments, commandSource: OrigenComando | null) =>
               run({
                 type: "send_message",
                 conversation: id,
                 text,
                 attachments,
-                command_source: null,
+                command_source: commandSource,
               })
             }
             canUseGoals={state.auxiliar !== null}
             onOpenGoal={() => setGoalOpen(true)}
-            onSendAsGoal={async (text, attachments) => {
+            onSendAsGoal={async (text, attachments, commandSource: OrigenComando | null) => {
               // Primero se fija el objetivo; si el núcleo lo rechaza, `run` muestra el error y no se envía nada.
               const goal = await run({ type: "set_goal", conversation: id, texto: text, presupuesto_tokens: null });
               if (goal.type === "error") return false;
@@ -540,17 +544,17 @@ export function ConversationPane({
                 conversation: id,
                 text,
                 attachments,
-                command_source: null,
+                command_source: commandSource,
               });
               return result.type !== "error";
             }}
-            onQueue={async (text, attachments) => {
+            onQueue={async (text, attachments, commandSource: OrigenComando | null) => {
               const result = await run({
                 type: "queue_message",
                 conversation: id,
                 text,
                 attachments,
-                command_source: null,
+                command_source: commandSource,
               });
               return result.type !== "error";
             }}
@@ -568,6 +572,7 @@ export function ConversationPane({
             savedTexts={state.savedTexts}
             lastUsage={lastUsage}
             onShell={onShell}
+            onOpenTui={onOpenTui}
           />
         </>
       )}

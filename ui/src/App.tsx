@@ -1548,6 +1548,7 @@ export function App() {
                   onSettings={() => setSettings(true)}
                   onEditRoles={openRoles}
                   onOpenTerminal={() => void openTerminal()}
+                  onOpenTui={requestTui}
                   onCloseTerminal={closeTui}
                   onMode={changeMode}
                   onAddRoot={() => void addRoot()}

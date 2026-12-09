@@ -34,6 +34,7 @@ import type { FormaTrabajo } from "./generated/FormaTrabajo";
 import type { ModoInfo } from "./generated/ModoInfo";
 import type { ModoPermisos } from "./generated/ModoPermisos";
 import type { ModeloReserva } from "./generated/ModeloReserva";
+import type { OrigenComando } from "./generated/OrigenComando";
 import type { Preset } from "./generated/Preset";
 import type { ProviderInfo } from "./generated/ProviderInfo";
 import type { Raiz } from "./generated/Raiz";
@@ -88,6 +89,13 @@ import {
   presetIdFor,
 } from "./permissions";
 import type { Project } from "./projects";
+import {
+  buildSlashPickerItems,
+  mergeProviderCommands,
+  type PickedSlashCommand,
+  type SlashPickerRow,
+  unknownCodexSlash,
+} from "./providerCommands";
 import { teamRows, workingCount } from "./roles";
 import type { FileEntry } from "./search";
 import { isBusy } from "./store";
@@ -147,14 +155,6 @@ function skillItems(skills: Skill[], query: string): PickerItem[] {
 
 /** El selector abierto: su disparador, sus filas, la activa y si aún se cargan. */
 type PickerState = { trigger: Trigger; items: PickerItem[]; active: number; loading: boolean };
-
-/** La orden `/anthill`: siempre la primera fila de «/», aunque no haya comandos guardados. */
-const ANTHILL_ITEM: PickerItem = {
-  id: "anthill",
-  label: "anthill",
-  detail: "Enjambre de agentes en paralelo con un tablero compartido. Gasta más cuota.",
-  icon: <IconAnthill />,
-};
 
 /** Un selector en píldora de 28 px, como los del compositor de la referencia. */
 export const pickerPill =
@@ -651,6 +651,7 @@ export function Composer({
   roles,
   onEditRoles,
   savedTexts,
+  onOpenTui,
   lastUsage,
   autoFocus = true,
   onShell,
@@ -679,15 +680,17 @@ export function Composer({
   onMultiRun: (text: string) => Promise<boolean>;
   disabled: boolean;
   /** El mensaje. Resuelve con lo que contestó el núcleo: si es un error, se recupera lo escrito. */
-  onSend: (text: string, attachments: string[]) => Promise<CommandResult>;
+  onSend: (text: string, attachments: string[], commandSource: OrigenComando | null) => Promise<CommandResult>;
   /** Fija el mensaje como objetivo y lo envía. Resuelve `false` si el núcleo lo rechazó. */
-  onSendAsGoal: (text: string, attachments: string[]) => Promise<boolean>;
+  onSendAsGoal: (text: string, attachments: string[], commandSource: OrigenComando | null) => Promise<boolean>;
   /** Hay modelo auxiliar: sin él no hay objetivos. */
   canUseGoals: boolean;
   /** Abre el diálogo del objetivo que ya está en marcha. */
   onOpenGoal: () => void;
   /** Pone el mensaje en la cola del turno en curso. Resuelve `false` si el núcleo lo rechazó. */
-  onQueue: (text: string, attachments: string[]) => Promise<boolean>;
+  onQueue: (text: string, attachments: string[], commandSource: OrigenComando | null) => Promise<boolean>;
+  /** Abre la terminal interactiva de la conversación. Sin él (la ventana pequeña), no hay botón de terminal. */
+  onOpenTui?: () => void;
   onStop: () => void;
   onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;
   onAddRoot: () => void;
@@ -948,6 +951,26 @@ export function Composer({
   const pickerFiles = useRef(new Map<string, FileEntry>());
   /** El comando de cada fila, por su id. */
   const pickerTexts = useRef(new Map<string, TextoGuardado>());
+  // La fila de barra elegida: su origen manda como command_source al enviar (D1). Si el usuario borra
+  // o cambia el /nombre inicial, deja de valer y el envío cae en la precedencia de lo tecleado a mano.
+  const [pickedCommand, setPickedCommand] = useState<PickedSlashCommand | null>(null);
+  // El token de Codex avisado al pulsar Enviar, o null sin aviso en pantalla.
+  const [unknownSlash, setUnknownSlash] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!pickedCommand) return;
+    const nombre = "/" + pickedCommand.name;
+    const sigue =
+      text === nombre ||
+      text.startsWith(nombre + " ") ||
+      text.startsWith(nombre + "\t") ||
+      text.startsWith(nombre + "\n");
+    if (!sigue) setPickedCommand(null);
+  }, [text, pickedCommand]);
+
+  // Al cambiar lo escrito, el aviso de Codex ya no habla de este texto.
+  // biome-ignore lint: basta el texto para retirarlo.
+  useEffect(() => setUnknownSlash(null), [text]);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
 
@@ -986,13 +1009,23 @@ export function Composer({
     if (previous && previous.start === trigger.start && previous.query === trigger.query) return;
     pickerTrigger.current = trigger;
     if (trigger.char === "/") {
-      const found = filterTexts(commands, trigger.query);
-      pickerTexts.current = new Map(found.map((texto) => [texto.id, texto]));
-      const commandsItems = toPickerItems(found, "/");
-      const showsAnthill = "anthill".includes(trigger.query.toLowerCase());
+      pickerTexts.current = new Map(commands.map((texto) => ["af:" + texto.id, texto]));
+      const providerCommands = mergeProviderCommands(provider?.comandos ?? [], conversation.comandos_proyecto ?? []);
+      const rows = buildSlashPickerItems({
+        providerName: agent,
+        providerCommands,
+        savedCommands: commands,
+        query: trigger.query,
+      });
+      // Sin ninguna fila (ni anthill, ni proveedor, ni AgentForge), la barra es texto: el selector
+      // no se monta y el campo no lleva aria-expanded.
+      if (rows.length === 0) {
+        closePicker();
+        return;
+      }
       setPicker({
         trigger,
-        items: showsAnthill ? [ANTHILL_ITEM, ...commandsItems] : commandsItems,
+        items: rows.map((row) => (row.origin === "builtin" ? { ...row, icon: <IconAnthill /> } : row)),
         active: 0,
         loading: false,
       });
@@ -1050,14 +1083,23 @@ export function Composer({
       replacement = snippet.texto;
       replaced = { ...trigger, start: trigger.start - 1 };
     } else if (trigger.char === "/") {
-      if (item.id === ANTHILL_ITEM.id) {
-        // La fila de `/anthill` no es un comando guardado: `applyTrigger` conserva la barra.
-        replacement = ANTHILL_ITEM.label;
-      } else {
-        const texto = pickerTexts.current.get(item.id);
+      const row = item as SlashPickerRow;
+      // `applyTrigger` conserva la barra inicial: a la fila se le pasa el nombre sin ella, para que
+      // elegir /compact deje "/compact " y no "//compact ".
+      replacement = row.name;
+      if (row.origin === "proveedor") {
+        setPickedCommand({
+          name: row.name,
+          source: "proveedor",
+          accion: row.accion ?? "enviar_texto",
+          ruta_skill: row.ruta_skill ?? null,
+        });
+      } else if (row.origin === "agent_forge") {
+        const texto = pickerTexts.current.get(row.id);
         if (!texto) return;
-        // `applyTrigger` conserva la barra: se pone solo el nombre.
-        replacement = texto.nombre;
+        setPickedCommand({ name: row.name, source: "agent_forge", accion: "enviar_texto", ruta_skill: null });
+      } else {
+        setPickedCommand(null);
       }
     } else if (trigger.char === "$") {
       // `applyTrigger` conserva el $: se pone solo el nombre.
@@ -1077,7 +1119,9 @@ export function Composer({
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
   const blocked = disabled || locked || isActive(dictation);
-  const submit = () => {
+  // Envía lo escrito tal cual, con el origen de la fila de barra elegida si la hubo. El aviso de
+  // Codex se mira antes, en submit, más abajo; el modo shell se resuelve aquí dentro.
+  const sendNow = () => {
     if (blocked || !hasContent) return;
     closePicker();
     const shellCmd = attachments.length === 0 ? shellCommand(text) : null;
@@ -1096,6 +1140,9 @@ export function Composer({
     }
     const sentText = text;
     const sent = attachments;
+    const sentCommand = pickedCommand;
+    const commandSource = sentCommand?.source ?? null;
+    setPickedCommand(null);
     // El guardado con retardo del texto enviado no debe llegar después de borrarlo.
     if (draftTimer.current !== null) {
       clearTimeout(draftTimer.current);
@@ -1116,6 +1163,7 @@ export function Composer({
       if (!ok) {
         setText((current) => current || sentText);
         setAttachments((current) => (current.length > 0 ? current : sent));
+        setPickedCommand(sentCommand);
         return;
       }
       saveDraft(id, "");
@@ -1125,16 +1173,19 @@ export function Composer({
       void onQueue(
         sentText,
         sent.map((attachment) => attachment.ruta),
+        commandSource,
       ).then(done);
     } else if (asGoal) {
       void onSendAsGoal(
         sentText,
         sent.map((attachment) => attachment.ruta),
+        commandSource,
       ).then(done);
     } else {
       void onSend(
         sentText,
         sent.map((attachment) => attachment.ruta),
+        commandSource,
       ).then((result) => {
         // `/anthill` sin modelos: el núcleo pide elegirlos. Se abre el selector con Anthill ya elegido y lo
         // escrito sigue en el campo.
@@ -1149,6 +1200,28 @@ export function Composer({
         done(result.type !== "error");
       });
     }
+  };
+
+  const submit = () => {
+    if (blocked || !hasContent) return;
+    closePicker();
+    // Aviso sin bloqueo en Codex: un /nombre tecleado a mano que Codex no conoce no gasta un turno a
+    // ciegas; la franja sobre el compositor deja elegir enviarlo como texto o abrir la terminal.
+    // Con una fila elegida no hay aviso: su origen ya lo dice (y lo manda command_source).
+    const token =
+      pickedCommand === null
+        ? unknownCodexSlash({
+            providerId: provider?.id ?? conversation.conversacion.agente,
+            text,
+            providerCommands: mergeProviderCommands(provider?.comandos ?? [], conversation.comandos_proyecto ?? []),
+            savedCommands: textsFor(savedTexts, "comando", conversation.conversacion.espacio),
+          })
+        : null;
+    if (token !== null) {
+      setUnknownSlash(token);
+      return;
+    }
+    sendNow();
   };
 
   // El lanzador empieza con lo escrito; si se lanzó, el encargo ya salió y el compositor se vacía.
@@ -1184,6 +1257,54 @@ export function Composer({
               {warning.notice}
             </p>
           )}
+        </div>
+      )}
+      {pickedCommand?.accion === "abrir_tui" && (
+        <div
+          data-testid="command-tui-strip"
+          className="mb-1.5 rounded-md border border-card-border bg-card px-2.5 py-2 text-sm"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 text-foreground">
+              {"/" + pickedCommand.name + " solo funciona en la terminal interactiva"}
+            </span>
+            {onOpenTui && (
+              <Button data-testid="command-tui-open" onClick={onOpenTui}>
+                Abrir terminal
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {unknownSlash && (
+        <div
+          data-testid="codex-unknown-slash"
+          className="mb-1.5 rounded-md border border-card-border bg-card px-2.5 py-2 text-sm"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="min-w-0 flex-1 text-warning">Codex no tiene la orden {unknownSlash}.</span>
+            {onOpenTui && (
+              <Button
+                data-testid="codex-unknown-open-tui"
+                onClick={() => {
+                  setUnknownSlash(null);
+                  onOpenTui();
+                }}
+              >
+                Abrir terminal
+              </Button>
+            )}
+            <Button
+              data-testid="codex-unknown-send-text"
+              variant="primary"
+              onClick={() => {
+                setUnknownSlash(null);
+                sendNow();
+              }}
+            >
+              Enviar como texto
+            </Button>
+          </div>
         </div>
       )}
       <form

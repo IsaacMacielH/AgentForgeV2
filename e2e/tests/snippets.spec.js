@@ -89,8 +89,10 @@ test("los comandos siguen funcionando", async () => {
   await input.click();
   await input.pressSequentially("/");
   await expect(page.getByRole("listbox", { name: "Comandos" })).toBeVisible();
-  await expect(options(page)).toHaveCount(1);
-  await expect(options(page)).toContainText("/usa");
+  // La primera fila es la fija de anthill (D1); debajo va el comando guardado.
+  await expect(options(page)).toHaveCount(2);
+  await expect(options(page).nth(0)).toContainText("/anthill");
+  await expect(options(page).filter({ hasText: "/usa" })).toHaveCount(1);
 
   await input.press("Escape");
   await input.fill("");
