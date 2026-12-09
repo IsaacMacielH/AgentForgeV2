@@ -3811,6 +3811,7 @@ async fn a_tui_resumes_blocks_its_conversation_and_not_the_others() {
             conversation: id.clone(),
             cols: 100,
             rows: 30,
+            initial_command: None,
         })
         .await
     {
@@ -3878,6 +3879,7 @@ async fn a_tui_needs_no_turn_in_progress_and_without_a_session_it_says_so() {
                 conversation: id.clone(),
                 cols: 80,
                 rows: 24,
+                initial_command: None,
             })
             .await,
         CommandResult::Error {
@@ -3901,6 +3903,7 @@ async fn a_tui_needs_no_turn_in_progress_and_without_a_session_it_says_so() {
             conversation: fresh.clone(),
             cols: 80,
             rows: 24,
+            initial_command: None,
         })
         .await
     {
@@ -3917,6 +3920,7 @@ async fn a_tui_needs_no_turn_in_progress_and_without_a_session_it_says_so() {
                 conversation: manifest_only,
                 cols: 80,
                 rows: 24,
+                initial_command: None,
             })
             .await,
         CommandResult::Error {
@@ -3926,6 +3930,276 @@ async fn a_tui_needs_no_turn_in_progress_and_without_a_session_it_says_so() {
     ));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_tui_keeps_sanitized_suggested_command_without_writing_to_stdin() {
+    let core = Core::start();
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "codex").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 80,
+            rows: 24,
+            initial_command: Some("/config\r\n\u{7f}\u{1} ".to_owned()),
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(info.orden_sugerida.as_deref(), Some("/config"));
+    let output = client.wait_terminal(&info.id, "<ready>").await;
+    assert!(!output.contains("/config"), "{output}");
+
+    // Precisión 6: con la TUI ya abierta, la orden solo actualiza la sugerida, sin tocar el ConPTY.
+    let updated = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 80,
+            rows: 24,
+            initial_command: Some("/mcp".to_owned()),
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(updated.id, info.id);
+    assert_eq!(updated.orden_sugerida.as_deref(), Some("/mcp"));
+    let output = client.wait_terminal(&info.id, "<ready>").await;
+    assert!(!output.contains("/config"), "{output}");
+    assert!(!output.contains("/mcp"), "{output}");
+
+    client.write_terminal(&info.id, "exit\r").await;
+    let end = Instant::now() + PATIENCE;
+    while client
+        .snapshot()
+        .await
+        .terminals
+        .iter()
+        .any(|t| t.id == info.id && t.state == af_core::ipc::TerminalState::Running)
+    {
+        assert!(Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn closing_resumed_claude_tui_imports_new_jsonl_messages() {
+    use std::io::Write as _;
+
+    let profile = tempfile::tempdir().unwrap();
+    let profile_path = profile.path().to_string_lossy().into_owned();
+    let core = Core::start_with(&[("USERPROFILE", profile_path.as_str())]);
+    let folder = project(&core);
+    let mut client = core.client().await;
+    let id = client.conversation_with(&folder, "claude").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    // El id de la sesión no se expone: se aprende del argv de la primera TUI (que reanuda),
+    // se cierra sin importar nada (aún no hay JSONL) y ya se siembra el archivo.
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 100,
+            rows: 30,
+            initial_command: None,
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    let output = client.wait_terminal(&info.id, "<ready>").await;
+    let session: String = output
+        .split("--resume ")
+        .nth(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-')
+                .collect()
+        })
+        .unwrap_or_else(|| panic!("la primera TUI reanuda una sesión: {output}"));
+    assert!(session.len() >= 8, "{session}");
+    client.write_terminal(&info.id, "exit\r").await;
+    let end = Instant::now() + PATIENCE;
+    while client
+        .snapshot()
+        .await
+        .terminals
+        .iter()
+        .any(|t| t.id == info.id && t.state == af_core::ipc::TerminalState::Running)
+    {
+        assert!(Instant::now() < end);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+
+    // El JSONL tal como quedó antes de abrir la TUI de verdad: eso no se importa.
+    let projects = profile
+        .path()
+        .join(".claude")
+        .join("projects")
+        .join("proyecto");
+    std::fs::create_dir_all(&projects).unwrap();
+    let session_file = projects.join(format!("{session}.jsonl"));
+    let mut before = String::new();
+    for line in [
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "antes de la terminal"}}),
+        serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "respuesta anterior"}
+        ]}}),
+    ] {
+        before.push_str(&line.to_string());
+        before.push('\n');
+    }
+    std::fs::write(&session_file, &before).unwrap();
+
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 100,
+            rows: 30,
+            initial_command: None,
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    assert!(matches!(
+        &info.kind,
+        af_core::ipc::TerminalKind::Tui { resumed: true, .. }
+    ));
+    client.wait_terminal(&info.id, "<ready>").await;
+
+    let mut appended = String::new();
+    for line in [
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": [
+            {"type": "text", "text": "hola desde la terminal"}
+        ]}}),
+        serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "respuesta "},
+            {"type": "text", "text": "en terminal"}
+        ]}}),
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "t1", "content": "salida que no va"}
+        ]}}),
+    ] {
+        appended.push_str(&line.to_string());
+        appended.push('\n');
+    }
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&session_file)
+            .unwrap();
+        file.write_all(appended.as_bytes()).unwrap();
+    }
+    client.write_terminal(&info.id, "exit\r").await;
+
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let all = format!("{:?}", client.messages(&id).await);
+        if all.contains("Importado de la sesión en terminal (1 turno).") {
+            break;
+        }
+        assert!(Instant::now() < end, "{all}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let messages = client.messages(&id).await;
+    let all = format!("{messages:?}");
+    assert!(all.contains("hola desde la terminal"), "{all}");
+    assert!(all.contains("en terminal"), "{all}");
+    assert!(!all.contains("respuesta anterior"), "{all}");
+    assert!(!all.contains("salida que no va"), "{all}");
+    assert_eq!(
+        all.matches("Se cerró la terminal de Claude").count(),
+        1,
+        "{all}"
+    );
+    let imported_user = messages
+        .iter()
+        .find(|m| text_of(m).contains("hola desde la terminal"))
+        .expect("mensaje de usuario importado");
+    assert_eq!(imported_user.autor, Autor::Usuario);
+    let imported_agent = messages
+        .iter()
+        .find(|m| text_of(m).contains("en terminal"))
+        .expect("mensaje del agente importado");
+    assert!(matches!(
+        &imported_agent.autor,
+        Autor::Agente { proveedor, .. } if proveedor == "claude"
+    ));
+
+    // Segunda visita, cerrada con la x: también sincroniza, una sola vez y sin aviso honesto.
+    let info = match client
+        .call(Command::OpenTui {
+            conversation: id.clone(),
+            cols: 100,
+            rows: 30,
+            initial_command: None,
+        })
+        .await
+    {
+        CommandResult::Terminal { info } => info,
+        other => panic!("{other:?}"),
+    };
+    client.wait_terminal(&info.id, "<ready>").await;
+    let mut appended = String::new();
+    for line in [
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": "segunda visita"}}),
+        serde_json::json!({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "text", "text": "otra respuesta"}
+        ]}}),
+    ] {
+        appended.push_str(&line.to_string());
+        appended.push('\n');
+    }
+    {
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(&session_file)
+            .unwrap();
+        file.write_all(appended.as_bytes()).unwrap();
+    }
+    assert_eq!(
+        client
+            .call(Command::CloseTerminal {
+                terminal: info.id.clone(),
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let all = format!("{:?}", client.messages(&id).await);
+        if all.contains("segunda visita") {
+            break;
+        }
+        assert!(Instant::now() < end, "{all}");
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    let all = format!("{:?}", client.messages(&id).await);
+    assert_eq!(
+        all.matches("Importado de la sesión en terminal").count(),
+        2,
+        "{all}"
+    );
+    assert_eq!(
+        all.matches("Se cerró la terminal de Claude").count(),
+        1,
+        "{all}"
+    );
+
+    client.say(&id, "sigo").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_layout_survives_a_restart() {
     let mut core = Core::start();
