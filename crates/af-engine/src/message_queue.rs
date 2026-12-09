@@ -202,13 +202,14 @@ impl Actor {
     fn insert_steered_message(&mut self, id: &ConversacionId, text: String) {
         use af_core::ipc::CoreEvent;
         let user_id = MensajeId(self.next_id("m"));
-        let (old_agent, uso) = {
+        let (uso, old_agent) = {
             let Some(live) = self.turns.get_mut(id) else {
                 return;
             };
             live.text_open = false;
             live.dirty = false;
-            (live.message.clone(), live.message.uso.take())
+            // El uso acumulado pasa al mensaje nuevo: el viejo se guarda sin él, para no contarlo dos veces.
+            (live.message.uso.take(), live.message.clone())
         };
         self.save_message(id, &old_agent);
         self.index_message(id, &old_agent);
