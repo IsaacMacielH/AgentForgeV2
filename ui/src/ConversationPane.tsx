@@ -32,6 +32,7 @@ import { SuggestionChip } from "./SuggestionChip";
 import { isFinished, taskOfConversation } from "./tasks";
 import { ChatActionsContext, RootsContext, TasksContext, Transcript } from "./Transcript";
 import { Button } from "./ui/Button";
+import { useToast } from "./ui/Toast";
 import { Tooltip } from "./ui/Tooltip";
 
 export function ConversationPane({
@@ -57,6 +58,7 @@ export function ConversationPane({
   onOpenFolder,
   onMultiRun,
   onShell,
+  onEditConversationTitle,
 }: {
   state: State;
   conversation: ConversationInfo;
@@ -94,15 +96,19 @@ export function ConversationPane({
   onMultiRun: (text: string) => Promise<boolean>;
   /** Ejecuta un comando en la terminal del proyecto. Resuelve `false` si falló. */
   onShell: (command: string) => Promise<boolean>;
+  /** Enfoca la edición del título de esa conversación en la barra lateral (`/rename` sin título). */
+  onEditConversationTitle?: (conversation: string) => void;
 }) {
   const id = current.conversacion.id;
   const running = current.turn.state === "running";
   const thread = state.threads[id];
   const threadLoaded = thread !== undefined;
+  const isChat = state.espacios.some((espacio) => espacio.id === current.conversacion.espacio && espacio.chats);
   // El diálogo del objetivo, abierto desde el compositor o desde su franja.
   const [goalOpen, setGoalOpen] = useState(false);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [forkMessage, setForkMessage] = useState<string | null>(null);
+  const toast = useToast();
   const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const objetivo = current.conversacion.objetivo;
 
@@ -199,6 +205,42 @@ export function ConversationPane({
     current.conversacion.revision?.estado !== "en_curso";
   const canFork = !readOnly && !current.conversacion.tarea;
   const forkOriginInfo = useMemo(() => forkOrigin(current, state.conversations), [current, state.conversations]);
+
+  // `/clear` y `/new`: conversación nueva en su mismo espacio, con su proveedor y modelo.
+  const newSameConversation = async () => {
+    const folder = current.conversacion.raices[0]?.ruta;
+    const result = isChat
+      ? await run({ type: "create_chat" })
+      : folder
+        ? await run({ type: "create_conversation", folder })
+        : null;
+    if (!result || result.type !== "conversation") return;
+    const created = result.info.conversacion;
+    select(created.id);
+    if (
+      created.agente !== current.conversacion.agente ||
+      created.modelo !== current.conversacion.modelo ||
+      created.esfuerzo !== current.conversacion.esfuerzo
+    ) {
+      void run({
+        type: "set_agent",
+        conversation: created.id,
+        agent: current.conversacion.agente,
+        model: current.conversacion.modelo,
+        effort: current.conversacion.esfuerzo,
+      });
+    }
+  };
+
+  // `/fork`: bifurca desde el último mensaje cargado; sin ninguno, avisa y no llama al núcleo.
+  const forkFromLastMessage = () => {
+    const last = thread?.messages.at(-1);
+    if (!last) {
+      toast({ title: "Aún no hay mensajes que bifurcar.", tone: "warning" });
+      return;
+    }
+    setForkMessage(last.id);
+  };
 
   // Sin mensajes todavía, es el inicio: la marca y el saludo sobre el compositor.
   const home = threadLoaded && thread.messages.length === 0 && !thread.hasMore && !isBusy(current.turn) && !readOnly;
@@ -505,7 +547,7 @@ export function ConversationPane({
             fallback={state.fallback}
             projectName={espacioName(current, state.espacios)}
             projects={projects}
-            isChat={state.espacios.some((espacio) => espacio.id === current.conversacion.espacio && espacio.chats)}
+            isChat={isChat}
             onNewIn={onNewIn}
             onOpenFolder={onOpenFolder}
             onMultiRun={onMultiRun}
@@ -573,6 +615,10 @@ export function ConversationPane({
             lastUsage={lastUsage}
             onShell={onShell}
             onOpenTui={onOpenTui}
+            onNewConversation={() => void newSameConversation()}
+            onRenameConversation={(title) => void run({ type: "rename_conversation", conversation: id, title })}
+            onForkConversation={forkFromLastMessage}
+            onFocusTitleEditing={onEditConversationTitle ? () => onEditConversationTitle(id) : undefined}
           />
         </>
       )}

@@ -89,11 +89,15 @@ import {
   presetIdFor,
 } from "./permissions";
 import type { Project } from "./projects";
+import { effortLevels, keptEffort } from "./picker";
 import {
   buildSlashPickerItems,
+  type LocalSlashResolution,
   mergeProviderCommands,
   type PickedSlashCommand,
+  resolveComposerSlashAction,
   type SlashPickerRow,
+  slashRowExecutesOnEnter,
   unknownCodexSlash,
 } from "./providerCommands";
 import { teamRows, workingCount } from "./roles";
@@ -533,6 +537,8 @@ function ModePicker({
   disabled,
   lastWritable,
   onPreset,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   conversation: ConversationInfo;
   provider: ProviderInfo | undefined;
@@ -540,8 +546,17 @@ function ModePicker({
   /** El último preajuste de escritura: al salir de `Plan` se vuelve a él si no pide confirmación. */
   lastWritable: ModoInfo | undefined;
   onPreset: (preset: ModoInfo, agent: string | null) => void;
+  /** El menú abierto desde fuera (p. ej. `/permissions` en el compositor); sin valor, manda su botón. */
+  open?: boolean;
+  /** Avisa de cada apertura y cierre, si el menú lo gobierna quien lo abre. */
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const trigger = useRef<HTMLButtonElement>(null);
   const conv = conversation.conversacion;
   const rows = permissionPresets(provider);
@@ -602,7 +617,7 @@ function ModePicker({
         aria-expanded={open}
         aria-label={`Modo de permisos: ${label}`}
         disabled={disabled}
-        onClick={() => setOpen((was) => !was)}
+        onClick={() => setOpen(!open)}
         className={`${pickerPill} ml-auto text-sm`}
       >
         <span className="flex shrink-0">{MODE_ICON[conv.modo_permisos]}</span>
@@ -655,6 +670,10 @@ export function Composer({
   lastUsage,
   autoFocus = true,
   onShell,
+  onNewConversation,
+  onRenameConversation,
+  onForkConversation,
+  onFocusTitleEditing,
 }: {
   conversation: ConversationInfo;
   /** Su TUI está abierta: no se puede escribir aquí. */
@@ -714,6 +733,14 @@ export function Composer({
   autoFocus?: boolean;
   /** Ejecuta un comando en la terminal del proyecto. Resuelve `false` si falló. */
   onShell: (command: string) => Promise<boolean>;
+  /** Una conversación nueva en el mismo espacio, con el mismo proveedor y modelo (`/clear`, `/new`). */
+  onNewConversation?: () => void;
+  /** Renombra la conversación activa (`/rename <título>`). */
+  onRenameConversation?: (title: string) => void;
+  /** Bifurca desde el último mensaje cargado (`/fork`); sin mensajes, avisa quien la recibe. */
+  onForkConversation?: () => void;
+  /** Enfoca la edición del título en la barra lateral (`/rename` sin título). */
+  onFocusTitleEditing?: () => void;
 }) {
   const inputId = useId();
   const id = conversation.conversacion.id;
@@ -725,6 +752,9 @@ export function Composer({
   const [dropping, setDropping] = useState(false);
   // El panel de la forma de trabajo y si Anthill está elegido sin modelos todavía.
   const [workOpen, setWorkOpen] = useState(false);
+  // Los paneles de modelo y de permisos, abiertos también desde `/model`, `/effort` y `/permissions`.
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
   const [pendingAnthill, setPendingAnthill] = useState(false);
   // El próximo mensaje será el objetivo de la conversación.
   const [armed, setArmed] = useState(false);
@@ -1116,6 +1146,87 @@ export function Composer({
     requestAnimationFrame(() => input.current?.setSelectionRange(result.caret, result.caret));
   };
 
+  /** Lo que valida un `/nombre` antes de despacharlo: la fila elegida y los modelos y niveles de ahora. */
+  const slashExtras = (picked: PickedSlashCommand | null = pickedCommand) => ({
+    picked,
+    models: (provider?.modelos ?? []).map((entry) => entry.id),
+    effortLevels: effortLevels(provider, conversation.conversacion.modelo),
+  });
+
+  /**
+   * Ejecuta lo resuelto para un `/nombre` mapeado, sin gastar un turno: abre su selector, aplica el
+   * ajuste o lanza la acción del proveedor. Devuelve si lo ha consumido; con `text`, el envío sigue
+   * como siempre. El campo se vacía salvo aviso de argumento inválido, que deja lo escrito para corregirlo.
+   */
+  const executeSlash = (resolution: LocalSlashResolution): boolean => {
+    if (resolution.type === "text") return false;
+    if (resolution.type === "notice") {
+      toast({ title: resolution.message, tone: "warning" });
+      return true;
+    }
+    const sentText = text;
+    const sentCommand = pickedCommand;
+    // El guardado con retardo del texto consumido no debe llegar después de borrarlo.
+    if (draftTimer.current !== null) {
+      clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+    setText("");
+    setPickedCommand(null);
+    setArmed(false);
+    saveDraft(id, "");
+    closePicker();
+    const providerId = provider?.id ?? conversation.conversacion.agente;
+    switch (resolution.type) {
+      case "open_model_picker":
+      case "open_effort_picker":
+        setAgentOpen(true);
+        return true;
+      case "open_permission_picker":
+        setModeOpen(true);
+        return true;
+      case "set_model":
+        onPick(providerId, resolution.model, keptEffort(provider, resolution.model, conversation.conversacion.esfuerzo));
+        return true;
+      case "set_effort":
+        onPick(providerId, conversation.conversacion.modelo, resolution.effort);
+        return true;
+      case "set_plan": {
+        const preset =
+          modos.find((entry) => entry.id === "plan") ?? modos.find((entry) => entry.modo === "solo_lectura");
+        if (preset) {
+          applyPreset(preset, provider?.agentes_sesion.some((entry) => entry.id === "plan") ? "plan" : null);
+        }
+        return true;
+      }
+      case "new_conversation":
+        onNewConversation?.();
+        return true;
+      case "rename":
+        onRenameConversation?.(resolution.title);
+        return true;
+      case "focus_title":
+        onFocusTitleEditing?.();
+        return true;
+      case "fork":
+        onForkConversation?.();
+        return true;
+      case "rpc":
+        void send({ type: "run_provider_action", conversation: id, action: resolution.action }).then((result) => {
+          if (result.type === "error") {
+            // P. ej. /compact antes del primer turno: se dice y lo escrito vuelve al campo.
+            toast({ title: result.message, tone: "error" });
+            setText((current) => current || sentText);
+            setPickedCommand(sentCommand);
+            return;
+          }
+          saveDraft(id, "");
+          saveHistory(pushSent(loadHistory(), sentText));
+        });
+        return true;
+    }
+  };
+
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
   const blocked = disabled || locked || isActive(dictation);
@@ -1205,6 +1316,18 @@ export function Composer({
   const submit = () => {
     if (blocked || !hasContent) return;
     closePicker();
+    const mergedCommands = mergeProviderCommands(provider?.comandos ?? [], conversation.comandos_proyecto ?? []);
+    // Las órdenes mapeadas (control local o RPC del proveedor) se ejecutan aquí, sin crear turno; con
+    // adjuntos son un mensaje como cualquier otro. La fila de AgentForge elegida nunca se intercepta.
+    if (attachments.length === 0) {
+      const resolution = resolveComposerSlashAction(
+        text,
+        provider?.id ?? conversation.conversacion.agente,
+        mergedCommands,
+        slashExtras(),
+      );
+      if (executeSlash(resolution)) return;
+    }
     // Aviso sin bloqueo en Codex: un /nombre tecleado a mano que Codex no conoce no gasta un turno a
     // ciegas; la franja sobre el compositor deja elegir enviarlo como texto o abrir la terminal.
     // Con una fila elegida no hay aviso: su origen ya lo dice (y lo manda command_source).
@@ -1213,7 +1336,7 @@ export function Composer({
         ? unknownCodexSlash({
             providerId: provider?.id ?? conversation.conversacion.agente,
             text,
-            providerCommands: mergeProviderCommands(provider?.comandos ?? [], conversation.comandos_proyecto ?? []),
+            providerCommands: mergedCommands,
             savedCommands: textsFor(savedTexts, "comando", conversation.conversacion.espacio),
           })
         : null;
@@ -1446,7 +1569,26 @@ export function Composer({
                 if ((event.key === "Enter" || event.key === "Tab") && !event.shiftKey) {
                   event.preventDefault();
                   const item = picker.items[picker.active];
-                  if (item) pickItem(item);
+                  if (item) {
+                    // Tab completa la fila («/nombre ») para escribir argumentos; Enter ejecuta las de
+                    // control local, y el resto —también las RPC— se completa y se ejecuta al enviar.
+                    const row = picker.trigger.char === "/" ? (item as SlashPickerRow) : null;
+                    if (event.key === "Enter" && row && slashRowExecutesOnEnter(row)) {
+                      const resolution = resolveComposerSlashAction(
+                        "/" + row.name,
+                        provider?.id ?? conversation.conversacion.agente,
+                        mergeProviderCommands(provider?.comandos ?? [], conversation.comandos_proyecto ?? []),
+                        slashExtras({
+                          name: row.name,
+                          source: "proveedor",
+                          accion: row.accion ?? "control_local",
+                          ruta_skill: row.ruta_skill ?? null,
+                        }),
+                      );
+                      if (executeSlash(resolution)) return;
+                    }
+                    pickItem(item);
+                  }
                   return;
                 }
                 if (event.key === "Escape") {
@@ -1594,6 +1736,8 @@ export function Composer({
               </IconButton>
             )}
             <AgentPicker
+              open={agentOpen}
+              onOpenChange={setAgentOpen}
               provider={provider}
               model={conversation.conversacion.modelo}
               effort={conversation.conversacion.esfuerzo}
@@ -1616,6 +1760,8 @@ export function Composer({
               sinDatos={provider?.id === "agy"}
             />
             <ModePicker
+              open={modeOpen}
+              onOpenChange={setModeOpen}
               conversation={conversation}
               provider={provider}
               disabled={disabled}

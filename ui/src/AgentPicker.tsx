@@ -65,6 +65,8 @@ export function AgentPicker({
   onRemovePreset,
   onRefresh,
   onMultiRun,
+  open: controlledOpen,
+  onOpenChange,
 }: {
   provider: ProviderInfo | undefined;
   model: string | null;
@@ -82,8 +84,17 @@ export function AgentPicker({
   onRefresh: () => void;
   /** Abre el lanzador de multi-runs. Sin valor, no se ofrece: un worker no lanza multi-runs. */
   onMultiRun?: () => void;
+  /** El panel abierto desde fuera (p. ej. `/model` en el compositor); sin valor, manda su botón. */
+  open?: boolean;
+  /** Avisa de cada apertura y cierre, si el panel lo gobierna quien lo abre. */
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [query, setQuery] = useState("");
   const [presetName, setPresetName] = useState("");
   // Lo recién elegido, hasta que el núcleo lo confirme: el esfuerzo es el de ese modelo, no el de antes.

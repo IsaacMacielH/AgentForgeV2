@@ -306,6 +306,9 @@ export function App() {
   /** El archivo que el buscador pidió abrir en el panel de archivos, hasta que el panel lo atiende. */
   const [fileRequest, setFileRequest] = useState<FileRequest | null>(null);
 
+  /** La conversación cuyo título se está editando en la barra lateral (`/rename` sin título la enfoca). */
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+
   const toast = useToast();
 
   const run = useCallback(async (command: Command) => {
@@ -1150,6 +1153,8 @@ export function App() {
     onDelete={(conversation) => void run({ type: "delete_conversation", conversation })}
     onSplit={divide}
     onExport={(conversation) => void exportConversation(conversation)}
+    editingConversation={editingTitle}
+    onEditingConversationChange={setEditingTitle}
     />
   );
 
@@ -1559,6 +1564,10 @@ export function App() {
                   onNewIn={(folder) => void startIn(folder)}
                   onOpenFolder={() => void openFolder()}
                   onMultiRun={(text) => new Promise((resolve) => openMultiRun(text, resolve))}
+                  onEditConversationTitle={(conversation) => {
+                    setEditingTitle(conversation);
+                    setSidebarOpen(true);
+                  }}
                   onShell={runInShell}
                 />
               );

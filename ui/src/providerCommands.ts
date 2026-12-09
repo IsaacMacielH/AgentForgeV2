@@ -3,6 +3,7 @@
 // la pinta InlinePicker y la consume el compositor, que guarda de qué origen salió la fila elegida
 // y la manda como command_source al enviar.
 import type { AccionComando } from "./generated/AccionComando";
+import type { AccionProveedor } from "./generated/AccionProveedor";
 import type { ComandoProveedor } from "./generated/ComandoProveedor";
 import type { OrigenComando } from "./generated/OrigenComando";
 import type { TextoGuardado } from "./generated/TextoGuardado";
@@ -140,4 +141,126 @@ export function unknownCodexSlash(params: {
   if (params.providerCommands.some((cmd) => cmd.nombre === nombre)) return null;
   if (params.savedCommands.some((cmd) => cmd.nombre === nombre)) return null;
   return "/" + nombre;
+}
+
+/** Lo que el compositor hace con un `/nombre` al enviarlo o al ejecutarlo desde el selector, sin gastar un turno. */
+export type LocalSlashResolution =
+  | { type: "text" }
+  | { type: "open_model_picker" }
+  | { type: "open_permission_picker" }
+  | { type: "open_effort_picker" }
+  | { type: "set_model"; model: string }
+  | { type: "set_effort"; effort: string | null }
+  | { type: "set_plan" }
+  | { type: "new_conversation" }
+  | { type: "rename"; title: string }
+  | { type: "focus_title" }
+  | { type: "fork" }
+  | { type: "rpc"; action: AccionProveedor }
+  | { type: "notice"; message: string };
+
+/**
+ * Las órdenes que son control local por su nombre aunque el catálogo aún no haya llegado (sin sondeo,
+ * el selector solo enseña `/anthill` y lo tecleado a mano debe funcionar igual): son las que la ficha
+ * mapea, y solo ellas. Las de RPC no entran: sin `accion === "rpc_proveedor"` en el catálogo, un
+ * `/compact` tecleado sigue el camino de siempre.
+ */
+const LOCAL_CONTROL_NAMES = new Set([
+  "model",
+  "models",
+  "permissions",
+  "effort",
+  "clear",
+  "new",
+  "rename",
+  "fork",
+  "plan",
+]);
+
+/**
+ * Despacha un `/nombre` escrito en el compositor: lo clasificado como control local abre el control
+ * de AgentForge que le toca, y lo de RPC se convierte en la acción estructurada del proveedor. Lo demás
+ * (texto normal, lo de solo terminal, una fila de AgentForge elegida a propósito) devuelve `text` y el
+ * envío sigue como hasta ahora. Puro: el compositor pone los modelos y niveles que valen para validar
+ * los argumentos.
+ */
+export function resolveComposerSlashAction(
+  input: string,
+  providerId: string,
+  commands: readonly ComandoProveedor[],
+  extras: {
+    /** La fila de barra elegida, si el texto viene de ella: su origen manda (D1). */
+    picked?: PickedSlashCommand | null;
+    /** Los ids de modelo que el proveedor ofrece ahora. */
+    models?: readonly string[];
+    /** Los niveles de esfuerzo del modelo actual. */
+    effortLevels?: readonly string[];
+  } = {},
+): LocalSlashResolution {
+  const match = /^\/([A-Za-z0-9_-]+)(?:\s+([\s\S]*))?$/.exec(input.trim());
+  if (!match) return { type: "text" };
+  const name = match[1];
+  const arg = (match[2] ?? "").trim();
+
+  const picked = extras.picked && extras.picked.name === name ? extras.picked : null;
+  // La fila de AgentForge elegida a propósito nunca se intercepta: el núcleo expande el comando guardado (D1).
+  if (picked?.source === "agent_forge") return { type: "text" };
+
+  const accion = picked?.accion ?? commands.find((cmd) => cmd.nombre === name)?.accion;
+
+  if (accion === "rpc_proveedor") {
+    switch (name) {
+      case "compact":
+        return { type: "rpc", action: { kind: "compact", instructions: arg || null } };
+      case "review":
+        return { type: "rpc", action: { kind: "review", target: arg || null } };
+      case "undo":
+        return { type: "rpc", action: { kind: "undo_turn" } };
+      default:
+        return { type: "text" };
+    }
+  }
+
+  const local = accion === "control_local" || (accion === undefined && LOCAL_CONTROL_NAMES.has(name));
+  if (!local) return { type: "text" };
+
+  switch (name) {
+    case "model":
+    case "models": {
+      if (!arg) return { type: "open_model_picker" };
+      return (extras.models ?? []).includes(arg)
+        ? { type: "set_model", model: arg }
+        : { type: "notice", message: `No hay un modelo «${arg}» disponible.` };
+    }
+    case "permissions":
+      return { type: "open_permission_picker" };
+    case "plan":
+      // El preajuste `plan` solo lo tienen Codex y OpenCode: en el resto, `/plan` es texto como siempre.
+      return providerId === "codex" || providerId === "opencode" ? { type: "set_plan" } : { type: "text" };
+    case "effort": {
+      if (!arg) return { type: "open_effort_picker" };
+      if (arg === "auto") return { type: "set_effort", effort: null };
+      return (extras.effortLevels ?? []).includes(arg)
+        ? { type: "set_effort", effort: arg }
+        : { type: "notice", message: `«${arg}» no es un nivel de esfuerzo del modelo actual.` };
+    }
+    case "clear":
+    case "new":
+      return { type: "new_conversation" };
+    case "rename":
+      return arg ? { type: "rename", title: arg } : { type: "focus_title" };
+    case "fork":
+      return { type: "fork" };
+    default:
+      return { type: "text" };
+  }
+}
+
+/**
+ * Si Enter sobre esa fila del selector la ejecuta en vez de dejarla escrita en el campo: solo las de
+ * control local del proveedor. Con Tab (o con el ratón) la fila se completa como siempre, para poder
+ * escribir los argumentos; las de RPC se completan y se ejecutan al enviar.
+ */
+export function slashRowExecutesOnEnter(row: SlashPickerRow): boolean {
+  return row.origin === "proveedor" && row.accion === "control_local";
 }

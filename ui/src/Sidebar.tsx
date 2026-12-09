@@ -530,12 +530,18 @@ export function Sidebar({
   onSplit,
   onExport,
   canGenerateTitle,
+  editingConversation,
+  onEditingConversationChange,
 }: {
   /** Ancho en px: el que se arrastró, dentro de lo que cabe. */
   width: number;
   state: State;
   /** Hay modelo auxiliar: el menú de la conversación ofrece «Generar título». */
   canGenerateTitle: boolean;
+  /** La conversación cuyo título se está editando, si lo gobierna quien abre la barra. */
+  editingConversation?: string | null;
+  /** Avisa del cambio de edición del título, si lo gobierna quien abre la barra. */
+  onEditingConversationChange?: (conversation: string | null) => void;
   inbox: InboxItem[];
   onAllow: (approval: string) => void;
   onDeny: (approval: string) => void;
@@ -729,7 +735,12 @@ export function Sidebar({
   /** Las opciones abiertas de una conversación, y bajo qué botón. */
   const [rowMenu, setRowMenu] = useState<{ id: string } | null>(null);
   const rowAnchor = useRef<HTMLElement | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [internalRenaming, setInternalRenaming] = useState<string | null>(null);
+  const renaming = editingConversation !== undefined ? editingConversation : internalRenaming;
+  const setRenaming = (conversation: string | null) => {
+    setInternalRenaming(conversation);
+    onEditingConversationChange?.(conversation);
+  };
   const [confirmDelete, setConfirmDelete] = useState<ConversationInfo | null>(null);
   const openRowMenu = (id: string, button: HTMLElement) => {
     if (rowMenu?.id === id) {
