@@ -7,6 +7,7 @@ import type { EstadoProveedor } from "./EstadoProveedor";
 import type { LimiteUso } from "./LimiteUso";
 import type { ModeloInfo } from "./ModeloInfo";
 import type { ModoInfo } from "./ModoInfo";
+import type { NovedadProveedor } from "./NovedadProveedor";
 import type { OrigenModelos } from "./OrigenModelos";
 
 /**
@@ -104,4 +105,8 @@ version_cli: string | null,
 /**
  * Los comandos y skills globales anunciados por la CLI, guardados en caché.
  */
-comandos: Array<ComandoProveedor>, };
+comandos: Array<ComandoProveedor>, 
+/**
+ * Lo nuevo que trajo la última actualización de la CLI, hasta descartarlo (`PP-09`).
+ */
+novedad: NovedadProveedor | null, };

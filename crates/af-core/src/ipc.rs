@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 57;
+pub const PROTOCOL_VERSION: u32 = 58;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -364,6 +364,11 @@ pub enum Command {
         provider: String,
         /// Dónde.
         donde: DondeEjecutar,
+    },
+    /// Descarta el aviso de novedades de una CLI actualizada (`PP-09`).
+    DismissProviderNews {
+        /// El identificador de su manifiesto.
+        provider: String,
     },
     /// Abre una terminal normal en una carpeta del espacio.
     OpenTerminal {
@@ -1549,6 +1554,20 @@ pub struct ClaveApi {
     pub guardada: bool,
 }
 
+/// Lo nuevo detectado al actualizarse la CLI de un proveedor (excluido `agy` por Q11).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct NovedadProveedor {
+    /// Versión anterior conocida (`"2.1.320"`).
+    pub version_anterior: String,
+    /// Versión nueva detectada (`"2.1.323"`).
+    pub version_nueva: String,
+    /// Nombres de comandos `/` integrados nuevos.
+    pub comandos_nuevos: Vec<String>,
+    /// Identificadores o etiquetas de modos/agentes nuevos.
+    pub modos_nuevos: Vec<String>,
+}
+
 /// Un proveedor, para mostrarlo.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -1604,6 +1623,9 @@ pub struct ProviderInfo {
     /// Los comandos y skills globales anunciados por la CLI, guardados en caché.
     #[serde(default)]
     pub comandos: Vec<ComandoProveedor>,
+    /// Lo nuevo que trajo la última actualización de la CLI, hasta descartarlo (`PP-09`).
+    #[serde(default)]
+    pub novedad: Option<NovedadProveedor>,
 }
 
 /// Una conversación y el estado de su turno.
@@ -2689,6 +2711,9 @@ mod tests {
                 hormiguero: HormigueroId("c".into()),
                 since: 12,
                 limit: 20,
+            },
+            Command::DismissProviderNews {
+                provider: "claude".into(),
             },
         ];
         for (id, command) in commands.into_iter().enumerate() {

@@ -350,7 +350,11 @@ provider: string,
 /**
  * Dónde.
  */
-donde: DondeEjecutar, } | { "type": "open_terminal", 
+donde: DondeEjecutar, } | { "type": "dismiss_provider_news", 
+/**
+ * El identificador de su manifiesto.
+ */
+provider: string, } | { "type": "open_terminal", 
 /**
  * El espacio.
  */
