@@ -52,6 +52,34 @@ pub(crate) fn slash_name(text: &str) -> Option<String> {
     Some(name.to_owned())
 }
 
+/// La referencia nativa de una skill en un catálogo: nombre y `ruta_skill`, si la trae (`PP-06`).
+/// Sin `ruta_skill` no hay `UserInput::Skill` y la skill sigue el camino de siempre (precisión 1).
+pub(crate) fn skill_ref_in(
+    catalog: &[ComandoProveedor],
+    name: &str,
+) -> Option<af_providers::codex::CodexSkillRef> {
+    let path = catalog
+        .iter()
+        .find(|command| command.nombre == name)
+        .and_then(|command| command.ruta_skill.as_deref())
+        .filter(|path| !path.is_empty())?;
+    Some(af_providers::codex::CodexSkillRef {
+        name: name.to_owned(),
+        path: path.to_owned(),
+    })
+}
+
+/// Quita el token inicial `/<nombre>` del texto que sale hacia el proveedor, si está.
+/// Devuelve el resto sin espacios iniciales; `None` si el texto no empieza por ese token.
+pub(crate) fn strip_slash_token(text: &str, name: &str) -> Option<String> {
+    let token = format!("/{name}");
+    let rest = text.strip_prefix(&token)?;
+    if !rest.is_empty() && !rest.starts_with(|c: char| c.is_whitespace()) {
+        return None;
+    }
+    Some(rest.trim_start().to_owned())
+}
+
 /// La precedencia `D1` (pasos 2 a 4) para el texto que sale hacia el proveedor.
 ///
 /// `/anthill` ya se atendió antes, en `send_message`, siempre primero. Aquí:
@@ -107,6 +135,32 @@ impl Actor {
             return false;
         };
         self.provider_command_names(id).contains(&name)
+    }
+
+    /// La referencia nativa de una skill de Codex (`$skill` o `/skill`, `PP-06`).
+    ///
+    /// Sale del catálogo (`ruta_skill` de `PP-04`, proyecto antes que global). Sin ruta no viaja
+    /// tipada (precisión 1), y si una skill de proyecto de AgentForge comparte nombre gana ella
+    /// y va en `<instrucciones-adjuntas>` (precisión 3).
+    pub(crate) fn codex_skill_ref(
+        &self,
+        id: &ConversacionId,
+        espacio: &EspacioId,
+        name: &str,
+    ) -> Option<af_providers::codex::CodexSkillRef> {
+        let Some(state) = self.conversations.get(id) else {
+            return None;
+        };
+        let mut catalog = state.info.comandos_proyecto.clone();
+        catalog.extend(self.known_commands(&state.info.conversacion.agente));
+        let reference = skill_ref_in(&catalog, name)?;
+        let proyecto_agentforge = self
+            .find_skill_for_message(Some(espacio), name)
+            .is_some_and(|(skill, _)| skill.ambito == af_core::model::AmbitoSkill::Proyecto);
+        if proyecto_agentforge {
+            return None;
+        }
+        Some(reference)
     }
 
     /// Pone al día `comandos_proyecto` con la primera raíz y su aceptación (`Q23`).
@@ -303,5 +357,49 @@ mod tests {
             resolve_send_text("hola", None, &saved, &here(), true),
             "hola"
         );
+    }
+    fn entrada(nombre: &str, ruta_skill: Option<&str>) -> ComandoProveedor {
+        ComandoProveedor {
+            nombre: nombre.to_owned(),
+            descripcion: String::new(),
+            pista_argumentos: String::new(),
+            integrado: false,
+            accion: af_core::model::AccionComando::EnviarTexto,
+            ruta_skill: ruta_skill.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn la_skill_nativa_exige_ruta_en_el_catalogo() {
+        let catalogo = [
+            entrada("accesibilidad", Some(r"C:\skills\accesibilidad\SKILL.md")),
+            entrada("sin-ruta", None),
+            entrada("compact", None),
+        ];
+        let referencia = skill_ref_in(&catalogo, "accesibilidad").unwrap();
+        assert_eq!(referencia.name, "accesibilidad");
+        assert_eq!(referencia.path, r"C:\skills\accesibilidad\SKILL.md");
+        // Precisión 1: sin ruta no hay UserInput::Skill.
+        assert_eq!(skill_ref_in(&catalogo, "sin-ruta"), None);
+        assert_eq!(skill_ref_in(&catalogo, "compact"), None);
+        assert_eq!(skill_ref_in(&catalogo, "no-existe"), None);
+    }
+
+    #[test]
+    fn quitar_el_token_de_barra_deja_el_resto_del_texto() {
+        assert_eq!(
+            strip_slash_token("/accesibilidad audita esto", "accesibilidad").as_deref(),
+            Some("audita esto")
+        );
+        assert_eq!(
+            strip_slash_token("/accesibilidad", "accesibilidad").as_deref(),
+            Some("")
+        );
+        assert_eq!(strip_slash_token("/otra audita", "accesibilidad"), None);
+        assert_eq!(
+            strip_slash_token("/accesibilidad-extra audita", "accesibilidad"),
+            None
+        );
+        assert_eq!(strip_slash_token("audita esto", "accesibilidad"), None);
     }
 }

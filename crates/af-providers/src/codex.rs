@@ -386,12 +386,9 @@ impl CodexDriver {
                     .turn
                     .native_skills
                     .iter()
-                    .map(|skill| {
-                        json!({"type": "skill", "name": skill.name, "path": skill.path})
-                    })
+                    .map(|skill| json!({"type": "skill", "name": skill.name, "path": skill.path}))
                     .collect();
-                if let Value::Array(rest) = crate::attachments::codex_input(&prompt, &attachments)
-                {
+                if let Value::Array(rest) = crate::attachments::codex_input(&prompt, &attachments) {
                     input.extend(rest);
                 }
                 let mut params = json!({
@@ -1156,15 +1153,18 @@ mod tests {
         driver.on_line(br#"{"id":1,"result":{}}"#);
         let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
         let sent = written(&actions);
-        assert!(sent
-            .iter()
-            .any(|m| m["method"] == "thread/compact/start" && m["params"]["threadId"] == "t"));
+        assert!(
+            sent.iter()
+                .any(|m| m["method"] == "thread/compact/start" && m["params"]["threadId"] == "t")
+        );
         assert!(!sent.iter().any(|m| m["method"] == "turn/start"));
         assert!(driver.on_line(br#"{"id":3,"result":{}}"#).is_empty());
         let actions = driver.on_line(br#"{"method":"thread/compacted","params":{"threadId":"t"}}"#);
-        assert!(events(&actions)
-            .iter()
-            .any(|e| matches!(e, AgentEvent::Message { text } if text == "Contexto compactado.")));
+        assert!(
+            events(&actions).iter().any(
+                |e| matches!(e, AgentEvent::Message { text } if text == "Contexto compactado.")
+            )
+        );
         assert_eq!(driver.outcome(), Some(&Outcome::Success));
         assert!(driver
             .on_line(br#"{"method":"turn/completed","params":{"turn":{"id":"u","status":"completed"}}}"#)
@@ -1193,9 +1193,11 @@ mod tests {
         let actions = driver.on_line(
             br#"{"method":"item/agentMessage/delta","params":{"itemId":"i","delta":"0 fallos"}}"#,
         );
-        assert!(events(&actions)
-            .iter()
-            .any(|e| matches!(e, AgentEvent::TextDelta { text } if text == "0 fallos")));
+        assert!(
+            events(&actions)
+                .iter()
+                .any(|e| matches!(e, AgentEvent::TextDelta { text } if text == "0 fallos"))
+        );
 
         let mut driver = CodexDriver::new(CodexTurn {
             model: Some("gpt-6-luna".to_owned()),
@@ -1223,9 +1225,10 @@ mod tests {
         driver.on_line(br#"{"id":1,"result":{}}"#);
         let actions = driver.on_line(br#"{"id":2,"result":{"thread":{"id":"t"}}}"#);
         let sent = written(&actions);
-        assert!(sent
-            .iter()
-            .any(|m| m["method"] == "thread/revert" && m["params"]["threadId"] == "t"));
+        assert!(
+            sent.iter()
+                .any(|m| m["method"] == "thread/revert" && m["params"]["threadId"] == "t")
+        );
         assert!(!sent.iter().any(|m| m["method"] == "turn/start"));
         assert!(driver.on_line(br#"{"id":3,"result":{}}"#).is_empty());
         let actions = driver.on_line(br#"{"method":"thread/reverted","params":{"threadId":"t"}}"#);

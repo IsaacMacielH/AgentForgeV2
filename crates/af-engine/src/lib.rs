@@ -26,6 +26,7 @@ mod multirun;
 mod orchestration;
 mod organize;
 mod preset_modes;
+mod provider_actions;
 mod provider_commands;
 mod providers;
 mod results;
@@ -548,6 +549,10 @@ struct LiveTurn {
     closing: bool,
     /// Lo que ocupa el contexto según el último `Usage` que lo dijo: tokens y ventana.
     context: (Option<u64>, Option<u64>),
+    /// La operación de Codex de este turno (`PP-06`).
+    operation: af_providers::codex::CodexOperation,
+    /// Las skills nativas de Codex de este turno (`PP-06`).
+    native_skills: Vec<af_providers::codex::CodexSkillRef>,
 }
 
 pub(crate) enum StdinOp {
@@ -941,6 +946,10 @@ impl Actor {
                 self.queue_message(conversation, text, attachments, command_source)
                     .await
             }
+            Command::RunProviderAction {
+                conversation,
+                action,
+            } => self.run_provider_action(conversation, action).await,
             Command::RemoveQueued { conversation, id } => self.remove_queued(&conversation, &id),
             Command::DeliverQueued { conversation } => self.deliver_queued_now(conversation).await,
             Command::AddRoot {
@@ -2705,13 +2714,29 @@ impl Actor {
         });
         // Un comando `/nombre` llega a la CLI según su origen (`D1`); el transcript y el título
         // guardan lo escrito.
-        let sent = provider_commands::resolve_send_text(
+        let mut sent = provider_commands::resolve_send_text(
             &text,
             command_source,
             &self.saved_texts,
             &espacio,
             provider_knows,
         );
+        // `/skill` en Codex (`PP-06`, precisión 2): viaja tipada y el token sale del texto que
+        // recibe el proveedor. Con origen AgentForge explícito no se toca nada (`D1`).
+        let is_codex = self
+            .manifest_of(&id)
+            .is_some_and(|manifest| manifest.familia == Familia::CodexAppServer);
+        let mut native_skills: Vec<af_providers::codex::CodexSkillRef> = Vec::new();
+        if is_codex && command_source != Some(OrigenComando::AgentForge) {
+            if let Some(slash) = provider_commands::slash_name(&text) {
+                if let Some(stripped) = provider_commands::strip_slash_token(&sent, &slash) {
+                    if let Some(skill_ref) = self.codex_skill_ref(&id, &espacio, &slash) {
+                        sent = stripped;
+                        native_skills.push(skill_ref);
+                    }
+                }
+            }
+        }
         let parts = self.add_mentioned_roots(&id, &sent, &attachments).await;
         let mut prompt = sent + &af_core::attachments::texto_para_prompt(&read);
         if let Some(history) = pending_history {
@@ -2719,9 +2744,22 @@ impl Actor {
         }
         let skill_names = skills::named_skills(&text);
         let mut found_skills = Vec::new();
-        for name in skill_names {
-            if let Some(skill_pair) = self.find_skill_for_message(Some(&espacio), &name) {
+        for name in &skill_names {
+            if let Some(skill_pair) = self.find_skill_for_message(Some(&espacio), name) {
                 found_skills.push(skill_pair);
+            }
+        }
+        // `$skill` en Codex (`PP-06`): la que tenga `ruta_skill` viaja tipada y no se duplica
+        // en el bloque (`attachable_skills` ya excluye la global del proveedor); la de proyecto
+        // de AgentForge con el mismo nombre gana y se queda en el bloque (precisión 3).
+        if is_codex {
+            for name in &skill_names {
+                if native_skills.iter().any(|skill| &skill.name == name) {
+                    continue;
+                }
+                if let Some(skill_ref) = self.codex_skill_ref(&id, &espacio, name) {
+                    native_skills.push(skill_ref);
+                }
             }
         }
         // Sin duplicar (`D1`, paso 5): si el proveedor ya trae esa skill, su cuerpo no se
@@ -2738,7 +2776,14 @@ impl Actor {
             .into_iter()
             .filter(|adjunto| adjunto.tipo != af_core::attachments::TipoAdjunto::Texto)
             .collect();
-        let result = self.request_turn_with(id.clone(), parts, prompt, binaries);
+        let result = self.request_turn_operation(
+            id.clone(),
+            parts,
+            prompt,
+            binaries,
+            af_providers::codex::CodexOperation::Prompt,
+            native_skills,
+        );
         if ask_title {
             self.request_title(&id, &text);
         }
@@ -2752,6 +2797,8 @@ impl Actor {
         parts: Vec<Parte>,
         text: String,
         attachments: Vec<af_core::attachments::Contenido>,
+        operation: af_providers::codex::CodexOperation,
+        native_skills: Vec<af_providers::codex::CodexSkillRef>,
     ) {
         // Un preajuste estático puede desaparecer al cambiar el manifiesto. Los perfiles dinámicos
         // no están en esa lista: se conservan y su driver ya los evalúa de forma cerrada.
@@ -2788,10 +2835,13 @@ impl Actor {
         let Some(state) = self.conversations.get_mut(&id) else {
             return;
         };
-        state.retry = self.fallback.is_some().then(|| fallback::RetryTurn {
-            prompt: text.clone(),
-            attachments: attachments.clone(),
-        });
+        // Una operación estructurada no se repite como prompt si choca con un límite (`PP-06`).
+        state.retry = (self.fallback.is_some()
+            && operation == af_providers::codex::CodexOperation::Prompt)
+            .then(|| fallback::RetryTurn {
+                prompt: text.clone(),
+                attachments: attachments.clone(),
+            });
         let parent = state.last_message.replace(agent_id.clone());
         let watched_roots = if state.info.conversacion.modo_permisos == ModoPermisos::SoloLectura {
             Vec::new()
@@ -2841,6 +2891,8 @@ impl Actor {
                 declared: Vec::new(),
                 closing: false,
                 context: (None, None),
+                operation,
+                native_skills,
             },
         );
         self.task_started(&id);
@@ -3067,13 +3119,15 @@ impl Actor {
                 },
             );
         }
-        let (text, attachments) = self
+        let (text, attachments, operation, native_skills) = self
             .turns
             .get_mut(&id)
             .map(|turn| {
                 (
                     std::mem::take(&mut turn.prompt),
                     std::mem::take(&mut turn.attachments),
+                    std::mem::take(&mut turn.operation),
+                    std::mem::take(&mut turn.native_skills),
                 )
             })
             .unwrap_or_default();
@@ -3103,8 +3157,8 @@ impl Actor {
             max_budget_usd: budget.as_deref(),
             repo_settings,
             repo_mcp,
-            operation: af_providers::codex::CodexOperation::Prompt,
-            native_skills: Vec::new(),
+            operation,
+            native_skills,
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
         });

@@ -22,6 +22,10 @@ pub(crate) struct QueuedTurn {
     pub parts: Vec<Parte>,
     pub text: String,
     pub attachments: Vec<af_core::attachments::Contenido>,
+    /// La operación de Codex (`PP-06`); `Prompt` en un turno normal.
+    pub operation: af_providers::codex::CodexOperation,
+    /// Las skills nativas de Codex de este turno (`PP-06`).
+    pub native_skills: Vec<af_providers::codex::CodexSkillRef>,
 }
 
 /// Una raíz vigilada durante un turno.
@@ -144,6 +148,26 @@ impl Actor {
         text: String,
         attachments: Vec<af_core::attachments::Contenido>,
     ) -> CommandResult {
+        self.request_turn_operation(
+            id,
+            parts,
+            text,
+            attachments,
+            af_providers::codex::CodexOperation::Prompt,
+            Vec::new(),
+        )
+    }
+
+    /// Como [`Self::request_turn_with`], con la operación de Codex y sus skills nativas (`PP-06`).
+    pub(crate) fn request_turn_operation(
+        &mut self,
+        id: ConversacionId,
+        parts: Vec<Parte>,
+        text: String,
+        attachments: Vec<af_core::attachments::Contenido>,
+        operation: af_providers::codex::CodexOperation,
+        native_skills: Vec<af_providers::codex::CodexSkillRef>,
+    ) -> CommandResult {
         if !self.conversations.contains_key(&id) {
             return CommandResult::Error {
                 code: ErrorCode::NotFound,
@@ -155,6 +179,8 @@ impl Actor {
             parts,
             text,
             attachments,
+            operation,
+            native_skills,
         });
         self.drain_queue();
         CommandResult::Done
@@ -198,7 +224,14 @@ impl Actor {
                 for root in &roots {
                     self.writers.push((root.ruta.clone(), queued.id.clone()));
                 }
-                self.begin_turn(queued.id, queued.parts, queued.text, queued.attachments);
+                self.begin_turn(
+                    queued.id,
+                    queued.parts,
+                    queued.text,
+                    queued.attachments,
+                    queued.operation,
+                    queued.native_skills,
+                );
                 continue;
             }
             ahead.extend(roots.iter().map(|root| root.ruta.clone()));

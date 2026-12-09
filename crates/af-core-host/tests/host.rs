@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 
 use af_core::attachments::TipoAdjunto;
 use af_core::ipc::{
-    ApprovalDecision, BrowserAction, BrowserReply, BrowserTarget, ClientMessage, Command,
-    CommandResult, CoreEvent, ErrorCode, GitAnswer, GitOp, PROTOCOL_VERSION, PendingApproval,
-    ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name, encode_line,
+    AccionProveedor, ApprovalDecision, BrowserAction, BrowserReply, BrowserTarget, ClientMessage,
+    Command, CommandResult, CoreEvent, ErrorCode, GitAnswer, GitOp, PROTOCOL_VERSION,
+    PendingApproval, ServerMessage, SessionState, Snapshot, TurnState, default_pipe_name,
+    encode_line,
 };
 use af_core::model::{
     Acceso, AccionComando, Alcance, Ambito, AmbitoSkill, Aprobacion, Autor, Bifurcacion,
@@ -10453,6 +10454,248 @@ async fn a_queued_provider_command_keeps_its_source() {
     assert!(
         texts.iter().any(|t| t.contains("EXPANDIDO del-guardado")),
         "el segundo salió expandido como guardado: {texts:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_compact_and_review_run_over_app_server_rpc() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.conversation_with(core.dir.path(), "codex").await;
+    client.say(&id, "hola").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+
+    assert_eq!(
+        client
+            .call(Command::RunProviderAction {
+                conversation: id.clone(),
+                action: AccionProveedor::Compact { instructions: None },
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("Contexto compactado")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("/compact")),
+        "nada de texto /comando va al modelo: {texts:?}"
+    );
+
+    assert_eq!(
+        client
+            .call(Command::RunProviderAction {
+                conversation: id.clone(),
+                action: AccionProveedor::Review {
+                    target: Some("rama-x".to_owned()),
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    assert!(
+        texts
+            .iter()
+            .any(|t| t.contains("Revisión simulada: 0 fallos")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("/review")),
+        "nada de texto /comando va al modelo: {texts:?}"
+    );
+
+    assert_eq!(
+        client
+            .call(Command::RunProviderAction {
+                conversation: id.clone(),
+                action: AccionProveedor::UndoTurn,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("Último turno revertido")),
+        "{texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("/undo")),
+        "nada de texto /comando va al modelo: {texts:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn codex_native_dollar_skill_sends_skill_input_without_duplicating_attached_block() {
+    let core = Core::start_discovering(&[]);
+    let mut client = core.client().await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let codex = client.provider("codex").await;
+        if codex
+            .comandos
+            .iter()
+            .any(|c| c.nombre == "accesibilidad" && c.ruta_skill.is_some())
+        {
+            break;
+        }
+        assert!(Instant::now() < end, "el catálogo de Codex no llega");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let id = client.conversation_with(core.dir.path(), "codex").await;
+
+    client.say(&id, "$accesibilidad args").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    let reply = texts
+        .iter()
+        .find(|t| t.contains("turnInput"))
+        .expect("fake-agent refleja el input en modo args");
+    assert!(reply.contains("\"type\":\"skill\""), "{reply}");
+    assert!(reply.contains("accesibilidad"), "{reply}");
+    assert!(
+        !reply.contains("<instrucciones-adjuntas>"),
+        "sin duplicar el bloque: {reply}"
+    );
+
+    // `/skill` escrito a mano (precisión 2): también tipada, y el `/nombre` sale del texto.
+    client.say(&id, "/accesibilidad args").await;
+    assert_eq!(client.wait_turn(&id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &id).await;
+    let reply = texts
+        .iter()
+        .rev()
+        .find(|t| t.contains("turnInput"))
+        .expect("fake-agent refleja el input en modo args");
+    assert!(reply.contains("\"type\":\"skill\""), "{reply}");
+    assert!(
+        !reply.contains("/accesibilidad"),
+        "el token sale del texto: {reply}"
+    );
+    assert!(
+        !reply.contains("<instrucciones-adjuntas>"),
+        "sin duplicar el bloque: {reply}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn compact_before_first_turn_is_rejected_cleanly() {
+    let core = Core::start();
+    let mut client = core.client().await;
+    let id = client.conversation_with(core.dir.path(), "codex").await;
+    for action in [
+        AccionProveedor::Compact {
+            instructions: Some("notas".to_owned()),
+        },
+        AccionProveedor::UndoTurn,
+    ] {
+        let result = client
+            .call(Command::RunProviderAction {
+                conversation: id.clone(),
+                action,
+            })
+            .await;
+        match result {
+            CommandResult::Error { code, message } => {
+                assert_eq!(code, ErrorCode::BadRequest);
+                assert_eq!(message, "Aún no hay ningún turno en esta conversación.");
+            }
+            other => panic!("se esperaba el rechazo, llegó {other:?}"),
+        }
+        assert!(
+            client.messages(&id).await.is_empty(),
+            "no se guarda mensaje alguno"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn provider_actions_fall_back_to_text_in_claude_and_opencode() {
+    // Sin catálogo descubierto, Claude no envía `/code-review` a ciegas (precisión 5).
+    {
+        let core = Core::start();
+        let mut client = core.client().await;
+        let id = client.conversation_with(core.dir.path(), "claude").await;
+        let refused = client
+            .call(Command::RunProviderAction {
+                conversation: id.clone(),
+                action: AccionProveedor::Review { target: None },
+            })
+            .await;
+        match refused {
+            CommandResult::Error { code, message } => {
+                assert_eq!(code, ErrorCode::BadRequest);
+                assert!(message.contains("code-review"), "{message}");
+            }
+            other => panic!("se esperaba el rechazo, llegó {other:?}"),
+        }
+    }
+
+    let core = Core::start_discovering(&[]);
+    let mut client = core.client().await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let claude = client.provider("claude").await;
+        if claude.comandos.iter().any(|c| c.nombre == "code-review") {
+            break;
+        }
+        assert!(Instant::now() < end, "el catálogo de Claude no llega");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let claude_id = client.conversation_with(core.dir.path(), "claude").await;
+    assert_eq!(
+        client
+            .call(Command::RunProviderAction {
+                conversation: claude_id.clone(),
+                action: AccionProveedor::Review { target: None },
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&claude_id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &claude_id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("/code-review")),
+        "Claude recibe el texto: {texts:?}"
+    );
+
+    let refused = client
+        .call(Command::RunProviderAction {
+            conversation: claude_id.clone(),
+            action: AccionProveedor::UndoTurn,
+        })
+        .await;
+    match refused {
+        CommandResult::Error { code, message } => {
+            assert_eq!(code, ErrorCode::BadRequest);
+            assert!(message.contains("snapshot"), "{message}");
+        }
+        other => panic!("se esperaba el rechazo, llegó {other:?}"),
+    }
+
+    let opencode_id = client.conversation_with(core.dir.path(), "opencode").await;
+    assert_eq!(
+        client
+            .call(Command::RunProviderAction {
+                conversation: opencode_id.clone(),
+                action: AccionProveedor::Compact {
+                    instructions: Some("notas".to_owned()),
+                },
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.wait_turn(&opencode_id).await, TurnState::Idle);
+    let texts = agent_texts(&mut client, &opencode_id).await;
+    assert!(
+        texts.iter().any(|t| t.contains("/compact notas")),
+        "OpenCode recibe el texto: {texts:?}"
     );
 }
 
