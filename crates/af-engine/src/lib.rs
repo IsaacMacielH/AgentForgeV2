@@ -40,6 +40,7 @@ pub(crate) mod skills;
 mod terminals;
 mod titles;
 mod transcript;
+mod tui_sync;
 mod user_mcp;
 mod viewer;
 pub(crate) mod walkthrough;
@@ -274,6 +275,9 @@ impl Engine {
             saved_texts: Vec::new(),
             user_mcp: Vec::new(),
             terminals: terminals::Terminals::new(),
+            syncing_tui: HashMap::new(),
+            sync_counter: 0,
+            session_paths: HashMap::new(),
             attention: attention::Attention::default(),
             tasks: HashMap::new(),
             anthills: HashMap::new(),
@@ -397,7 +401,26 @@ enum Message {
         executable: Result<Executable, String>,
         cols: u16,
         rows: u16,
+        initial_command: Option<String>,
         reply: oneshot::Sender<CommandResult>,
+    },
+    /// Volvió la relectura de una TUI cerrada (PP-08): los turnos importados, o None si no hubo nada.
+    TuiSynced {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// El proveedor de la TUI, para el aviso si no hubo nada que importar.
+        provider: String,
+        /// Los turnos leídos del JSONL, si los hubo.
+        turns: Option<Vec<tui_sync::ImportedTurn>>,
+        /// La generación de esta sincronización: la de un cierre anterior no desbloquea el siguiente.
+        generation: u64,
+    },
+    /// Pasaron los 3 s de gracia de una sincronización: se desbloquea la conversación (PP-08).
+    TuiSyncReleased {
+        /// La conversación.
+        conversation: ConversacionId,
+        /// La generación de aquella sincronización.
+        generation: u64,
     },
     /// Lo que se averiguó de un proveedor.
     ProviderProbed {
@@ -600,6 +623,13 @@ struct Actor {
     /// Los servidores MCP del usuario.
     user_mcp: Vec<ServidorMcp>,
     terminals: terminals::Terminals,
+    /// Conversaciones cuya TUI se cerró y se está reimportando, con la generación de ese cierre
+    /// (PP-08, precisión 3): un temporizador viejo no puede desbloquear un cierre nuevo.
+    pub(crate) syncing_tui: HashMap<ConversacionId, u64>,
+    /// La última generación de sincronización repartida.
+    pub(crate) sync_counter: u64,
+    /// La ruta del rollout de cada hilo de Codex que la anunció al abrirse, por id de hilo (PP-08).
+    pub(crate) session_paths: HashMap<String, PathBuf>,
     attention: attention::Attention,
     /// Las tareas delegadas.
     tasks: orchestration::Tasks,
@@ -699,9 +729,14 @@ impl Actor {
                             reply,
                         ) => self.suggest_commit(conversation, root, reply).await,
                         Message::Command(
-                            Command::OpenTui { conversation, cols, rows },
+                            Command::OpenTui {
+                                conversation,
+                                cols,
+                                rows,
+                                initial_command,
+                            },
                             reply,
-                        ) => self.open_tui(conversation, cols, rows, reply),
+                        ) => self.open_tui(conversation, cols, rows, initial_command, reply),
                         Message::Command(
                             Command::GenerateWalkthrough { conversation, root },
                             reply,
@@ -777,9 +812,17 @@ impl Actor {
                             diff,
                             reply,
                         } => self.on_walkthrough_diff(&conversation, &root, generate, *diff, reply),
-                        Message::TuiLocated { conversation, executable, cols, rows, reply } => {
-                            let result = self.tui_located(conversation, executable, cols, rows).await;
+                        Message::TuiLocated { conversation, executable, cols, rows, initial_command, reply } => {
+                            let result = self.tui_located(conversation, executable, cols, rows, initial_command).await;
                             let _ = reply.send(result);
+                        }
+                        Message::TuiSynced { conversation, provider, turns, generation } => {
+                            self.on_tui_synced(&conversation, &provider, turns, generation);
+                        }
+                        Message::TuiSyncReleased { conversation, generation } => {
+                            if self.syncing_tui.get(&conversation) == Some(&generation) {
+                                self.syncing_tui.remove(&conversation);
+                            }
                         }
                         Message::TerminalChunk { id, bytes } => self.on_terminal_chunk(&id, &bytes),
                         Message::TerminalExited { id, code } => self.on_terminal_exited(&id, code),
@@ -2619,6 +2662,13 @@ impl Actor {
                 message: "su terminal está abierta: ciérrala para seguir aquí".to_owned(),
             };
         }
+        if self.syncing_tui.contains_key(&id) {
+            return CommandResult::Error {
+                code: ErrorCode::TurnInProgress,
+                message: "su terminal se cerró y se está sincronizando: espera un momento"
+                    .to_owned(),
+            };
+        }
         // El hilo de un worker de un hormiguero es de solo lectura, como el de Orquestar.
         if self
             .conversations
@@ -3386,11 +3436,20 @@ impl Actor {
         };
         let mut changes = Vec::new();
         let mut session = None;
+        let mut session_path: Option<(String, String)> = None;
         let mut limits = None;
         let mut available_commands = None;
         for event in events {
             match &event {
-                AgentEvent::SessionStarted { session_id } => session = Some(session_id.clone()),
+                AgentEvent::SessionStarted {
+                    session_id,
+                    session_path: announced_path,
+                } => {
+                    session = Some(session_id.clone());
+                    if let Some(path) = announced_path {
+                        session_path = Some((session_id.clone(), path.clone()));
+                    }
+                }
                 AgentEvent::Usage {
                     input_tokens,
                     output_tokens,
@@ -3450,6 +3509,10 @@ impl Actor {
             .iter()
             .any(|change| matches!(change, Change::Message))
             .then(|| turn.message.clone());
+        if let Some((thread_id, path)) = session_path {
+            // thread.path de Codex (PP-08, precisión 1): queda guardada en memoria con la sesión.
+            self.session_paths.insert(thread_id, PathBuf::from(path));
+        }
         if let Some(session) = session
             && let Some(state) = self.conversations.get_mut(id)
         {

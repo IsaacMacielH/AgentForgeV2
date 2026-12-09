@@ -132,6 +132,51 @@ async fn run_wsl(distro: &str, script: &str, args: &[&str]) -> Result<bool, Stri
     Err("wsl.exe no terminó".to_owned())
 }
 
+/// La copia de Windows de la sesión de Claude: primero la ruta del proyecto de esa carpeta
+/// visible, y si no está ahí, la más reciente con ese nombre en cualquier proyecto.
+pub(crate) fn claude_windows_session_path(visible_cwd: &str, session: &str) -> Option<PathBuf> {
+    if !valid_session(session) {
+        return None;
+    }
+    let projects = windows_projects()?;
+    let by_folder = projects
+        .join(project_folder(visible_cwd))
+        .join(format!("{session}.jsonl"));
+    if by_folder.is_file() {
+        return Some(by_folder);
+    }
+    newest_session(&projects, session)
+}
+
+/// Trae a Windows la copia de la sesión de Claude que vive en una distro (PP-08): tras cerrar una
+/// TUI de WSL, lo añadido está allí y el desplazamiento se anota y se lee sobre la copia de aquí.
+pub(crate) async fn bring_claude_session_to_windows(
+    distro: &str,
+    visible_cwd: &str,
+    session: &str,
+) -> bool {
+    if !valid_session(session) {
+        return false;
+    }
+    let Some(dest) = claude_windows_session_path(visible_cwd, session).or_else(|| {
+        windows_projects().map(|projects| {
+            projects
+                .join(project_folder(visible_cwd))
+                .join(format!("{session}.jsonl"))
+        })
+    }) else {
+        return false;
+    };
+    let dest = dest.to_string_lossy().into_owned();
+    match run_wsl(distro, TO_WINDOWS, &[session, &dest]).await {
+        Ok(found) => found,
+        Err(error) => {
+            tracing::warn!(%error, %distro, "no se pudo traer la sesión de Claude desde WSL para sincronizar la TUI");
+            false
+        }
+    }
+}
+
 /// Deja la sesión de Claude en el sitio donde va a correr la CLI: Windows o una distro de WSL.
 ///
 /// Nunca falla el turno: si no se puede, se registra y la CLI dirá lo que sepa. Devuelve si conviene

@@ -323,6 +323,8 @@ impl Actor {
                 cwd,
                 cols,
                 rows,
+                orden_sugerida: None,
+                sync_state: None,
             })
             .await;
         // Con la terminal ya guardada, su `stdin` existe: se escribe igual que `TerminalInput`.

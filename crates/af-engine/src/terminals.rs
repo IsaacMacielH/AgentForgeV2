@@ -6,12 +6,13 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use af_core::ipc::{
     Command, CommandResult, CoreEvent, ErrorCode, TerminalId, TerminalInfo, TerminalKind,
     TerminalState,
 };
-use af_core::model::{ConversacionId, EspacioId, EstadoConfig};
+use af_core::model::{Autor, ConversacionId, EspacioId, EstadoConfig, Mensaje, MensajeId, Parte};
 use af_process::env::EnvExclusion;
 use af_process::{
     EnvAdditions, EnvSpec, Executable, IoMode, Labels, ProcessEvent, ProcessHandle, ProcessSpec,
@@ -21,7 +22,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::{Actor, Message, StdinOp, internal, stdin_writer};
+use crate::tui_sync::{ImportedTurn, SyncSource, TuiSyncState};
+use crate::{Actor, Message, StdinOp, internal, now_ms, stdin_writer};
 
 /// Lo que se guarda de la salida de cada terminal.
 const SCROLLBACK: usize = 256 * 1024;
@@ -34,6 +36,10 @@ pub(crate) struct LiveTerminal {
     handle: Option<ProcessHandle>,
     stdin: Option<mpsc::UnboundedSender<StdinOp>>,
     output: VecDeque<u8>,
+    /// Lo que releer al cerrar esta TUI si era reanudada (PP-08). Se toma una sola vez.
+    sync_state: Option<TuiSyncState>,
+    /// Si este cierre ya disparó su sincronización o su aviso.
+    sync_started: bool,
 }
 
 /// Lo que hace falta para abrir una terminal.
@@ -50,6 +56,10 @@ pub(crate) struct OpenRequest {
     pub cwd: String,
     pub cols: u16,
     pub rows: u16,
+    /// La orden preparada para el panel de esta terminal, si la hay (PP-08). No se escribe al ConPTY.
+    pub orden_sugerida: Option<String>,
+    /// El estado de sincronización al cerrar, para una TUI reanuda de Claude o Codex (PP-08).
+    pub sync_state: Option<TuiSyncState>,
 }
 
 /// El intérprete de comandos: `AF_SHELL` si está, y si no PowerShell.
@@ -167,6 +177,7 @@ impl Actor {
             state: TerminalState::Running,
             aviso: request.aviso,
             accion: request.accion,
+            orden_sugerida: request.orden_sugerida,
         };
         self.terminals.insert(
             id,
@@ -175,6 +186,8 @@ impl Actor {
                 handle: Some(handle),
                 stdin,
                 output: VecDeque::new(),
+                sync_state: request.sync_state,
+                sync_started: false,
             },
         );
         self.emit(CoreEvent::TerminalChanged { info: info.clone() });
@@ -213,6 +226,8 @@ impl Actor {
             cwd,
             cols,
             rows,
+            orden_sugerida: None,
+            sync_state: None,
         })
         .await
     }
@@ -223,6 +238,7 @@ impl Actor {
         id: ConversacionId,
         cols: u16,
         rows: u16,
+        initial_command: Option<String>,
         reply: oneshot::Sender<CommandResult>,
     ) {
         let Some(state) = self.conversations.get(&id) else {
@@ -240,8 +256,22 @@ impl Actor {
             ));
             return;
         }
-        if let Some(open) = self.tui_of(&id) {
-            let _ = reply.send(CommandResult::Terminal { info: open.clone() });
+        if let Some(open) = self.tui_of(&id).cloned() {
+            // Precisión 6: con la TUI ya abierta, la orden solo actualiza la sugerida y se avisa;
+            // nada se escribe en el ConPTY (invariante 5: jamás un CR a ciegas).
+            if let Some(raw) = &initial_command {
+                let orden = crate::tui_sync::sanitize_suggested_command(raw);
+                if let Some(live) = self.terminals.get_mut(&open.id) {
+                    live.info.orden_sugerida = orden;
+                    let updated = live.info.clone();
+                    self.emit(CoreEvent::TerminalChanged {
+                        info: updated.clone(),
+                    });
+                    let _ = reply.send(CommandResult::Terminal { info: updated });
+                    return;
+                }
+            }
+            let _ = reply.send(CommandResult::Terminal { info: open });
             return;
         }
         let provider = state.info.conversacion.agente.clone();
@@ -264,6 +294,7 @@ impl Actor {
                     executable,
                     cols,
                     rows,
+                    initial_command,
                     reply,
                 })
                 .await;
@@ -276,6 +307,7 @@ impl Actor {
         executable: Result<Executable, String>,
         cols: u16,
         rows: u16,
+        initial_command: Option<String>,
     ) -> CommandResult {
         let executable = match executable {
             Ok(executable) => executable,
@@ -322,6 +354,12 @@ impl Actor {
             }
             Err(error) => return internal(&error.to_string()),
         };
+        let visible_cwd = match executable.wsl() {
+            Some(target) => target
+                .linux_path(Path::new(&cwd))
+                .map_or_else(|_| cwd.clone(), |path| path.to_string_lossy().into_owned()),
+            None => cwd.clone(),
+        };
         // La terminal también reanuda: al cambiar de sitio, la sesión de Claude se lleva antes de abrirla.
         if manifest.familia == af_providers::Familia::ClaudeStreamJson {
             let place = crate::session_files::place_key(&executable);
@@ -331,13 +369,6 @@ impl Actor {
                 .is_none_or(|known| known != &place)
             {
                 let synced = if let Some(session) = session.as_deref() {
-                    let visible_cwd = match executable.wsl() {
-                        Some(target) => target.linux_path(Path::new(&cwd)).map_or_else(
-                            |_| cwd.clone(),
-                            |path| path.to_string_lossy().into_owned(),
-                        ),
-                        None => cwd.clone(),
-                    };
                     let distros = if executable.wsl().is_none() {
                         if self.providers.distros.is_empty() {
                             af_providers::wsl::distros().await
@@ -367,6 +398,26 @@ impl Actor {
         {
             return internal(&error.to_string());
         }
+        // PP-08: antes de lanzar, se anota hasta dónde llega el JSONL de esta sesión reanudada;
+        // al cerrar se leerá solo lo añadido desde ahí. Y la orden preparada, saneada, sin ejecutar.
+        let captured_rollout = session
+            .as_deref()
+            .and_then(|thread| self.session_paths.get(thread).cloned());
+        let sync_state = if plan.resumed {
+            Self::prepare_tui_sync(
+                &manifest,
+                &executable,
+                session.as_deref(),
+                &visible_cwd,
+                captured_rollout.as_deref(),
+            )
+            .await
+        } else {
+            None
+        };
+        let orden_sugerida = initial_command
+            .as_deref()
+            .and_then(crate::tui_sync::sanitize_suggested_command);
         let aviso = (!plan.resumed).then(|| {
             format!(
                 "{} abre sin reanudar: esta conversación aún no tiene una sesión suya.",
@@ -389,8 +440,66 @@ impl Actor {
             cwd,
             cols,
             rows,
+            orden_sugerida,
+            sync_state,
         })
         .await
+    }
+
+    /// Anota el desplazamiento actual del JSONL de una sesión reanudada de Claude o Codex.
+    /// Sin archivo claro devuelve None: al cerrar saldrá el aviso honesto de siempre.
+    async fn prepare_tui_sync(
+        manifest: &af_providers::Manifest,
+        executable: &Executable,
+        session: Option<&str>,
+        visible_cwd: &str,
+        captured_rollout: Option<&Path>,
+    ) -> Option<TuiSyncState> {
+        match manifest.familia {
+            af_providers::Familia::ClaudeStreamJson => {
+                let session = session?;
+                // Precisión 4: en WSL, primero se trae la copia de la distro a Windows y el
+                // desplazamiento se anota sobre esa copia.
+                if let Some(target) = executable.wsl()
+                    && !crate::session_files::bring_claude_session_to_windows(
+                        target.distro(),
+                        visible_cwd,
+                        session,
+                    )
+                    .await
+                {
+                    return None;
+                }
+                let path = crate::session_files::claude_windows_session_path(visible_cwd, session)?;
+                let offset = crate::tui_sync::offset_of(&path)?;
+                Some(TuiSyncState {
+                    source: SyncSource::Claude,
+                    path,
+                    offset,
+                    claude_distro: executable.wsl().map(|t| t.distro().to_owned()),
+                    claude_visible_cwd: visible_cwd.to_owned(),
+                    claude_session: session.to_owned(),
+                })
+            }
+            af_providers::Familia::CodexAppServer => {
+                // En WSL el rollout vive en la distro, fuera del alcance de este lado: aviso honesto.
+                if executable.wsl().is_some() {
+                    return None;
+                }
+                let thread = session?;
+                let path = crate::tui_sync::find_codex_rollout(thread, captured_rollout)?;
+                let offset = crate::tui_sync::offset_of(&path)?;
+                Some(TuiSyncState {
+                    source: SyncSource::Codex,
+                    path,
+                    offset,
+                    claude_distro: None,
+                    claude_visible_cwd: String::new(),
+                    claude_session: String::new(),
+                })
+            }
+            _ => None,
+        }
     }
 
     pub(crate) fn on_terminal_chunk(&mut self, id: &TerminalId, bytes: &[u8]) {
@@ -413,9 +522,30 @@ impl Actor {
         terminal.info.state = TerminalState::Exited { code };
         terminal.handle = None;
         terminal.stdin = None;
+        let already = terminal.sync_started;
+        terminal.sync_started = true;
+        let sync_state = if already {
+            None
+        } else {
+            terminal.sync_state.take()
+        };
         let info = terminal.info.clone();
         self.emit(CoreEvent::TerminalChanged { info: info.clone() });
-        self.note_tui_closed(&info);
+        self.finish_tui_close(&info, sync_state, already);
+    }
+
+    /// El texto del aviso honesto al cerrar una TUI sin nada que reimportar.
+    fn tui_closed_text(&self, provider: &str, resumed: bool) -> String {
+        let name = self.agent_name(provider);
+        if resumed {
+            format!(
+                "Se cerró la terminal de {name}. Lo que hiciste allí no se ve aquí, pero {name} lo recuerda."
+            )
+        } else {
+            format!(
+                "Se cerró la terminal de {name}. Lo que hiciste allí no continúa esta conversación."
+            )
+        }
     }
 
     /// Lo que pasó en la terminal no está en el transcript, y hay que decirlo.
@@ -426,18 +556,143 @@ impl Actor {
             resumed,
         } = &info.kind
         {
-            let name = self.agent_name(provider);
-            let texto = if *resumed {
-                format!(
-                    "Se cerró la terminal de {name}. Lo que hiciste allí no se ve aquí, pero {name} lo recuerda."
-                )
-            } else {
-                format!(
-                    "Se cerró la terminal de {name}. Lo que hiciste allí no continúa esta conversación."
-                )
-            };
+            let texto = self.tui_closed_text(provider, *resumed);
             self.add_notice(conversation, provider, texto);
         }
+    }
+
+    /// Cierre de una TUI, venga de que el proceso terminó o de CloseTerminal (precisión 2):
+    /// una sola vez por TUI. Con estado de sincronización, la relectura va a un spawn y la
+    /// conversación queda bloqueada hasta que vuelva o hasta los 3 s (precisión 3).
+    fn finish_tui_close(
+        &mut self,
+        info: &TerminalInfo,
+        sync_state: Option<TuiSyncState>,
+        already_started: bool,
+    ) {
+        if already_started {
+            return;
+        }
+        let TerminalKind::Tui {
+            conversation,
+            provider,
+            ..
+        } = &info.kind
+        else {
+            return;
+        };
+        let Some(sync_state) = sync_state else {
+            self.note_tui_closed(info);
+            return;
+        };
+        self.sync_counter += 1;
+        let generation = self.sync_counter;
+        self.syncing_tui.insert(conversation.clone(), generation);
+        let messages = self.messages.clone();
+        let watched = conversation.clone();
+        let provider = provider.clone();
+        let conversation = conversation.clone();
+        tokio::spawn(async move {
+            let turns = sync_state.load_turns().await;
+            let _ = messages
+                .send(Message::TuiSynced {
+                    conversation,
+                    provider,
+                    turns,
+                    generation,
+                })
+                .await;
+        });
+        let released = self.messages.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let _ = released
+                .send(Message::TuiSyncReleased {
+                    conversation: watched,
+                    generation,
+                })
+                .await;
+        });
+    }
+
+    /// Volvió la relectura de una TUI cerrada: se inserta lo importado con su nota inicial, o el
+    /// aviso honesto si no hubo nada nuevo. En ambos casos se desbloquea la conversación.
+    pub(crate) fn on_tui_synced(
+        &mut self,
+        conversation: &ConversacionId,
+        provider: &str,
+        turns: Option<Vec<ImportedTurn>>,
+        generation: u64,
+    ) {
+        if self.syncing_tui.get(conversation) == Some(&generation) {
+            self.syncing_tui.remove(conversation);
+        }
+        match turns {
+            Some(turns) if !turns.is_empty() => {
+                self.insert_imported_turns(conversation, provider, &turns);
+            }
+            _ => {
+                let texto = self.tui_closed_text(provider, true);
+                self.add_notice(conversation, provider, texto);
+            }
+        }
+    }
+
+    /// Los turnos de la TUI entran como mensajes normales, con una nota inicial discreta.
+    /// El parent_id encadena con lo último que haya, así que si un turno nuevo se adelantó a una
+    /// respuesta tardía, el árbol sigue siendo válido aunque el orden se resienta (Q19).
+    fn insert_imported_turns(
+        &mut self,
+        conversation: &ConversacionId,
+        provider: &str,
+        turns: &[ImportedTurn],
+    ) {
+        let count = turns.len();
+        let aviso = if count == 1 {
+            "Importado de la sesión en terminal (1 turno).".to_owned()
+        } else {
+            format!("Importado de la sesión en terminal ({count} turnos).")
+        };
+        self.add_notice(conversation, provider, aviso);
+        for turn in turns {
+            if !turn.user_text.trim().is_empty() {
+                self.add_imported_message(conversation, Autor::Usuario, turn.user_text.trim());
+            }
+            if !turn.assistant_text.trim().is_empty() {
+                self.add_imported_message(
+                    conversation,
+                    Autor::Agente {
+                        proveedor: provider.to_owned(),
+                        modelo: String::new(),
+                    },
+                    turn.assistant_text.trim(),
+                );
+            }
+        }
+    }
+
+    fn add_imported_message(&mut self, conversation: &ConversacionId, autor: Autor, texto: &str) {
+        let message = Mensaje {
+            id: MensajeId(self.next_id("m")),
+            parent_id: self
+                .conversations
+                .get(conversation)
+                .and_then(|state| state.last_message.clone()),
+            autor,
+            partes: vec![Parte::Text {
+                texto: texto.to_owned(),
+            }],
+            creado_ms: now_ms(),
+            uso: None,
+        };
+        self.save_message(conversation, &message);
+        if let Some(state) = self.conversations.get_mut(conversation) {
+            state.last_message = Some(message.id.clone());
+        }
+        self.emit(CoreEvent::MessageChanged {
+            conversation: conversation.clone(),
+            message,
+        });
     }
 
     pub(crate) fn terminal_command(&mut self, command: Command) -> CommandResult {
@@ -470,7 +725,15 @@ impl Actor {
                 }
                 self.emit(CoreEvent::TerminalRemoved { id: terminal });
                 if running {
-                    self.note_tui_closed(&live.info);
+                    let already = live.sync_started;
+                    live.sync_started = true;
+                    let sync_state = if already {
+                        None
+                    } else {
+                        live.sync_state.take()
+                    };
+                    let info = live.info.clone();
+                    self.finish_tui_close(&info, sync_state, already);
                 }
                 CommandResult::Done
             }
