@@ -100,6 +100,7 @@ import {
   slashRowExecutesOnEnter,
   unknownCodexSlash,
 } from "./providerCommands";
+import { ProviderNews } from "./ProviderNews";
 import { teamRows, workingCount } from "./roles";
 import type { FileEntry } from "./search";
 import { isBusy } from "./store";
@@ -1448,6 +1449,15 @@ export function Composer({
             </Button>
           </div>
         </div>
+      )}
+      {provider && (
+        <ProviderNews
+          provider={provider}
+          className="mb-1.5"
+          onDismiss={(providerId) => {
+            void send({ type: "dismiss_provider_news", provider: providerId });
+          }}
+        />
       )}
       <form
         ref={frame}

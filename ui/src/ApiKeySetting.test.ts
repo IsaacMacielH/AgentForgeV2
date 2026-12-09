@@ -26,6 +26,7 @@ const provider = (clave: ProviderInfo["clave"]): ProviderInfo => ({
   clave,
   version_cli: null,
   comandos: [],
+  novedad: null,
 });
 
 describe("la clave de API", () => {

@@ -76,6 +76,7 @@ const provider = (over: Partial<ProviderInfo>): ProviderInfo => ({
   clave: null,
   version_cli: null,
   comandos: [],
+  novedad: null,
   ...over,
 });
 

@@ -31,6 +31,7 @@ import { saveSteps, type Steps, useSteps } from "./prefs";
 import { saveSpeech, speak, useSpeechPrefs, voices } from "./speech";
 import { ApiKeySetting } from "./ApiKeySetting";
 import { McpSettings } from "./McpSettings";
+import { ProviderNews } from "./ProviderNews";
 import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
 import { SkillsSettings } from "./SkillsSettings";
@@ -1102,6 +1103,13 @@ export function Settings({
                       <p className="mt-1 text-compact text-secondary-foreground">{providerNotice(provider)}</p>
                     )}
                     {provider.aviso && <p className="mt-1 text-compact text-warning">{provider.aviso}</p>}
+                    <ProviderNews
+                      provider={provider}
+                      testId={`provider-whats-new-${provider.id}`}
+                      disabled={disabled}
+                      className="mt-2"
+                      onDismiss={(providerId) => run({ type: "dismiss_provider_news", provider: providerId })}
+                    />
                     <ApiKeySetting provider={provider} disabled={disabled} save={save} />
                   </div>
                 ))}
