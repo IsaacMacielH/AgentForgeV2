@@ -120,6 +120,7 @@ fn parse_row(row: &str) -> Option<ModeloInfo> {
         nombre: name.to_owned(),
         esfuerzos: Vec::new(),
         esfuerzo_predeterminado: None,
+        esfuerzos_leidos: false,
     })
 }
 

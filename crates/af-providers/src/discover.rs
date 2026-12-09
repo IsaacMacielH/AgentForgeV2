@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use af_core::ipc::{AgenteSesionInfo, ModoInfo};
@@ -10,6 +10,7 @@ use af_core::model::{EstadoProveedor, LimiteUso, ModeloInfo, ModoPermisos};
 use af_process::{EnvSpec, Executable, ProcessEvent, ProcessSpec, StdinMode, TargetOs};
 use serde_json::{Value, json};
 
+use crate::claude::{ClaudeInit, InitError, RawClaudeCommand};
 use crate::driver::{acp_config, base_env};
 use crate::limits;
 use crate::locate::locate;
@@ -37,6 +38,10 @@ pub struct Probe {
     pub perfiles_permisos: Option<Vec<ModoInfo>>,
     /// Dónde se encontró, como «Windows» o «WSL · Ubuntu». Sin valor, no se encontró.
     pub ejecuta_en: Option<String>,
+    /// La versión que la CLI dice ser, si la dijo sin gastar tokens.
+    pub version: Option<String>,
+    /// Los comandos y skills que anunció, si los anunció. El catálogo de «/» los usa.
+    pub comandos: Option<Vec<RawClaudeCommand>>,
 }
 
 impl Probe {
@@ -49,6 +54,8 @@ impl Probe {
             agentes_sesion: None,
             perfiles_permisos: None,
             ejecuta_en: None,
+            version: None,
+            comandos: None,
         }
     }
 }
@@ -106,17 +113,51 @@ async fn probe_claude(
     )
     .await;
     let estado = claude_state(output.as_deref());
-    let modelos = if estado == EstadoProveedor::Disponible && !models_recent {
-        let folder = work.join("model-probe");
-        let _ = std::fs::create_dir_all(&folder);
-        crate::claude::read_models(executable, &folder, base_env(manifest)).await
-    } else {
-        None
-    };
-    Probe {
-        modelos,
-        ..Probe::state(estado)
+    if estado != EstadoProveedor::Disponible {
+        return Probe::state(estado);
     }
+    // Sin tokens y en ~1 s: versión, modelos con sus niveles y comandos, en una sola petición.
+    let init = crate::claude::read_init(
+        executable.clone(),
+        &fresh_folder(work, "init-probe"),
+        base_env(manifest),
+    )
+    .await;
+    let mut probe = Probe::state(estado);
+    if let Ok(init) = &init {
+        probe.version = init.version.clone();
+        probe.comandos = Some(init.commands.clone());
+        if !init.models.is_empty() {
+            probe.modelos = Some(init.models.clone());
+        }
+    }
+    if falls_back_to_pty(models_recent, &init) {
+        let folder = probe_folder(work, "model-probe");
+        probe.modelos = crate::claude::read_models(executable, &folder, base_env(manifest)).await;
+    }
+    probe
+}
+
+/// El respaldo por PTY cubre una CLI antigua que no conoce `initialize`: nunca un plazo vencido —que se
+/// sumaría a los 60 s del raspado— ni un catálogo que se leyó hace menos de un día.
+fn falls_back_to_pty(models_recent: bool, init: &Result<ClaudeInit, InitError>) -> bool {
+    !models_recent && matches!(init, Err(InitError::Unsupported(_)))
+}
+
+/// Una carpeta de sondeo, creada si falta. La del PTY se llama `model-probe`: solo ahí se acepta la
+/// confianza de la carpeta.
+fn probe_folder(work: &Path, name: &str) -> PathBuf {
+    let folder = work.join(name);
+    let _ = std::fs::create_dir_all(&folder);
+    folder
+}
+
+/// Una carpeta de sondeo vacía: nada de una ejecución anterior puede cambiar lo que contesta la CLI.
+fn fresh_folder(work: &Path, name: &str) -> PathBuf {
+    let folder = work.join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    let _ = std::fs::create_dir_all(&folder);
+    folder
 }
 
 /// Un proveedor de API sin su clave no tiene sesión, y el detalle dice dónde ponerla. No se lanza nada.
@@ -173,6 +214,8 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
         agentes_sesion: None,
         perfiles_permisos: answers.get(&6).and_then(codex_permission_profiles),
         ejecuta_en: None,
+        version: None,
+        comandos: None,
     }
 }
 
@@ -252,6 +295,7 @@ fn codex_models(list: &Value) -> Vec<ModeloInfo> {
                 nombre,
                 esfuerzos,
                 esfuerzo_predeterminado,
+                esfuerzos_leidos: true,
             })
         })
         .collect()
@@ -537,6 +581,7 @@ fn acp_models(session: &Value) -> Option<Vec<ModeloInfo>> {
                 nombre,
                 esfuerzos: Vec::new(),
                 esfuerzo_predeterminado: None,
+                esfuerzos_leidos: false,
             })
         })
         .collect();
@@ -563,6 +608,7 @@ fn tabbed_models(text: &str) -> Option<Vec<ModeloInfo>> {
             nombre: nombre.trim().to_owned(),
             esfuerzos: Vec::new(),
             esfuerzo_predeterminado: None,
+            esfuerzos_leidos: false,
         })
         .filter(|model| !model.id.is_empty())
         .collect();
@@ -956,5 +1002,139 @@ mod tests {
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].nombre, "Gemini 3.8 Flash (High)");
         assert_eq!(tabbed_models("nada útil"), None);
+    }
+
+    #[test]
+    fn only_an_unsupported_init_falls_back_to_the_pty() {
+        let unsupported = Err(InitError::Unsupported("unsupported".into()));
+        assert!(falls_back_to_pty(false, &unsupported));
+        assert!(!falls_back_to_pty(true, &unsupported));
+        assert!(!falls_back_to_pty(false, &Err(InitError::Timeout)));
+        assert!(!falls_back_to_pty(
+            false,
+            &Err(InitError::Failed("failed".into()))
+        ));
+        assert!(!falls_back_to_pty(false, &Ok(ClaudeInit::default())));
+    }
+
+    /// `fake-agent`, junto al ejecutable del test o compilado si falta.
+    fn fake_agent() -> &'static Path {
+        static PATH: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        PATH.get_or_init(|| {
+            let exe = std::env::current_exe()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("fake-agent.exe");
+            if !exe.is_file() {
+                let status = std::process::Command::new(env!("CARGO"))
+                    .args(["build", "--quiet", "--package", "fake-agent"])
+                    .status()
+                    .unwrap();
+                assert!(status.success());
+            }
+            exe
+        })
+    }
+
+    /// El manifiesto real de Claude, con el registro y el interruptor de inicialización del agente falso.
+    fn claude_manifest(record: &Path, no_init: bool) -> Manifest {
+        let mut manifest = Manifest::parse(include_str!("../manifests/claude.toml")).unwrap();
+        manifest.entorno.fijar.insert(
+            "FAKE_AGENT_RECORD".into(),
+            record.to_string_lossy().into_owned(),
+        );
+        if no_init {
+            manifest
+                .entorno
+                .fijar
+                .insert("AF_FAKE_CLAUDE_NO_INIT".into(), "1".into());
+        }
+        manifest
+    }
+
+    /// Los argv que el agente falso recibió, uno por ejecución. Un registro ausente todavía está vacío.
+    fn recorded(path: &Path) -> Vec<Vec<String>> {
+        std::fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| {
+                let record = serde_json::from_str::<Value>(line).ok()?;
+                Some(
+                    record
+                        .get("argv")?
+                        .as_array()?
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
+                )
+            })
+            .collect()
+    }
+
+    /// Solo el raspado de `/model` lanza el agente con `--permission-mode` en un PTY.
+    fn launched_pty(record: &Path) -> bool {
+        recorded(record)
+            .iter()
+            .any(|argv| argv.iter().any(|arg| arg == "--permission-mode"))
+    }
+
+    #[tokio::test]
+    async fn probe_claude_reads_models_and_efforts_from_initialize_without_pty() {
+        let work = tempfile::tempdir().unwrap();
+        let record = work.path().join("record.jsonl");
+        let manifest = claude_manifest(&record, false);
+        let executable = Executable::resolve(fake_agent()).unwrap();
+
+        let started = std::time::Instant::now();
+        let probe = probe_claude(&manifest, executable, work.path(), false).await;
+        let elapsed = started.elapsed();
+
+        assert_eq!(probe.estado, EstadoProveedor::Disponible);
+        let models = probe.modelos.as_ref().unwrap();
+        let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
+        assert_eq!(ids, ["sonnet", "opus", "haiku"]);
+        let haiku = models.iter().find(|model| model.id == "haiku").unwrap();
+        assert_eq!(haiku.esfuerzos, ["low", "medium", "high"]);
+        assert!(haiku.esfuerzos_leidos);
+        assert_eq!(probe.version.as_deref(), Some("2.1.323-fake"));
+        let commands = probe.comandos.as_ref().unwrap();
+        let code_review = commands
+            .iter()
+            .find(|command| command.name == "code-review")
+            .unwrap();
+        assert!(code_review.builtin);
+        let skill = commands
+            .iter()
+            .find(|command| command.name == "mi-skill")
+            .unwrap();
+        assert!(!skill.builtin);
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "El sondeo tardó {elapsed:?}"
+        );
+        // El registro demuestra estructuralmente que no se raspó ninguna TUI.
+        assert!(!launched_pty(&record));
+    }
+
+    #[tokio::test]
+    async fn probe_claude_falls_back_to_pty_only_on_unsupported_init() {
+        let work = tempfile::tempdir().unwrap();
+        let record = work.path().join("record.jsonl");
+        let manifest = claude_manifest(&record, true);
+        let executable = Executable::resolve(fake_agent()).unwrap();
+
+        let probe = probe_claude(&manifest, executable.clone(), work.path(), false).await;
+        assert!(probe.modelos.is_none());
+        assert!(launched_pty(&record));
+
+        std::fs::remove_file(&record).unwrap();
+        let probe = probe_claude(&manifest, executable, work.path(), true).await;
+        assert!(probe.modelos.is_none());
+        // Con el catálogo leído hace poco, ni siquiera una CLI antigua vuelve a abrir el PTY.
+        assert!(!launched_pty(&record));
     }
 }

@@ -972,6 +972,11 @@ pub struct ModeloInfo {
     /// El nivel que usa si no se elige otro, si la CLI lo dice.
     #[serde(default)]
     pub esfuerzo_predeterminado: Option<String>,
+    /// Si `esfuerzos` es lo que dijo la CLI. Entonces una lista vacía es un dato —no admite esfuerzo— y el
+    /// manifiesto no la rellena. Es contabilidad del sondeo: no viaja a la interfaz.
+    #[serde(default)]
+    #[ts(skip)]
+    pub esfuerzos_leidos: bool,
 }
 
 /// De dónde salió una lista de modelos.
