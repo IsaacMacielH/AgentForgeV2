@@ -10,8 +10,12 @@
 //! | `slow` | un trozo de texto cada 200 ms durante un minuto |
 //! | `auth-error` | un turno `failed` con el 401 real |
 //! | `crash` | sale sin `turn/completed` |
-//! | `args` | repite el `thread/start` o `thread/resume`, con el `effort` de `turn/start` como `turnEffort` |
+//! | `args` | repite el `thread/start` o `thread/resume`, con el `effort` de `turn/start` como `turnEffort` y el `input` de `turn/start` como `turnInput` (con las entradas `skill` de `PP-06`) |
 //! | `mcp` | «MCP: » y los nombres de `config.mcp_servers`, en orden (OC-42) |
+//!
+//! Las operaciones estructuradas de `PP-06` no eligen guion por el prompt: `thread/compact/start`
+//! emite `thread/compacted` y cierra, `review/start` responde «Revisión simulada: 0 fallos» y
+//! cierra, y `thread/revert` emite `thread/reverted`.
 //! | (ninguna) | «Turno N» y el prompt, en trozos |
 //!
 //! Orquesta y trabaja como dice [`crate::orquesta`], con el servidor de `config.mcp_servers`.
@@ -246,6 +250,9 @@ fn run_turn(
                     fields.insert(key.to_owned(), value.clone());
                 }
             }
+            if let Some(input) = turn.get("input") {
+                fields.insert("turnInput".to_owned(), input.clone());
+            }
         }
         message("msg", &args.to_string(), 1)?;
         completed("completed", Value::Null)?;
@@ -389,6 +396,30 @@ pub fn run() -> io::Result<u8> {
                         &json!({"id": id, "error": {"code": -32600, "message": "no rollout found"}}),
                     )?;
                 }
+            }
+            Some("thread/compact/start") => {
+                let thread = params
+                    .get("threadId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                send(&json!({"id": id, "result": {"threadId": thread.clone()}}))?;
+                notify("thread/compacted", json!({"threadId": thread}))?;
+                completed("completed", Value::Null)?;
+            }
+            Some("review/start") => {
+                send(&json!({"id": id, "result": {}}))?;
+                message("msg", "Revisión simulada: 0 fallos", 1)?;
+                completed("completed", Value::Null)?;
+            }
+            Some("thread/revert") => {
+                let thread = params
+                    .get("threadId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                send(&json!({"id": id, "result": {"threadId": thread.clone()}}))?;
+                notify("thread/reverted", json!({"threadId": thread}))?;
             }
             Some("turn/start") => {
                 let thread = params
