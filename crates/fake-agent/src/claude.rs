@@ -618,25 +618,37 @@ fn answer_initialize(stream: &mut Stream) -> io::Result<bool> {
         }))?;
         return Ok(true);
     }
+    // `AF_FAKE_CLAUDE_VERSION` y `AF_FAKE_CLAUDE_EXTRA_COMMAND` simulan una CLI actualizada
+    // (`PP-09`): otra versión y un comando integrado más que en la línea base.
+    let version = env::var("AF_FAKE_CLAUDE_VERSION")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "2.1.323-fake".to_owned());
+    let mut commands = vec![
+        json!({"name": "compact", "description": "Compact the conversation", "argumentHint": "[instructions]", "builtin": true}),
+        json!({"name": "code-review", "description": "Review code changes", "argumentHint": "[files]", "builtin": true}),
+        json!({"name": "config", "description": "Manage configuration", "argumentHint": "[setting] [value]", "builtin": true}),
+        json!({"name": "model", "description": "Select a model", "argumentHint": "<model>", "builtin": true}),
+        json!({"name": "mi-skill", "description": "Run the example user skill", "argumentHint": "[arguments]", "builtin": false}),
+    ];
+    if let Ok(extra) = env::var("AF_FAKE_CLAUDE_EXTRA_COMMAND")
+        && !extra.trim().is_empty()
+    {
+        commands.push(json!({"name": extra.trim(), "description": "Comando nuevo de la versión simulada", "argumentHint": "", "builtin": true}));
+    }
     stream.line(&json!({
         "type": "control_response",
         "response": {
             "subtype": "success", "request_id": "af-init-1",
             "response": {
-                "claude_code_version": "2.1.323-fake",
+                "claude_code_version": version,
                 "models": [
                     {"value": "default", "displayName": "Default (recommended)", "description": "Use the default model", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
                     {"value": "sonnet", "displayName": "Sonnet", "description": "Balanced performance and speed", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
                     {"value": "opus", "displayName": "Opus", "description": "Most capable for complex tasks", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
                     {"value": "haiku", "displayName": "Haiku", "description": "Fastest for lightweight tasks", "supportsEffort": true, "supportedEffortLevels": ["low", "medium", "high"]},
                 ],
-                "commands": [
-                    {"name": "compact", "description": "Compact the conversation", "argumentHint": "[instructions]", "builtin": true},
-                    {"name": "code-review", "description": "Review code changes", "argumentHint": "[files]", "builtin": true},
-                    {"name": "config", "description": "Manage configuration", "argumentHint": "[setting] [value]", "builtin": true},
-                    {"name": "model", "description": "Select a model", "argumentHint": "<model>", "builtin": true},
-                    {"name": "mi-skill", "description": "Run the example user skill", "argumentHint": "[arguments]", "builtin": false},
-                ],
+                "commands": commands,
             },
         },
     }))?;

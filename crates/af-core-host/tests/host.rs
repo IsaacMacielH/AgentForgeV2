@@ -10497,6 +10497,137 @@ async fn provider_commands_are_discovered_and_cached_across_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn updating_fake_cli_version_surfaces_and_dismisses_provider_news() {
+    // Un lanzador para Claude: los procesos de proveedor tienen allowlist de entorno, así que el
+    // conmutador de la versión simulada se fija dentro del lanzador, como el perfil de Codex.
+    let launcher_dir = tempfile::tempdir().unwrap();
+    let launcher = launcher_dir.path().join("claude-actualizada.cmd");
+    let write_launcher = |version: &str, extra: Option<&str>| {
+        let extra_line = extra.map_or_else(String::new, |name| {
+            format!("set AF_FAKE_CLAUDE_EXTRA_COMMAND={name}\r\n")
+        });
+        std::fs::write(
+            &launcher,
+            format!(
+                "@echo off\r\nset AF_FAKE_CLAUDE_VERSION={version}\r\n{extra_line}\"{}\" %*\r\n",
+                fake_agent().display()
+            ),
+        )
+        .unwrap();
+    };
+    write_launcher("2.1.323-fake", None);
+    let launcher_text = launcher.to_str().unwrap().to_owned();
+    let mut core = Core::start_discovering(&[
+        ("AF_CLAUDE", launcher_text.as_str()),
+        ("AF_CODEX", r"C:\no\existe\codex.exe"),
+        ("AF_OPENCODE", r"C:\no\existe\opencode.exe"),
+        ("AF_AGY", r"C:\no\existe\agy.exe"),
+        ("AF_OPENFERENCE", r"C:\no\existe\openference.exe"),
+    ]);
+    let mut client = core.client().await;
+    let end = Instant::now() + PATIENCE;
+    loop {
+        let claude = client.provider("claude").await;
+        if claude.version_cli.as_deref() == Some("2.1.323-fake")
+            && claude.comandos.iter().any(|c| c.nombre == "compact")
+        {
+            assert_eq!(
+                claude.novedad, None,
+                "la primera lectura fija la línea base sin avisar"
+            );
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "la línea base de Claude no llega: {claude:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // La CLI se actualiza: otra versión y un comando integrado nuevo. Si el sondeo inicial aún
+    // no había terminado, el refresco no-op no cuenta: se pide otra vez hasta que arraigue.
+    write_launcher("2.1.324-fake", Some("estreno"));
+    let end = Instant::now() + PATIENCE;
+    'wait_for_news: loop {
+        assert_eq!(
+            client.call(Command::RefreshProviders).await,
+            CommandResult::Done
+        );
+        for _ in 0..20 {
+            let claude = client.provider("claude").await;
+            if let Some(novedad) = &claude.novedad {
+                assert_eq!(novedad.version_anterior, "2.1.323-fake");
+                assert_eq!(novedad.version_nueva, "2.1.324-fake");
+                assert_eq!(novedad.comandos_nuevos, ["estreno"]);
+                assert!(novedad.modos_nuevos.is_empty(), "{novedad:?}");
+                break 'wait_for_news;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            Instant::now() < end,
+            "la novedad de la actualización no llega: versión={:?} comandos={:?}",
+            client.provider("claude").await.version_cli,
+            client
+                .provider("claude")
+                .await
+                .comandos
+                .iter()
+                .map(|c| &c.nombre)
+                .collect::<Vec<_>>()
+        );
+    }
+    assert_eq!(
+        client.provider("agy").await.novedad,
+        None,
+        "Q11: agy nunca produce novedades"
+    );
+
+    // La novedad persiste entre reinicios hasta que se descarta.
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+    core.restart_discovering(&[("AF_NO_DISCOVERY", "1")]);
+    let mut client = core.client().await;
+    let noticia = client.provider("claude").await.novedad;
+    assert_eq!(
+        noticia.as_ref().map(|news| news.version_nueva.as_str()),
+        Some("2.1.324-fake"),
+        "el aviso sobrevive al reinicio: {noticia:?}"
+    );
+
+    assert_eq!(
+        client
+            .call(Command::DismissProviderNews {
+                provider: "claude".to_owned(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.provider("claude").await.novedad, None);
+    // Descartar dos veces no es un error; un proveedor que no existe sí se dice.
+    assert_eq!(
+        client
+            .call(Command::DismissProviderNews {
+                provider: "claude".to_owned(),
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        error_code(
+            &client
+                .call(Command::DismissProviderNews {
+                    provider: "no-existe".to_owned(),
+                })
+                .await
+        ),
+        Some(ErrorCode::ProviderMissing)
+    );
+    assert_eq!(client.call(Command::Shutdown).await, CommandResult::Done);
+    assert_eq!(core.child.wait().unwrap().code(), Some(0));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn d1_precedence_keeps_anthill_first_then_provider_then_saved_command() {
     let core = Core::start();
     let mut client = core.client().await;
