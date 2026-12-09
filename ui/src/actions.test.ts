@@ -11,6 +11,7 @@ const terminal = (id: string, extra: Partial<TerminalInfo> = {}): TerminalInfo =
   state: { estado: "running" },
   aviso: null,
   accion: "a-1",
+  orden_sugerida: null,
   ...extra,
 });
 

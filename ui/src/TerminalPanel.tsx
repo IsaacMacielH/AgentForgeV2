@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { type ILink, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { send } from "./core";
 import { localUrls } from "./devServers";
 import type { TerminalInfo } from "./generated/TerminalInfo";
@@ -162,6 +162,8 @@ export function TerminalPanel({
   autoOpen: boolean;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  // La orden preparada ya escrita o descartada en esta terminal: no se vuelve a ofrecer (PP-08).
+  const [dismissed, setDismissed] = useState<string | null>(null);
   const exists = id !== undefined && info !== undefined;
   const openUrl = useRef(onOpenUrl);
   openUrl.current = onOpenUrl;
@@ -211,6 +213,18 @@ export function TerminalPanel({
     checkAutoOpen(entry);
   }, [exists, id, autoOpen]);
 
+  const orden =
+    info?.orden_sugerida && info.state.estado === "running" && dismissed !== `${id}:${info.orden_sugerida}`
+      ? info.orden_sugerida
+      : null;
+  const escribirOrden = () => {
+    if (!id || !info?.orden_sugerida) return;
+    // Sin CR: la orden queda escrita y es la persona quien pulsa Enter cuando ve el prompt listo.
+    void send({ type: "terminal_input", terminal: id, data: info.orden_sugerida });
+    live.get(id)?.term.focus();
+    setDismissed(`${id}:${info.orden_sugerida}`);
+  };
+
   if (!exists) {
     return (
       <div
@@ -235,6 +249,22 @@ export function TerminalPanel({
         <p data-testid="terminal-notice" className="border-b border-border px-3 py-1.5 text-sm text-secondary-foreground">
           {info.aviso}
         </p>
+      )}
+      {orden && (
+        <div
+          data-testid="tui-suggested-command"
+          className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5 text-sm text-secondary-foreground"
+        >
+          <span className="min-w-0 flex-1 truncate">
+            Orden preparada: <code className="font-mono text-foreground">{orden}</code>
+          </span>
+          <Button data-testid="tui-suggested-write" onClick={escribirOrden}>
+            Escribir en terminal
+          </Button>
+          <Button data-testid="tui-suggested-dismiss" onClick={() => setDismissed(`${id}:${orden}`)}>
+            Descartar
+          </Button>
+        </div>
       )}
       <div ref={host} className="min-h-0 flex-1 overflow-hidden px-3 pt-2" />
       {info.state.estado === "exited" && (

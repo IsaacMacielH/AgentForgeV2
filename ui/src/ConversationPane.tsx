@@ -74,8 +74,8 @@ export function ConversationPane({
   onEditRoles: () => void;
   /** Abre una terminal en la carpeta de esta conversación. */
   onOpenTerminal: () => void;
-  /** Abre la terminal interactiva de la conversación. Sin él (la ventana pequeña), no hay botón de terminal. */
-  onOpenTui?: () => void;
+  /** Abre la terminal interactiva de la conversación, con la orden ya escrita si se pasa una. Sin él (la ventana pequeña), no hay botón de terminal. */
+  onOpenTui?: (initialCommand?: string) => void;
   /** Cierra la terminal donde sigue su CLI. */
   onCloseTerminal: (terminal: string) => void;
   onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;

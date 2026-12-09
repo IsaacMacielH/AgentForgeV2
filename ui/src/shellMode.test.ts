@@ -58,6 +58,7 @@ describe("shellTerminal", () => {
       state: { estado: "running" },
       aviso: null,
       accion: null,
+      orden_sugerida: null,
       ...overrides,
     };
   }

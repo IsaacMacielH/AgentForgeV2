@@ -708,8 +708,8 @@ export function Composer({
   onOpenGoal: () => void;
   /** Pone el mensaje en la cola del turno en curso. Resuelve `false` si el núcleo lo rechazó. */
   onQueue: (text: string, attachments: string[], commandSource: OrigenComando | null) => Promise<boolean>;
-  /** Abre la terminal interactiva de la conversación. Sin él (la ventana pequeña), no hay botón de terminal. */
-  onOpenTui?: () => void;
+  /** Abre la terminal interactiva de la conversación, con la orden ya escrita si se pasa una. Sin él (la ventana pequeña), no hay botón de terminal. */
+  onOpenTui?: (initialCommand?: string) => void;
   onStop: () => void;
   onMode: (mode: ModoPermisos, preset: string | null, agent: string | null) => void;
   onAddRoot: () => void;
@@ -1227,6 +1227,25 @@ export function Composer({
     }
   };
 
+  /**
+   * Abre la TUI con lo escrito como orden preparada (PP-08): el núcleo la guarda saneada y sin
+   * ejecutarla, y el panel ofrece escribirla cuando el prompt esté listo. El campo se limpia.
+   */
+  const openTuiWithText = (raw: string) => {
+    if (!onOpenTui) return;
+    const orden = raw.trim();
+    onOpenTui(orden || undefined);
+    if (draftTimer.current !== null) {
+      clearTimeout(draftTimer.current);
+      draftTimer.current = null;
+    }
+    setText("");
+    setPickedCommand(null);
+    setArmed(false);
+    saveDraft(id, "");
+    closePicker();
+  };
+
   const hasContent = !!text.trim() || attachments.length > 0;
   // Sin nada escrito el botón no envía, pero no se apaga: solo se apaga si no se puede escribir.
   const blocked = disabled || locked || isActive(dictation);
@@ -1392,7 +1411,7 @@ export function Composer({
               {"/" + pickedCommand.name + " solo funciona en la terminal interactiva"}
             </span>
             {onOpenTui && (
-              <Button data-testid="command-tui-open" onClick={onOpenTui}>
+              <Button data-testid="command-tui-open" onClick={() => openTuiWithText(text)}>
                 Abrir terminal
               </Button>
             )}
@@ -1411,7 +1430,7 @@ export function Composer({
                 data-testid="codex-unknown-open-tui"
                 onClick={() => {
                   setUnknownSlash(null);
-                  onOpenTui();
+                  openTuiWithText(text);
                 }}
               >
                 Abrir terminal

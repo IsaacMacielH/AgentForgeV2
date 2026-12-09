@@ -233,8 +233,8 @@ export function App() {
     saveSplit(next);
   }, []);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** Se abre la terminal en cuanto el turno que se detuvo termine. */
-  const openTuiWhenIdle = useRef<string | null>(null);
+  /** Se abre la terminal en cuanto el turno que se detuvo termine, con su orden preparada si la había. */
+  const openTuiWhenIdle = useRef<{ conversation: string; initialCommand?: string } | null>(null);
   /** El botón de las acciones del proyecto y si su menú está abierto. */
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
@@ -766,15 +766,24 @@ export function App() {
     return inputResult.type !== "error";
   };
 
-  const openTui = async (conversation: string) => {
-    const result = await run({ type: "open_tui", conversation, ...guessTerminalSize() });
+  const openTui = async (conversation: string, initialCommand?: string) => {
+    const result = await run({
+      type: "open_tui",
+      conversation,
+      initial_command: initialCommand ?? null,
+      ...guessTerminalSize(),
+    });
     if (result.type === "terminal") openPanel("terminal", result.info.id);
   };
 
-  const requestTui = () => {
+  const requestTui = (initialCommand?: string) => {
     if (!current) return;
-    if (isBusy(current.turn)) setConfirmTui(true);
-    else void openTui(current.conversacion.id);
+    // Como onClick de botón llega el evento de ratón: solo vale una orden de verdad (PP-08).
+    const orden = typeof initialCommand === "string" && initialCommand.trim() ? initialCommand : undefined;
+    if (isBusy(current.turn)) {
+      setConfirmTui(true);
+      openTuiWhenIdle.current = { conversation: current.conversacion.id, initialCommand: orden };
+    } else void openTui(current.conversacion.id, orden);
   };
 
   // «Detener y abrir»: la terminal se abre cuando el turno ya no está en curso.
@@ -782,9 +791,9 @@ export function App() {
   // biome-ignore lint: solo debe mirar cuando cambia si está ocupada.
   useEffect(() => {
     const waiting = openTuiWhenIdle.current;
-    if (waiting && waiting === selectedId && !busyNow) {
+    if (waiting && waiting.conversation === selectedId && !busyNow) {
       openTuiWhenIdle.current = null;
-      void openTui(waiting);
+      void openTui(waiting.conversation, waiting.initialCommand);
     }
   }, [busyNow, selectedId]);
 
@@ -1245,7 +1254,7 @@ export function App() {
         data-testid="open-tui"
         disabled={!connected}
         label="Abrir en la terminal de la CLI"
-        onClick={requestTui}
+        onClick={() => requestTui()}
       >
         <IconOpenInNew />
       </IconButton>
@@ -1612,10 +1621,21 @@ export function App() {
           testId="tui-dialog"
           title="Esta conversación tiene un turno en curso"
           description="Dos procesos sobre la misma sesión se pisarían. Para abrir su terminal, hay que detener el turno."
-          onClose={() => setConfirmTui(false)}
+          onClose={() => {
+            setConfirmTui(false);
+            openTuiWhenIdle.current = null;
+          }}
           footer={
             <>
-              <Button size="md" data-autofocus="" data-testid="tui-keep" onClick={() => setConfirmTui(false)}>
+              <Button
+                size="md"
+                data-autofocus=""
+                data-testid="tui-keep"
+                onClick={() => {
+                  setConfirmTui(false);
+                  openTuiWhenIdle.current = null;
+                }}
+              >
                 Seguir con el turno
               </Button>
               <Button
@@ -1624,7 +1644,12 @@ export function App() {
                 data-testid="tui-stop"
                 onClick={() => {
                   setConfirmTui(false);
-                  openTuiWhenIdle.current = selectedId;
+                  const pending = openTuiWhenIdle.current;
+                  openTuiWhenIdle.current = {
+                    conversation: selectedId,
+                    initialCommand:
+                      pending?.conversation === selectedId ? pending.initialCommand : undefined,
+                  };
                   void run({ type: "cancel_turn", conversation: selectedId });
                 }}
               >
