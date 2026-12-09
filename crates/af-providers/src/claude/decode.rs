@@ -82,7 +82,10 @@ impl Decoder {
                     return vec![unrecognized(line)];
                 };
                 self.session_id = Some(id.clone());
-                vec![AgentEvent::SessionStarted { session_id: id }]
+                vec![AgentEvent::SessionStarted {
+                    session_id: id,
+                    session_path: None,
+                }]
             }
             // Avisos de la CLI que no aportan nada al transcript.
             Some(

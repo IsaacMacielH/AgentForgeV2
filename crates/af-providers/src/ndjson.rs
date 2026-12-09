@@ -108,6 +108,7 @@ impl NdjsonDriver {
         self.session = Some(id.to_owned());
         vec![event(AgentEvent::SessionStarted {
             session_id: id.to_owned(),
+            session_path: None,
         })]
     }
 

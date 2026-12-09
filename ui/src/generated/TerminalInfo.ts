@@ -35,4 +35,8 @@ aviso: string | null,
 /**
  * El id de la acción del proyecto que corre en ella, si es una.
  */
-accion: string | null, };
+accion: string | null, 
+/**
+ * La orden preparada para escribir en esta TUI a petición del usuario, sin ejecutar (PP-08).
+ */
+orden_sugerida: string | null, };

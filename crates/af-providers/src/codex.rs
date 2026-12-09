@@ -349,6 +349,12 @@ impl CodexDriver {
                 self.thread = Some(thread.to_owned());
                 let started = event(AgentEvent::SessionStarted {
                     session_id: thread.to_owned(),
+                    session_path: result
+                        .pointer("/thread/path")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|path| !path.is_empty())
+                        .map(ToOwned::to_owned),
                 });
                 // Las acciones estructuradas no abren un turno de texto: van por su método.
                 match &self.turn.operation {
@@ -1071,6 +1077,31 @@ mod tests {
         // También al reanudar: el hilo pudo abrirse en Directo.
         assert_eq!(config(true, Some("t"))["agents"], json!({"enabled": false}));
         assert!(config(false, None).get("agents").is_none());
+    }
+
+    #[test]
+    fn thread_path_is_kept_with_the_session() {
+        let mut driver = CodexDriver::new(CodexTurn {
+            model: Some("gpt-6-luna".to_owned()),
+            ..turn()
+        });
+        driver.start();
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        let actions = driver.on_line(
+            br#"{"id":2,"result":{"thread":{"id":"t","path":"C:\\rollouts\\rollout-1-t.jsonl"}}}"#,
+        );
+        let AgentEvent::SessionStarted {
+            session_id,
+            session_path,
+        } = events(&actions)[0].clone()
+        else {
+            panic!("sin SessionStarted");
+        };
+        assert_eq!(session_id.as_str(), "t");
+        assert_eq!(
+            session_path.as_deref(),
+            Some("C:\\rollouts\\rollout-1-t.jsonl")
+        );
     }
 
     #[test]

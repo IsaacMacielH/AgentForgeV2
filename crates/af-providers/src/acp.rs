@@ -382,6 +382,7 @@ impl AcpDriver {
         }
         let mut actions = vec![event(AgentEvent::SessionStarted {
             session_id: session,
+            session_path: None,
         })];
         actions.extend(self.next_step());
         actions

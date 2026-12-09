@@ -44,6 +44,9 @@ pub enum AgentEvent {
     SessionStarted {
         /// Identificador que da el agente.
         session_id: String,
+        /// Ruta en disco de la sesión, si el protocolo la anuncia (Codex: `thread.path`, PP-08).
+        #[serde(default)]
+        session_path: Option<String>,
     },
     /// Un trozo de texto.
     TextDelta {

@@ -23,7 +23,7 @@ use crate::model::{
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 56;
+pub const PROTOCOL_VERSION: u32 = 57;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -384,6 +384,9 @@ pub enum Command {
         cols: u16,
         /// Filas.
         rows: u16,
+        /// Orden sugerida para dejar lista en la cabecera del panel (ej. `"/config"`), nunca ejecutada a ciegas.
+        #[serde(default)]
+        initial_command: Option<String>,
     },
     /// Escribe en una terminal.
     TerminalInput {
@@ -1441,6 +1444,9 @@ pub struct TerminalInfo {
     /// El id de la acción del proyecto que corre en ella, si es una.
     #[serde(default)]
     pub accion: Option<String>,
+    /// La orden preparada para escribir en esta TUI a petición del usuario, sin ejecutar (PP-08).
+    #[serde(default)]
+    pub orden_sugerida: Option<String>,
 }
 
 /// Una entrada de una carpeta.
@@ -2411,6 +2417,12 @@ mod tests {
                 cwd: "D:\\Apps".into(),
                 cols: 80,
                 rows: 24,
+            },
+            Command::OpenTui {
+                conversation: ConversacionId("c".into()),
+                cols: 80,
+                rows: 24,
+                initial_command: Some("/config".into()),
             },
             Command::ListDevServers {
                 conversation: ConversacionId("c".into()),

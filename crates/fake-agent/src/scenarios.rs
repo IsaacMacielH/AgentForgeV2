@@ -191,6 +191,7 @@ impl Out {
     fn start(&mut self) -> io::Result<()> {
         self.emit(&AgentEvent::SessionStarted {
             session_id: SESSION_ID.to_owned(),
+            session_path: None,
         })
     }
 

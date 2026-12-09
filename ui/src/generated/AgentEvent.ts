@@ -12,7 +12,11 @@ export type AgentEvent = { "type": "session_started",
 /**
  * Identificador que da el agente.
  */
-session_id: string, } | { "type": "text_delta", 
+session_id: string, 
+/**
+ * Ruta en disco de la sesión, si el protocolo la anuncia (Codex: `thread.path`, PP-08).
+ */
+session_path: string | null, } | { "type": "text_delta", 
 /**
  * El texto.
  */

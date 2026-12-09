@@ -378,7 +378,11 @@ cols: number,
 /**
  * Filas.
  */
-rows: number, } | { "type": "terminal_input", 
+rows: number, 
+/**
+ * Orden sugerida para dejar lista en la cabecera del panel (ej. `"/config"`), nunca ejecutada a ciegas.
+ */
+initial_command: string | null, } | { "type": "terminal_input", 
 /**
  * La terminal.
  */
