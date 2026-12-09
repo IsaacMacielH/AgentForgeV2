@@ -9,6 +9,8 @@ login = "agy"
 instalar = "Instala Antigravity CLI y comprueba que `agy --version` funciona."
 aviso = "Agy no pregunta antes de actuar: siempre se lanza con --dangerously-skip-permissions. Ningún modo es una barrera y tus reglas de rechazo no le llegan."
 tarjetas = false
+# Sin steer: solo la cola para el turno siguiente (PP-10, Q11).
+admite_steer = false
 
 [tui]
 reanudar = ["--conversation", "{id}"]

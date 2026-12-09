@@ -13,7 +13,7 @@ use af_core::agent::{AgentEvent, ProviderErrorKind, StopReason};
 use serde_json::{Value, json};
 
 use crate::classify::classify_error;
-use crate::driver::{Action, Outcome};
+use crate::driver::{Action, Outcome, SteerError};
 use crate::plan_steps::steps_from;
 
 /// Una concesión de ruta solo puede responder sin tarjeta si sabe qué archivo se toca, y un comando no lo dice.
@@ -91,6 +91,7 @@ enum Request {
     CompactStart,
     ReviewStart,
     RevertThread,
+    Steer,
 }
 
 /// Una petición de permiso sin responder.
@@ -108,6 +109,8 @@ pub struct CodexDriver {
     next_id: u64,
     requests: HashMap<u64, Request>,
     thread: Option<String>,
+    /// El turno en curso, del `turn/started` en curso (`PP-10`): lo que `turn/steer` espera.
+    active_turn: Option<String>,
     /// Los archivos de cada `fileChange`: la petición de permiso no los trae.
     changes: HashMap<String, Vec<(String, String)>>,
     parked: HashMap<String, Parked>,
@@ -177,6 +180,7 @@ impl CodexDriver {
             next_id: 0,
             requests: HashMap::new(),
             thread: None,
+            active_turn: None,
             changes: HashMap::new(),
             parked: HashMap::new(),
             streamed_text: false,
@@ -198,6 +202,29 @@ impl CodexDriver {
     #[must_use]
     pub const fn session_gone(&self) -> bool {
         self.session_gone
+    }
+
+    /// Inyecta un mensaje en el turno que está corriendo (`turn/steer`, `PP-10`).
+    ///
+    /// # Errors
+    ///
+    /// [`SteerError::NoActiveTurn`] si aún no llegó `turn/started` o el turno ya terminó.
+    pub fn steer(&mut self, text: &str) -> Result<Vec<Action>, SteerError> {
+        let (Some(thread), Some(turn)) = (self.thread.clone(), self.active_turn.clone()) else {
+            return Err(SteerError::NoActiveTurn);
+        };
+        if self.outcome.is_some() {
+            return Err(SteerError::NoActiveTurn);
+        }
+        Ok(vec![self.call(
+            Request::Steer,
+            "turn/steer",
+            &json!({
+                "threadId": thread,
+                "expectedTurnId": turn,
+                "input": [{"type": "text", "text": text}],
+            }),
+        )])
     }
 
     fn call(&mut self, kind: Request, method: &str, params: &Value) -> Action {
@@ -310,6 +337,11 @@ impl CodexDriver {
             return Vec::new();
         };
         if let Some(error) = value.get("error") {
+            // Un `turn/steer` rechazado porque el turno acababa de terminar no hunde nada
+            // (`PP-10`): el texto llegó tarde.
+            if kind == Request::Steer {
+                return Vec::new();
+            }
             let message = string(error, "message").unwrap_or_else(|| error.to_string());
             if kind == Request::OpenThread && self.turn.resume.is_some() {
                 self.session_gone = true;
@@ -419,6 +451,7 @@ impl CodexDriver {
             // La respuesta acusa recibo: cierran las notificaciones de cada operación
             // y el turn/completed de los turnos de texto y de revisión.
             Request::TurnStart
+            | Request::Steer
             | Request::CompactStart
             | Request::ReviewStart
             | Request::RevertThread => Vec::new(),
@@ -635,6 +668,7 @@ impl CodexDriver {
     }
 
     fn turn_completed(&mut self, turn: &Value) -> Vec<Action> {
+        self.active_turn = None;
         // Una operación ya cerrada por su notificación no se cierra dos veces.
         if self.outcome.is_some() {
             return Vec::new();
@@ -742,6 +776,15 @@ impl CodexDriver {
                     self.succeed("Último turno revertido.")
                 }
             }
+            "turn/started" => {
+                if let Some(id) = params.pointer("/turn/id").and_then(Value::as_str) {
+                    self.active_turn = Some(id.to_owned());
+                }
+                if let Some(thread) = string(params, "threadId") {
+                    self.thread = Some(thread);
+                }
+                Vec::new()
+            }
             "turn/completed" => params
                 .get("turn")
                 .map(|turn| self.turn_completed(turn))
@@ -764,7 +807,6 @@ impl CodexDriver {
             | "hook/completed"
             | "thread/started"
             | "thread/status/changed"
-            | "turn/started"
             | "turn/diff/updated"
             | "serverRequest/resolved" => Vec::new(),
             _ => vec![unrecognized(raw)],
@@ -1267,5 +1309,33 @@ mod tests {
             |e| matches!(e, AgentEvent::Message { text } if text == "Último turno revertido.")
         ));
         assert_eq!(driver.outcome(), Some(&Outcome::Success));
+    }
+
+    #[test]
+    fn turn_steer_carries_the_expected_turn_id() {
+        let mut driver = CodexDriver::new(turn());
+        driver.start();
+        assert_eq!(
+            driver.steer("antes"),
+            Err(crate::driver::SteerError::NoActiveTurn)
+        );
+        driver.on_line(br#"{"id":1,"result":{}}"#);
+        driver.on_line(br#"{"id":2,"result":{"data":[{"id":"m","isDefault":true}]}}"#);
+        driver.on_line(br#"{"id":3,"result":{"thread":{"id":"hilo-1"}}}"#);
+        assert_eq!(
+            driver.steer("antes"),
+            Err(crate::driver::SteerError::NoActiveTurn),
+            "aún no llegó turn/started"
+        );
+        driver.on_line(
+            br#"{"method":"turn/started","params":{"threadId":"hilo-1","turn":{"id":"turno-9"}}}"#,
+        );
+        let actions = driver.steer("mejor así").unwrap();
+        let sent = written(&actions);
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["method"], "turn/steer");
+        assert_eq!(sent[0]["params"]["threadId"], "hilo-1");
+        assert_eq!(sent[0]["params"]["expectedTurnId"], "turno-9");
+        assert_eq!(sent[0]["params"]["input"][0]["text"], "mejor así");
     }
 }

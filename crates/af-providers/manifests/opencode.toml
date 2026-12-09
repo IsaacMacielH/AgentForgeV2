@@ -8,6 +8,9 @@ argumentos = ["acp"]
 login = "opencode auth login"
 instalar = "Instala OpenCode y comprueba que `opencode --version` funciona."
 tarjetas = true
+# _meta.steering.supported = true medido en OpenCode 2.3.0 (PP-00); el sondeo puede bajarlo si
+# una versión futura deja de anunciarlo (PP-10).
+admite_steer = true
 
 # Sin --standalone se queda con el servicio de fondo del usuario, que no ve el estado de esta conversación.
 [tui]

@@ -11,7 +11,7 @@ use af_core::agent::{AgentEvent, ProviderErrorKind, StopReason};
 use serde_json::{Value, json};
 
 use crate::classify::classify_error;
-use crate::driver::{Action, Outcome};
+use crate::driver::{Action, Outcome, SteerError};
 use crate::plan_steps::steps_from;
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -92,6 +92,10 @@ pub struct AcpDriver {
     context_used: Option<u64>,
     /// `size` del último `usage_update`: el tamaño de la ventana de contexto.
     context_size: Option<u64>,
+    /// Prompts en vuelo: el inicial y, si llegó un *steer*, su segundo `session/prompt` (`PP-10`).
+    prompts_in_flight: usize,
+    /// Lo que el `initialize` anunció en `_meta.steering.supported` (`PP-10`).
+    steering_supported: bool,
 }
 
 fn string(value: &Value, key: &str) -> Option<String> {
@@ -216,6 +220,8 @@ impl AcpDriver {
             session_gone: false,
             context_used: None,
             context_size: None,
+            prompts_in_flight: 0,
+            steering_supported: false,
         }
     }
 
@@ -229,6 +235,36 @@ impl AcpDriver {
     #[must_use]
     pub const fn session_gone(&self) -> bool {
         self.session_gone
+    }
+
+    /// Inyecta un mensaje con un segundo `session/prompt` sobre la sesión viva (`PP-10`).
+    ///
+    /// # Errors
+    ///
+    /// [`SteerError::NotSupported`] si el agente no anunció `steering.supported`, o
+    /// [`SteerError::NoActiveTurn`] si no hay prompt en vuelo.
+    pub fn steer(&mut self, text: &str) -> Result<Vec<Action>, SteerError> {
+        if !self.steering_supported {
+            return Err(SteerError::NotSupported);
+        }
+        let Some(session) = self.session.clone() else {
+            return Err(SteerError::NoActiveTurn);
+        };
+        if self.prompts_in_flight == 0 || self.outcome.is_some() {
+            return Err(SteerError::NoActiveTurn);
+        }
+        self.prompts_in_flight += 1;
+        Ok(vec![self.call(
+            Request::Prompt,
+            "session/prompt",
+            json!({"sessionId": session, "prompt": [{"type": "text", "text": text}]}),
+        )])
+    }
+
+    /// Si el agente anunció que admite inyectar en caliente (`PP-10`).
+    #[must_use]
+    pub const fn steering_supported(&self) -> bool {
+        self.steering_supported
     }
 
     fn call(&mut self, kind: Request, method: &str, params: Value) -> Action {
@@ -303,6 +339,7 @@ impl AcpDriver {
     }
 
     fn on_initialized(&mut self, result: &Value) -> Vec<Action> {
+        self.steering_supported = crate::discover::acp_steering_supported(result);
         if result.get("protocolVersion").and_then(Value::as_u64) != Some(PROTOCOL_VERSION) {
             return self.fail(
                 ProviderErrorKind::Protocol,
@@ -404,6 +441,7 @@ impl AcpDriver {
         }
         let prompt = std::mem::take(&mut self.turn.prompt);
         let attachments = std::mem::take(&mut self.turn.attachments);
+        self.prompts_in_flight += 1;
         vec![self.call(
             Request::Prompt,
             "session/prompt",
@@ -415,6 +453,7 @@ impl AcpDriver {
     }
 
     fn on_prompt_done(&mut self, result: &Value) -> Vec<Action> {
+        self.prompts_in_flight = self.prompts_in_flight.saturating_sub(1);
         let mut actions = Vec::new();
         if std::mem::take(&mut self.text_open) {
             actions.push(event(AgentEvent::TextEnd));
@@ -452,6 +491,11 @@ impl AcpDriver {
                 "El agente terminó con un motivo desconocido: {other:?}."
             )),
         };
+        // Con otro prompt en vuelo (el *steer*, `PP-10` precisión 3), este no cierra el turno:
+        // un `cancelled` suyo es el prompt sustituido, no un fallo, y el cierre sale solo al llegar a 0.
+        if self.prompts_in_flight > 0 && matches!(stop, Some("cancelled" | "end_turn")) {
+            return actions;
+        }
         if let Some(message) = failure {
             actions.extend(self.fail(ProviderErrorKind::Other, &message));
             return actions;
@@ -477,6 +521,9 @@ impl AcpDriver {
             let message = string(error, "message").unwrap_or_else(|| error.to_string());
             if kind == Request::Open && self.turn.resume.is_some() {
                 self.session_gone = true;
+            }
+            if kind == Request::Prompt {
+                self.prompts_in_flight = self.prompts_in_flight.saturating_sub(1);
             }
             // Un nivel que el agente ya no admite no hunde el turno: se sigue sin él.
             let configured = self.config_in_flight.take();
@@ -1279,5 +1326,47 @@ mod tests {
             br#"{"method":"session/update","params":{"update":{"sessionUpdate":"plan","entries":[]}}}"#,
         );
         assert!(empty.is_empty());
+    }
+    #[test]
+    fn an_acp_steer_does_not_end_the_running_turn() {
+        let mut driver = AcpDriver::new(turn());
+        driver.start();
+        assert_eq!(
+            driver.steer("antes"),
+            Err(crate::driver::SteerError::NotSupported),
+            "sin initialize no hay steering anunciado"
+        );
+        driver.on_line(
+            br#"{"id":1,"result":{"protocolVersion":1,"_meta":{"steering":{"supported":true}}}}"#,
+        );
+        driver.on_line(br#"{"id":2,"result":{"sessionId":"s1","configOptions":[{"id":"mode","options":[{"value":"build"}]}]}}"#);
+        driver.on_line(br#"{"id":3,"result":{}}"#);
+        // id 4 es el prompt inicial en vuelo; el *steer* manda otro `session/prompt` (id 5).
+        let actions = driver.steer("mejor así").unwrap();
+        let sent = written(&actions);
+        assert_eq!(sent.last().unwrap()["method"], "session/prompt");
+        assert_eq!(sent.last().unwrap()["params"]["sessionId"], "s1");
+        assert_eq!(
+            sent.last().unwrap()["params"]["prompt"][0]["text"],
+            "mejor así"
+        );
+        // El prompt sustituido responde `cancelled`: ni fallo ni cierre (precisión 3).
+        let cancelled = driver.on_line(br#"{"id":4,"result":{"stopReason":"cancelled"}}"#);
+        assert_eq!(driver.outcome(), None);
+        assert!(!cancelled.contains(&Action::CloseStdin));
+        assert!(!cancelled.contains(&Action::Stop));
+        assert!(
+            !events(&cancelled)
+                .iter()
+                .any(|e| matches!(e, AgentEvent::TurnCompleted { .. }))
+        );
+        let done = driver.on_line(br#"{"id":5,"result":{"stopReason":"end_turn"}}"#);
+        assert_eq!(driver.outcome(), Some(&Outcome::Success));
+        assert!(
+            events(&done)
+                .iter()
+                .any(|e| matches!(e, AgentEvent::TurnCompleted { .. }))
+        );
+        assert!(done.contains(&Action::CloseStdin) && done.contains(&Action::Stop));
     }
 }

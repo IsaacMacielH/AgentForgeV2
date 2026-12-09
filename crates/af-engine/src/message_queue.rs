@@ -4,7 +4,10 @@
 //! entrega en orden cuando el turno termina bien.
 
 use af_core::ipc::{CommandResult, ErrorCode, TurnState};
-use af_core::model::{ConversacionId, MensajeEnCola, OrigenComando};
+use af_core::model::{
+    Autor, ConversacionId, Mensaje, MensajeEnCola, MensajeId, OrigenComando, Parte,
+};
+use af_providers::driver::SteerError;
 
 use super::{Actor, Message, internal, now_ms};
 
@@ -95,6 +98,185 @@ impl Actor {
         CommandResult::Done
     }
 
+    /// `Command::SteerMessage` (`PP-10`): inyecta el texto en el turno que está corriendo ahora mismo.
+    pub(crate) fn steer_message(&mut self, id: ConversacionId, text: String) -> CommandResult {
+        if text.trim().is_empty() {
+            return error(ErrorCode::BadRequest, "el mensaje está vacío");
+        }
+        let Some((turn, is_worker)) = self.conversations.get(&id).map(|state| {
+            (
+                state.info.turn.clone(),
+                state.info.conversacion.tarea.is_some()
+                    || state.info.conversacion.hormiga.is_some(),
+            )
+        }) else {
+            return error(ErrorCode::NotFound, "la conversación no existe");
+        };
+        if is_worker {
+            return error(
+                ErrorCode::BadRequest,
+                "el hilo de un worker es de solo lectura",
+            );
+        }
+        if self.tui_of(&id).is_some() {
+            return error(
+                ErrorCode::TurnInProgress,
+                "su terminal está abierta: ciérrala para seguir aquí",
+            );
+        }
+        if turn != TurnState::Running {
+            return error(
+                ErrorCode::BadRequest,
+                "no hay ningún turno en curso al que enviar ahora: usa la cola para el siguiente turno o responde la tarjeta pendiente",
+            );
+        }
+        let Some(manifest) = self.manifest_of(&id) else {
+            return error(
+                ErrorCode::ProviderMissing,
+                "la conversación no tiene un agente elegido",
+            );
+        };
+        if !self.admite_steer_of(&manifest) {
+            return error(
+                ErrorCode::BadRequest,
+                &format!(
+                    "{} no admite enviar ahora durante el turno: tu mensaje irá en cola con Enter.",
+                    manifest.nombre
+                ),
+            );
+        }
+        // Primero el driver: si no puede inyectar (sin turno vivo, sin soporte anunciado),
+        // el transcript no se ha tocado y no queda medio mensaje.
+        let actions = {
+            let Some(live) = self.turns.get_mut(&id) else {
+                return error(
+                    ErrorCode::BadRequest,
+                    "no hay ningún turno en curso al que enviar ahora: usa la cola para el siguiente turno",
+                );
+            };
+            if live.stdin.is_none() {
+                return error(
+                    ErrorCode::BadRequest,
+                    "el turno aún no tiene el proceso abierto: usa la cola para el siguiente turno",
+                );
+            }
+            let Some(driver) = live.driver.as_mut() else {
+                return error(
+                    ErrorCode::BadRequest,
+                    "el turno aún no tiene el proceso abierto: usa la cola para el siguiente turno",
+                );
+            };
+            match driver.steer(&text) {
+                Ok(actions) => actions,
+                Err(SteerError::NotSupported) => {
+                    return error(
+                        ErrorCode::BadRequest,
+                        &format!(
+                            "{} no admite enviar ahora durante el turno: tu mensaje irá en cola con Enter.",
+                            manifest.nombre
+                        ),
+                    );
+                }
+                Err(SteerError::NoActiveTurn) => {
+                    return error(
+                        ErrorCode::BadRequest,
+                        "no hay ningún turno en curso al que enviar ahora: usa la cola para el siguiente turno",
+                    );
+                }
+            }
+        };
+        self.insert_steered_message(&id, text);
+        self.apply_actions(&id, actions);
+        CommandResult::Done
+    }
+
+    /// El orden del transcript al aceptar un *steer* (`PP-10`, precisión 4): se cierra el mensaje
+    /// del agente en curso, entra el del usuario y se abre uno nuevo debajo para lo que siga.
+    fn insert_steered_message(&mut self, id: &ConversacionId, text: String) {
+        use af_core::ipc::CoreEvent;
+        let user_id = MensajeId(self.next_id("m"));
+        let (old_agent, uso) = {
+            let Some(live) = self.turns.get_mut(id) else {
+                return;
+            };
+            live.text_open = false;
+            live.dirty = false;
+            (live.message.clone(), live.message.uso.take())
+        };
+        self.save_message(id, &old_agent);
+        self.index_message(id, &old_agent);
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message: old_agent.clone(),
+        });
+        let user = Mensaje {
+            id: user_id.clone(),
+            parent_id: Some(old_agent.id.clone()),
+            autor: Autor::Usuario,
+            partes: vec![Parte::Text { texto: text }],
+            creado_ms: now_ms(),
+            uso: None,
+        };
+        self.save_message(id, &user);
+        self.index_message(id, &user);
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message: user,
+        });
+        let agent = Mensaje {
+            id: MensajeId(self.next_id("m")),
+            parent_id: Some(user_id),
+            autor: old_agent.autor.clone(),
+            partes: Vec::new(),
+            creado_ms: now_ms(),
+            uso,
+        };
+        if let Some(state) = self.conversations.get_mut(id) {
+            state.last_message = Some(agent.id.clone());
+        }
+        if let Some(live) = self.turns.get_mut(id) {
+            live.message = agent.clone();
+        }
+        self.save_message(id, &agent);
+        self.emit(CoreEvent::MessageChanged {
+            conversation: id.clone(),
+            message: agent,
+        });
+        self.announce(id);
+    }
+
+    /// Deja en la cola un *steer* que el proceso no atendió (`PP-10`, precisión 2), con su aviso.
+    pub(crate) fn requeue_unattended_steers(&mut self, id: &ConversacionId, texts: &[String]) {
+        for text in texts {
+            let item = MensajeEnCola {
+                id: self.next_id("q"),
+                texto: text.clone(),
+                adjuntos: Vec::new(),
+                creado_ms: now_ms(),
+                error: None,
+                origen_comando: None,
+            };
+            let queued = self
+                .conversations
+                .get(id)
+                .map_or(0, |state| state.info.en_cola.len());
+            if queued >= MAX_QUEUED {
+                self.push_part(id, Parte::Notice { texto: format!("Tu mensaje en vivo llegó demasiado tarde y la cola está llena: no se envió. «{text}»") });
+                continue;
+            }
+            if let Err(error) = self.storage.save_queued(id, &item) {
+                tracing::error!(%error, "no se pudo reencolar un mensaje en vivo");
+                continue;
+            }
+            if let Some(state) = self.conversations.get_mut(id) {
+                state.info.en_cola.push(item);
+            }
+            self.push_part(id, Parte::Notice { texto: format!("Tu mensaje en vivo llegó tarde y no entró en este turno: quedó en cola para el siguiente. «{text}»") });
+        }
+        if !texts.is_empty() {
+            self.announce(id);
+        }
+    }
     /// `Command::RemoveQueued`.
     pub(crate) fn remove_queued(&mut self, id: &ConversacionId, item: &str) -> CommandResult {
         let Some(state) = self.conversations.get_mut(id) else {

@@ -1,5 +1,7 @@
-//! `fake-agent` hablando como `claude -p --output-format stream-json`: lee el prompt de stdin hasta
-//! EOF, escribe el flujo medido y termina. Reanuda con `--resume`.
+//! `fake-agent` hablando como `claude -p --output-format stream-json`: con `--input-format stream-json`
+//! lee el primer frame `user` línea a línea sin esperar EOF (así un *steer* puede entrar a mitad de
+//! turno, `PP-10`) y termina al emitir su `result`; sin esa bandera lee el prompt hasta EOF, como
+//! siempre. Reanuda con `--resume`.
 //!
 //! Responde `control_request` `initialize` antes de EOF; `AF_FAKE_CLAUDE_NO_INIT=1` simula una CLI
 //! antigua que no lo admite.
@@ -26,7 +28,7 @@
 //! | `tool` | un `Read` con su resultado, y texto | 0 |
 //! | `plan` | dos `TodoWrite` seguidos: el plan con el primer paso en curso, y después hecho y el segundo en curso. Y texto | 0 |
 //! | `denied` | un `Write` denegado por las tres vías, y texto | 0 |
-//! | `slow` | un trozo de texto cada 200 ms durante un minuto | 0 |
+//! | `slow` | un trozo de texto cada 200 ms durante un minuto; un frame `user` que llegue a mitad se incluye como ` [steer: <texto>]` antes del `result` (`PP-10`) | 0 |
 //! | `demora` | un trozo de texto cada 200 ms durante 3 s: un turno corto en curso (la cola de mensajes) | 0 |
 //! | `auth-error` | «Not logged in», con `result` de error | 1 |
 //! | `usage-limit` | un `rate_limit_event` rechazado (5 horas, se repone en 2033) y «You've hit your usage limit», con `result` de error | 1 |
@@ -59,6 +61,7 @@ use std::env;
 use std::fs;
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Stdout, Write};
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -464,25 +467,92 @@ fn quoted_path(prompt: &str) -> Option<String> {
     Some(rest[..rest.find('"')?].to_owned())
 }
 
-fn slow(stream: &mut Stream) -> io::Result<u8> {
-    for n in 1..=300 {
+/// Las líneas de stdin en un hilo: el turno puede seguir escribiendo mientras llega un *steer* (`PP-10`).
+fn stdin_lines() -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let reader = BufReader::new(io::stdin().lock());
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// El texto de un frame `user` de `stream-json`, si la línea lo es.
+fn user_frame_text(line: &str) -> Option<String> {
+    let value: Value = serde_json::from_str(line.trim()).ok()?;
+    if value.get("type").and_then(Value::as_str) != Some("user") {
+        return None;
+    }
+    Some(crate::adjuntos::prompt(
+        value
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+    ))
+}
+
+/// Los *steer* que hayan llegado ya, en orden y sin vacíos.
+fn drain_steers(rx: &mpsc::Receiver<String>) -> Vec<String> {
+    let mut seen = Vec::new();
+    while let Ok(line) = rx.try_recv() {
+        if let Some(text) = user_frame_text(&line) {
+            let text = text.trim().to_owned();
+            if !text.is_empty() {
+                seen.push(text);
+            }
+        }
+    }
+    seen
+}
+
+/// ` [steer: uno] [steer: dos]`, o nada si no llegó ninguno.
+fn steer_suffix(seen: &[String]) -> String {
+    seen.iter()
+        .map(|text| format!(" [steer: {text}]"))
+        .collect()
+}
+
+fn slow(stream: &mut Stream, steers: Option<&mpsc::Receiver<String>>) -> io::Result<u8> {
+    slow_like(stream, steers, 300)
+}
+
+fn slow_like(
+    stream: &mut Stream,
+    steers: Option<&mpsc::Receiver<String>>,
+    pasos: u32,
+) -> io::Result<u8> {
+    let mut seen: Vec<String> = Vec::new();
+    for n in 1..=pasos {
+        if let Some(rx) = steers {
+            seen.extend(drain_steers(rx));
+        }
         stream.delta(&format!("trozo {n} "))?;
         thread::sleep(Duration::from_millis(200));
     }
-    stream.assistant(&json!([{"type": "text", "text": "fin"}]))?;
-    stream.result("fin", &json!([]))?;
+    if let Some(rx) = steers {
+        seen.extend(drain_steers(rx));
+    }
+    let suffix = steer_suffix(&seen);
+    if !suffix.is_empty() {
+        stream.delta(&suffix)?;
+    }
+    let fin = format!("fin{suffix}");
+    stream.assistant(&json!([{"type": "text", "text": fin}]))?;
+    // Un `result` por frame escrito (el inicial y cada *steer*): así el driver cuenta y cierra.
+    for _ in 0..=seen.len() {
+        stream.result(&fin, &json!([]))?;
+    }
     Ok(0)
 }
 
 /// Como `slow`, pero el turno dura 3 s: da tiempo a encolar sin esperar un minuto.
-fn demora(stream: &mut Stream) -> io::Result<u8> {
-    for n in 1..=15 {
-        stream.delta(&format!("trozo {n} "))?;
-        thread::sleep(Duration::from_millis(200));
-    }
-    stream.assistant(&json!([{"type": "text", "text": "fin"}]))?;
-    stream.result("fin", &json!([]))?;
-    Ok(0)
+fn demora(stream: &mut Stream, steers: Option<&mpsc::Receiver<String>>) -> io::Result<u8> {
+    slow_like(stream, steers, 15)
 }
 
 fn auth_error(stream: &mut Stream) -> io::Result<u8> {
@@ -667,33 +737,55 @@ pub fn run(args: &[String]) -> io::Result<u8> {
         session: session.clone(),
         delta_ms,
     };
+    let stream_json = args
+        .windows(2)
+        .any(|pair| pair == ["--input-format", "stream-json"]);
     let mut whole = String::new();
-    let mut input = BufReader::new(io::stdin().lock());
-    input.read_line(&mut whole)?;
-    let initialize = initialize_request(&whole);
-    if initialize {
-        whole.clear();
-        if answer_initialize(&mut stream)? {
+    let mut steer_rx: Option<mpsc::Receiver<String>> = None;
+    if stream_json {
+        // Línea a línea y sin esperar EOF (`PP-10`): el driver mantiene stdin abierto hasta el
+        // `result`, y esperar al cierre interbloquearía todo turno normal. Tras `initialize`,
+        // EOF sin mensaje de usuario no abre ningún turno.
+        let rx = stdin_lines();
+        let mut first = rx.recv().unwrap_or_default();
+        if initialize_request(&first) {
+            if answer_initialize(&mut stream)? {
+                return Ok(0);
+            }
+            first = String::new();
+            while let Ok(line) = rx.recv() {
+                if !line.trim().is_empty() {
+                    first = line;
+                    break;
+                }
+            }
+            if first.trim().is_empty() {
+                return Ok(0);
+            }
+        }
+        whole = user_frame_text(&first).unwrap_or_else(|| {
+            let mut text = first;
+            while let Ok(line) = rx.recv() {
+                text.push('\n');
+                text.push_str(&line);
+            }
+            text
+        });
+        steer_rx = Some(rx);
+    } else {
+        let mut input = BufReader::new(io::stdin().lock());
+        input.read_line(&mut whole)?;
+        let initialize = initialize_request(&whole);
+        if initialize {
+            whole.clear();
+            if answer_initialize(&mut stream)? {
+                return Ok(0);
+            }
+        }
+        input.read_to_string(&mut whole)?;
+        if initialize && whole.trim().is_empty() {
             return Ok(0);
         }
-    }
-    input.read_to_string(&mut whole)?;
-    // Tras `initialize`, EOF sin mensaje de usuario no abre ningún turno.
-    if initialize && whole.trim().is_empty() {
-        return Ok(0);
-    }
-    // Con `--input-format stream-json` llega un mensaje de usuario, con los adjuntos detrás del texto.
-    if args
-        .windows(2)
-        .any(|pair| pair == ["--input-format", "stream-json"])
-        && let Ok(message) = serde_json::from_str::<Value>(whole.trim())
-    {
-        whole = crate::adjuntos::prompt(
-            message
-                .pointer("/message/content")
-                .and_then(Value::as_array)
-                .map_or(&[][..], Vec::as_slice),
-        );
     }
     let (context, prompt) = split_context(&whole);
     run_project_hooks(args);
@@ -850,9 +942,9 @@ pub fn run(args: &[String]) -> io::Result<u8> {
     } else if has("plan") {
         run_tools(&mut stream, args, &plan())
     } else if has("slow") {
-        slow(&mut stream)
+        slow(&mut stream, steer_rx.as_ref())
     } else if has("demora") {
-        demora(&mut stream)
+        demora(&mut stream, steer_rx.as_ref())
     } else if has("diagrama-roto") {
         let reply = "```mermaid\nesto no es mermaid ((\n```";
         stream.text(reply, 6)?;

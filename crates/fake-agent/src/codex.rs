@@ -7,7 +7,7 @@
 //! | `edit <archivo>...` | un `fileChange` que pide permiso, y escribe el archivo si se acepta |
 //! | `edit-free <archivo>` | escribe sin preguntar, como `on-request` en Windows |
 //! | `bash <comando>` | un `commandExecution` que pide permiso, sin ejecutarlo |
-//! | `slow` | un trozo de texto cada 200 ms durante un minuto |
+//! | `slow` | un trozo de texto cada 200 ms durante un minuto; un `turn/steer` a mitad se incluye como ` [steer: <texto>]` antes de cerrar (`PP-10`) |
 //! | `auth-error` | un turno `failed` con el 401 real |
 //! | `crash` | sale sin `turn/completed` |
 //! | `args` | repite el `thread/start` o `thread/resume`, con el `effort` de `turn/start` como `turnEffort` y el `input` de `turn/start` como `turnInput` (con las entradas `skill` de `PP-06`) |
@@ -23,8 +23,10 @@
 use std::collections::HashMap;
 use std::env;
 use std::fs;
+use std::io::BufReader;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -33,6 +35,53 @@ use serde_json::{Value, json};
 /// ¿Pide este argv el dialecto de Codex?
 pub fn wanted(args: &[String]) -> bool {
     args.first().is_some_and(|arg| arg == "app-server")
+}
+
+/// Las líneas de stdin en un hilo: un turno `slow` puede recibir un *steer* a mitad (`PP-10`).
+fn stdin_lines() -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let reader = BufReader::new(io::stdin().lock());
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// El texto de un `turn/steer` si la línea lo es; su `id` viaja aparte para responderle.
+fn steer_of(line: &str) -> Option<(Value, String)> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    if value.get("method").and_then(Value::as_str) != Some("turn/steer") {
+        return None;
+    }
+    let text = crate::adjuntos::prompt(
+        value
+            .pointer("/params/input")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+    );
+    Some((
+        value.get("id").cloned().unwrap_or(Value::Null),
+        text.trim().to_owned(),
+    ))
+}
+
+/// Los *steer* que hayan llegado ya: cada uno se responde y su texto se junta en orden.
+fn drain_steers(rx: &mpsc::Receiver<String>) -> io::Result<Vec<String>> {
+    let mut seen = Vec::new();
+    while let Ok(line) = rx.try_recv() {
+        if let Some((id, text)) = steer_of(&line) {
+            send(&json!({"id": id, "result": {}}))?;
+            if !text.is_empty() {
+                seen.push(text);
+            }
+        }
+    }
+    Ok(seen)
 }
 
 fn send(value: &Value) -> io::Result<()> {
@@ -82,11 +131,9 @@ fn completed(status: &str, error: Value) -> io::Result<()> {
 }
 
 /// Lee hasta recibir la respuesta a la petición `id`, y devuelve su decisión.
-fn wait_decision(id: u64) -> io::Result<String> {
-    let mut line = String::new();
-    while io::stdin().lock().read_line(&mut line)? > 0 {
+fn wait_decision(id: u64, rx: &mpsc::Receiver<String>) -> io::Result<String> {
+    while let Ok(line) = rx.recv() {
         let value: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-        line.clear();
         if value.get("id").and_then(Value::as_u64) == Some(id) && value.get("method").is_none() {
             let decision = value.pointer("/result/decision").and_then(Value::as_str);
             return Ok(decision.unwrap_or("").to_owned());
@@ -95,7 +142,13 @@ fn wait_decision(id: u64) -> io::Result<String> {
     Ok("eof".to_owned())
 }
 
-fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
+fn edit(
+    files: &[&str],
+    cwd: &str,
+    ask: bool,
+    policy: &str,
+    rx: &mpsc::Receiver<String>,
+) -> io::Result<()> {
     let changes: Vec<Value> = files
         .iter()
         .map(|file| {
@@ -116,7 +169,7 @@ fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
             "id": 900, "method": "item/fileChange/requestApproval",
             "params": {"itemId": "cambio", "reason": null, "grantRoot": null},
         }))?;
-        wait_decision(900)? == "accept"
+        wait_decision(900, rx)? == "accept"
     } else {
         true
     };
@@ -144,7 +197,7 @@ fn edit(files: &[&str], cwd: &str, ask: bool, policy: &str) -> io::Result<()> {
     completed("completed", Value::Null)
 }
 
-fn bash(command: &str) -> io::Result<()> {
+fn bash(command: &str, rx: &mpsc::Receiver<String>) -> io::Result<()> {
     let wrapped = format!("powershell.exe -Command '{command}'");
     let actions = json!([{"type": "unknown", "command": command}]);
     notify(
@@ -161,7 +214,7 @@ fn bash(command: &str) -> io::Result<()> {
             "availableDecisions": ["accept", "decline", "cancel"],
         },
     }))?;
-    let accepted = wait_decision(901)? == "accept";
+    let accepted = wait_decision(901, rx)? == "accept";
     if accepted {
         notify(
             "item/commandExecution/outputDelta",
@@ -195,6 +248,7 @@ fn run_turn(
     open: &Value,
     turn: &Value,
     delta_ms: u64,
+    rx: &mpsc::Receiver<String>,
 ) -> io::Result<u8> {
     let server = open.pointer("/config/mcp_servers/agentforge");
     let text = match crate::orquesta::handle(server, user_text(prompt))? {
@@ -216,18 +270,31 @@ fn run_turn(
     notify("turn/started", json!({"turn": {"id": "turno"}}))?;
     let position = |word: &str| words.iter().position(|candidate| *candidate == word);
     if let Some(index) = position("edit-free") {
-        edit(&words[index + 1..], cwd, false, sandbox)?;
+        edit(&words[index + 1..], cwd, false, sandbox, rx)?;
     } else if let Some(index) = position("edit") {
-        edit(&words[index + 1..], cwd, policy == "untrusted", sandbox)?;
+        edit(&words[index + 1..], cwd, policy == "untrusted", sandbox, rx)?;
     } else if let Some(index) = position("bash") {
-        bash(&words[index + 1..].join(" "))?;
+        bash(&words[index + 1..].join(" "), rx)?;
     } else if position("slow").is_some() {
+        let mut seen: Vec<String> = Vec::new();
         for step in 0..300 {
+            seen.extend(drain_steers(rx)?);
             notify(
                 "item/agentMessage/delta",
                 json!({"itemId": "msg", "delta": format!("trozo {step} ")}),
             )?;
             thread::sleep(Duration::from_millis(200));
+        }
+        seen.extend(drain_steers(rx)?);
+        let suffix: String = seen
+            .iter()
+            .map(|text| format!(" [steer: {text}]"))
+            .collect();
+        if !suffix.is_empty() {
+            notify(
+                "item/agentMessage/delta",
+                json!({"itemId": "msg", "delta": suffix}),
+            )?;
         }
         completed("completed", Value::Null)?;
     } else if position("auth-error").is_some() {
@@ -294,12 +361,11 @@ pub fn run() -> io::Result<u8> {
         .and_then(|value| value.parse().ok())
         .unwrap_or(33);
     let mut opened = HashMap::new();
-    let mut line = String::new();
+    let rx = stdin_lines();
     loop {
-        line.clear();
-        if io::stdin().lock().read_line(&mut line)? == 0 {
+        let Ok(line) = rx.recv() else {
             return Ok(0);
-        }
+        };
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -440,7 +506,7 @@ pub fn run() -> io::Result<u8> {
                 if let (Some(effort), Some(fields)) = (params.get("effort"), open.as_object_mut()) {
                     fields.insert("turnEffort".to_owned(), effort.clone());
                 }
-                let code = run_turn(&prompt, &thread, &open, &params, delta_ms)?;
+                let code = run_turn(&prompt, &thread, &open, &params, delta_ms, &rx)?;
                 if code != 0 {
                     return Ok(code);
                 }

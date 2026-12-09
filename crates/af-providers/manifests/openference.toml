@@ -10,6 +10,8 @@ familia = "acp"
 argumentos = ["acp"]
 instalar = "af-agent viaja con AgentForge y no se encontró junto al núcleo: reinstala AgentForge."
 tarjetas = true
+# af-agent anuncia steering.supported = false: sin steer, solo la cola (PP-10).
+admite_steer = false
 
 [clave]
 variable = "AF_AGENT_KEY"

@@ -989,6 +989,7 @@ impl Actor {
                 self.queue_message(conversation, text, attachments, command_source)
                     .await
             }
+            Command::SteerMessage { conversation, text } => self.steer_message(conversation, text),
             Command::RunProviderAction {
                 conversation,
                 action,
@@ -3576,6 +3577,10 @@ impl Actor {
             return;
         };
         let outcome = turn.driver.as_ref().and_then(Driver::outcome).cloned();
+        let unattended_steers: Vec<String> = turn
+            .driver
+            .as_ref()
+            .map_or_else(Vec::new, Driver::unattended_steers);
         let session_gone = turn.driver.as_ref().is_some_and(Driver::session_gone);
         let cancelling = turn.cancelling;
         let stderr = turn.stderr.trim().to_owned();
@@ -3584,6 +3589,10 @@ impl Actor {
         let name = manifest
             .as_ref()
             .map_or_else(|| "La CLI".to_owned(), |manifest| manifest.nombre.clone());
+        // Un *steer* que llegó tarde no se pierde: vuelve a la cola con su aviso (`PP-10`, precisión 2).
+        if !unattended_steers.is_empty() {
+            self.requeue_unattended_steers(id, &unattended_steers);
+        }
         if session_gone && let Some(state) = self.conversations.get_mut(id) {
             state.provider_session = None;
             // Sin la sesión, su contexto ya no existe. Los totales se quedan.

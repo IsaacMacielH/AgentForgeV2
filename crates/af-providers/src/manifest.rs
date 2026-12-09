@@ -234,6 +234,10 @@ pub struct Manifest {
     /// Si sus turnos informan de los límites de uso.
     #[serde(default)]
     pub limites: bool,
+    /// Si admite inyectar un mensaje en el turno en curso, en caliente (`PP-10`). En un proveedor
+    /// ACP, lo que anunció al sondear (`_meta.steering.supported`) manda sobre este valor.
+    #[serde(default)]
+    pub admite_steer: bool,
     /// Modelos de respaldo.
     #[serde(default)]
     pub modelos: Vec<Modelo>,

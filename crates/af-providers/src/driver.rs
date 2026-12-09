@@ -183,11 +183,68 @@ pub enum Driver {
     Ndjson(NdjsonDriver),
 }
 
-/// Claude: el prompt por stdin, y `stream-json` por stdout.
+/// Por qué no se pudo inyectar un mensaje en el turno en curso (`PP-10`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SteerError {
+    /// Esta CLI no admite enviar ahora durante el turno.
+    NotSupported,
+    /// No hay ningún turno en curso al que enviar ahora.
+    NoActiveTurn,
+}
+
+impl std::fmt::Display for SteerError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotSupported => write!(f, "esta CLI no admite enviar ahora durante el turno"),
+            Self::NoActiveTurn => write!(f, "no hay ningún turno en curso al que enviar ahora"),
+        }
+    }
+}
+
+impl std::error::Error for SteerError {}
+
+/// Claude: el prompt por stdin, y `stream-json` por stdout. La entrada queda abierta mientras dura
+/// el turno (`PP-10`): se cierra cuando cada frame `user` escrito tiene su `result`, ni antes.
 #[derive(Debug)]
 pub struct ClaudeDriver {
     prompt: Vec<u8>,
     decoder: claude::Decoder,
+    /// Frames `user` escritos (el inicial es el 1).
+    frames_written: u64,
+    /// `result` recibidos.
+    results_received: u64,
+    /// Los `steer` escritos que aún no tienen su `result`, con el ordinal de su frame.
+    pending_steers: std::collections::VecDeque<(u64, String)>,
+    stdin_closed: bool,
+}
+
+impl ClaudeDriver {
+    fn steer(&mut self, text: &str) -> Result<Vec<Action>, SteerError> {
+        if self.stdin_closed || self.frames_written == 0 || self.decoder.outcome().is_some() {
+            return Err(SteerError::NoActiveTurn);
+        }
+        self.frames_written += 1;
+        self.pending_steers
+            .push_back((self.frames_written, text.to_owned()));
+        Ok(vec![Action::Write(crate::attachments::claude_message(
+            text,
+            &[],
+        ))])
+    }
+
+    /// Los `steer` que escribió el motor y ningún `result` atendió: llegaron tarde y el proceso cerró.
+    #[must_use]
+    pub fn unattended_steers(&self) -> Vec<String> {
+        self.pending_steers
+            .iter()
+            .map(|(_, text)| text.clone())
+            .collect()
+    }
+}
+
+fn is_claude_result(line: &[u8]) -> bool {
+    serde_json::from_slice::<serde_json::Value>(line)
+        .is_ok_and(|value| value.get("type").and_then(serde_json::Value::as_str) == Some("result"))
 }
 
 fn events(list: Vec<AgentEvent>) -> Vec<Action> {
@@ -198,10 +255,10 @@ impl Driver {
     /// Lo primero que hay que hacer con el proceso recién lanzado.
     pub fn start(&mut self) -> Vec<Action> {
         match self {
-            Self::Claude(driver) => vec![
-                Action::Write(std::mem::take(&mut driver.prompt)),
-                Action::CloseStdin,
-            ],
+            Self::Claude(driver) => {
+                driver.frames_written = 1;
+                vec![Action::Write(std::mem::take(&mut driver.prompt))]
+            }
             Self::Codex(driver) => driver.start(),
             Self::Acp(driver) => driver.start(),
             Self::Ndjson(driver) => driver.start(),
@@ -211,7 +268,27 @@ impl Driver {
     /// Una línea de su salida.
     pub fn on_line(&mut self, line: &[u8]) -> Vec<Action> {
         match self {
-            Self::Claude(driver) => events(driver.decoder.on_line(line)),
+            Self::Claude(driver) => {
+                let mut actions = events(driver.decoder.on_line(line));
+                if is_claude_result(line) {
+                    driver.results_received += 1;
+                    while driver
+                        .pending_steers
+                        .front()
+                        .is_some_and(|(ordinal, _)| *ordinal <= driver.results_received)
+                    {
+                        driver.pending_steers.pop_front();
+                    }
+                    if !driver.stdin_closed
+                        && driver.frames_written > 0
+                        && driver.results_received >= driver.frames_written
+                    {
+                        driver.stdin_closed = true;
+                        actions.push(Action::CloseStdin);
+                    }
+                }
+                actions
+            }
             Self::Codex(driver) => driver.on_line(line),
             Self::Acp(driver) => driver.on_line(line),
             Self::Ndjson(driver) => driver.on_line(line),
@@ -236,6 +313,29 @@ impl Driver {
             Self::Codex(driver) => driver.outcome(),
             Self::Acp(driver) => driver.outcome(),
             Self::Ndjson(driver) => driver.outcome(),
+        }
+    }
+
+    /// Inyecta un mensaje de usuario en el turno que está corriendo ahora mismo (`PP-10`).
+    ///
+    /// # Errors
+    ///
+    /// [`SteerError::NotSupported`] si la CLI no lo admite, o [`SteerError::NoActiveTurn`] si no hay turno en curso.
+    pub fn steer(&mut self, text: &str) -> Result<Vec<Action>, SteerError> {
+        match self {
+            Self::Claude(driver) => driver.steer(text),
+            Self::Codex(driver) => driver.steer(text),
+            Self::Acp(driver) => driver.steer(text),
+            Self::Ndjson(_) => Err(SteerError::NotSupported),
+        }
+    }
+
+    /// Los `steer` escritos que ningún `result` atendió (solo Claude los cuenta, `PP-10` precisión 2).
+    #[must_use]
+    pub fn unattended_steers(&self) -> Vec<String> {
+        match self {
+            Self::Claude(driver) => driver.unattended_steers(),
+            Self::Codex(_) | Self::Acp(_) | Self::Ndjson(_) => Vec::new(),
         }
     }
 
@@ -456,19 +556,20 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
                 repo_settings: spec.repo_settings,
                 repo_mcp: spec.repo_mcp,
             })?;
-            // Sin adjuntos, el prompt va tal cual; con ellos, como un mensaje `stream-json`.
-            let prompt = if spec.attachments.is_empty() {
-                spec.prompt.into_bytes()
-            } else {
-                args.extend(["--input-format", "stream-json"].map(OsString::from));
-                crate::attachments::claude_message(&spec.prompt, &spec.attachments)
-            };
+            // Siempre como mensaje `stream-json` y con stdin abierto hasta el `result` (`PP-10`):
+            // solo así un segundo frame `user` puede entrar en el turno en curso.
+            args.extend(["--input-format", "stream-json"].map(OsString::from));
+            let prompt = crate::attachments::claude_message(&spec.prompt, &spec.attachments);
             Ok(TurnPlan {
                 args,
                 env,
                 driver: Driver::Claude(ClaudeDriver {
                     prompt,
                     decoder: claude::Decoder::new(),
+                    frames_written: 0,
+                    results_received: 0,
+                    pending_steers: std::collections::VecDeque::new(),
+                    stdin_closed: false,
                 }),
             })
         }
@@ -1272,5 +1373,96 @@ mod coverage_tests {
             }
         }
         assert!(checked >= 8, "solo se comprobaron {checked} términos");
+    }
+}
+
+#[cfg(test)]
+mod steer_tests {
+    use super::*;
+    use crate::manifest::Registry;
+
+    fn claude_plan() -> TurnPlan {
+        let registry = Registry::load(None);
+        let dir = std::env::temp_dir();
+        plan_turn(TurnSpec {
+            manifest: registry.get("claude").unwrap(),
+            mode: ModoPermisos::Preguntar,
+            preset: None,
+            session_agent: None,
+            model: None,
+            effort: None,
+            resume: None,
+            prompt: "hola".to_owned(),
+            attachments: Vec::new(),
+            cwd: r"D:\p",
+            add_dirs: &[],
+            bridge: None,
+            extra_mcp: &[],
+            disallowed: &[],
+            denials: &Denials::default(),
+            no_subagents: false,
+            max_budget_usd: None,
+            repo_settings: false,
+            repo_mcp: false,
+            operation: CodexOperation::Prompt,
+            native_skills: Vec::new(),
+            state_dir: &dir,
+            api_key: None,
+        })
+        .unwrap()
+    }
+
+    const RESULT: &[u8] = br#"{"type":"result","subtype":"success","is_error":false,"result":"fin","session_id":"s","usage":{"input_tokens":1,"output_tokens":1}}"#;
+
+    #[test]
+    fn a_claude_turn_always_uses_stream_json_input_and_closes_stdin_at_result() {
+        let mut plan = claude_plan();
+        let argv: Vec<String> = plan
+            .args
+            .iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            argv.windows(2)
+                .any(|w| w == ["--input-format", "stream-json"]),
+            "{argv:?}"
+        );
+        let started = plan.driver.start();
+        assert_eq!(
+            started.len(),
+            1,
+            "al arrancar no se cierra stdin: {started:?}"
+        );
+        let written = match &started[0] {
+            Action::Write(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            other => panic!("{other:?}"),
+        };
+        assert!(written.contains("\"type\":\"user\""), "{written}");
+        let at_result = plan.driver.on_line(RESULT);
+        assert!(at_result.contains(&Action::CloseStdin), "{at_result:?}");
+        assert!(plan.driver.unattended_steers().is_empty());
+    }
+
+    #[test]
+    fn a_claude_steer_waits_for_its_own_result_before_stdin_closes() {
+        let mut plan = claude_plan();
+        plan.driver.start();
+        let steered = plan.driver.steer("mejor así").unwrap();
+        let written = match &steered[0] {
+            Action::Write(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            other => panic!("{other:?}"),
+        };
+        assert!(written.contains("mejor así"), "{written}");
+        assert_eq!(plan.driver.unattended_steers(), ["mejor así"]);
+        let first = plan.driver.on_line(RESULT);
+        assert!(
+            !first.contains(&Action::CloseStdin),
+            "queda el frame del *steer*: {first:?}"
+        );
+        assert_eq!(plan.driver.unattended_steers(), ["mejor así"]);
+        let second = plan.driver.on_line(RESULT);
+        assert!(second.contains(&Action::CloseStdin), "{second:?}");
+        assert!(plan.driver.unattended_steers().is_empty());
+        assert_eq!(plan.driver.steer("tarde"), Err(SteerError::NoActiveTurn));
     }
 }

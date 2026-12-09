@@ -42,6 +42,8 @@ pub struct Probe {
     pub version_cli: Option<String>,
     /// Los comandos y skills que anunció, ya clasificados (`PP-04`). El catálogo de «/» los usa.
     pub comandos: Option<Vec<ComandoProveedor>>,
+    /// Si anunció que admite inyectar un mensaje en el turno en curso (`PP-10`, ACP). Sin valor, no lo dijo.
+    pub admite_steer: Option<bool>,
 }
 
 impl Probe {
@@ -56,6 +58,7 @@ impl Probe {
             ejecuta_en: None,
             version_cli: None,
             comandos: None,
+            admite_steer: None,
         }
     }
 }
@@ -226,6 +229,8 @@ async fn probe_codex(manifest: &Manifest, executable: Executable, work: &Path) -
         comandos: answers.get(&7).map(|answer| {
             crate::commands::codex_commands(&crate::commands::codex_skills_of(answer))
         }),
+        // El manifiesto ya declara el steer de Codex (turn/steer): el sondeo no lo rebaja.
+        admite_steer: None,
     }
 }
 
@@ -366,6 +371,9 @@ async fn probe_acp(
         return Probe::state(EstadoProveedor::SinComprobar);
     }
     let version_cli = crate::commands::acp_version(&initialized);
+    // PP-10: OpenCode 2.3.0 anuncia _meta.steering.supported = true en el initialize; af-agent, false.
+    // Lo que anunció manda sobre el manifiesto al mostrar el botón de enviar ahora.
+    let admite_steer = Some(acp_steering_supported(&initialized));
     let Some(session) = acp_ask(
         &stdin,
         &mut events,
@@ -444,8 +452,17 @@ async fn probe_acp(
         agentes_sesion,
         version_cli,
         comandos: (!comandos.is_empty()).then_some(comandos),
+        admite_steer,
         ..Probe::state(EstadoProveedor::Disponible)
     }
+}
+
+/// Si el resultado del `initialize` ACP anuncia que admite un segundo `session/prompt` en caliente dentro del turno (`PP-10`).
+pub(crate) fn acp_steering_supported(initialize_result: &Value) -> bool {
+    initialize_result
+        .pointer("/_meta/steering/supported")
+        .and_then(Value::as_bool)
+        == Some(true)
 }
 
 /// Recoge un `available_commands_update` si la línea es uno: el último anuncio entero sustituye

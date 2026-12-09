@@ -7,7 +7,7 @@
 //! | `edit <archivo>` | una herramienta `edit` que pide permiso según `permission.edit` |
 //! | `outside <ruta>` | escribe esa ruta, y pide permiso según `permission.external_directory` |
 //! | `bash <comando>` | una herramienta `execute` que pide permiso según `permission.bash` |
-//! | `slow` | un trozo de texto cada 200 ms durante un minuto |
+//! | `slow` | un trozo de texto cada 200 ms durante un minuto; un segundo `session/prompt` a mitad cancela el primero y se incluye como ` [steer: <texto>]` (`PP-10`) |
 //! | `auth-error` | el error `-32000` de ACP |
 //! | `crash` | sale sin responder al prompt |
 //! | `args` | repite su configuración |
@@ -18,8 +18,9 @@
 
 use std::env;
 use std::fs;
-use std::io::{self, BufRead, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
@@ -65,6 +66,64 @@ fn config_options(model: &str) -> Value {
         {"id": "effort", "name": "Effort", "category": "thought_level",
          "currentValue": "default", "options": efforts},
     ])
+}
+
+/// Las líneas de stdin en un hilo: un turno `slow` puede recibir un segundo `session/prompt` a mitad (`PP-10`).
+fn stdin_lines() -> mpsc::Receiver<String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let reader = BufReader::new(io::stdin().lock());
+        for line in reader.lines() {
+            let Ok(line) = line else { break };
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+/// Los `session/prompt` que hayan llegado ya durante el turno, con su `id` y su texto.
+fn drain_steer_prompts(rx: &mpsc::Receiver<String>) -> Vec<(Value, String)> {
+    let mut seen = Vec::new();
+    while let Ok(line) = rx.try_recv() {
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if value.get("method").and_then(Value::as_str) != Some("session/prompt") {
+            continue;
+        }
+        let text = crate::adjuntos::prompt(
+            value
+                .pointer("/params/prompt")
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice),
+        );
+        seen.push((
+            value.get("id").cloned().unwrap_or(Value::Null),
+            text.trim().to_owned(),
+        ));
+    }
+    seen
+}
+
+/// Incorpora los *steer* llegados: el prompt anterior se responde `cancelled` y el turno sigue con el nuevo (`PP-10`, precisión 3).
+fn collect_steers(
+    rx: &mpsc::Receiver<String>,
+    pending: &mut Vec<Value>,
+    seen: &mut Vec<String>,
+) -> io::Result<()> {
+    for (steer_id, text) in drain_steer_prompts(rx) {
+        if !pending.is_empty() {
+            let old = pending.remove(0);
+            send(json!({"id": old, "result": {"stopReason": "cancelled"}}))?;
+        }
+        pending.push(steer_id);
+        if !text.is_empty() {
+            seen.push(text);
+        }
+    }
+    Ok(())
 }
 
 fn send(mut value: Value) -> io::Result<()> {
@@ -134,7 +193,7 @@ fn rule(config: &Value, key: &str, target: Option<&str>) -> String {
 }
 
 /// Pide permiso y lee la respuesta. Devuelve si se eligió una opción de permitir.
-fn ask(session: &str, call: &Value) -> io::Result<bool> {
+fn ask(session: &str, call: &Value, rx: &mpsc::Receiver<String>) -> io::Result<bool> {
     send(json!({
         "id": 900, "method": "session/request_permission",
         "params": {
@@ -146,10 +205,8 @@ fn ask(session: &str, call: &Value) -> io::Result<bool> {
             ],
         },
     }))?;
-    let mut line = String::new();
-    while io::stdin().lock().read_line(&mut line)? > 0 {
+    while let Ok(line) = rx.recv() {
         let value: Value = serde_json::from_str(&line).unwrap_or(Value::Null);
-        line.clear();
         if value.get("id").and_then(Value::as_u64) == Some(900) && value.get("method").is_none() {
             return Ok(value
                 .pointer("/result/outcome/optionId")
@@ -181,6 +238,7 @@ fn prompt_turn(
     mcp_names: &[String],
     id: &Value,
     delta_ms: u64,
+    rx: &mpsc::Receiver<String>,
 ) -> io::Result<Option<u8>> {
     let text = match crate::orquesta::handle(server, user_text(prompt))? {
         crate::orquesta::Next::Reply(reply) => {
@@ -217,7 +275,7 @@ fn prompt_turn(
             && match decision.as_str() {
                 "allow" => true,
                 "deny" => false,
-                _ => ask(session, &call)?,
+                _ => ask(session, &call, rx)?,
             };
         if allowed {
             let _ = fs::write(target, "x");
@@ -263,7 +321,7 @@ fn prompt_turn(
         let allowed = match decision.as_str() {
             "allow" => true,
             "deny" => false,
-            _ => ask(session, &call)?,
+            _ => ask(session, &call, rx)?,
         };
         update(
             session,
@@ -281,11 +339,25 @@ fn prompt_turn(
             "cancelled"
         })?;
     } else if position("slow").is_some() {
+        let mut pending: Vec<Value> = vec![id.clone()];
+        let mut seen: Vec<String> = Vec::new();
         for step in 0..300 {
+            collect_steers(rx, &mut pending, &mut seen)?;
             chunk(session, &format!("trozo {step} "))?;
             thread::sleep(Duration::from_millis(200));
         }
-        done("end_turn")?;
+        collect_steers(rx, &mut pending, &mut seen)?;
+        let suffix: String = seen
+            .iter()
+            .map(|text| format!(" [steer: {text}]"))
+            .collect();
+        if !suffix.is_empty() {
+            chunk(session, &suffix)?;
+        }
+        let last = pending.last().cloned().unwrap_or_else(|| id.clone());
+        send(
+            json!({"id": last, "result": {"stopReason": "end_turn", "usage": {"inputTokens": 12, "outputTokens": 5}}}),
+        )?;
     } else if position("auth-error").is_some() {
         send(json!({"id": id, "error": {"code": -32000, "message": "Authentication required"}}))?;
     } else if position("crash").is_some() {
@@ -357,12 +429,11 @@ pub fn run() -> io::Result<u8> {
         (bridge, names)
     };
     let _ = fs::create_dir_all(sessions_dir());
-    let mut line = String::new();
+    let rx = stdin_lines();
     loop {
-        line.clear();
-        if io::stdin().lock().read_line(&mut line)? == 0 {
+        let Ok(line) = rx.recv() else {
             return Ok(0);
-        }
+        };
         let Ok(value) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
@@ -380,6 +451,8 @@ pub fn run() -> io::Result<u8> {
                 "protocolVersion": 1,
                 "agentCapabilities": {"loadSession": true},
                 "authMethods": [],
+                // Como OpenCode 2.3.0; AF_FAKE_ACP_NO_STEERING=1 simula un agente sin steer (PP-10).
+                "_meta": {"steering": {"supported": env::var_os("AF_FAKE_ACP_NO_STEERING").is_none()}},
             }}))?,
             Some("session/new") => {
                 if env::var_os("FAKE_AGENT_LOGGED_OUT").is_some() {
@@ -460,6 +533,7 @@ pub fn run() -> io::Result<u8> {
                     &mcp_names,
                     &id,
                     delta_ms,
+                    &rx,
                 )? {
                     return Ok(code);
                 }

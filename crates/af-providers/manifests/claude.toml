@@ -8,6 +8,10 @@ login = "claude auth login"
 instalar = "Instala Claude Code en Windows o en WSL y comprueba que `claude --version` funciona."
 tarjetas = true
 limites = true
+# El driver ya sabe inyectar por stream-json y se prueba con fake-agent, pero si Claude responde
+# un result por frame o fusiona el segundo en el mismo turno no está medido (gasta tokens):
+# apagado hasta que el dueño autorice medirlo (PP-10, precisión 2).
+admite_steer = false
 
 [tui]
 reanudar = ["--resume", "{id}"]

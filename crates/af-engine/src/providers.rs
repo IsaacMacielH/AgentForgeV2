@@ -65,6 +65,9 @@ pub(crate) struct Known {
     /// Lo nuevo de la última actualización de la CLI, hasta que se descarte (`PP-09`).
     #[serde(default)]
     novedad: Option<NovedadProveedor>,
+    /// Lo que anunció la CLI sobre inyectar mensajes en el turno en curso (`PP-10`). Sin valor, manda el manifiesto.
+    #[serde(default)]
+    admite_steer: Option<bool>,
 }
 
 impl Default for Known {
@@ -83,6 +86,7 @@ impl Default for Known {
             version_cli: None,
             comandos: Vec::new(),
             novedad: None,
+            admite_steer: None,
         }
     }
 }
@@ -140,6 +144,7 @@ fn merge_discovered(
     perfiles_permisos: Option<Vec<ModoInfo>>,
     version_cli: Option<String>,
     comandos: Option<Vec<ComandoProveedor>>,
+    admite_steer: Option<bool>,
 ) {
     if let Some(agentes) = agentes_sesion {
         known.agentes_sesion = agentes;
@@ -156,6 +161,16 @@ fn merge_discovered(
             .take(af_providers::commands::MAX_COMMANDS)
             .collect();
     }
+    if let Some(admite) = admite_steer {
+        known.admite_steer = Some(admite);
+    }
+}
+
+/// Lo que manda sobre inyectar en caliente: lo que la CLI anunció al sondear, y si no lo dijo, su manifiesto.
+fn effective_steer(manifest: &Manifest, known: Option<&Known>) -> bool {
+    known
+        .and_then(|known| known.admite_steer)
+        .unwrap_or(manifest.admite_steer)
 }
 
 /// Nombres nuevos de una lista, en su orden y sin repetir, recortados a `MAX_NOVEDAD`.
@@ -373,6 +388,7 @@ fn info_of(
         donde: donde.clone(),
         ejecuta_en: known.and_then(|known| known.ejecuta_en.clone()),
         admite_wsl: manifest.localizar.wsl.is_some(),
+        admite_steer: effective_steer(manifest, known),
         clave: manifest.clave.as_ref().map(|clave| ClaveApi {
             ayuda: clave.ayuda.clone(),
             guardada: key_saved,
@@ -516,6 +532,11 @@ impl Actor {
                 )
             })
             .collect()
+    }
+
+    /// Si el proveedor de una conversación admite inyectar en caliente (`PP-10`): manda lo sondeado.
+    pub(crate) fn admite_steer_of(&self, manifest: &Manifest) -> bool {
+        effective_steer(manifest, self.providers.known.get(&manifest.id))
     }
 
     fn emit_providers(&mut self) {
@@ -774,6 +795,7 @@ impl Actor {
             probe.perfiles_permisos,
             probe.version_cli,
             probe.comandos,
+            probe.admite_steer,
         );
         // Un turno ya demostró que funciona: un sondeo que no sabe no lo borra.
         if probe.estado != EstadoProveedor::SinComprobar
@@ -1163,7 +1185,7 @@ mod tests {
             perfiles_permisos: vec![old_profile.clone()],
             ..Known::default()
         };
-        merge_discovered(&mut known, None, None, None, None);
+        merge_discovered(&mut known, None, None, None, None, None);
         assert_eq!(known.agentes_sesion.len(), 1);
         assert_eq!(known.agentes_sesion[0], old_agent);
         assert_eq!(known.perfiles_permisos.len(), 1);
@@ -1178,6 +1200,7 @@ mod tests {
             &mut known,
             Some(Vec::new()),
             Some(vec![new_profile.clone()]),
+            None,
             None,
             None,
         );
@@ -1199,10 +1222,11 @@ mod tests {
             None,
             Some("2.1.323".to_owned()),
             Some(vec![comando]),
+            None,
         );
         assert_eq!(known.version_cli.as_deref(), Some("2.1.323"));
         assert_eq!(known.comandos.len(), 1);
-        merge_discovered(&mut known, None, None, None, None);
+        merge_discovered(&mut known, None, None, None, None, None);
         assert_eq!(known.version_cli.as_deref(), Some("2.1.323"));
         assert_eq!(
             known.comandos.len(),

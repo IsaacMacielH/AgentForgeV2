@@ -9,6 +9,8 @@ login = "codex login"
 instalar = "Instala Codex y comprueba que `codex --version` funciona."
 tarjetas = true
 limites = true
+# turn/steer con expectedTurnId lo admite (PP-10, medido en PP-00).
+admite_steer = true
 
 [tui]
 reanudar = ["resume", "{id}"]
