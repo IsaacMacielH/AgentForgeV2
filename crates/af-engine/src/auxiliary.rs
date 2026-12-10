@@ -259,6 +259,15 @@ impl Actor {
             .map(|running| std::mem::take(&mut running.prompt))
             .unwrap_or_default();
         let api_key = self.api_key(&manifest.id);
+        // El turno auxiliar no tiene proyecto: lleva los argumentos globales guardados (PP-12). Si
+        // lo guardado ya no vale, el trabajo falla con el motivo en vez de lanzarse sin ellos.
+        let extra_args = match self.global_extra_args(&manifest) {
+            Ok(args) => args,
+            Err(message) => {
+                self.finish_aux(job, Err(message));
+                return;
+            }
+        };
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode: ModoPermisos::SoloLectura,
@@ -283,7 +292,7 @@ impl Actor {
             native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
-            extra_args: &[],
+            extra_args: &extra_args,
         });
         let plan = match plan {
             Ok(plan) => plan,

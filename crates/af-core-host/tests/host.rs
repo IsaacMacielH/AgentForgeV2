@@ -10506,6 +10506,15 @@ async fn extra_provider_args_reach_fake_agent_and_reject_reserved_flags() {
     let proyecto = joined.find("--ejemplo-proyecto uno").unwrap_or(usize::MAX);
     assert!(global < proyecto, "{joined}");
 
+    // El turno auxiliar lleva los globales guardados (no tiene proyecto): ahí va el modelo de reserva.
+    assert_eq!(
+        client.call(set_auxiliary("claude", Some("haiku"))).await,
+        CommandResult::Done
+    );
+    let auxiliar = auxiliary_text(client.call(ask_auxiliary("args")).await);
+    assert!(auxiliar.contains("--fallback-model"), "{auxiliar}");
+    assert!(auxiliar.contains("haiku"), "{auxiliar}");
+
     let codex = client.conversation_with(&folder, "codex").await;
     client.say(&codex, "hola").await;
     assert_eq!(client.wait_turn(&codex).await, TurnState::Idle);

@@ -870,8 +870,27 @@ impl Actor {
         manifest: &Manifest,
         espacio: &EspacioId,
     ) -> Result<Vec<String>, String> {
+        self.combined_extra_args(manifest, Some(espacio))
+    }
+
+    /// Los argumentos extra globales de un proveedor, vueltos a validar (PP-12): los turnos
+    /// auxiliares no tienen proyecto, así que les aplican solo los globales.
+    pub(crate) fn global_extra_args(&self, manifest: &Manifest) -> Result<Vec<String>, String> {
+        self.combined_extra_args(manifest, None)
+    }
+
+    /// Global seguido de proyecto (o solo global si `espacio` es `None`), revalidado.
+    fn combined_extra_args(
+        &self,
+        manifest: &Manifest,
+        espacio: Option<&EspacioId>,
+    ) -> Result<Vec<String>, String> {
+        let mut ambitos: Vec<Option<EspacioId>> = vec![None];
+        if let Some(espacio) = espacio {
+            ambitos.push(Some(espacio.clone()));
+        }
         let mut combinados = Vec::new();
-        for ambito in [None, Some(espacio.clone())] {
+        for ambito in ambitos {
             for entrada in &self.providers.provider_args {
                 if entrada.proveedor == manifest.id && entrada.espacio == ambito {
                     combinados.extend(entrada.argumentos.iter().cloned());
