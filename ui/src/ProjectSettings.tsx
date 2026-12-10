@@ -4,8 +4,14 @@ import { type JSX, useState } from "react";
 import { actionProblem, removeAction, upsertAction } from "./actions";
 import { send } from "./core";
 import type { AccionProyecto } from "./generated/AccionProyecto";
+import type { ArgumentosProveedor } from "./generated/ArgumentosProveedor";
+import type { Command } from "./generated/Command";
+import type { CommandResult } from "./generated/CommandResult";
 import type { Espacio } from "./generated/Espacio";
+import type { ProviderInfo } from "./generated/ProviderInfo";
 import { IconEdit, IconPlus, IconTrash } from "./icons";
+import { ProviderArgsSetting } from "./ProviderArgsSetting";
+import { PROVEEDORES_CON_ARGUMENTOS, providerArgsFor } from "./providerArgs";
 import { Group, Row } from "./Settings";
 import { Button } from "./ui/Button";
 import { Dialog } from "./ui/Dialog";
@@ -125,8 +131,14 @@ export function ProjectSettings(props: {
   espacios: Espacio[];
   /** El proyecto de la conversación abierta: es el que sale elegido. */
   current: string | null;
+  /** Los proveedores, para ofrecer los argumentos extra de este proyecto por CLI. */
+  providers: ProviderInfo[];
+  /** Los argumentos extra locales guardados, globales y de proyecto. */
+  argumentosProveedor: ArgumentosProveedor[];
+  disabled: boolean;
+  save: (command: Command) => Promise<CommandResult>;
 }): JSX.Element {
-  const { espacios, current } = props;
+  const { espacios, current, providers, argumentosProveedor, disabled, save } = props;
   const toast = useToast();
   const projects = espacios
     .filter((espacio) => espacio.carpeta_identidad)
@@ -210,6 +222,23 @@ export function ProjectSettings(props: {
       >
         Nueva acción
       </Button>
+      <Group title="Argumentos adicionales" testId="project-provider-args">
+        {providers
+          .filter((provider) => PROVEEDORES_CON_ARGUMENTOS.includes(provider.id))
+          .map((provider) => (
+            <div key={provider.id} className="px-4 py-3">
+              <ProviderArgsSetting
+                proveedor={provider.id}
+                nombre={provider.nombre}
+                espacio={espacio.id}
+                valor={providerArgsFor(argumentosProveedor, provider.id, espacio.id)}
+                disabled={disabled}
+                save={save}
+                testIdPrefix={`project-provider-args-${provider.id}`}
+              />
+            </div>
+          ))}
+      </Group>
       {editing && <ActionEditor espacio={espacio} initial={editing} onClose={() => setEditing(null)} />}
     </section>
   );

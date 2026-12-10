@@ -1,6 +1,7 @@
 // Estado de la vista: una instantánea del núcleo más sus eventos. Sin lógica de negocio.
 import { mergePosts } from "./anthillBoard";
 import type { CloseBehavior } from "./generated/CloseBehavior";
+import type { ArgumentosProveedor } from "./generated/ArgumentosProveedor";
 import type { Avisos } from "./generated/Avisos";
 import type { Concesion } from "./generated/Concesion";
 import type { ConversationInfo } from "./generated/ConversationInfo";
@@ -46,6 +47,8 @@ export type State = {
   grants: Concesion[];
   approvals: PendingApproval[];
   providers: ProviderInfo[];
+  /** Los argumentos extra locales por proveedor, globales y de proyecto (PP-12). */
+  providerArgs: ArgumentosProveedor[];
   /** Las distros de WSL, para elegir dónde se ejecuta cada CLI. */
   distrosWsl: string[];
   presets: Preset[];
@@ -112,6 +115,7 @@ export const initialState: State = {
   grants: [],
   approvals: [],
   providers: [],
+  providerArgs: [],
   distrosWsl: [],
   presets: [],
   favorites: [],
@@ -224,6 +228,8 @@ function applyEvent(state: State, seq: number, event: CoreEvent): State {
       return { ...state, seq, terminals: state.terminals.filter((t) => t.id !== event.id) };
     case "providers_changed":
       return { ...state, seq, providers: event.providers, distrosWsl: event.distros_wsl };
+    case "provider_args_changed":
+      return { ...state, seq, providerArgs: event.argumentos };
     case "choices_changed":
       return { ...state, seq, presets: event.presets, favorites: event.favorites };
     case "saved_texts_changed":
@@ -340,6 +346,7 @@ export function reducer(state: State, action: Action): State {
         grants: action.snapshot.grants,
         approvals: action.snapshot.approvals,
         providers: action.snapshot.providers,
+        providerArgs: action.snapshot.argumentos_proveedor,
         distrosWsl: action.snapshot.distros_wsl,
         presets: action.snapshot.presets,
         favorites: action.snapshot.favorites,

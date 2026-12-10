@@ -1,6 +1,7 @@
 // Ajustes (inventory.md, 11): un diálogo de 1024 px, como mucho el 80 % del alto, con la navegación de 200 px
 // a la izquierda (la que mide 30-settings-appearance.png; inventory.md dice 240), el cierre arriba a la derecha y cada sección en tarjetas de filas con separadores.
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { ArgumentosProveedor } from "./generated/ArgumentosProveedor";
 import type { Avisos } from "./generated/Avisos";
 import type { Command } from "./generated/Command";
 import type { CommandResult } from "./generated/CommandResult";
@@ -31,7 +32,9 @@ import { saveSteps, type Steps, useSteps } from "./prefs";
 import { saveSpeech, speak, useSpeechPrefs, voices } from "./speech";
 import { ApiKeySetting } from "./ApiKeySetting";
 import { McpSettings } from "./McpSettings";
+import { ProviderArgsSetting } from "./ProviderArgsSetting";
 import { ProviderNews } from "./ProviderNews";
+import { providerArgsFor } from "./providerArgs";
 import { ProjectSettings } from "./ProjectSettings";
 import { RolesSettings } from "./RolesSettings";
 import { SkillsSettings } from "./SkillsSettings";
@@ -700,6 +703,7 @@ export function Settings({
   versions,
   grants,
   providers,
+  argumentosProveedor = [],
   distros,
   auxiliar,
   assist = false,
@@ -721,6 +725,8 @@ export function Settings({
   versions?: Versions;
   grants: Concesion[];
   providers: ProviderInfo[];
+  /** Los argumentos extra locales de cada proveedor, para Ajustes → Proveedores y → Proyectos. */
+  argumentosProveedor?: ArgumentosProveedor[];
   distros: string[];
   /** El modelo auxiliar elegido, para Ajustes → Proveedores. */
   auxiliar: ModeloAuxiliar | null;
@@ -1061,7 +1067,16 @@ export function Settings({
             />
           )}
 
-          {section === "proyectos" && <ProjectSettings espacios={espacios} current={currentProject} />}
+          {section === "proyectos" && (
+            <ProjectSettings
+              espacios={espacios}
+              current={currentProject}
+              providers={providers}
+              argumentosProveedor={argumentosProveedor}
+              disabled={disabled}
+              save={save}
+            />
+          )}
 
           {section === "comandos" && <SavedTextsSettings textos={savedTexts} espacios={espacios} tipos={["comando", "snippet"]} />}
 
@@ -1111,6 +1126,15 @@ export function Settings({
                       onDismiss={(providerId) => run({ type: "dismiss_provider_news", provider: providerId })}
                     />
                     <ApiKeySetting provider={provider} disabled={disabled} save={save} />
+                    <ProviderArgsSetting
+                      proveedor={provider.id}
+                      nombre={provider.nombre}
+                      espacio={null}
+                      valor={providerArgsFor(argumentosProveedor, provider.id, null)}
+                      disabled={disabled}
+                      save={save}
+                      testIdPrefix={`provider-args-${provider.id}`}
+                    />
                   </div>
                 ))}
               </Group>

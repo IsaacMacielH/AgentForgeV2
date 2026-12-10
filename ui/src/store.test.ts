@@ -83,6 +83,7 @@ const snapshot = (seq: number, ...conversations: ConversationInfo[]): Snapshot =
   programadas: [],
   asistencia: false,
   hormigueros: [],
+  argumentos_proveedor: [],
 });
 const task =(id: string, creada_ms: number, estado: Tarea["estado"] = "en_curso"): Tarea => ({
   id,
@@ -379,6 +380,22 @@ describe("textos guardados", () => {
   });
 });
 
+describe("argumentos extra de proveedor", () => {
+  it("llegan en la instantánea y cada cambio los sustituye enteros", () => {
+    expect(initialState.providerArgs).toEqual([]);
+    const global = { proveedor: "claude", espacio: null, argumentos: ["--fallback-model", "haiku"] };
+    const deProyecto = { proveedor: "codex", espacio: "e-1", argumentos: ["-c", "personality=pragmatic"] };
+    let state = reducer(initialState, {
+      type: "snapshot",
+      snapshot: { ...snapshot(1), argumentos_proveedor: [global] },
+    });
+    expect(state.providerArgs).toEqual([global]);
+    state = events(state, [2, { type: "provider_args_changed", argumentos: [global, deProyecto] }]);
+    expect(state.providerArgs).toEqual([global, deProyecto]);
+    expect(state.providerArgs[1].espacio).toBe("e-1");
+    expect(state.seq).toBe(2);
+  });
+});
 describe("modelo auxiliar", () => {
   it("llega en la instantánea y cada cambio lo sustituye", () => {
     expect(initialState.auxiliar).toBeNull();

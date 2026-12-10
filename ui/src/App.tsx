@@ -1751,6 +1751,7 @@ export function App() {
           versions={state.connection.status === "connected" ? state.connection.versions : undefined}
           grants={state.grants}
           providers={state.providers}
+          argumentosProveedor={state.providerArgs}
           distros={state.distrosWsl}
           auxiliar={state.auxiliar}
           assist={state.assist}
