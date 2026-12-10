@@ -362,7 +362,19 @@ donde: DondeEjecutar, } | { "type": "dismiss_provider_news",
 /**
  * El identificador de su manifiesto.
  */
-provider: string, } | { "type": "open_terminal", 
+provider: string, } | { "type": "set_provider_args", 
+/**
+ * El identificador de su manifiesto.
+ */
+proveedor: string, 
+/**
+ * El proyecto al que aplica. Sin valor, son los globales de ese proveedor.
+ */
+espacio: EspacioId | null, 
+/**
+ * Tokens tal como van a `argv`, ya validados por el núcleo al guardar.
+ */
+argumentos: Array<string>, } | { "type": "open_terminal", 
 /**
  * El espacio.
  */

@@ -11,19 +11,19 @@ use ts_rs::TS;
 
 use crate::agent::ProviderErrorKind;
 use crate::model::{
-    AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, CarrilPedido, ComandoProveedor,
-    CommitGit, Concesion, ConcesionId, Conocimiento, ConocimientoId, Conversacion, ConversacionId,
-    DetalleGitHub, DondeEjecutar, Efecto, Equipo, EquipoAnthill, Espacio, EspacioId, EstadoGit,
-    EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo, Hormiguero, HormigueroId, ItemGitHub,
-    LimiteUso, Mensaje, MensajeEnCola, MensajeId, ModeloAuxiliar, ModeloInfo, ModeloReserva,
-    ModoPermisos, OrigenComando, OrigenModelos, PostTablero, Preset, PresetId, ProgramadaId,
-    RaizId, RamaGit, Recorrido, RepositorioGitHub, Rol, RolId, ServidorMcp, ServidorMcpId,
-    SessionId, Skill, SkillCatalogItem, SkillDraft, StashGit, Sujeto, Tarea, TareaId,
-    TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
+    AccionProyecto, Alcance, Ambito, AmbitoSkill, AprobacionId, ArgumentosProveedor, CarrilPedido,
+    ComandoProveedor, CommitGit, Concesion, ConcesionId, Conocimiento, ConocimientoId,
+    Conversacion, ConversacionId, DetalleGitHub, DondeEjecutar, Efecto, Equipo, EquipoAnthill,
+    Espacio, EspacioId, EstadoGit, EstadoProveedor, FormaTrabajo, GrupoId, GrupoParalelo,
+    Hormiguero, HormigueroId, ItemGitHub, LimiteUso, Mensaje, MensajeEnCola, MensajeId,
+    ModeloAuxiliar, ModeloInfo, ModeloReserva, ModoPermisos, OrigenComando, OrigenModelos,
+    PostTablero, Preset, PresetId, ProgramadaId, RaizId, RamaGit, Recorrido, RepositorioGitHub,
+    Rol, RolId, ServidorMcp, ServidorMcpId, SessionId, Skill, SkillCatalogItem, SkillDraft,
+    StashGit, Sujeto, Tarea, TareaId, TareaProgramada, TextoGuardado, TextoGuardadoId, WorktreeGit,
 };
 
 /// Versión del protocolo. El núcleo rechaza a un cliente con otra.
-pub const PROTOCOL_VERSION: u32 = 59;
+pub const PROTOCOL_VERSION: u32 = 60;
 
 /// Tamaño máximo de una línea del protocolo.
 pub const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
@@ -376,6 +376,16 @@ pub enum Command {
     DismissProviderNews {
         /// El identificador de su manifiesto.
         provider: String,
+    },
+    /// Guarda (o borra, si la lista va vacía) los argumentos extra locales de un proveedor, globales o de un proyecto (`PP-12`).
+    SetProviderArgs {
+        /// El identificador de su manifiesto.
+        proveedor: String,
+        /// El proyecto al que aplica. Sin valor, son los globales de ese proveedor.
+        #[serde(default)]
+        espacio: Option<EspacioId>,
+        /// Tokens tal como van a `argv`, ya validados por el núcleo al guardar.
+        argumentos: Vec<String>,
     },
     /// Abre una terminal normal en una carpeta del espacio.
     OpenTerminal {
@@ -1350,6 +1360,9 @@ pub struct Snapshot {
     pub asistencia: bool,
     /// Los hormigueros vivos.
     pub hormigueros: Vec<Hormiguero>,
+    /// Los argumentos extra locales por proveedor, globales y de proyecto (`PP-12`).
+    #[serde(default)]
+    pub argumentos_proveedor: Vec<ArgumentosProveedor>,
 }
 
 fn si() -> bool {
@@ -1892,6 +1905,11 @@ pub enum CoreEvent {
         providers: Vec<ProviderInfo>,
         /// Las distros de WSL que hay.
         distros_wsl: Vec<String>,
+    },
+    /// Cambiaron los argumentos extra locales de los proveedores (`PP-12`).
+    ProviderArgsChanged {
+        /// Todos, globales y de proyecto.
+        argumentos: Vec<ArgumentosProveedor>,
     },
     /// Cambiaron los presets o los favoritos.
     ChoicesChanged {
@@ -2725,6 +2743,16 @@ mod tests {
             Command::DismissProviderNews {
                 provider: "claude".into(),
             },
+            Command::SetProviderArgs {
+                proveedor: "claude".into(),
+                espacio: Some(EspacioId("e".into())),
+                argumentos: vec!["--fallback-model".into(), "haiku".into()],
+            },
+            Command::SetProviderArgs {
+                proveedor: "codex".into(),
+                espacio: None,
+                argumentos: vec!["-c".into(), "personality=pragmatic".into()],
+            },
             Command::SteerMessage {
                 conversation: ConversacionId("c".into()),
                 text: "mejor así".into(),
@@ -2767,6 +2795,7 @@ mod tests {
                         programadas: vec![],
                         asistencia: false,
                         hormigueros: vec![],
+                        argumentos_proveedor: vec![],
                         seq: 9,
                         sessions: vec![SessionSnapshot {
                             info: info(),

@@ -10375,6 +10375,174 @@ async fn steer_is_rejected_when_waiting_for_approval_or_unsupported() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn extra_provider_args_reach_fake_agent_and_reject_reserved_flags() {
+    let record_dir = tempfile::tempdir().unwrap();
+    let record = record_dir.path().join("argv.jsonl");
+    let record_texto = record.to_string_lossy().into_owned();
+    let core = Core::start_with(&[("FAKE_AGENT_RECORD", record_texto.as_str())]);
+    let mut client = core.client().await;
+    let folder = project(&core);
+    let claude = client.conversation_with(&folder, "claude").await;
+    let espacio = client
+        .snapshot()
+        .await
+        .conversations
+        .into_iter()
+        .find(|info| info.conversacion.id == claude)
+        .unwrap()
+        .conversacion
+        .espacio;
+
+    // Guardar los globales de Claude y los de este proyecto: la suma llega al turno en ese orden.
+    assert_eq!(
+        client
+            .call(Command::SetProviderArgs {
+                proveedor: "claude".to_owned(),
+                espacio: None,
+                argumentos: vec!["--fallback-model".to_owned(), "haiku".to_owned()],
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetProviderArgs {
+                proveedor: "claude".to_owned(),
+                espacio: Some(espacio.clone()),
+                argumentos: vec!["--ejemplo-proyecto".to_owned(), "uno".to_owned()],
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(client.snapshot().await.argumentos_proveedor.len(), 2);
+
+    // Los reservados se rechazan al guardar, con el motivo; agy y Openference no admiten ninguno.
+    for (proveedor, argumentos) in [
+        ("claude", vec!["--dangerously-skip-permissions".to_owned()]),
+        ("claude", vec!["--setting-sources=project".to_owned()]),
+        ("claude", vec!["-c".to_owned(), "algo".to_owned()]),
+        (
+            "codex",
+            vec!["-c".to_owned(), "approval_policy=never".to_owned()],
+        ),
+        ("agy", vec!["--algo".to_owned()]),
+        ("openference", vec!["--algo".to_owned()]),
+    ] {
+        let resultado = client
+            .call(Command::SetProviderArgs {
+                proveedor: proveedor.to_owned(),
+                espacio: None,
+                argumentos,
+            })
+            .await;
+        assert_eq!(
+            error_code(&resultado),
+            Some(ErrorCode::BadRequest),
+            "{proveedor}: {resultado:?}"
+        );
+    }
+    // La suma global (2) + proyecto (15) pasa de 16: se rechaza al guardar el proyecto.
+    let muchos: Vec<String> = (0..15).map(|n| format!("--extra-{n}")).collect();
+    assert_eq!(
+        error_code(
+            &client
+                .call(Command::SetProviderArgs {
+                    proveedor: "claude".to_owned(),
+                    espacio: Some(espacio.clone()),
+                    argumentos: muchos,
+                })
+                .await
+        ),
+        Some(ErrorCode::BadRequest)
+    );
+
+    // El ámbito global no se cuenta dos veces al guardarlo: 12 argumentos globales de OpenCode
+    // valen por sí solos (el tope es 16), sin ningún proyecto con argumentos propios.
+    let doce_globales: Vec<String> = (0..12).map(|n| format!("--global-{n}")).collect();
+    assert_eq!(
+        client
+            .call(Command::SetProviderArgs {
+                proveedor: "opencode".to_owned(),
+                espacio: None,
+                argumentos: doce_globales,
+            })
+            .await,
+        CommandResult::Done
+    );
+    assert_eq!(
+        client
+            .call(Command::SetProviderArgs {
+                proveedor: "opencode".to_owned(),
+                espacio: None,
+                argumentos: Vec::new(),
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    // Codex solo admite el -c de la lista blanca, y llega antes de app-server (lo anota el registro).
+    assert_eq!(
+        client
+            .call(Command::SetProviderArgs {
+                proveedor: "codex".to_owned(),
+                espacio: None,
+                argumentos: vec!["-c".to_owned(), "personality=pragmatic".to_owned()],
+            })
+            .await,
+        CommandResult::Done
+    );
+
+    // El turno de Claude repite su argv con «args»: ahí están los dos ámbitos, global primero.
+    client.say(&claude, "args").await;
+    assert_eq!(client.wait_turn(&claude).await, TurnState::Idle);
+    let joined = client
+        .messages(&claude)
+        .await
+        .iter()
+        .map(text_of)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let global = joined.find("--fallback-model haiku").unwrap_or(usize::MAX);
+    let proyecto = joined.find("--ejemplo-proyecto uno").unwrap_or(usize::MAX);
+    assert!(global < proyecto, "{joined}");
+
+    let codex = client.conversation_with(&folder, "codex").await;
+    client.say(&codex, "hola").await;
+    assert_eq!(client.wait_turn(&codex).await, TurnState::Idle);
+    let mut argv_codex: Option<Vec<String>> = None;
+    for linea in std::fs::read_to_string(&record).unwrap().lines() {
+        let valor: serde_json::Value = serde_json::from_str(linea).unwrap();
+        let argv: Vec<String> = valor["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        if argv.iter().any(|arg| arg == "app-server") {
+            argv_codex = Some(argv);
+        }
+    }
+    let argv_codex = argv_codex.expect("el turno de Codex quedó registrado");
+    let posicion_c = argv_codex.iter().position(|arg| arg == "-c").unwrap();
+    let posicion_server = argv_codex
+        .iter()
+        .position(|arg| arg == "app-server")
+        .unwrap();
+    assert!(posicion_c < posicion_server, "{argv_codex:?}");
+    assert_eq!(argv_codex[posicion_c + 1], "personality=pragmatic");
+
+    // Lo guardado sobrevive a un reinicio del núcleo.
+    drop(client);
+    let mut core = core;
+    core.restart();
+    let mut client = core.client().await;
+    let guardados = client.snapshot().await.argumentos_proveedor;
+    assert_eq!(guardados.len(), 3, "{guardados:?}");
+    assert!(guardados.iter().any(|entrada| entrada.proveedor == "claude"
+        && entrada.espacio.is_none()
+        && entrada.argumentos == ["--fallback-model", "haiku"]));
+}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_queued_message_can_be_removed() {
     let core = Core::start();
     let mut client = core.client().await;

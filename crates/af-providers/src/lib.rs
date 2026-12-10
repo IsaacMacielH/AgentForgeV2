@@ -8,6 +8,7 @@ pub mod codex;
 pub mod commands;
 pub mod discover;
 pub mod driver;
+pub mod extra_args;
 pub mod limits;
 pub mod locate;
 pub mod manifest;

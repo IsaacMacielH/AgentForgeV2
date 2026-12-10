@@ -34,7 +34,8 @@ use serde_json::{Value, json};
 
 /// ¿Pide este argv el dialecto de Codex?
 pub fn wanted(args: &[String]) -> bool {
-    args.first().is_some_and(|arg| arg == "app-server")
+    // Los `-c` extra van antes del subcomando (`PP-12`): manda encontrar `app-server`, no ser el primero.
+    args.iter().any(|arg| arg == "app-server")
 }
 
 /// Las líneas de stdin en un hilo: un turno `slow` puede recibir un *steer* a mitad (`PP-10`).

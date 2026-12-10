@@ -1061,6 +1061,20 @@ pub struct Preset {
     pub modelo: Option<String>,
 }
 
+/// Argumentos adicionales definidos localmente por el usuario para un proveedor (nunca leídos del repositorio).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+pub struct ArgumentosProveedor {
+    /// Proveedor (`"claude"`, `"codex"`, `"opencode"`; `agy` y Openference no admiten argumentos extra).
+    pub proveedor: String,
+    /// Proyecto al que aplica; `None` significa global para ese proveedor.
+    #[serde(default)]
+    pub espacio: Option<EspacioId>,
+    /// Lista de tokens tal como van a `argv` (sin pasar por un shell).
+    #[serde(default)]
+    pub argumentos: Vec<String>,
+}
+
 /// Con qué CLI y qué modelo se hacen los turnos auxiliares.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

@@ -1070,6 +1070,11 @@ impl Actor {
             Command::SetProviderPlace { provider, donde } => self.set_place(&provider, donde),
             Command::SetProviderKey { provider, clave } => self.set_key(&provider, clave),
             Command::DismissProviderNews { provider } => self.dismiss_provider_news(&provider),
+            Command::SetProviderArgs {
+                proveedor,
+                espacio,
+                argumentos,
+            } => self.set_provider_args(&proveedor, espacio, argumentos),
             Command::AddGrant {
                 efecto,
                 sujeto,
@@ -1345,6 +1350,7 @@ impl Actor {
                 programadas: self.scheduled.clone(),
                 asistencia: self.assist,
                 hormigueros: self.anthill_list(),
+                argumentos_proveedor: self.providers.provider_args.clone(),
             })
         };
         match read() {
@@ -3188,6 +3194,15 @@ impl Actor {
         }
         let visible_cwd = visible(&cwd);
         let api_key = self.api_key(&manifest.id);
+        // Los argumentos extra locales (PP-12) se vuelven a validar al lanzar: si lo guardado ya no vale,
+        // el turno falla aquí con el motivo, en vez de lanzar una CLI con flags que no gobierna.
+        let extra_args = match self.extra_args_for(&manifest, &espacio) {
+            Ok(args) => args,
+            Err(message) => {
+                self.fail_turn(&id, ProviderErrorKind::Other, message);
+                return;
+            }
+        };
         let plan = af_providers::plan_turn(TurnSpec {
             manifest: &manifest,
             mode,
@@ -3212,6 +3227,7 @@ impl Actor {
             native_skills,
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
+            extra_args: &extra_args,
         });
         let plan = match plan {
             Ok(plan) => plan,

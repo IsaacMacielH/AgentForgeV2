@@ -146,6 +146,10 @@ pub struct TurnSpec<'a> {
     pub state_dir: &'a Path,
     /// La clave de API guardada, si el proveedor la pide. Solo va en el entorno de este proceso.
     pub api_key: Option<&'a str>,
+    /// Argumentos extra locales del usuario (`PP-12`), ya validados con [`crate::extra_args::validate_extra_args`]:
+    /// el motor los garantiza antes de llamar aquí. Van al final del `argv`, salvo en Codex, donde solo
+    /// caben los `-c` y van antes del subcomando `app-server`. La TUI y `agy` nunca los reciben.
+    pub extra_args: &'a [String],
 }
 
 /// Lo que no se debe permitir, para las CLIs donde cabe en su configuración.
@@ -559,6 +563,7 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             // Siempre como mensaje `stream-json` y con stdin abierto hasta el `result` (`PP-10`):
             // solo así un segundo frame `user` puede entrar en el turno en curso.
             args.extend(["--input-format", "stream-json"].map(OsString::from));
+            args.extend(spec.extra_args.iter().map(OsString::from));
             let prompt = crate::attachments::claude_message(&spec.prompt, &spec.attachments);
             Ok(TurnPlan {
                 args,
@@ -583,13 +588,26 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             for value in [spec.model, spec.effort, spec.resume].into_iter().flatten() {
                 safe_value(value, Charset::Id)?;
             }
-            Ok(TurnPlan {
-                args: spec
-                    .manifest
-                    .argumentos
+            // Los únicos extra que Codex admite son `-c`/`--config`, y van antes del subcomando
+            // `app-server`, como las opciones globales de su CLI (`PP-12`).
+            let posicion = spec
+                .manifest
+                .argumentos
+                .iter()
+                .position(|argumento| argumento == "app-server")
+                .unwrap_or(0);
+            let mut argumentos: Vec<OsString> = spec.manifest.argumentos[..posicion]
+                .iter()
+                .map(OsString::from)
+                .collect();
+            argumentos.extend(spec.extra_args.iter().map(OsString::from));
+            argumentos.extend(
+                spec.manifest.argumentos[posicion..]
                     .iter()
-                    .map(OsString::from)
-                    .collect(),
+                    .map(OsString::from),
+            );
+            Ok(TurnPlan {
+                args: argumentos,
                 env,
                 driver: Driver::Codex(CodexDriver::new(CodexTurn {
                     prompt: spec.prompt,
@@ -641,13 +659,15 @@ pub fn plan_turn(spec: TurnSpec<'_>) -> Result<TurnPlan, ValueRejected> {
             } else {
                 spec.session_agent.map(str::to_owned).or(session_mode)
             };
+            let mut argumentos: Vec<OsString> = spec
+                .manifest
+                .argumentos
+                .iter()
+                .map(OsString::from)
+                .collect();
+            argumentos.extend(spec.extra_args.iter().map(OsString::from));
             Ok(TurnPlan {
-                args: spec
-                    .manifest
-                    .argumentos
-                    .iter()
-                    .map(OsString::from)
-                    .collect(),
+                args: argumentos,
                 env,
                 driver: Driver::Acp(AcpDriver::new(AcpTurn {
                     prompt: spec.prompt,
@@ -831,10 +851,78 @@ mod bridge_tests {
             native_skills: Vec::new(),
             state_dir,
             api_key: Some("sk-del-turno"),
+            extra_args: &[],
         })
         .unwrap()
     }
 
+    fn plan_extra(id: &str, extra_args: &[String], state_dir: &Path) -> TurnPlan {
+        let registry = Registry::load(None);
+        plan_turn(TurnSpec {
+            manifest: registry.get(id).unwrap(),
+            mode: ModoPermisos::Preguntar,
+            preset: None,
+            session_agent: None,
+            model: Some("m"),
+            effort: None,
+            resume: None,
+            prompt: "hola".to_owned(),
+            attachments: Vec::new(),
+            cwd: r"D:\p",
+            add_dirs: &[],
+            bridge: None,
+            extra_mcp: &[],
+            disallowed: &[],
+            denials: &Denials::default(),
+            no_subagents: false,
+            max_budget_usd: None,
+            repo_settings: false,
+            repo_mcp: false,
+            operation: CodexOperation::Prompt,
+            native_skills: Vec::new(),
+            state_dir,
+            api_key: None,
+            extra_args,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn extra_args_are_appended_except_codex_config_before_app_server() {
+        let dir = std::env::temp_dir();
+        let claude = plan_extra(
+            "claude",
+            &["--fallback-model".to_owned(), "haiku".to_owned()],
+            &dir,
+        );
+        assert!(
+            argv(&claude).ends_with("--fallback-model haiku"),
+            "{}",
+            argv(&claude)
+        );
+        let codex = plan_extra(
+            "codex",
+            &["-c".to_owned(), "personality=pragmatic".to_owned()],
+            &dir,
+        );
+        let textos: Vec<String> = codex
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let posicion_c = textos.iter().position(|arg| arg == "-c").unwrap();
+        let posicion_server = textos.iter().position(|arg| arg == "app-server").unwrap();
+        assert!(posicion_c < posicion_server, "{textos:?}");
+        let opencode = plan_extra(
+            "opencode",
+            &["--log-level".to_owned(), "debug".to_owned()],
+            &dir,
+        );
+        assert_eq!(argv(&opencode), "acp --log-level debug");
+        // Agy no admite argumentos extra (Q11): aunque llegaran, aquí no se añaden.
+        let agy = plan_extra("agy", &["--fallback-model".to_owned()], &dir);
+        assert!(!argv(&agy).contains("--fallback-model"), "{}", argv(&agy));
+    }
     /// Todo lo que escribe el driver por stdin hasta abrir la sesión.
     fn stdin_of(driver: &mut Driver, replies: &[&[u8]]) -> String {
         let mut written = String::new();
@@ -889,6 +977,7 @@ mod bridge_tests {
             native_skills: Vec::new(),
             state_dir: &dir,
             api_key: None,
+            extra_args: &[],
         };
         let ask = ModoPermisos::Preguntar;
 
@@ -1156,6 +1245,7 @@ mod bridge_tests {
             native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: None,
+            extra_args: &[],
         })
         .unwrap()
     }
@@ -1358,6 +1448,7 @@ mod coverage_tests {
                     native_skills: Vec::new(),
                     state_dir: &state_dir,
                     api_key: None,
+                    extra_args: &[],
                 })
                 .unwrap();
                 let launched = format!("{plan:?}");
@@ -1408,6 +1499,7 @@ mod steer_tests {
             native_skills: Vec::new(),
             state_dir: &dir,
             api_key: None,
+            extra_args: &[],
         })
         .unwrap()
     }

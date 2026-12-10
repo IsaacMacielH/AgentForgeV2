@@ -9,8 +9,8 @@ use af_core::ipc::{
     ProviderInfo, Secreto,
 };
 use af_core::model::{
-    ComandoProveedor, DondeEjecutar, EstadoProveedor, LimiteUso, ModeloInfo, OrigenModelos, Preset,
-    PresetId,
+    ArgumentosProveedor, ComandoProveedor, DondeEjecutar, EspacioId, EstadoProveedor, LimiteUso,
+    ModeloInfo, OrigenModelos, Preset, PresetId,
 };
 use af_providers::Manifest;
 use af_providers::discover::{self, Probe};
@@ -20,6 +20,7 @@ use tokio::sync::mpsc;
 use crate::{Actor, Message, internal, now_ms};
 
 const PROVIDERS_KEY: &str = "proveedores";
+const PROVIDER_ARGS_KEY: &str = "argumentos_proveedor";
 const PRESETS_KEY: &str = "presets";
 const FAVORITES_KEY: &str = "favoritos";
 const LAST_CHOICE_KEY: &str = "ultima_eleccion";
@@ -115,6 +116,8 @@ pub(crate) struct Providers {
     pub places: HashMap<String, DondeEjecutar>,
     /// Las distros de WSL que hay.
     pub distros: Vec<String>,
+    /// Los argumentos extra locales por proveedor (`PP-12`): globales y de proyecto, guardados en SQLite.
+    pub provider_args: Vec<ArgumentosProveedor>,
 }
 
 /// Una ventana que ya se reinició no dice nada del presente: se deja de mostrar hasta que la CLI vuelva a
@@ -424,6 +427,7 @@ impl Actor {
         self.providers.favorites = self.read_setting(FAVORITES_KEY).unwrap_or_default();
         self.providers.last_choice = self.read_setting(LAST_CHOICE_KEY);
         self.providers.places = self.read_setting(PLACES_KEY).unwrap_or_default();
+        self.providers.provider_args = self.read_setting(PROVIDER_ARGS_KEY).unwrap_or_default();
         self.repair_legacy_models();
     }
 
@@ -855,6 +859,125 @@ impl Actor {
             self.save_known();
             self.emit_providers();
         }
+        CommandResult::Done
+    }
+
+    /// Los argumentos extra efectivos de un proveedor en un proyecto: los globales seguidos de los del
+    /// proyecto, vueltos a validar (`PP-12`). Si algo guardado ya no vale (el manifiesto cambió, la
+    /// lista se tocó a mano en SQLite), el error dice por qué y el turno no llega a lanzarse.
+    pub(crate) fn extra_args_for(
+        &self,
+        manifest: &Manifest,
+        espacio: &EspacioId,
+    ) -> Result<Vec<String>, String> {
+        let mut combinados = Vec::new();
+        for ambito in [None, Some(espacio.clone())] {
+            for entrada in &self.providers.provider_args {
+                if entrada.proveedor == manifest.id && entrada.espacio == ambito {
+                    combinados.extend(entrada.argumentos.iter().cloned());
+                }
+            }
+        }
+        af_providers::extra_args::validate_extra_args(manifest, &combinados)
+    }
+
+    /// Guarda (o borra con la lista vacía) los argumentos extra locales de un proveedor, globales o de
+    /// un proyecto. La validación es la de `validate_extra_args`, y la suma global + proyecto se
+    /// comprueba aquí para cada proyecto afectado: el error sale al guardar, no al lanzar un turno.
+    pub(crate) fn set_provider_args(
+        &mut self,
+        proveedor: &str,
+        espacio: Option<EspacioId>,
+        argumentos: Vec<String>,
+    ) -> CommandResult {
+        let Some(manifest) = self.registry.get(proveedor).cloned() else {
+            return CommandResult::Error {
+                code: ErrorCode::ProviderMissing,
+                message: format!("el proveedor {proveedor} no existe"),
+            };
+        };
+        if let Some(espacio_id) = &espacio {
+            match self.storage.espacios() {
+                Ok(list) if list.iter().any(|known| &known.id == espacio_id) => {}
+                Ok(_) => {
+                    return CommandResult::Error {
+                        code: ErrorCode::BadRequest,
+                        message: "ese proyecto no existe".to_owned(),
+                    };
+                }
+                Err(error) => return internal(&error.to_string()),
+            }
+        }
+        if let Err(message) = af_providers::extra_args::validate_extra_args(&manifest, &argumentos)
+        {
+            return CommandResult::Error {
+                code: ErrorCode::BadRequest,
+                message,
+            };
+        }
+        let mut candidato: Vec<ArgumentosProveedor> = self
+            .providers
+            .provider_args
+            .iter()
+            .filter(|entrada| !(entrada.proveedor == proveedor && entrada.espacio == espacio))
+            .cloned()
+            .collect();
+        if !argumentos.is_empty() {
+            candidato.push(ArgumentosProveedor {
+                proveedor: proveedor.to_owned(),
+                espacio: espacio.clone(),
+                argumentos,
+            });
+        }
+        // La suma de cada ámbito afectado tiene que seguir valiendo por sí misma.
+        let mut ambitos: Vec<Option<EspacioId>> = vec![espacio.clone()];
+        if espacio.is_none() {
+            for entrada in &candidato {
+                if entrada.proveedor == proveedor && !ambitos.contains(&entrada.espacio) {
+                    ambitos.push(entrada.espacio.clone());
+                }
+            }
+        }
+        for ambito in ambitos {
+            let mut combinados = Vec::new();
+            // El ámbito global entra una sola vez en la suma: si el ámbito a comprobar es el
+            // global, interior y ámbito serían el mismo `None` contado dos veces.
+            let mut interiores: Vec<Option<EspacioId>> = vec![None];
+            if ambito.is_some() {
+                interiores.push(ambito.clone());
+            }
+            for interior in interiores {
+                for entrada in &candidato {
+                    if entrada.proveedor == proveedor && entrada.espacio == interior {
+                        combinados.extend(entrada.argumentos.iter().cloned());
+                    }
+                }
+            }
+            if combinados.len() > af_providers::extra_args::MAX_EXTRA_ARGS {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message: format!(
+                        "entre los argumentos globales y los del proyecto hay {} (máximo {})",
+                        combinados.len(),
+                        af_providers::extra_args::MAX_EXTRA_ARGS
+                    ),
+                };
+            }
+            if let Err(message) =
+                af_providers::extra_args::validate_extra_args(&manifest, &combinados)
+            {
+                return CommandResult::Error {
+                    code: ErrorCode::BadRequest,
+                    message,
+                };
+            }
+        }
+        self.providers.provider_args = candidato;
+        if let Err(error) = self.write_setting(PROVIDER_ARGS_KEY, &self.providers.provider_args) {
+            return internal(&error);
+        }
+        let argumentos = self.providers.provider_args.clone();
+        self.emit(CoreEvent::ProviderArgsChanged { argumentos });
         CommandResult::Done
     }
 

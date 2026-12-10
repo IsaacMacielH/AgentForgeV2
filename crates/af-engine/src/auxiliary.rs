@@ -283,6 +283,7 @@ impl Actor {
             native_skills: Vec::new(),
             state_dir: &state_dir,
             api_key: api_key.as_deref(),
+            extra_args: &[],
         });
         let plan = match plan {
             Ok(plan) => plan,
